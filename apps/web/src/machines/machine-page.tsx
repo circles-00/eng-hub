@@ -29,7 +29,7 @@ import layout from '../shared/layout.module.css';
 import { useWorkspace, useWorkspacePage } from '../shell/workspace';
 import { CheckoutsPanel } from './checkouts-panel';
 import { IdentityPanel } from './identity-panel';
-import { OnlineMark, PartMark, partNames } from './machine-words';
+import { OnlineMark, PartMark, partNames, systemName } from './machine-words';
 import styles from './machines.module.css';
 
 export function MachinePage() {
@@ -188,7 +188,7 @@ function PlacePanel({ machine: { login, folder, claudeFolder, system } }: { mach
         <dt>User</dt>
         <dd>{login ? login.user : 'The one that the hub runs as'}</dd>
         <dt>System</dt>
-        <dd>{system}</dd>
+        <dd>{systemName(system)}</dd>
         <dt>This workspace's folder</dt>
         <dd>
           <code>{folder}</code>

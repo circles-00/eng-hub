@@ -130,32 +130,33 @@ function Found({ workspaceId, machineId, folder, to }: FoundProps) {
     <ListRow
       title={name}
       detail={folder}
-      {...(copy.data
-        ? { meta: 'Copied' }
-        : {
-            action: (
-              <Button
-                icon={Import}
-                aria-label={`Copy ${name}`}
-                pending={copy.isPending}
-                onClick={() =>
-                  copy.mutate({ params: { workspaceId }, body: { machineId, folder, to } })
-                }
-              >
-                Copy
-              </Button>
-            ),
-          })}
+      action={
+        copy.data ? (
+          <span className={layout.muted}>Copied</span>
+        ) : (
+          <Button
+            icon={Import}
+            aria-label={`Copy ${name}`}
+            pending={copy.isPending}
+            onClick={() =>
+              copy.mutate({ params: { workspaceId }, body: { machineId, folder, to } })
+            }
+          >
+            Copy
+          </Button>
+        )
+      }
     >
-      {copy.error && <Notice kind="error" title={copy.error.message} />}
-      {leftOut ? (
+      {copy.error ? (
+        <Notice kind="error" title={copy.error.message} />
+      ) : leftOut ? (
         <Notice
           kind="warning"
           title={leftOut === 1 ? '1 link was left out' : `${leftOut} links were left out`}
         >
           Links can lead outside the skill, so the hub copies only files.
         </Notice>
-      ) : null}
+      ) : undefined}
     </ListRow>
   );
 }

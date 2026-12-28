@@ -43,3 +43,7 @@ export function summarise(check: MachineCheck | null): string {
 /** Names a machine as the user knows it, with whom the hub signs in as. */
 export const signInName = ({ login }: Pick<Machine, 'login'>) =>
   login ? `Signs in as ${login.user}` : "The hub's own computer";
+
+/** Tailscale writes most of them in small letters. */
+export const systemName = (system: string) =>
+  ({ linux: 'Linux', windows: 'Windows', android: 'Android' })[system] ?? system;

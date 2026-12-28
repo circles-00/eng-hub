@@ -168,8 +168,9 @@ function Suggestion({ machine, repository, projects }: SuggestionProps) {
   const add = useHubMutation(addProjectRoute, (project) => setAsCheckout(project.id));
   // It may have been added or removed since the machine was searched.
   const project = projects.find(
-    ({ id, connectionId, repository: name }) =>
+    ({ id, connectionId, repository: name, checkouts }) =>
       id === repository.projectId ||
+      checkouts[machine.id] === path ||
       (connectionId === repository.connectionId &&
         name.toLowerCase() === origin?.repository.toLowerCase()),
   );
@@ -215,7 +216,7 @@ function Suggestion({ machine, repository, projects }: SuggestionProps) {
     <ListRow
       title={origin?.repository ?? path.split('/').at(-1) ?? path}
       detail={path}
-      {...(typeof step === 'string' ? { meta: step } : { action: step })}
+      action={typeof step === 'string' ? <span className={layout.muted}>{step}</span> : step}
     >
       {problem && <Notice kind="error" title={problem.message} />}
     </ListRow>

@@ -30,6 +30,7 @@ import { hubQuery, useHubMutation, useHubRequest } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
 import { useWorkspacePage } from '../shell/workspace';
+import { systemName } from './machine-words';
 import styles from './machines.module.css';
 
 export function AddMachinePage() {
@@ -113,7 +114,8 @@ export function AddMachinePage() {
   );
 }
 
-function describe({ isHub, canRunAgents, system }: Device): string {
+function describe({ isHub, canRunAgents, ...device }: Device): string {
+  const system = systemName(device.system);
   if (isHub) return `${system}, runs the hub and needs no setup`;
   return canRunAgents ? system : `${system}, can't run agents`;
 }

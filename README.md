@@ -36,9 +36,20 @@ Environment variables. A wrong value stops the hub at start and names the settin
 | `HUB_ORIGIN` | none | The `https://` address browsers use, when they are not on this computer |
 | `HUB_DATA_DIR` | `data` in this repository | The folder for databases and backups |
 | `HUB_KEY_FILE` | `~/.config/eng-system/hub.key` | The key that encrypts saved tokens. Made on the first start. Must be outside the data folder |
+| `HUB_TAILSCALE` | `tailscale` | The Tailscale program that lists your devices |
+| `HUB_SSH_PORT` | `22` | Where SSH listens on every machine |
+| `HUB_IN_CONTAINER` | `no` | `yes` makes the hub use SSH for its own computer too |
 | `LOG_LEVEL` | `info` | `debug` (adds every request), `info`, `warn`, `error` |
 
 Copying the data folder does not copy the key. Without the key everything else still works, but each saved token must be replaced.
+
+`machines.key` beside it is the SSH key that lets the hub into your machines. Whoever has it can run commands there as you. It is made on the first start too, and a hub without it needs the setup command run again on each machine.
+
+## Machines
+
+The hub needs Tailscale and OpenSSH on its own computer. Under Machines, Add machine shows a command to run on the new machine, then asks you to compare its fingerprint.
+
+Workspaces on one machine have separate folders and Claude settings, but run as the same user. An agent of one could read the files of another. Use separate machines or users where that matters.
 
 ## First start
 
