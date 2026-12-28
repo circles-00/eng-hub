@@ -10,6 +10,7 @@ import layout from '../shared/layout.module.css';
 import { useWorkspace, useWorkspacePage } from '../shell/workspace';
 import { FileEditor } from './file-editor';
 import { FilesPanel } from './files-panel';
+import type { ItemRoutes } from './item-routes';
 import { kinds } from './kinds';
 import styles from './library.module.css';
 
@@ -22,8 +23,6 @@ export function SharedItemPage() {
   const { itemId } = useParams({ from: '/w/$workspaceId/data/shared-library/$itemId' });
   return <ItemPage key={itemId} itemId={itemId} isShared />;
 }
-
-export type ItemRoutes = typeof workspaceItemRoutes | typeof sharedItemRoutes;
 
 function ItemPage({ itemId, isShared }: { itemId: string; isShared: boolean }) {
   const { id: workspaceId } = useWorkspace();

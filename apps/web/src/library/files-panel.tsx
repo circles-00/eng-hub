@@ -17,7 +17,7 @@ import { useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
 import { useWorkspace } from '../shell/workspace';
-import type { ItemRoutes } from './item-page';
+import type { ItemRoutes } from './item-routes';
 
 interface FilesPanelProps {
   item: LibraryItemDetail;

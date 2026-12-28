@@ -6,7 +6,7 @@ import { formatAgo } from '../shared/format-time';
 import layout from '../shared/layout.module.css';
 import { useDraft } from '../shared/use-draft';
 import { useWorkspace } from '../shell/workspace';
-import type { ItemRoutes } from './item-page';
+import type { ItemRoutes } from './item-routes';
 import styles from './library.module.css';
 
 interface FileEditorProps {
