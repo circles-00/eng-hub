@@ -105,7 +105,7 @@ export function ProjectsPage() {
                         <div className={layout.actions}>
                           <Button
                             icon={Bot}
-                            aria-label={`Start an agent in ${project.repository}`}
+                            aria-label={`Start agent in ${project.repository}`}
                             onClick={() => setOpen({ dialog: 'start', project })}
                           >
                             Start agent

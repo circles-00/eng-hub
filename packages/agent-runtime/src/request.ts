@@ -1,4 +1,4 @@
-import { connect } from 'node:net';
+import { Socket } from 'node:net';
 import { z } from 'zod';
 
 const answerSchema = z.object({
@@ -29,9 +29,7 @@ export function request(
 ): Promise<Answer> {
   const { promise, resolve } = Promise.withResolvers<Answer>();
   const chunks: Buffer[] = [];
-  const socket = connect(socketPath, () => {
-    socket.write(`${JSON.stringify({ id: '1', method, params })}\n`);
-  });
+  const socket = new Socket();
   const timer = setTimeout(() => finish({ ok: false, reason: 'silent' }), timeoutMs);
   function finish(answer: Answer) {
     clearTimeout(timer);
@@ -47,6 +45,12 @@ export function request(
     finish(error ? { ok: false, reason: 'refused', code: error.code } : { ok: true, result });
   });
   socket.on('error', () => finish({ ok: false, reason: 'no_server' }));
+  // Bun tells no `close` when the other side ends the connection at once.
+  socket.on('end', () => finish({ ok: false, reason: 'no_server' }));
   socket.on('close', () => finish({ ok: false, reason: 'no_server' }));
+  // Last, because Bun tells at once that there is no such socket.
+  socket.connect(socketPath, () => {
+    socket.write(`${JSON.stringify({ id: '1', method, params })}\n`);
+  });
   return promise;
 }
