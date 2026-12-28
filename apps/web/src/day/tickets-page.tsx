@@ -143,14 +143,14 @@ function TicketGroups({
     ...new Map(tickets.map(({ projectKey, projectName }) => [projectKey, projectName])),
   ].sort(([a], [b]) => (a < b ? -1 : 1));
   const inAnySprint = filterTickets(tickets, { ...filters, sprint: false }, () => true);
-  const withoutSprints = workflows
+  const withoutSprints = projects
+    .map(([key]) => key)
     .filter(
-      ({ projectKey, hasSprints }) =>
+      (key) =>
         filters.sprint &&
-        hasSprints === false &&
-        inAnySprint.some((ticket) => ticket.projectKey === projectKey),
-    )
-    .map(({ projectKey }) => projectKey);
+        workflows.some((item) => item.projectKey === key && item.hasSprints === false) &&
+        inAnySprint.some((ticket) => ticket.projectKey === key),
+    );
   const showAll = () => change(noFilters);
 
   return (
