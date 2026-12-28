@@ -192,7 +192,7 @@ function TicketGroups({
             withoutSprints={withoutSprints}
             action={
               <Button variant="main" onClick={showAll}>
-                {`Show all ${tickets.length} tickets`}
+                {tickets.length === 1 ? 'Show the ticket' : `Show all ${tickets.length} tickets`}
               </Button>
             }
           />
