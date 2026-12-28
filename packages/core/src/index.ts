@@ -1,3 +1,32 @@
+export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
+export { listTickets, readTicket, transitionTicket } from './day/tickets';
+export {
+  addCalendarDays,
+  computeTotals,
+  dayWindowUtcMs,
+  entryDurationSeconds,
+  formatDurationWords,
+  localDateString,
+  localMidnightToUtcMs,
+  normalizeTimeZone,
+  projectForTicket,
+  weekWindowUtcMs,
+} from './day/time-math';
+export {
+  addTimeEntry,
+  changeTimeEntry,
+  listTimeSummary,
+  readRunningTimer,
+  removeTimeEntry,
+  startTimer,
+  stopRunningTimer,
+  syncStatusOf,
+  type TimerServices,
+  toTimeEntry,
+  worklogFingerprint,
+} from './day/timer';
+export { readAllWorkspacesToday, readToday, type TodayServices } from './day/today';
+export { sendWorklogs } from './day/worklogs';
 export {
   createItem,
   type Library,

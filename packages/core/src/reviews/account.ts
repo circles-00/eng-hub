@@ -1,5 +1,7 @@
 import type { ForgeName } from '@eng/contracts';
+import { fromIssueTracker, openJiraAccount } from '../day/jira-account';
 import type { Forge, ForgeProblem, OpenForge } from '../ports/forge';
+import type { OpenIssueTracker } from '../ports/issue-tracker';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 
@@ -37,7 +39,27 @@ export async function checkConnection(
   workspace: WorkspaceContext,
   openForge: OpenForge,
   connectionId: string,
+  openIssueTracker?: OpenIssueTracker,
 ): Promise<Result<{ account: string }>> {
+  const connection = workspace.connections.find(connectionId);
+  if (!connection) {
+    return refused('not_found', 'This connection does not exist in this workspace.');
+  }
+  if (connection.service === 'jira') {
+    if (!openIssueTracker) {
+      return refused('unavailable', 'Jira checks are not configured on this hub.');
+    }
+    const jira = openJiraAccount(workspace, openIssueTracker, connectionId);
+    if (!jira.ok) return jira;
+    const who = await jira.value.tracker.whoAmI();
+    return who.ok
+      ? done({
+          account: who.value.email
+            ? `${who.value.displayName} (${who.value.email})`
+            : who.value.displayName,
+        })
+      : fromIssueTracker(who.problem);
+  }
   const forge = openAccount(workspace, openForge, connectionId);
   if (!forge.ok) return forge;
   const account = await forge.value.whoAmI();
