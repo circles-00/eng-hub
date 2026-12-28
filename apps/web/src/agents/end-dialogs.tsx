@@ -186,7 +186,7 @@ function WorktreeLoss({ worktree, device }: WorktreeLossProps) {
         !keepsBranch && <p>All its work is committed and also on another branch or pushed.</p>
       )}
       <Lost
-        title={keepsBranch ? 'Commits on no branch' : 'Commits that were not pushed'}
+        title={keepsBranch ? 'Commits that would be lost' : 'Commits that were not pushed'}
         items={commits.map(({ id, title }) => ({ id, text: `${id.slice(0, 7)} ${title}` }))}
         more={!complete}
       />

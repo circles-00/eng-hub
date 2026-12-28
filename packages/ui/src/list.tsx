@@ -53,8 +53,11 @@ interface ListRowProps {
   detail?: ReactNode;
   meta?: ReactNode;
   action?: ReactNode;
-  /** On phones the action gets a line of its own, for when it is wide. */
-  actionBelow?: boolean;
+  /**
+   * On phones its parts flow in lines under the title, for when they are too wide for columns: the
+   * mark and what is in `meta`, and then the action with what has `order: 1`.
+   */
+  flows?: boolean;
   current?: boolean;
   /** Shown under the row while it is open. */
   children?: ReactNode;
@@ -69,7 +72,7 @@ export function ListRow({
   detail,
   meta,
   action,
-  actionBelow = false,
+  flows = false,
   current = false,
   children,
 }: ListRowProps) {
@@ -77,7 +80,7 @@ export function ListRow({
     styles.line,
     opener && styles.openable,
     current && styles.current,
-    action && actionBelow && styles.actionBelow,
+    flows && styles.flows,
   ];
   return (
     <li className={styles.row}>

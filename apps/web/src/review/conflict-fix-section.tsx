@@ -1,5 +1,5 @@
 import { type Agent, type ConflictFix, readConflictFixRoute } from '@eng/contracts';
-import { ButtonLink, Disclosure, ListPlaceholder, Notice, StatusMark } from '@eng/ui';
+import { ButtonLink, Command, Disclosure, ListPlaceholder, Notice, StatusMark } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Bot } from 'lucide-react';
@@ -73,7 +73,7 @@ function Outcome({ agent, changeId }: { agent: Agent; changeId: string }) {
         </Notice>
       )}
       {fix.problem && <Notice kind="warning" title={fix.problem} />}
-      {fix.merge && <MergeState fix={fix} merge={fix.merge} agent={agent} />}
+      {fix.merge && <MergeState merge={fix.merge} agent={agent} />}
       {fix.summary ? (
         <Disclosure title="Summary by the agent" open={isOpen} onOpenChange={setOpen}>
           <Markdown>{fix.summary}</Markdown>
@@ -93,14 +93,14 @@ function Outcome({ agent, changeId }: { agent: Agent; changeId: string }) {
 }
 
 interface MergeStateProps {
-  fix: ConflictFix;
   merge: NonNullable<ConflictFix['merge']>;
   agent: Agent;
 }
 
 /** What git says, whatever the agent wrote. */
-function MergeState({ fix: { branch }, merge, agent: { device, folder } }: MergeStateProps) {
-  const { isCommitted, isPushed, isRewritten, isElsewhere, uncommitted } = merge;
+function MergeState({ merge, agent: { device } }: MergeStateProps) {
+  const { isCommitted, isUnderWay, isPushed, pushCommand, isRewritten, isElsewhere, uncommitted } =
+    merge;
   const left = [...new Set([...merge.unmerged, ...merge.withMarkers])];
   return (
     <>
@@ -109,19 +109,23 @@ function MergeState({ fix: { branch }, merge, agent: { device, folder } }: Merge
           {isCommitted ? (
             <StatusMark kind="success">Merge committed</StatusMark>
           ) : (
-            <StatusMark kind="attention">Merge not committed</StatusMark>
+            <StatusMark kind="attention">
+              {isUnderWay ? 'Merge not committed' : 'Not merged'}
+            </StatusMark>
           )}
         </li>
-        <li>
-          {left.length === 0 ? (
-            <StatusMark kind="success">No conflict left in the files</StatusMark>
-          ) : (
-            <>
-              <StatusMark kind="failure">Conflicts left in the files</StatusMark>{' '}
-              <span>{left.join(', ')}</span>
-            </>
-          )}
-        </li>
+        {left.length > 0 ? (
+          <li>
+            <StatusMark kind="failure">Conflicts left in the files</StatusMark>{' '}
+            <span>{left.join(', ')}</span>
+          </li>
+        ) : (
+          (isCommitted || isUnderWay) && (
+            <li>
+              <StatusMark kind="success">No conflict left in the files</StatusMark>
+            </li>
+          )
+        )}
         {uncommitted > 0 && (
           <li>
             <StatusMark kind="attention">
@@ -142,15 +146,15 @@ function MergeState({ fix: { branch }, merge, agent: { device, folder } }: Merge
           </li>
         )}
       </ul>
-      {isCommitted &&
-        (isPushed ? (
-          <p>The merge is pushed. The label goes away once the change is read again.</p>
-        ) : (
-          <p>
-            The merge is only on {device}. Push <code>{branch}</code> from <code>{folder}</code>{' '}
-            when you are happy with it.
-          </p>
-        ))}
+      {isCommitted && isPushed && (
+        <p>The merge is pushed. The label goes away once the change is read again.</p>
+      )}
+      {pushCommand && (
+        <div className={styles.push}>
+          <p>The merge is only on {device}. When you are happy with it, push it there with:</p>
+          <Command label="the push command">{pushCommand}</Command>
+        </div>
+      )}
     </>
   );
 }

@@ -9,11 +9,21 @@ import {
   proposeAgentRoute,
   startAgentRoute,
 } from '@eng/contracts';
-import { Button, Checkbox, Dialog, ListPlaceholder, Notice, Select, TextArea } from '@eng/ui';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  ListPlaceholder,
+  Notice,
+  Select,
+  TextArea,
+  Link as TextLink,
+} from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Bot } from 'lucide-react';
 import { useState } from 'react';
+import { HubError } from '../hub/call-hub';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import { ModelFields } from '../review/model-fields';
 import { findToolOnMachine } from '../review/review-tools';
@@ -21,7 +31,7 @@ import { setting } from '../shared/browser-memory';
 import { useDraft } from '../shared/use-draft';
 import { useSetting } from '../shared/use-setting';
 import { useWorkspace } from '../shell/workspace';
-import { modelChoice, PermissionsField } from './agent-settings-dialog';
+import { modelChoice, PermissionsField, permissionsFor } from './agent-settings-dialog';
 import styles from './agents.module.css';
 import { ConflictPlace, ConflictRules, useConflictPlace } from './conflict-place';
 
@@ -57,7 +67,7 @@ export function StartAgentDialog({ source, onClose }: StartAgentDialogProps) {
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          {proposal.error && (
+          {proposal.error && !isFinal(proposal.error) && (
             <Button pending={proposal.isFetching} onClick={() => proposal.refetch()}>
               Try again
             </Button>
@@ -73,6 +83,9 @@ export function StartAgentDialog({ source, onClose }: StartAgentDialogProps) {
     </Dialog>
   );
 }
+
+/** The hub looked and said no, as for a fork. Asking again changes nothing. */
+const isFinal = (error: Error) => error instanceof HubError && error.code === 'conflict';
 
 const titleFor = (source: AgentSource | undefined) =>
   source?.kind === 'conflicts' ? 'Fix conflicts with an agent' : 'Start an agent';
@@ -95,7 +108,8 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
   const [tool, setTool] = useSetting(lastTool);
   const [model, setModel] = useState(() => modelChoice(null));
   const [wanted, setPermissions] = useState<AgentPermissions>('manual');
-  const permissions = agentTools[tool].permissions.includes(wanted) ? wanted : 'manual';
+  const isForConflicts = source?.kind === 'conflicts';
+  const permissions = permissionsFor(tool, isForConflicts).includes(wanted) ? wanted : 'manual';
   const draft = useDraft(
     `new-agent.${workspaceId}.${source ? JSON.stringify(source) : 'any'}`,
     proposal.prompt,
@@ -112,7 +126,7 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
   const allProjects = projects.data?.projects ?? [];
   const project =
     allProjects.find(({ id }) => id === chosenProject) ??
-    (allProjects.length === 1 && source?.kind !== 'conflicts' ? allProjects[0] : undefined);
+    (allProjects.length === 1 && !isForConflicts ? allProjects[0] : undefined);
   const allMachines = (machines.data?.machines ?? []).filter(({ id }) => project?.checkouts[id]);
   const usable = allMachines.filter(({ online }) => online !== false);
   const machine = usable.find(({ id }) => id === chosenMachine) ?? usable[0];
@@ -138,6 +152,17 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
       },
     });
   }
+
+  const prompt = (
+    <TextArea
+      label="Prompt"
+      placeholder="What should it do?"
+      value={draft.text}
+      onChange={(event) => draft.change(event.target.value)}
+      // Where it works comes first for conflicts.
+      {...(!conflicts && { 'data-focus-first': true })}
+    />
+  );
 
   return (
     <Dialog
@@ -167,27 +192,25 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
     >
       <div className={styles.start}>
         {proposal.note && <Notice kind="warning" title={proposal.note} />}
-        <TextArea
-          label="Prompt"
-          placeholder="What should it do?"
-          value={draft.text}
-          onChange={(event) => draft.change(event.target.value)}
-          data-focus-first
-        />
+        {!conflicts && prompt}
         {isLoaded && allProjects.length === 0 && (
           <p>
             An agent works in a project.{' '}
-            <Link to="/w/$workspaceId/projects" params={params}>
-              Add a project first
-            </Link>
+            <TextLink>
+              <Link to="/w/$workspaceId/projects" params={params}>
+                Add a project first
+              </Link>
+            </TextLink>
           </p>
         )}
         {conflicts && allProjects.length > 0 && !project && (
           <p>
             Its repository is not one of your projects yet.{' '}
-            <Link to="/w/$workspaceId/projects" params={params}>
-              Add it as a project first
-            </Link>
+            <TextLink>
+              <Link to="/w/$workspaceId/projects" params={params}>
+                Add it as a project first
+              </Link>
+            </TextLink>
           </p>
         )}
         {allProjects.length > 0 && !conflicts && source?.kind !== 'project' && (
@@ -204,9 +227,11 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
         {isLoaded && project && allMachines.length === 0 && (
           <p>
             The hub does not know where {project.repository} is on any machine.{' '}
-            <Link to="/w/$workspaceId/machines" params={params}>
-              Set its folder on a machine
-            </Link>
+            <TextLink>
+              <Link to="/w/$workspaceId/machines" params={params}>
+                Set its folder on a machine
+              </Link>
+            </TextLink>
           </p>
         )}
         {allMachines.length > 0 && (
@@ -225,7 +250,12 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
           />
         )}
         {conflicts ? (
-          machine && <ConflictPlace place={place} device={machine.device} />
+          <>
+            {machine && <ConflictPlace place={place} device={machine.device} />}
+            {problem && <Notice kind="error" title={problem.message} />}
+            <ConflictRules />
+            {prompt}
+          </>
         ) : (
           <Checkbox
             label="Work in a new worktree"
@@ -261,9 +291,13 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
           hasEffort={false}
           showMachineHints={false}
         />
-        <PermissionsField tool={tool} value={permissions} onChange={setPermissions} />
-        {conflicts && <ConflictRules />}
-        {problem && <Notice kind="error" title={problem.message} />}
+        <PermissionsField
+          tool={tool}
+          mustCommit={isForConflicts}
+          value={permissions}
+          onChange={setPermissions}
+        />
+        {!conflicts && problem && <Notice kind="error" title={problem.message} />}
       </div>
     </Dialog>
   );

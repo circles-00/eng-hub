@@ -1,5 +1,5 @@
 import { listLibraryRoute, readConflictPlaceRoute } from '@eng/contracts';
-import { Button, Notice, StatusMark } from '@eng/ui';
+import { Button, Notice, StatusMark, Link as TextLink } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { hubQuery } from '../hub/queries';
@@ -57,8 +57,8 @@ export function ConflictPlace({ place, device }: ConflictPlaceProps) {
           is.
         </>
       )}
-      {behind > 0 && ` The branch gets ${newer} from the remote first.`} It commits there and pushes
-      nothing.
+      {behind > 0 && ` The branch gets ${newer} from the remote first.`} It commits there. It is
+      told not to push, and the usual push commands are blocked where its tool allows that.
     </p>
   );
 }
@@ -74,9 +74,11 @@ export function ConflictRules() {
     return (
       <p>
         It follows the{' '}
-        <Link to="/w/$workspaceId/library" params={params} search={{ rule: 'conflicts' }}>
-          default conflict rules
-        </Link>
+        <TextLink>
+          <Link to="/w/$workspaceId/library" params={params} search={{ rule: 'conflicts' }}>
+            default conflict rules
+          </Link>
+        </TextLink>
         , which you can change.
       </p>
     );
@@ -88,12 +90,14 @@ export function ConflictRules() {
   return (
     <p>
       It follows{' '}
-      <Link
-        to={own ? '/w/$workspaceId/library/$itemId' : '/w/$workspaceId/shared-library/$itemId'}
-        params={{ workspaceId, itemId }}
-      >
-        your own conflict rules
-      </Link>
+      <TextLink>
+        <Link
+          to={own ? '/w/$workspaceId/library/$itemId' : '/w/$workspaceId/shared-library/$itemId'}
+          params={{ workspaceId, itemId }}
+        >
+          your own conflict rules
+        </Link>
+      </TextLink>
       .
     </p>
   );

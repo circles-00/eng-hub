@@ -118,10 +118,12 @@ Reviews are jobs saved in the workspace database. After a hub restart, a job is 
 
 ### Fixing conflicts
 
-- `Branches` in `core` finds the branch of a change on a machine, opens it, and reads how far its merge is. It uses the folder that has the branch, or makes a worktree on it. It only ever moves a branch forward to its remote. Work that is uncommitted, unpushed, diverged or half merged, or another agent in that folder, stops it before anything changes. It looks when the dialog opens, and again when the agent starts.
+- `Branches` in `core` finds the branch of a change on a machine, opens it, and reads how far its merge is. It uses the folder that has the branch, or makes a worktree on it. It only ever moves a branch forward to its remote. Work that is uncommitted, unpushed, diverged or half merged, another agent in that folder, or an ignored file that the merge would replace, stops it before anything changes. It looks when the dialog opens, and again when the agent starts. When an agent goes on later, the folder must still have the branch and nobody else in it.
+- A folder that lost its `.git` file makes git work on the repository around it. So `Branches` and the removal of worktrees first require that the folder is the top of its own worktree (`ownWorktree` in `machines/src/git.ts`).
 - There is one such agent at a time for a change. The check and saving the agent are one synchronous step.
 - A worktree made for it is marked `keepsBranch`: removing the agent removes that folder and never the branch. A folder that was there before is not recorded as the agent's, so it can't be removed.
 - The page of the change shows the summary from the agent's own last message, and beside it what Git says about the merge. The two are never mixed.
+- It is told not to push. `AgentRuntime` also passes what each tool documents for refusing the usual push commands, `gh` and `glab` (`agent-runtime/src/local-only.ts`). This stops habits, not intent: a script can still push. Codex has no such setting, and asks first in the modes it is offered in.
 - Its rules, like those of a review, are built in (`core/src/library/default-rules.ts`) until the workspace has a rule of the same name, `conflicts` or `review`.
 
 ## Security rules

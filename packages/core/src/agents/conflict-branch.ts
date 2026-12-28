@@ -108,7 +108,7 @@ export function refusedByBranch(
         return `${folder} on ${device} has the branch ${branch}, with uncommitted changes in ${counted(count, 'file', 'files')}: ${named(files, count)}. Commit or undo them first.`;
       }
       case 'folder_gone':
-        return `Git on ${device} says that the branch ${branch} is in ${problem.folder}, and that folder is gone or no worktree any more. Run “git worktree prune” in ${checkout} first.`;
+        return `Git on ${device} says that the branch ${branch} is in ${problem.folder}, and that folder is gone or no worktree any more. Run “git worktree repair” in ${checkout}, or “git worktree prune” if you don’t need that folder.`;
       case 'would_replace': {
         const { folder, count, files } = problem;
         return `${folder} on ${device} has ${counted(count, 'file', 'files')} that Git ignores and the merge would replace: ${named(files, count)}. Move ${count === 1 ? 'it' : 'them'} elsewhere first.`;

@@ -93,7 +93,12 @@ export function AgentSettingsDialog(props: AgentSettingsDialogProps) {
       }
     >
       <div className={styles.start}>
-        <PermissionsField tool={tool} value={permissions} onChange={setPermissions} />
+        <PermissionsField
+          tool={tool}
+          mustCommit={agent.source?.kind === 'conflicts'}
+          value={permissions}
+          onChange={setPermissions}
+        />
         <ModelFields
           workspaceId={workspaceId}
           machine={machine}
@@ -128,17 +133,24 @@ export const modelChoice = (model: string | null): ModelFieldState => ({
 
 interface PermissionsFieldProps {
   tool: AgentTool;
+  /** Leaves out those in which the tool can't commit. */
+  mustCommit: boolean;
   value: AgentPermissions;
   onChange: (value: AgentPermissions) => void;
 }
 
+export const permissionsFor = (tool: AgentTool, mustCommit: boolean) =>
+  agentTools[tool].permissions.filter(
+    (each) => !mustCommit || !agentTools[tool].cannotCommit.includes(each),
+  );
+
 /** Not every tool can do all of them. */
-export function PermissionsField({ tool, value, onChange }: PermissionsFieldProps) {
+export function PermissionsField({ tool, mustCommit, value, onChange }: PermissionsFieldProps) {
   return (
     <Select
       label="What it may do"
       hint={permissionWords[value].hint}
-      options={agentTools[tool].permissions.map((each) => ({
+      options={permissionsFor(tool, mustCommit).map((each) => ({
         value: each,
         label: permissionWords[each].label,
       }))}

@@ -258,10 +258,8 @@ export function createAgents(services: AgentServices) {
       }
     }
 
-    if (agent.source.kind === 'conflicts' && agent.work) {
-      const checked = await checkBranch(workspace, machine, agent);
-      if (!checked.ok) return checked;
-    }
+    const checked = await checkBranch(workspace, machine, agent);
+    if (!checked.ok) return checked;
 
     const starting = `Starting ${agentTools[agent.tool].name}`;
     agent = step(starting);
@@ -321,7 +319,10 @@ export function createAgents(services: AgentServices) {
     });
   }
 
-  /** Since it stopped, somebody else may work in its folder, or have put another branch there. */
+  /**
+   * An agent for conflicts goes on in a folder of the user. Since it stopped, somebody else may work
+   * there, or have put another branch there.
+   */
   async function checkBranch(
     workspace: WorkspaceContext,
     machine: StoredMachine,
