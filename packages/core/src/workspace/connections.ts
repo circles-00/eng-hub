@@ -7,8 +7,13 @@ import { hasUnsent, removeChange } from '../reviews/change-state';
 export function listConnections({ connections, secrets }: WorkspaceContext): Connection[] {
   return connections.list().map((connection) => ({
     ...connection,
-    status: secrets.read(connection.id).ok ? 'not_checked' : 'unreadable',
+    status: secrets.read(connection.id).ok ? statusOf(connection) : 'unreadable',
   }));
+}
+
+function statusOf({ lastCheck }: StoredConnection): Connection['status'] {
+  if (!lastCheck) return 'not_checked';
+  return lastCheck.account === null ? 'failed' : 'works';
 }
 
 export function saveConnection(
@@ -19,7 +24,7 @@ export function saveConnection(
     label,
     address,
     email,
-  }: Omit<StoredConnection, 'id' | 'address' | 'email'> & {
+  }: Pick<StoredConnection, 'service' | 'label'> & {
     token: string;
     address?: string | undefined;
     email?: string | undefined;
@@ -41,6 +46,7 @@ export function saveConnection(
     label,
     address: address ?? null,
     email: email ?? null,
+    lastCheck: null,
   };
   workspace.atomically(() => {
     workspace.connections.add(connection);
@@ -60,9 +66,10 @@ export function replaceToken(
   if (connection.label.includes(token)) return labelRepeatsToken();
   workspace.atomically(() => {
     workspace.secrets.save(id, token);
+    workspace.connections.saveCheck(id, null);
     workspace.audit.record('connection_replaced', connection.label);
   });
-  return done({ ...connection, status: 'not_checked' });
+  return done({ ...connection, lastCheck: null, status: 'not_checked' });
 }
 
 export function removeConnection(workspace: WorkspaceContext, id: string): Result<{ done: true }> {

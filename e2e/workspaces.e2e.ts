@@ -182,6 +182,7 @@ test('a connection is added, replaced and removed, and never shows its token', a
 });
 
 test('a guide leads to the page where each token is made', async ({ app: { page } }) => {
+  await openSection(page, 'Connections');
   await page.getByRole('button', { name: 'Add connection' }).click();
   const add = page.getByRole('dialog', { name: 'Add connection' });
   const create = add.getByRole('link', { name: 'Create a token on' });

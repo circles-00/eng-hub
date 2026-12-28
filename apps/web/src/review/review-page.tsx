@@ -152,7 +152,10 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
       void navigate({ search: { list, file: path }, replace });
       return;
     }
-    if (path) setJump({ key: `file:${path}`, align: 'start' });
+    if (!path) return;
+    setJump({ key: `file:${path}`, align: 'start' });
+    // The next key press is about this file, even before the page has scrolled there.
+    setTopPath(path);
   }
 
   function reveal(note: Pick<Note, 'id' | 'place'>, align: Jump['align'] = 'note') {

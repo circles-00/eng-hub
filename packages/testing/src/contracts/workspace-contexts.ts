@@ -15,6 +15,7 @@ export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContext
     label: 'Work account',
     address: null,
     email: null,
+    lastCheck: null,
   };
   const jira: StoredConnection = {
     id: 'a',
@@ -22,6 +23,7 @@ export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContext
     label: 'Acme Jira',
     address: 'https://acme.atlassian.net',
     email: 'sam@acme.com',
+    lastCheck: null,
   };
   const project: Project = {
     id: 'p1',
@@ -54,6 +56,17 @@ export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContext
       connections.remove('b');
       expect(connections.find('b')).toBeUndefined();
       expect(connections.list()).toEqual([jira]);
+    });
+
+    test('keeps the last check of each connection', () => {
+      const { connections } = openOne();
+      connections.add(github);
+      connections.add(jira);
+      const lastCheck = { at: '2026-01-05T09:00:00.000Z', account: 'sam' };
+      connections.saveCheck('b', lastCheck);
+      expect(connections.list()).toEqual([{ ...github, lastCheck }, jira]);
+      connections.saveCheck('b', null);
+      expect(connections.find('b')).toEqual(github);
     });
   });
 
@@ -151,6 +164,17 @@ export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContext
       });
       expect(answer).toBe(42);
       expect(connections.list()).toEqual([jira]);
+    });
+
+    test('keeps the last check of each connection', () => {
+      const { connections } = openOne();
+      connections.add(github);
+      connections.add(jira);
+      const lastCheck = { at: '2026-01-05T09:00:00.000Z', account: 'sam' };
+      connections.saveCheck('b', lastCheck);
+      expect(connections.list()).toEqual([{ ...github, lastCheck }, jira]);
+      connections.saveCheck('b', null);
+      expect(connections.find('b')).toEqual(github);
     });
   });
 

@@ -64,6 +64,10 @@ function createFakeWorkspaceContext(id: string, clock: Clock): WorkspaceContext 
       list: () => [...connections.values()],
       find: (id) => connections.get(id),
       add: (connection) => void connections.set(connection.id, connection),
+      saveCheck(id, lastCheck) {
+        const connection = connections.get(id);
+        if (connection) connections.set(id, { ...connection, lastCheck });
+      },
       remove: (id) => void connections.delete(id),
     },
     secrets: {

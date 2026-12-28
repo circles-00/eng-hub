@@ -1,4 +1,4 @@
-import type { AuditAction, ConnectionService, Project } from '@eng/contracts';
+import type { AuditAction, ConnectionCheck, ConnectionService, Project } from '@eng/contracts';
 import type {
   StoredChange,
   StoredDayNote,
@@ -22,6 +22,7 @@ export const connections = sqliteTable('connections', {
   label: text().notNull(),
   address: text(),
   email: text(),
+  lastCheck: text('last_check', { mode: 'json' }).$type<ConnectionCheck>(),
 });
 
 export const secrets = sqliteTable('secrets', {

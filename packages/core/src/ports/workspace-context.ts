@@ -1,13 +1,15 @@
-import type { AuditAction, AuditPage, Connection } from '@eng/contracts';
+import type { AuditAction, AuditPage, Connection, ConnectionCheck } from '@eng/contracts';
 import type { DayStores, Records, ReviewStores, StoredItem, StoredMachine } from './records';
 
-export type StoredConnection = Pick<Connection, 'id' | 'service' | 'label' | 'address' | 'email'>;
+export type StoredConnection = Omit<Connection, 'status'>;
 
 export interface ConnectionRepository {
   /** In the order they were added. */
   list(): StoredConnection[];
   find(id: string): StoredConnection | undefined;
   add(connection: StoredConnection): void;
+  /** Null when it has a token that was not checked yet. */
+  saveCheck(id: string, check: ConnectionCheck | null): void;
   remove(id: string): void;
 }
 

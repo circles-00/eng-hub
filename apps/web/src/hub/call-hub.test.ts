@@ -46,6 +46,7 @@ test('puts parameters, query and body where they belong', async () => {
     label: 'Work',
     address: null,
     email: null,
+    lastCheck: null,
     status: 'not_checked',
   };
   fetchSpy.mockResolvedValue(Response.json(connection));

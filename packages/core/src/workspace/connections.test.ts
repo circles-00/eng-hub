@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test';
-import { createFakeClock, createFakeWorkspaceContexts } from '@eng/testing';
+import {
+  createFakeClock,
+  createFakeForge,
+  createFakeWorkspaceContexts,
+  createForgeWorld,
+} from '@eng/testing';
+import { checkConnection } from '../reviews/account';
 import { listConnections, removeConnection, replaceToken, saveConnection } from './connections';
 
 const token = 'token-1234567890';
@@ -23,6 +29,7 @@ test('a connection is saved, replaced and removed without showing its token', ()
     label: 'Work account',
     address: null,
     email: null,
+    lastCheck: null,
     status: 'not_checked',
   });
   expect(listConnections(workspace)).toEqual([connection]);
@@ -44,6 +51,35 @@ test('a connection is saved, replaced and removed without showing its token', ()
     'connection_saved',
   ]);
   expect(JSON.stringify(log)).not.toContain('token-');
+});
+
+test('a check is remembered until the token is replaced', async () => {
+  const clock = createFakeClock();
+  const workspace = openWorkspace();
+  const { id } = save(workspace);
+  const world = createForgeWorld();
+  const check = () => checkConnection(workspace, () => createFakeForge(world), id, clock);
+  const at = clock.now().toISOString();
+
+  expect(await check()).toEqual({ ok: true, value: { account: 'sam' } });
+  expect(listConnections(workspace)).toMatchObject([
+    { status: 'works', lastCheck: { at, account: 'sam' } },
+  ]);
+  world.outage = 'token_refused';
+  expect((await check()).ok).toBe(false);
+  expect(listConnections(workspace)).toMatchObject([
+    { status: 'failed', lastCheck: { at, account: null } },
+  ]);
+  expect(replaceToken(workspace, id, 'token-new')).toMatchObject({
+    value: { status: 'not_checked', lastCheck: null },
+  });
+  expect(listConnections(workspace)).toMatchObject([{ status: 'not_checked', lastCheck: null }]);
+
+  // This answer is about a token that is gone by the time it comes.
+  const slow = check();
+  replaceToken(workspace, id, 'token-newer');
+  await slow;
+  expect(listConnections(workspace)).toMatchObject([{ status: 'not_checked' }]);
 });
 
 test('a connection whose token cannot be read says so', () => {

@@ -1,5 +1,6 @@
 import type { ForgeName } from '@eng/contracts';
 import { fromIssueTracker, openJiraAccount } from '../day/jira-account';
+import type { Clock } from '../ports/clock';
 import type { Forge, ForgeProblem, OpenForge } from '../ports/forge';
 import type { OpenIssueTracker } from '../ports/issue-tracker';
 import type { WorkspaceContext } from '../ports/workspace-context';
@@ -35,7 +36,31 @@ export function fromForge({ kind, message }: ForgeProblem) {
   return refused(kind === 'refused' ? 'conflict' : 'unavailable', message);
 }
 
+/** Asks the service who the token belongs to, and remembers the answer. */
 export async function checkConnection(
+  workspace: WorkspaceContext,
+  openForge: OpenForge,
+  connectionId: string,
+  clock: Clock,
+  openIssueTracker?: OpenIssueTracker,
+): Promise<Result<{ account: string }>> {
+  const tokenNow = () => {
+    const reading = workspace.secrets.read(connectionId);
+    return reading.ok ? reading.secret : undefined;
+  };
+  const checked = tokenNow();
+  const answer = await askWho(workspace, openForge, connectionId, openIssueTracker);
+  // The token may have been replaced or removed in the meantime, and this says nothing of a new one.
+  if (checked !== undefined && checked === tokenNow()) {
+    workspace.connections.saveCheck(connectionId, {
+      at: clock.now().toISOString(),
+      account: answer.ok ? answer.value.account : null,
+    });
+  }
+  return answer;
+}
+
+async function askWho(
   workspace: WorkspaceContext,
   openForge: OpenForge,
   connectionId: string,

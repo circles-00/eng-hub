@@ -102,7 +102,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   addHubDayRoutes(app, services);
   app.use(workspacePath, enterWorkspace(options));
   for (const add of [
-    ...connectionRoutes(options.openForge, options.openIssueTracker),
+    ...connectionRoutes(options.openForge, options.openIssueTracker, options.clock),
     ...auditRoutes,
     ...projectRoutes(options),
     ...changeRoutes(options),

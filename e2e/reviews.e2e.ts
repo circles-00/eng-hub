@@ -198,7 +198,7 @@ test('a connection is checked, and a forge that fails keeps the list', async ({
   await page.reload();
   await openSection(page, 'Connections');
   await page.getByRole('button', { name: 'Check Work GitHub' }).click();
-  await expect(page.getByText('Work GitHub works, and is signed in as sam')).toBeVisible();
+  await expect(page.getByText('Signed in as sam, checked just now')).toBeVisible();
   await openSection(page, 'Reviews');
   await expect(page.getByText('Show the order total')).toBeVisible();
 
@@ -210,4 +210,5 @@ test('a connection is checked, and a forge that fails keeps the list', async ({
   await openSection(page, 'Connections');
   await page.getByRole('button', { name: 'Check Company GitLab' }).click();
   await expect(page.getByText('Company GitLab does not work')).toBeVisible();
+  await expect(page.getByText('Check failed just now')).toBeVisible();
 });

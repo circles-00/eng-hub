@@ -23,7 +23,13 @@ describe('Jira connections & tickets (DY-1, DY-2, SY-6, SY-7)', () => {
   test('verifies a Jira connection and lists/reads/transitions tickets with linked changes and audit', async () => {
     const { makeWorkspace, openIssueTracker, services } = setUpDay();
     const { context, world, connection } = makeWorkspace('Acme', 'https://acme.atlassian.net');
-    const verified = await checkConnection(context, unusedForge, connection.id, openIssueTracker);
+    const verified = await checkConnection(
+      context,
+      unusedForge,
+      connection.id,
+      services.clock,
+      openIssueTracker,
+    );
     expect(verified).toEqual({ ok: true, value: { account: 'Sam Rivera (sam@acme.com)' } });
 
     context.projects.save({
@@ -42,6 +48,7 @@ describe('Jira connections & tickets (DY-1, DY-2, SY-6, SY-7)', () => {
       label: 'GitHub',
       address: null,
       email: null,
+      lastCheck: null,
     });
     context.changes.save({
       id: 'chg-1',

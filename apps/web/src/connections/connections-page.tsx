@@ -22,6 +22,7 @@ import { useState } from 'react';
 import { callHub } from '../hub/call-hub';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, slowMs, useHubMutation } from '../hub/queries';
+import { formatAgo } from '../shared/format-time';
 import layout from '../shared/layout.module.css';
 import { useWorkspacePage } from '../shell/workspace';
 import { AddConnectionDialog } from './add-connection-dialog';
@@ -44,6 +45,8 @@ export function ConnectionsPage() {
         undefined,
         slowMs,
       ),
+    // The list says how it went, also when it failed.
+    onSettled: () => query.refetch(),
   });
 
   const addButton = !workspace.archived && (
@@ -57,12 +60,6 @@ export function ConnectionsPage() {
       <PageHeader title="Connections">
         {query.data && query.data.connections.length > 0 && addButton}
       </PageHeader>
-      {check.isSuccess && (
-        <Notice
-          kind="info"
-          title={`${check.variables.label} works, and is signed in as ${check.data.account}`}
-        />
-      )}
       {check.error && (
         <Notice kind="error" title={`${check.variables?.label} does not work`}>
           {check.error.message}
@@ -90,7 +87,7 @@ export function ConnectionsPage() {
                           </ExternalLink>
                         )}
                         {connection.email && <span>{connection.email}</span>}
-                        <ConnectionStatus status={connection.status} />
+                        <ConnectionStatus {...connection} />
                       </span>
                     }
                     action={
@@ -150,11 +147,19 @@ export function ConnectionsPage() {
   );
 }
 
-function ConnectionStatus({ status }: Pick<Connection, 'status'>) {
-  return status === 'not_checked' ? (
-    <StatusMark kind="idle">Not checked yet</StatusMark>
-  ) : (
-    <StatusMark kind="attention">Token can't be read, replace it</StatusMark>
+function ConnectionStatus({ status, lastCheck }: Connection) {
+  const ago = lastCheck && formatAgo(lastCheck.at);
+  return (
+    <span aria-live="polite">
+      {status === 'unreadable' && (
+        <StatusMark kind="attention">Token can't be read, replace it</StatusMark>
+      )}
+      {status === 'not_checked' && <StatusMark kind="idle">Not checked yet</StatusMark>}
+      {status === 'works' && (
+        <StatusMark kind="success">{`Signed in as ${lastCheck?.account}, checked ${ago}`}</StatusMark>
+      )}
+      {status === 'failed' && <StatusMark kind="failure">{`Check failed ${ago}`}</StatusMark>}
+    </span>
   );
 }
 
