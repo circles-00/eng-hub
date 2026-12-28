@@ -2,10 +2,12 @@ import type { ForgeChange } from '@eng/core';
 import { z } from 'zod';
 import type { GraphqlError } from './graphql';
 
+// GitHub counts every list in full before it runs a query, up to 500,000 in all, and this one is
+// inside two others. The search leaves only names like the user's.
 const reviewer = `requestedReviewer {
   __typename
   ... on User { login }
-  ... on Team { combinedSlug members(first: 100, query: $me) { nodes { login } } }
+  ... on Team { combinedSlug members(first: 20, query: $me) { nodes { login } } }
 }`;
 
 /** Needs `$me`, the user's login. */

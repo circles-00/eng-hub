@@ -1,5 +1,12 @@
 import type { Place, Verdict } from '@eng/contracts';
-import { buildSchema, graphql } from 'graphql';
+import {
+  buildSchema,
+  type DocumentNode,
+  graphql,
+  Kind,
+  parse,
+  type SelectionSetNode,
+} from 'graphql';
 import {
   addNote,
   type ForgeWorld,
@@ -42,6 +49,35 @@ const verdicts: Record<string, Verdict> = {
   APPROVE: 'approve',
   REQUEST_CHANGES: 'request_changes',
 };
+
+const mostNodes = 500_000;
+
+/** As GitHub does before it runs a query: every list counts in full, once for each item around it. */
+function countNodes({ definitions }: DocumentNode): number {
+  const fragments = new Map(
+    definitions.flatMap((each) =>
+      each.kind === Kind.FRAGMENT_DEFINITION ? [[each.name.value, each.selectionSet]] : [],
+    ),
+  );
+  const countIn = (set: SelectionSetNode | undefined, around: number): number =>
+    (set?.selections ?? []).reduce((sum, each) => {
+      if (each.kind === Kind.FRAGMENT_SPREAD) {
+        return sum + countIn(fragments.get(each.name.value), around);
+      }
+      if (each.kind === Kind.INLINE_FRAGMENT) return sum + countIn(each.selectionSet, around);
+      const size = each.arguments?.find(({ name }) =>
+        ['first', 'last'].includes(name.value),
+      )?.value;
+      if (size?.kind !== Kind.INT) return sum + countIn(each.selectionSet, around);
+      const count = around * Number(size.value);
+      return sum + count + countIn(each.selectionSet, count);
+    }, 0);
+  return definitions.reduce(
+    (sum, each) =>
+      sum + (each.kind === Kind.OPERATION_DEFINITION ? countIn(each.selectionSet, 1) : 0),
+    0,
+  );
+}
 
 /** Answers as GitHub's documentation describes, checking each query against its schema. */
 export function serveGithub(world: ForgeWorld, token: string) {
@@ -320,6 +356,12 @@ export function serveGithub(world: ForgeWorld, token: string) {
       query: string;
       variables: Record<string, unknown>;
     };
+    const nodes = countNodes(parse(query));
+    if (nodes > mostNodes) {
+      const [asked, most] = [nodes, mostNodes].map((count) => count.toLocaleString('en-US'));
+      const message = `This query requests up to ${asked} possible nodes which exceeds the maximum limit of ${most}.`;
+      return Response.json({ errors: [{ type: 'MAX_NODE_LIMIT_EXCEEDED', message }] });
+    }
     const result = await graphql({
       schema,
       source: query,
