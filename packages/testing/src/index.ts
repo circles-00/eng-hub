@@ -9,6 +9,7 @@ export {
 export { testIssueTracker } from './contracts/issue-tracker';
 export { type MachinesUnderTest, testMachines } from './contracts/machines';
 export { testPasswordHasher } from './contracts/password-hasher';
+export { type ReviewEngineUnderTest, testReviewEngine } from './contracts/review-engine';
 export { testWorkspaceContexts } from './contracts/workspace-contexts';
 export { createFakeClock } from './fakes/clock';
 export { setUpDay } from './fakes/day';
@@ -55,5 +56,11 @@ export {
 } from './fakes/jira-world';
 export { createFakeMachines, type FakeDevice, fakeFingerprint } from './fakes/machines';
 export { fakePasswordHasher } from './fakes/password-hasher';
+export {
+  createFakeReviewEngine,
+  createFakeTicketReader,
+  type FakeFollowUpPlan,
+  type FakeReviewPlan,
+} from './fakes/review-engine';
 export { createFakeWorkspaceContexts } from './fakes/workspace-contexts';
 export { type SshMachine, type SshNetwork, startSshNetwork } from './machines/ssh-network';

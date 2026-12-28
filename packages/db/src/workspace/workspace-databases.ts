@@ -14,6 +14,7 @@ import { asc, getTableColumns as columnsOf, desc, eq, lt } from 'drizzle-orm';
 import { closeDatabase, type OpenDatabase, openDatabase } from '../open-database';
 import { openChangeRecords, openRecords } from './records';
 import {
+  aiReviews,
   auditEntries,
   changeLists,
   changes,
@@ -21,6 +22,7 @@ import {
   dayNotes,
   details,
   diffs,
+  followUps,
   library,
   machines,
   projects,
@@ -79,6 +81,8 @@ export function openWorkspaceDatabases({
       remarks: openChangeRecords(db, remarks),
       viewedFiles: openChangeRecords(db, viewedFiles),
       submissions: openChangeRecords(db, submissions),
+      aiReviews: openChangeRecords(db, aiReviews),
+      followUps: openChangeRecords(db, followUps),
       timeEntries: openRecords(db, timeEntries),
       dayNotes: openRecords(db, dayNotes),
       atomically: (work) => db.$client.transaction(work).immediate(),

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { aiReviewSchema, aiReviewSummarySchema, followUpThreadSchema } from './ai-reviews';
 import { doneSchema } from './done';
 import { forgeNameSchema } from './forges';
 import { placeSchema } from './places';
@@ -44,6 +45,8 @@ const changeSchema = z.object({
   returned: z.boolean(),
   /** Comments that are saved and not posted yet. */
   drafts: z.number(),
+  /** Latest AI review status for this change. */
+  aiReview: aiReviewSummarySchema.nullable(),
 });
 
 export type Change = z.infer<typeof changeSchema>;
@@ -53,7 +56,7 @@ export const changeListSchema = z.enum(['to_review', 'mine', 'open', 'hidden']);
 export type ChangeListName = z.infer<typeof changeListSchema>;
 
 const changeListsSchema = z.object({
-  /** In the order to show. `to_review` starts with the oldest request. */
+  /** Newest first. */
   groups: z.array(
     z.object({
       connectionId: z.string(),
@@ -158,6 +161,8 @@ export type ChangedFile = z.infer<typeof changedFileSchema>;
 
 const openChangeSchema = z.object({
   change: changeSchema,
+  /** The project this change belongs to, or null when its repository is not added as a project. */
+  projectId: z.string().nullable(),
   description: z.string(),
   open: z.boolean(),
   /** The commit that everything here is about. */
@@ -168,6 +173,10 @@ const openChangeSchema = z.object({
   complete: z.boolean(),
   threads: z.array(threadSchema),
   remarks: z.array(remarkSchema),
+  /** The latest AI review run for this change. */
+  aiReview: aiReviewSchema.nullable(),
+  /** Persisted follow-up threads on findings or selected lines. */
+  followUps: z.array(followUpThreadSchema),
   /** The last one, which may still be unfinished. */
   submission: submissionSchema.nullable(),
   /** Set when there are new commits since the user's last look. */

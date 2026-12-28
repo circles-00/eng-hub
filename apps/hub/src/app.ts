@@ -1,15 +1,19 @@
 import { type Health, healthRoute } from '@eng/contracts';
 import {
+  createAiReviewRunner,
+  createTicketReader,
   currentLibrary,
   type MachineServices,
   type Machines,
   type OpenForge,
   type OpenIssueTracker,
   type Records,
+  type ReviewEngine,
   type RunningTimerRepository,
   refused,
   type StoredItem,
   sharedLibrary,
+  type TicketReader,
   type WorkspaceContext,
   type WorkspaceContexts,
   type WorkspaceRepository,
@@ -22,9 +26,11 @@ import type { HubEnv } from './http/hub-env';
 import { requireSession } from './http/session-cookie';
 import { internalError } from './internal-error';
 import { addLiveRoute } from './live/live-route';
+import type { LiveSockets } from './live/live-sockets';
 import { createLoginRoutes, type LoginOptions } from './login/routes';
 import { securityHeaders } from './security-headers';
 import { webApp } from './web-app';
+import { aiReviewRoutes } from './workspaces/ai-review-routes';
 import { auditRoutes } from './workspaces/audit-routes';
 import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
@@ -45,6 +51,9 @@ export interface AppOptions extends LoginOptions {
   openForge: OpenForge;
   openIssueTracker: OpenIssueTracker;
   machines: Machines;
+  reviewEngine: ReviewEngine;
+  ticketReader?: TicketReader | undefined;
+  live?: Pick<LiveSockets, 'send'> | undefined;
   isOnline: MachineServices['isOnline'];
   sharedItems: Records<StoredItem>;
   /** Who the hub runs as. */
@@ -98,6 +107,21 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     shared,
     currentLibrary: (workspace: WorkspaceContext) => currentLibrary(workspace, shared),
   };
+  const aiReviews = createAiReviewRunner({
+    engine: options.reviewEngine,
+    library: services,
+    openForge: options.openForge,
+    ticketReader: options.ticketReader ?? createTicketReader(options.openIssueTracker),
+    publish: (workspaceId, event) => options.live?.send(workspaceId, event),
+    onError: (error) => logger.error({ err: error }, 'ai review failed'),
+  });
+  for (const { id } of options.workspaces.list()) {
+    try {
+      aiReviews.settle(options.contexts.open(id));
+    } catch {
+      // A damaged workspace is reported when the user opens it.
+    }
+  }
   addSharedLibraryRoutes(app, services);
   addHubDayRoutes(app, services);
   app.use(workspacePath, enterWorkspace(options));
@@ -109,6 +133,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...machineRoutes(services),
     ...libraryRoutes(services),
     ...reviewRoutes(options),
+    ...aiReviewRoutes(aiReviews),
     ...dayRoutes(services),
   ]) {
     add(app);

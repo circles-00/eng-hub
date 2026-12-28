@@ -82,7 +82,10 @@ export function createExecutor({ tailscale, ssh, socketFolder, home }: Options):
         endInput: () => void stdin.end(),
         ended: Promise.all([running.exited, readEnd(running.stderr)]).then(([exitCode, errors]) => {
           const problem = machine.login && connectionProblem(exitCode, errors);
-          return problem ? failed(problem) : ready({ exitCode, errors });
+          if (problem) return failed(problem);
+          // The end of the shared connection ends it without a word.
+          const isLost = machine.login && exitCode === 255 && errors === '';
+          return isLost ? failed('no_answer') : ready({ exitCode, errors });
         }),
         stop: () => stopProcess(running),
       });

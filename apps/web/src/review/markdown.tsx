@@ -28,3 +28,11 @@ export function Markdown({ children }: { children: string }) {
     </div>
   );
 }
+
+/** For one line inside a button or a title, where only `code` is worth showing as such. */
+export function InlineCode({ children }: { children: string }) {
+  return children.split(/`([^`]+)`/).map((part, index) =>
+    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a text have no other name.
+    index % 2 === 1 ? <code key={index}>{part}</code> : part,
+  );
+}

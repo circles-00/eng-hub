@@ -137,6 +137,21 @@ function ChangeRow({ change, list, selection }: ChangeRowProps) {
             {change.returned && <Badge>Asked again</Badge>}
             {change.draft && <Badge>Draft</Badge>}
             {change.drafts > 0 && <Badge>{`${change.drafts} to post`}</Badge>}
+            {change.aiReview?.state === 'running' && (
+              <StatusMark kind="progress">AI reviewing</StatusMark>
+            )}
+            {change.aiReview?.state === 'finished' && (
+              <Badge>
+                {change.aiReview.findings === 0
+                  ? 'AI ready'
+                  : change.aiReview.findings === 1
+                    ? 'AI: 1 finding'
+                    : `AI: ${change.aiReview.findings} findings`}
+              </Badge>
+            )}
+            {(change.aiReview?.state === 'failed' || change.aiReview?.state === 'interrupted') && (
+              <StatusMark kind="attention">AI stopped</StatusMark>
+            )}
           </span>
           <span className={styles.size}>{size && describeSize(size)}</span>
         </span>

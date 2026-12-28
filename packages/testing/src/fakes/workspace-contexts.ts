@@ -105,6 +105,8 @@ function createFakeWorkspaceContext(id: string, clock: Clock): WorkspaceContext 
     remarks: changeRecords(),
     viewedFiles: changeRecords(),
     submissions: changeRecords(),
+    aiReviews: changeRecords(),
+    followUps: changeRecords(),
     timeEntries: records(),
     dayNotes: records(),
     atomically(work) {
