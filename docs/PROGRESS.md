@@ -2,7 +2,7 @@
 
 Kept by the orchestrator. Rules are in `BUILD.md`.
 
-**Now running:** T02 (builder), T03 (builder). **Last pass:** 2026-12-28.
+**Now running:** T03 (builder), S1 (builder, server side first). **Last pass:** 2026-12-28.
 
 ## Needs the user
 
@@ -28,9 +28,9 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | ID | Slice | Criteria | After | Status |
 | --- | --- | --- | --- | --- |
 | T01 | Monorepo, checks, empty hub and web apps | | | merged |
-| T02 | Proof: live Claude through headless herdr to a browser | | T01 | building |
+| T02 | Proof: live Claude through headless herdr to a browser | | T01 | merged |
 | T03 | Design tokens, base components, gallery | SY-8 | T01 | building |
-| S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | waiting |
+| S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | building |
 | S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | waiting |
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-14 | S1 | waiting |
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 | S2 S3 | waiting |
@@ -68,3 +68,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: T01 fixes at b6a0053, narrow verification of the reference check only.
 - 2026-12-28: T01 merged at 1ab13e1 after four verifications; check (103 tests) and e2e (12) pass on build. T03 started. T04 waits for T02 findings, since they shape the AgentRuntime port. For T04: in scripts/check-references.ts check "allowed" before "deeper" so the advice is right, and test @eng/db-like.
 - 2026-12-28: User asked for bigger, faster steps and less usage. 34 remaining tasks became 8 slices with one verification and one round of fixes each. T02 and T03 told to finish up.
+- 2026-12-28: T02 merged: headless herdr runs live Claude terminals locally and over SSH, with approvals by keys (decision 0003). Not proven: second laptop, Tailscale, real phone. S1 started on the server side while T03 finishes; its screens wait for T03.

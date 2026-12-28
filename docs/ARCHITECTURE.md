@@ -62,7 +62,7 @@ packages/
 
 ### Ports in `core`
 
-`MachineDirectory` (discover), `MachineExecutor` (run, stream, forward a socket), `AgentRuntime` (start, list, prompt, send keys, open terminal, watch, stop), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `SecretStore`, `Notifier`, `Clock`, and repositories.
+`MachineDirectory` (discover), `MachineExecutor` (run, stream, forward a socket), `AgentRuntime` (start, resume, list, prompt, send keys, open terminal, watch, stop), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `SecretStore`, `Notifier`, `Clock`, and repositories.
 
 Each port has one contract test suite, run against both its fake and its real adapter. A fake that drifts from reality therefore fails.
 
@@ -92,9 +92,9 @@ data/
 
 ## Agents
 
-herdr runs headless (`herdr --session <name> server`). Checked on version 0.9.5: a server started with no UI, and `workspace create`, `pane run` and `pane read` worked through its CLI. Not yet checked, and proved in T02: starting Claude through it, `events.subscribe` over a forwarded socket, and `terminal session control` as a live browser stream.
+herdr runs headless with our own config, because its defaults resume Claude without our safety flags. Decision 0003 proves this works, gives the exact messages, and lists what the adapter must do. Read it before touching `agent-runtime`.
 
-Terminal data goes herdr → SSH → hub → socket → xterm.js. Every chunk has a sequence number. On reconnect the client asks for what it missed, or takes a fresh snapshot if that is gone. Slow clients are slowed or resynced, never allowed to grow memory without limit.
+Terminal data goes herdr → SSH → hub → socket → xterm.js. The hub holds one stream per open agent and shares it between browsers; the active viewer sets the size and others scale. Reconnecting gives a new full frame, so missed chunks are never replayed. Slow clients are slowed or resynced, never allowed to grow memory without limit.
 
 Only `agent-runtime` knows herdr exists. The word does not appear in `core`, `contracts` or `web`.
 
