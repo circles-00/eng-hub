@@ -1,0 +1,77 @@
+import type { Change } from '@eng/contracts';
+import type { StoredChange, StoredSubmission } from '../ports/records';
+import type { WorkspaceContext } from '../ports/workspace-context';
+import { done, type Result, refused } from '../result';
+import { isForge } from './account';
+
+export function findChange({ changes }: WorkspaceContext, id: string): Result<StoredChange> {
+  const change = changes.find(id);
+  return change
+    ? done(change)
+    : refused('not_found', 'This change does not exist in this workspace.');
+}
+
+/** Hidden until the user's review is requested again. */
+export function isHidden({ hidden, listed }: StoredChange): boolean {
+  if (!hidden) return false;
+  const { request } = listed;
+  return !request || (hidden.requestedAt !== null && request.at <= hidden.requestedAt);
+}
+
+export function toChange(
+  workspace: WorkspaceContext,
+  change: StoredChange,
+  drafts = countDrafts(workspace, change.id),
+): Change {
+  const service = workspace.connections.find(change.connectionId)?.service;
+  if (!service || !isForge(service)) throw new Error('A change needs a connection to its forge');
+  const { reviewed: _, headCommit: __, ...listed } = change.listed;
+  return {
+    ...listed,
+    id: change.id,
+    service,
+    review: reviewStateOf(change),
+    returned: change.hidden !== null && !isHidden(change),
+    drafts,
+  };
+}
+
+export function countDrafts({ remarks }: WorkspaceContext, changeId: string): number {
+  return remarks
+    .listFor(changeId)
+    .filter(({ decision, posted }) => decision === 'accepted' && !posted).length;
+}
+
+export function latestSubmission(
+  { submissions }: WorkspaceContext,
+  changeId: string,
+): StoredSubmission | undefined {
+  return submissions.listFor(changeId).at(-1);
+}
+
+/** Whether forgetting the change would lose words of the user, or the way to finish posting them. */
+export function hasUnsent(workspace: WorkspaceContext, changeId: string): boolean {
+  return (
+    countDrafts(workspace, changeId) > 0 ||
+    latestSubmission(workspace, changeId)?.unfinished === true
+  );
+}
+
+/** Forgets everything about a change. */
+export function removeChange(workspace: WorkspaceContext, id: string): void {
+  const { changes, details, diffs, remarks, submissions, viewedFiles } = workspace;
+  for (const records of [details, diffs, remarks, submissions, viewedFiles]) {
+    for (const record of records.listFor(id)) records.remove(record.id);
+  }
+  changes.remove(id);
+}
+
+function reviewStateOf({ listed, reviewedCommit }: StoredChange): Change['review'] {
+  const { request, reviewed, headCommit } = listed;
+  const hasReviewed = reviewed !== null || reviewedCommit !== null;
+  if (request) return hasReviewed ? 'updated' : 'new';
+  if (!reviewed) return null;
+  const commits = [reviewed.commit, reviewedCommit].filter((commit) => commit !== null);
+  // GitLab doesn't tell which commit a review made on its own site was about.
+  return commits.length === 0 || commits.includes(headCommit) ? 'waiting' : 'updated';
+}

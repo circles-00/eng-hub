@@ -1,0 +1,168 @@
+import type { ForgeChange } from '@eng/core';
+import { z } from 'zod';
+import type { GraphqlError } from './graphql';
+
+const reviewer = `requestedReviewer {
+  __typename
+  ... on User { login }
+  ... on Team { combinedSlug members(first: 100, query: $me) { nodes { login } } }
+}`;
+
+/** Needs `$me`, the user's login. */
+export const changeFields = `fragment ChangeFields on PullRequest {
+  number title url createdAt updatedAt isDraft viewerDidAuthor
+  author { login }
+  repository { nameWithOwner }
+  headRefName baseRefName headRefOid
+  additions deletions changedFiles
+  statusCheckRollup { state }
+  reviewRequests(first: 50) { nodes { ${reviewer} } }
+  timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT]) {
+    nodes { ... on ReviewRequestedEvent { createdAt ${reviewer} } }
+  }
+  reviews(last: 1, author: $me, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
+    nodes { commit { oid } }
+  }
+}`;
+
+const reviewerSchema = z
+  .object({
+    __typename: z.string(),
+    login: z.string().optional(),
+    combinedSlug: z.string().optional(),
+    // Null when the token may not read who is in a team.
+    members: z.object({ nodes: z.array(z.object({ login: z.string() }).nullable()) }).nullish(),
+  })
+  .nullable();
+
+type Reviewer = z.infer<typeof reviewerSchema>;
+
+export const changeSchema = z.object({
+  number: z.number(),
+  title: z.string(),
+  url: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  isDraft: z.boolean(),
+  viewerDidAuthor: z.boolean(),
+  // Null when the account was deleted.
+  author: z.object({ login: z.string() }).nullable(),
+  repository: z.object({ nameWithOwner: z.string() }),
+  headRefName: z.string(),
+  baseRefName: z.string(),
+  headRefOid: z.string(),
+  additions: z.number(),
+  deletions: z.number(),
+  changedFiles: z.number(),
+  statusCheckRollup: z.object({ state: z.string() }).nullable(),
+  reviewRequests: z
+    .object({ nodes: z.array(z.object({ requestedReviewer: reviewerSchema }).nullable()) })
+    .nullable(),
+  timelineItems: z.object({
+    nodes: z.array(
+      z.object({ createdAt: z.string(), requestedReviewer: reviewerSchema }).nullable(),
+    ),
+  }),
+  reviews: z
+    .object({
+      nodes: z.array(z.object({ commit: z.object({ oid: z.string() }).nullable() }).nullable()),
+    })
+    .nullable(),
+});
+
+export type GithubChange = z.infer<typeof changeSchema>;
+
+const checksByState: Record<string, ForgeChange['checks']> = {
+  SUCCESS: 'passed',
+  FAILURE: 'failed',
+  ERROR: 'failed',
+  PENDING: 'running',
+  EXPECTED: 'running',
+};
+
+interface Context {
+  me: string;
+  /** GitHub found this change by the user's own review requests, even if it can't show them. */
+  isRequested?: boolean;
+  /** Whether GitHub refused to show the checks. */
+  checksRefused: boolean;
+}
+
+export function toForgeChange(change: GithubChange, context: Context): ForgeChange {
+  const [review] = change.reviews?.nodes ?? [];
+  const state = change.statusCheckRollup?.state;
+  return {
+    repository: change.repository.nameWithOwner,
+    number: change.number,
+    title: change.title,
+    author: change.author?.login ?? 'ghost',
+    url: change.url,
+    createdAt: utc(change.createdAt),
+    updatedAt: utc(change.updatedAt),
+    draft: change.isDraft,
+    sourceBranch: change.headRefName,
+    targetBranch: change.baseRefName,
+    headCommit: change.headRefOid,
+    size: {
+      files: change.changedFiles,
+      additions: change.additions,
+      deletions: change.deletions,
+    },
+    checks:
+      state === undefined
+        ? context.checksRefused
+          ? 'unknown'
+          : 'none'
+        : (checksByState[state] ?? 'unknown'),
+    mine: change.viewerDidAuthor,
+    request: requestIn(change, context),
+    reviewed: review ? { commit: review.commit?.oid ?? null } : null,
+  };
+}
+
+function requestIn(change: GithubChange, { me, isRequested }: Context): ForgeChange['request'] {
+  const isMe = (reviewer: Reviewer) => sameLogin(reviewer?.login, me);
+  const isMyTeam = (reviewer: Reviewer) =>
+    reviewer?.members?.nodes.some((member) => sameLogin(member?.login, me)) ?? false;
+
+  const requested = change.reviewRequests?.nodes.map((node) => node?.requestedReviewer ?? null);
+  const groups = (requested ?? [])
+    .filter(isMyTeam)
+    .flatMap((reviewer) => reviewer?.combinedSlug ?? []);
+  if (!isRequested && groups.length === 0 && !requested?.some(isMe)) return null;
+
+  const events = change.timelineItems.nodes.filter((event) => event !== null);
+  const latest =
+    events.findLast(
+      ({ requestedReviewer }) => isMe(requestedReviewer) || isMyTeam(requestedReviewer),
+    ) ?? events.at(-1);
+  return { at: utc(latest?.createdAt ?? change.createdAt), groups };
+}
+
+/** The changes in a list of nodes, whose place in the answer is `path`. */
+export function readNodes(
+  nodes: (GithubChange | null)[],
+  path: string,
+  errors: GraphqlError[],
+  context: Omit<Context, 'checksRefused'>,
+): ForgeChange[] {
+  const refused = new Set(errors.map((error) => error.path?.join('.')));
+  return nodes.flatMap((node, index) =>
+    node
+      ? [
+          toForgeChange(node, {
+            ...context,
+            checksRefused: refused.has(`${path}.${index}.statusCheckRollup`),
+          }),
+        ]
+      : [],
+  );
+}
+
+function sameLogin(login: string | undefined, me: string): boolean {
+  return login?.toLowerCase() === me.toLowerCase();
+}
+
+export function utc(time: string): string {
+  return new Date(time).toISOString();
+}

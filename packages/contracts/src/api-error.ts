@@ -10,6 +10,8 @@ export const apiErrorSchema = z.object({
       'not_found',
       'conflict',
       'too_many_attempts',
+      /** GitHub, GitLab or Jira did not do its part. */
+      'unavailable',
       'internal',
     ]),
     message: z.string(),

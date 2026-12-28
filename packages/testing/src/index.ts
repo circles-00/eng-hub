@@ -1,3 +1,4 @@
+export { testForge, toReview } from './contracts/forge';
 export {
   testPasskeyRepository,
   testPasswordRepository,
@@ -7,6 +8,27 @@ export {
 export { testPasswordHasher } from './contracts/password-hasher';
 export { testWorkspaceContexts } from './contracts/workspace-contexts';
 export { createFakeClock } from './fakes/clock';
+export { createFakeForge } from './fakes/forge';
+export {
+  addNote,
+  addWorldChange,
+  commitId,
+  createForgeWorld,
+  type ForgeWorld,
+  findWorldChange,
+  isInDiff,
+  nextWorldId,
+  publishedBy,
+  publishReview,
+  requestReview,
+  samplePatch,
+  takeStep,
+  type WorldChange,
+  type WorldNote,
+  worldFile,
+} from './fakes/forge-world';
+export { serveGithub } from './fakes/http/github';
+export { serveGitlab } from './fakes/http/gitlab';
 export {
   createFakeLoginStore,
   createFakePasskeys,

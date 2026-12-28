@@ -1,0 +1,197 @@
+# The parts of GitLab's schema that the hub uses, written down from
+# https://docs.gitlab.com/api/graphql/reference/ on 2026-12-28.
+
+scalar Time
+
+type Query {
+  currentUser: CurrentUser
+  project(fullPath: ID!): Project
+}
+
+enum MergeRequestState {
+  all
+  closed
+  locked
+  merged
+  opened
+}
+
+enum MergeRequestReviewState {
+  APPROVED
+  REQUESTED_CHANGES
+  REVIEWED
+  REVIEW_FAILED
+  REVIEW_STARTED
+  UNAPPROVED
+  UNREVIEWED
+}
+
+enum PipelineStatusEnum {
+  CANCELED
+  CANCELING
+  CREATED
+  FAILED
+  MANUAL
+  PENDING
+  PREPARING
+  RUNNING
+  SCHEDULED
+  SKIPPED
+  SUCCESS
+  WAITING_FOR_CALLBACK
+  WAITING_FOR_RESOURCE
+}
+
+enum TodoActionEnum {
+  review_requested
+}
+
+enum TodoStateEnum {
+  done
+  pending
+}
+
+enum TodoTargetEnum {
+  MERGEREQUEST
+}
+
+enum TodoSort {
+  CREATED_ASC
+  CREATED_DESC
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+}
+
+type CurrentUser {
+  authoredMergeRequests(
+    after: String
+    before: String
+    first: Int
+    last: Int
+    state: MergeRequestState
+  ): MergeRequestConnection
+  reviewRequestedMergeRequests(
+    after: String
+    before: String
+    first: Int
+    last: Int
+    state: MergeRequestState
+  ): MergeRequestConnection
+  todos(
+    action: [TodoActionEnum!]
+    after: String
+    before: String
+    first: Int
+    last: Int
+    sort: TodoSort
+    state: [TodoStateEnum!]
+    type: [TodoTargetEnum!]
+  ): TodoConnection
+}
+
+type TodoConnection {
+  nodes: [Todo]
+}
+
+type Todo {
+  createdAt: Time!
+  targetUrl: String
+}
+
+type Project {
+  fullPath: ID!
+  mergeRequest(iid: String!): MergeRequest
+  mergeRequests(
+    after: String
+    before: String
+    first: Int
+    last: Int
+    state: MergeRequestState
+  ): MergeRequestConnection
+}
+
+type MergeRequestConnection {
+  nodes: [MergeRequest]
+  pageInfo: PageInfo!
+}
+
+type MergeRequest {
+  approvalState: MergeRequestApprovalState!
+  author: MergeRequestAuthor
+  createdAt: Time!
+  description: String
+  diffHeadSha: String
+  diffRefs: DiffRefs
+  diffStatsSummary: DiffStatsSummary
+  draft: Boolean!
+  headPipeline: Pipeline
+  iid: String!
+  project: Project!
+  reviewers: MergeRequestReviewerConnection
+  sourceBranch: String!
+  state: MergeRequestState!
+  targetBranch: String!
+  title: String!
+  updatedAt: Time!
+  webUrl: String
+}
+
+type MergeRequestAuthor {
+  username: String!
+}
+
+type DiffRefs {
+  baseSha: String
+  headSha: String!
+  startSha: String!
+}
+
+type DiffStatsSummary {
+  additions: Int!
+  changes: Int!
+  deletions: Int!
+  fileCount: Int!
+}
+
+type Pipeline {
+  status: PipelineStatusEnum!
+}
+
+type MergeRequestReviewerConnection {
+  nodes: [MergeRequestReviewer]
+}
+
+type MergeRequestReviewer {
+  mergeRequestInteraction: UserMergeRequestInteraction
+  username: String!
+}
+
+type UserMergeRequestInteraction {
+  reviewState: MergeRequestReviewState
+}
+
+type MergeRequestApprovalState {
+  rules: [ApprovalRule!]
+}
+
+type ApprovalRule {
+  approved: Boolean
+  eligibleApprovers: [UserCore!]
+  groups: GroupConnection
+  name: String
+}
+
+type UserCore {
+  username: String!
+}
+
+type GroupConnection {
+  nodes: [Group]
+}
+
+type Group {
+  fullPath: ID!
+}

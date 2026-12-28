@@ -1,10 +1,12 @@
 import {
+  createFakeForge,
   createFakePasskeys,
   createFakePasswords,
   createFakeSessions,
   createFakeWorkspaceContexts,
   createFakeWorkspaces,
   fakePasswordHasher,
+  testForge,
   testPasskeyRepository,
   testPasswordHasher,
   testPasswordRepository,
@@ -19,3 +21,4 @@ testSessionRepository(createFakeSessions);
 testPasskeyRepository(createFakePasskeys);
 testWorkspaceContexts(createFakeWorkspaceContexts);
 testPasswordHasher(fakePasswordHasher);
+testForge('fake forge', createFakeForge);

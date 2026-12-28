@@ -21,6 +21,7 @@ test('a connection is saved, replaced and removed without showing its token', ()
     id: connection.id,
     service: 'github',
     label: 'Work account',
+    address: null,
     status: 'not_checked',
   });
   expect(listConnections(workspace)).toEqual([connection]);
@@ -68,4 +69,13 @@ test('an unknown connection is neither replaced nor removed', () => {
   expect(replaceToken(workspace, 'nope', token)).toMatchObject(missing);
   expect(removeConnection(workspace, 'nope')).toMatchObject(missing);
   expect(workspace.secrets.read('nope').ok).toBe(false);
+});
+
+test('only a self-hosted GitLab has an address', () => {
+  const workspace = openWorkspace();
+  const address = 'https://gitlab.example.com';
+  const connect = (service: 'github' | 'gitlab') =>
+    saveConnection(workspace, { service, label: 'Work', token, address });
+  expect(connect('gitlab')).toMatchObject({ value: { address } });
+  expect(connect('github')).toMatchObject({ ok: false, problem: { code: 'invalid' } });
 });

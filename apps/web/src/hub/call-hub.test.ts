@@ -40,7 +40,13 @@ test('puts parameters, query and body where they belong', async () => {
   await callHub(listAuditRoute, { params, query: {} });
   expect(fetchSpy.mock.calls[1]?.[0]).toBe('/api/w/a%2Fb/audit');
 
-  const connection = { id: 'c', service: 'github', label: 'Work', status: 'not_checked' };
+  const connection = {
+    id: 'c',
+    service: 'github',
+    label: 'Work',
+    address: null,
+    status: 'not_checked',
+  };
   fetchSpy.mockResolvedValue(Response.json(connection));
   await callHub(replaceTokenRoute, {
     params: { workspaceId: 'w', connectionId: 'c' },

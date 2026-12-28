@@ -1,0 +1,72 @@
+diff --git a/added.txt b/added.txt
+new file mode 100644
+index 0000000..45b983b
+--- /dev/null
++++ b/added.txt
+@@ -0,0 +1 @@
++hi
+diff --git a/empty.txt b/empty.txt
+new file mode 100644
+index 0000000..e69de29
+diff --git a/gone.txt b/gone.txt
+deleted file mode 100644
+index b023018..0000000
+--- a/gone.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-bye
+diff --git a/logo.bin b/logo.bin
+index bdc955b..8835708 100644
+Binary files a/logo.bin and b/logo.bin differ
+diff --git a/old name.txt b/new name.txt
+similarity index 90%
+rename from old name.txt
+rename to new name.txt
+index 08fe19c..8e435da 100644
+--- a/old name.txt	
++++ b/new name.txt	
+@@ -10,3 +10,4 @@
+ 10
+ 11
+ 12
++13
+diff --git a/no-newline.txt b/no-newline.txt
+index 0a207c0..817f660 100644
+--- a/no-newline.txt
++++ b/no-newline.txt
+@@ -1,2 +1,2 @@
+ a
+-b
+\ No newline at end of file
++c
+\ No newline at end of file
+diff --git a/pure-old.txt b/pure-new.txt
+similarity index 100%
+rename from pure-old.txt
+rename to pure-new.txt
+diff --git a/run me.sh b/run me.sh
+old mode 100644
+new mode 100755
+diff --git a/tricky.sql b/tricky.sql
+index 32d424e..38b7820 100644
+--- a/tricky.sql
++++ b/tricky.sql
+@@ -1,4 +1,4 @@
+--- a/old comment
++++ b/new comment
+ 1
+ 2
+ 3
+@@ -28,4 +28,4 @@
+ 27
+ 28
+ 29
+-30
++last
+diff --git "a/\303\274n\303\257\"code.txt" "b/\303\274n\303\257\"code.txt"
+index c600332..d905d9d 100644
+--- "a/\303\274n\303\257\"code.txt"
++++ "b/\303\274n\303\257\"code.txt"
+@@ -1 +1 @@
+-é
++e

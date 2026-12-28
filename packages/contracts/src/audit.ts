@@ -10,6 +10,14 @@ const auditActionSchema = z.enum([
   'connection_saved',
   'connection_replaced',
   'connection_removed',
+  'project_added',
+  'project_changed',
+  'project_removed',
+  'review_sending',
+  'review_posted',
+  'review_partly_posted',
+  'review_not_posted',
+  'review_interrupted',
 ]);
 
 export type AuditAction = z.infer<typeof auditActionSchema>;

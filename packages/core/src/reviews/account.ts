@@ -1,0 +1,45 @@
+import type { ForgeName } from '@eng/contracts';
+import type { Forge, ForgeProblem, OpenForge } from '../ports/forge';
+import type { WorkspaceContext } from '../ports/workspace-context';
+import { done, type Result, refused } from '../result';
+
+/** The forge behind one of the workspace's connections. */
+export function openAccount(
+  { connections, secrets }: WorkspaceContext,
+  openForge: OpenForge,
+  connectionId: string,
+): Result<Forge> {
+  const connection = connections.find(connectionId);
+  if (!connection) {
+    return refused('not_found', 'This connection does not exist in this workspace.');
+  }
+  const { service, address } = connection;
+  if (!isForge(service)) {
+    return refused('invalid', 'This connection is not to GitHub or GitLab.');
+  }
+  const reading = secrets.read(connectionId);
+  if (!reading.ok) {
+    return refused('unavailable', 'The token can’t be read any more. Replace it in Settings.');
+  }
+  return done(openForge({ service, address, token: reading.secret }));
+}
+
+export function isForge(service: string): service is ForgeName {
+  return service === 'github' || service === 'gitlab';
+}
+
+export function fromForge({ kind, message }: ForgeProblem) {
+  if (kind === 'not_found') return refused('not_found', message);
+  return refused(kind === 'refused' ? 'conflict' : 'unavailable', message);
+}
+
+export async function checkConnection(
+  workspace: WorkspaceContext,
+  openForge: OpenForge,
+  connectionId: string,
+): Promise<Result<{ account: string }>> {
+  const forge = openAccount(workspace, openForge, connectionId);
+  if (!forge.ok) return forge;
+  const account = await forge.value.whoAmI();
+  return account.ok ? done({ account: account.value }) : fromForge(account.problem);
+}

@@ -12,7 +12,20 @@ import {
 } from '@eng/core';
 import { asc, getTableColumns as columnsOf, desc, eq, lt } from 'drizzle-orm';
 import { closeDatabase, type OpenDatabase, openDatabase } from '../open-database';
-import { auditEntries, connections, secrets } from './schema';
+import { openChangeRecords, openRecords } from './records';
+import {
+  auditEntries,
+  changeLists,
+  changes,
+  connections,
+  details,
+  diffs,
+  projects,
+  remarks,
+  secrets,
+  submissions,
+  viewedFiles,
+} from './schema';
 import { keyLength, seal, unseal } from './sealed-secret';
 
 const migrationsFolder = fileURLToPath(new URL('../../migrations/workspace', import.meta.url));
@@ -49,6 +62,14 @@ export function openWorkspaceDatabases({
       connections: connectionRepository(db),
       secrets: secretStore(db, key, workspaceId),
       audit: auditLog(db, clock),
+      projects: openRecords(db, projects),
+      changes: openRecords(db, changes),
+      changeLists: openRecords(db, changeLists),
+      details: openChangeRecords(db, details),
+      diffs: openChangeRecords(db, diffs),
+      remarks: openChangeRecords(db, remarks),
+      viewedFiles: openChangeRecords(db, viewedFiles),
+      submissions: openChangeRecords(db, submissions),
       atomically: (work) => db.$client.transaction(work).immediate(),
     };
     opened.set(workspaceId, { db, context });

@@ -16,6 +16,14 @@ const actions: Record<AuditAction, string> = {
   connection_saved: 'Added a connection',
   connection_replaced: 'Replaced a token',
   connection_removed: 'Removed a connection',
+  project_added: 'Added a project',
+  project_changed: 'Changed a project',
+  project_removed: 'Removed a project',
+  review_sending: 'Started posting a review',
+  review_posted: 'Posted a review',
+  review_partly_posted: 'Posted part of a review',
+  review_not_posted: 'Did not post a review',
+  review_interrupted: 'Lost contact while posting a review',
 };
 
 export function AuditPage() {

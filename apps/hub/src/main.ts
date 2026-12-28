@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { newId } from '@eng/core';
+import { openForge } from '@eng/forge';
 import { createApp } from './app';
 import { readConfig } from './config';
 import { createLogger } from './logger';
@@ -31,6 +32,7 @@ const app = createApp({
   ...storage,
   clock,
   logger,
+  openForge,
   publicOrigin,
   setupCode,
   webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)),

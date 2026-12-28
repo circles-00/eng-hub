@@ -9,6 +9,7 @@
   "dependencies": {
     "@eng/contracts": "workspace:*",
     "@eng/core": "workspace:*",
-    "@eng/diff": "workspace:*"
+    "@eng/diff": "workspace:*",
+    "graphql": "^17.1.0"
   }
 }

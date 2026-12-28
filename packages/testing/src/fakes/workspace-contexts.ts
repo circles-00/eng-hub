@@ -1,6 +1,8 @@
 import type { AuditEntry } from '@eng/contracts';
 import {
+  type ChangeRecords,
   type Clock,
+  type Records,
   type StoredConnection,
   type WorkspaceContext,
   type WorkspaceContexts,
@@ -28,6 +30,27 @@ function createFakeWorkspaceContext(clock: Clock): WorkspaceContext {
   let connections = new Map<string, StoredConnection>();
   let secrets = new Map<string, string>();
   let entries: AuditEntry[] = [];
+  const maps: Map<string, unknown>[] = [];
+
+  function records<Item extends { id: string }>(): Records<Item> {
+    const items = new Map<string, Item>();
+    maps.push(items);
+    // Copies, because a database gives those too.
+    return {
+      list: () => structuredClone([...items.values()]),
+      find: (id) => structuredClone(items.get(id)),
+      save: (item) => void items.set(item.id, structuredClone(item)),
+      remove: (id) => void items.delete(id),
+    };
+  }
+
+  function changeRecords<Item extends { id: string; changeId: string }>(): ChangeRecords<Item> {
+    const all = records<Item>();
+    return {
+      ...all,
+      listFor: (changeId) => all.list().filter((item) => item.changeId === changeId),
+    };
+  }
 
   return {
     connections: {
@@ -60,16 +83,29 @@ function createFakeWorkspaceContext(clock: Clock): WorkspaceContext {
         };
       },
     },
+    projects: records(),
+    changes: records(),
+    changeLists: records(),
+    details: changeRecords(),
+    diffs: changeRecords(),
+    remarks: changeRecords(),
+    viewedFiles: changeRecords(),
+    submissions: changeRecords(),
     atomically(work) {
       const before = {
         connections: new Map(connections),
         secrets: new Map(secrets),
         entries: [...entries],
       };
+      const copies = maps.map((map) => new Map(map));
       try {
         return work();
       } catch (error) {
         ({ connections, secrets, entries } = before);
+        for (const [index, map] of maps.entries()) {
+          map.clear();
+          for (const [id, item] of copies[index] ?? []) map.set(id, item);
+        }
         throw error;
       }
     },
