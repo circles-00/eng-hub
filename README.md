@@ -18,6 +18,7 @@ Run from the root, after `bun install`.
 | `bun run gallery` | A sample app built from the shared components, with invented data, for design work. Open the address Vite prints. |
 | `bun run build` | Builds the web app into `apps/web/dist` |
 | `bun run start` | Runs the hub, serving that build at http://127.0.0.1:4400 |
+| `bun run reset-password` | For a lost password: sets a new one, prints it and signs every device out |
 | `bun run check` | Format, lint, types, dependency rules, unit and contract tests |
 | `bun run format` | Fixes formatting, import order and simple lint problems |
 | `bun run e2e` | Builds, then runs Playwright at phone, tablet and desktop sizes. A skipped test fails it. |
@@ -42,6 +43,10 @@ Copying the data folder does not copy the key. Without the key everything else s
 ## First start
 
 While no password is set, each start prints a `setupCode` in the log (not when `LOG_LEVEL` is `error`). Open the hub, enter the code and choose a password. Use `http://localhost:4400` instead of `127.0.0.1` if you want a passkey, because passkeys need an address with a name.
+
+## Lost password
+
+On the machine that runs the hub, run `bun run reset-password` with the same `HUB_DATA_DIR` as the hub, if you set one. It prints a new password and signs every device out. The hub can keep running. Passkeys keep working and are listed. If someone else may have added one, run `bun run reset-password --remove-passkeys`, which removes them all. Sign in, then choose your own password under Sign-in.
 
 ## Changing a database
 

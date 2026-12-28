@@ -1,9 +1,9 @@
 import { ChevronsUpDown, Ellipsis, type LucideIcon } from 'lucide-react';
 import { Slot } from 'radix-ui';
-import { cloneElement, type ReactNode } from 'react';
+import { cloneElement, type ReactNode, useEffect, useEffectEvent } from 'react';
 import styles from './app-shell.module.css';
 import { formatCount } from './format-count';
-import { Menu, MenuChoices, MenuLink } from './menu';
+import { Menu, MenuChoices, MenuLink, MenuSeparator } from './menu';
 import type { Opener } from './opener';
 import { ShellStatus } from './shell-status';
 import hidden from './styles/hidden.module.css';
@@ -21,6 +21,8 @@ interface AppShellProps<Workspace extends string> {
   workspaces: readonly { value: Workspace; label: string }[];
   workspace: Workspace;
   onWorkspaceChange: (workspace: Workspace) => void;
+  /** `MenuLink`s under the workspaces, such as to manage them. */
+  workspaceLinks?: ReactNode;
   /** In order of use. Phones show three as tabs and the others under More. */
   sections: readonly NavItem[];
   /** What is needed less often, at the end of the sidebar. */
@@ -35,6 +37,7 @@ export function AppShell<Workspace extends string>({
   workspaces,
   workspace,
   onWorkspaceChange,
+  workspaceLinks,
   sections,
   rest,
   status,
@@ -43,22 +46,46 @@ export function AppShell<Workspace extends string>({
 }: AppShellProps<Workspace>) {
   const name = workspaces.find(({ value }) => value === workspace)?.label ?? '';
 
-  function switcher(short: boolean) {
+  const switchByKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
+    // The code, because with Shift held the character is another one on each keyboard.
+    const position = /^Digit([1-9])$/.exec(event.code)?.[1];
+    const chosen = position && workspaces[Number(position) - 1];
+    if (!chosen) return;
+    event.preventDefault();
+    if (chosen.value !== workspace) onWorkspaceChange(chosen.value);
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => switchByKey(event);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  function switcher(place: 'topbar' | 'sidebar') {
+    const short = place === 'sidebar' && compact;
+    const button = (
+      <button type="button" className={styles.switcher} aria-label={`Workspace: ${name}`}>
+        <span>{short ? name.slice(0, 1) : name}</span>
+        {!short && <ChevronsUpDown size={16} aria-hidden />}
+      </button>
+    );
     return (
-      <Menu
-        trigger={
-          <button type="button" className={styles.switcher} aria-label={`Workspace: ${name}`}>
-            <span>{short ? name.slice(0, 1) : name}</span>
-            {!short && <ChevronsUpDown size={16} aria-hidden />}
-          </button>
-        }
-      >
+      <Menu trigger={place === 'sidebar' ? <Tooltip text={name}>{button}</Tooltip> : button}>
         <MenuChoices
           label="Workspace"
-          options={workspaces}
+          options={workspaces.map((option, index) => ({
+            ...option,
+            keys: index < 9 ? `Alt Shift ${index + 1}` : undefined,
+          }))}
           value={workspace}
           onChange={onWorkspaceChange}
         />
+        {workspaceLinks && (
+          <>
+            <MenuSeparator />
+            {workspaceLinks}
+          </>
+        )}
       </Menu>
     );
   }
@@ -66,11 +93,11 @@ export function AppShell<Workspace extends string>({
   return (
     <div className={compact ? `${styles.shell} ${styles.compact}` : styles.shell}>
       <div className={styles.topbar}>
-        {switcher(false)}
+        {switcher('topbar')}
         {status}
       </div>
       <nav className={styles.sidebar} aria-label="Sections">
-        {switcher(compact)}
+        {switcher('sidebar')}
         {sections.map((item) => (
           <Item key={item.label} item={item} iconOnly={compact} />
         ))}

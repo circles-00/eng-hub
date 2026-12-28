@@ -8,6 +8,7 @@ export { testPasswordHasher } from './contracts/password-hasher';
 export { testWorkspaceContexts } from './contracts/workspace-contexts';
 export { createFakeClock } from './fakes/clock';
 export {
+  createFakeLoginStore,
   createFakePasskeys,
   createFakePasswords,
   createFakeSessions,

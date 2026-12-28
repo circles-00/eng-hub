@@ -45,49 +45,63 @@ const openWorkspaces = (options = {}) =>
   closing(openWorkspaceDatabases({ dataFolder: folder, key, clock, ...options }));
 
 testWorkspaceRepository(() => openHub().workspaces);
-testPasswordRepository(() => openHub().passwords);
-testSessionRepository(() => openHub().sessions);
-testPasskeyRepository(() => openHub().passkeys);
+testPasswordRepository(() => openHub().login.passwords);
+testSessionRepository(() => openHub().login.sessions);
+testPasskeyRepository(() => openHub().login.passkeys);
 testWorkspaceContexts((contextClock) => openWorkspaces({ clock: contextClock }));
 
 test('what was saved is there after a restart', () => {
   const hub = openHub();
-  hub.passwords.saveFirst('hash');
+  hub.login.passwords.saveFirst('hash');
   close(hub);
-  expect(openHub().passwords.read()).toBe('hash');
+  expect(openHub().login.passwords.read()).toBe('hash');
 
   const workspaces = openWorkspaces();
-  workspaces.open('acme').secrets.save('a', 'token');
+  workspaces.create('acme').secrets.save('a', 'token');
   close(workspaces);
   expect(openWorkspaces().open('acme').secrets.read('a')).toEqual({ ok: true, secret: 'token' });
 });
 
+test('a login step that fails halfway changes nothing', () => {
+  const { login } = openHub();
+  login.passwords.saveFirst('first');
+  const change = () =>
+    login.atomically(() => {
+      login.passwords.replace('second');
+      throw new Error('disk full');
+    });
+  expect(change).toThrow('disk full');
+  expect(login.passwords.read()).toBe('first');
+});
+
 test('after closing, the database file alone holds everything', async () => {
   const hub = openHub();
-  hub.passwords.saveFirst('hash');
+  hub.login.passwords.saveFirst('hash');
   close(hub);
   await cp(join(folder, 'hub.sqlite'), join(folder, 'moved/hub.sqlite'));
   const moved = closing(openHubDatabase({ dataFolder: join(folder, 'moved'), clock }));
-  expect(moved.passwords.read()).toBe('hash');
+  expect(moved.login.passwords.read()).toBe('hash');
 });
 
 test('each workspace has its own file, and nobody else can read the folder', async () => {
   const workspaces = openWorkspaces();
-  workspaces.open('acme');
-  workspaces.open('side');
+  workspaces.create('acme');
+  workspaces.create('side');
   expect((await readdir(join(folder, 'workspaces'))).sort()).toEqual(['acme', 'side']);
   const { mode } = await stat(join(folder, 'workspaces', 'acme'));
   expect(mode & 0o777).toBe(0o700);
 });
 
 test('an ID that is not one never becomes a path', () => {
-  expect(() => openWorkspaces().open('../../etc')).toThrow('Not a workspace ID');
+  const workspaces = openWorkspaces();
+  expect(() => workspaces.open('../../etc')).toThrow('Not a workspace ID');
+  expect(() => workspaces.create('../../etc')).toThrow('Not a workspace ID');
 });
 
 test('a secret is encrypted on disk', async () => {
   const token = 'glpat-very-secret-token';
   const workspaces = openWorkspaces();
-  workspaces.open('acme').secrets.save('a', token);
+  workspaces.create('acme').secrets.save('a', token);
   for (const file of await readdir(join(folder, 'workspaces', 'acme'))) {
     const bytes = Buffer.from(await Bun.file(join(folder, 'workspaces', 'acme', file)).bytes());
     expect(bytes.includes(token)).toBe(false);
@@ -96,7 +110,7 @@ test('a secret is encrypted on disk', async () => {
 
 test('a secret cannot be read with another key, or after moving to another workspace', async () => {
   const workspaces = openWorkspaces();
-  workspaces.open('acme').secrets.save('a', 'token');
+  workspaces.create('acme').secrets.save('a', 'token');
   close(workspaces);
   const unreadable = { ok: false, reason: 'unreadable' } as const;
 
@@ -140,6 +154,7 @@ function openNotes(migrationsFolder: string) {
   const file = join(folder, 'notes.sqlite');
   const db = openDatabase({
     file,
+    create: true,
     migrationsFolder,
     backupsFolder: backupsFolder(),
     name: 'notes',

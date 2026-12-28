@@ -1,0 +1,12 @@
+.notice {
+  position: sticky;
+  z-index: var(--layer-bar);
+  top: var(--space-2);
+}
+
+/* Below the workspace bar. */
+@media (max-width: 1023px) {
+  .notice {
+    top: 60px;
+  }
+}

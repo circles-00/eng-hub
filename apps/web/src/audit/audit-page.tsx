@@ -1,0 +1,65 @@
+import { type AuditAction, listAuditRoute } from '@eng/contracts';
+import { Button, EmptyState, List, ListRow, Notice, PageHeader, Panel } from '@eng/ui';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { callHub } from '../hub/call-hub';
+import { Loaded } from '../hub/loaded';
+import { formatDayAndTime } from '../shared/format-time';
+import { useWorkspacePage } from '../shell/workspace';
+import styles from './audit-page.module.css';
+
+const actions: Record<AuditAction, string> = {
+  workspace_created: 'Created the workspace',
+  workspace_renamed: 'Renamed the workspace',
+  workspace_recoloured: 'Changed the colour',
+  workspace_archived: 'Archived the workspace',
+  workspace_restored: 'Restored the workspace',
+  connection_saved: 'Added a connection',
+  connection_replaced: 'Replaced a token',
+  connection_removed: 'Removed a connection',
+};
+
+export function AuditPage() {
+  const { id: workspaceId } = useWorkspacePage('Audit log');
+  const query = useInfiniteQuery({
+    queryKey: [listAuditRoute.path, workspaceId],
+    queryFn: ({ pageParam, signal }) =>
+      callHub(listAuditRoute, { params: { workspaceId }, query: { before: pageParam } }, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: ({ older }) => older,
+    select: ({ pages }) => pages.flatMap(({ entries }) => entries),
+  });
+
+  return (
+    <>
+      <PageHeader title="Audit log" />
+      <Panel flush>
+        <Loaded query={query} label="Loading the audit log">
+          {(entries) =>
+            entries.length === 0 ? (
+              <EmptyState title="Nothing has happened yet" />
+            ) : (
+              <List label="Audit log">
+                {entries.map(({ id, action, subject, at }) => (
+                  <ListRow
+                    key={id}
+                    title={actions[action]}
+                    detail={subject}
+                    meta={<time dateTime={at}>{formatDayAndTime(at)}</time>}
+                  />
+                ))}
+              </List>
+            )
+          }
+        </Loaded>
+        {query.hasNextPage && (
+          <div className={styles.older}>
+            {query.isFetchNextPageError && <Notice kind="error" title={query.error.message} />}
+            <Button pending={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>
+              Show older
+            </Button>
+          </div>
+        )}
+      </Panel>
+    </>
+  );
+}

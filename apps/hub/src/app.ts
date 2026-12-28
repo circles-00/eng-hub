@@ -13,7 +13,7 @@ import { webApp } from './web-app';
 import { auditRoutes } from './workspaces/audit-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
 import { addWorkspaceListRoutes } from './workspaces/list-routes';
-import { openWorkspace, workspacePath } from './workspaces/workspace-route';
+import { enterWorkspace, workspacePath } from './workspaces/workspace-route';
 
 const largestBody = 256 * 1024;
 
@@ -55,15 +55,15 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     }),
   );
 
-  const login = createLoginRoutes(options);
+  const loginRoutes = createLoginRoutes(options);
   app.get(healthRoute.path, (c) => c.json<Health>({ status: 'ok' }));
-  login.addOpen(app);
+  loginRoutes.addOpen(app);
 
   // Everything registered from here on needs a session.
-  app.use('/api/*', requireSession(options));
-  login.addSignedIn(app);
+  app.use('/api/*', requireSession({ sessions: options.login.sessions, clock: options.clock }));
+  loginRoutes.addSignedIn(app);
   addWorkspaceListRoutes(app, options);
-  app.use(workspacePath, openWorkspace(options));
+  app.use(workspacePath, enterWorkspace(options));
   for (const add of [...connectionRoutes, ...auditRoutes]) add(app);
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
 

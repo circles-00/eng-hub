@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock, createFakeSessions } from '@eng/testing';
 import {
+  endSessions,
   findSession,
   listSessions,
   revokeSession,
@@ -49,4 +50,14 @@ test('the list marks the current session and when each was last seen', () => {
   expect(revokeSession(stores.sessions, laptop?.id ?? '').ok).toBe(true);
   expect(findSession(stores, laptopToken)).toBeUndefined();
   expect(revokeSession(stores.sessions, laptop?.id ?? '').ok).toBe(false);
+});
+
+test('all sessions can be ended, or all but one', () => {
+  const stores = createStores();
+  const tokens = ['one', 'two', 'three'].map((device) => startSession(stores, device));
+  const kept = findSession(stores, tokens[1]);
+  endSessions(stores.sessions, kept?.id);
+  expect(stores.sessions.list().map(({ device }) => device)).toEqual(['two']);
+  endSessions(stores.sessions);
+  expect(stores.sessions.list()).toEqual([]);
 });

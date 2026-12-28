@@ -1,7 +1,11 @@
 import type { AuditAction, Workspace, WorkspaceColour } from '@eng/contracts';
 import { newId } from '../new-id';
-import type { WorkspaceRepository } from '../ports/hub-repositories';
-import type { WorkspaceContexts } from '../ports/workspace-context';
+import type { StoredWorkspace, WorkspaceRepository } from '../ports/hub-repositories';
+import {
+  type WorkspaceContext,
+  type WorkspaceContexts,
+  WorkspaceDamaged,
+} from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 
 interface Stores {
@@ -9,16 +13,34 @@ interface Stores {
   contexts: WorkspaceContexts;
 }
 
+export function listWorkspaces({ workspaces, contexts }: Stores): Workspace[] {
+  return workspaces
+    .list()
+    .map((workspace) => ({ ...workspace, damaged: !openWorkspace(contexts, workspace.id).ok }));
+}
+
+export function openWorkspace(contexts: WorkspaceContexts, id: string): Result<WorkspaceContext> {
+  try {
+    return done(contexts.open(id));
+  } catch (error) {
+    if (!(error instanceof WorkspaceDamaged)) throw error;
+    return refused(
+      'internal',
+      `The data of this workspace is missing or damaged. Restore the folder workspaces/${id} in the hub's data folder from a copy.`,
+    );
+  }
+}
+
 export function createWorkspace(
   { workspaces, contexts }: Stores,
   { name, colour }: { name: string; colour: WorkspaceColour },
 ): Result<Workspace> {
   if (isTaken(workspaces, name)) return nameTaken(name);
-  const workspace: Workspace = { id: newId(), name, colour, archived: false };
+  const workspace: StoredWorkspace = { id: newId(), name, colour, archived: false };
   // Storage first: a workspace in the list must always be one that opens.
-  contexts.open(workspace.id).audit.record('workspace_created', name);
+  contexts.create(workspace.id).audit.record('workspace_created', name);
   workspaces.add(workspace);
-  return done(workspace);
+  return done({ ...workspace, damaged: false });
 }
 
 export function changeWorkspace(
@@ -32,7 +54,8 @@ export function changeWorkspace(
 ): Result<Workspace> {
   const before = workspaces.find(id);
   if (!before) return refused('not_found', 'This workspace does not exist.');
-  const after: Workspace = {
+  if (before.archived && change.archived !== false) return workspaceArchived();
+  const after: StoredWorkspace = {
     id,
     name: change.name ?? before.name,
     colour: change.colour ?? before.colour,
@@ -40,13 +63,20 @@ export function changeWorkspace(
   };
   if (isTaken(workspaces, after.name, id)) return nameTaken(after.name);
 
-  const { audit } = contexts.open(id);
+  const opened = openWorkspace(contexts, id);
+  if (!opened.ok) return opened;
   workspaces.update(after);
-  for (const [action, subject] of changesBetween(before, after)) audit.record(action, subject);
-  return done(after);
+  for (const [action, subject] of changesBetween(before, after)) {
+    opened.value.audit.record(action, subject);
+  }
+  return done({ ...after, damaged: false });
 }
 
-function changesBetween(before: Workspace, after: Workspace): [AuditAction, string][] {
+export function workspaceArchived() {
+  return refused('conflict', 'This workspace is archived. Restore it before you change it.');
+}
+
+function changesBetween(before: StoredWorkspace, after: StoredWorkspace): [AuditAction, string][] {
   const changes: [AuditAction, string][] = [];
   if (after.name !== before.name) {
     changes.push(['workspace_renamed', `${before.name} to ${after.name}`]);

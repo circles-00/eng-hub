@@ -28,13 +28,12 @@
   grid-template-areas: "mark text meta action";
   align-items: center;
   min-height: 44px;
-  padding: 0 var(--space-4);
+  padding: 6px var(--space-4);
   transition: background-color var(--motion-fast);
 }
 
 .line:has(.detail) {
   min-height: 56px;
-  padding-block: 6px;
 }
 
 .openable:has(.title :focus-visible) {
@@ -152,6 +151,11 @@
     grid-template-areas: "text text meta";
   }
 
+  .line:has(.icon) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "mark text meta action";
+  }
+
   .title,
   .title > :is(a, button),
   .detail {
@@ -162,12 +166,12 @@
     -webkit-line-clamp: 2;
   }
 
-  .line:has(.mark, .action) .meta {
+  .line:has(.mark, .action):not(:has(.icon)) .meta {
     padding-left: 0;
     white-space: normal;
   }
 
-  .line:has(.mark) .meta:last-child {
+  .line:has(.mark):not(:has(.icon)) .meta:last-child {
     grid-column: 2 / -1;
   }
 }

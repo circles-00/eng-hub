@@ -75,6 +75,21 @@
   display: block;
 }
 
+.keys {
+  display: none;
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--space-4);
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
+@media (pointer: fine) {
+  .keys {
+    display: block;
+  }
+}
+
 .separator {
   height: 1px;
   margin: var(--space-1) 0;

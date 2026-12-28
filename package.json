@@ -16,6 +16,7 @@
     "gallery": "bun run --filter @eng/ui gallery",
     "build": "bun run --filter @eng/web build",
     "start": "bun apps/hub/src/main.ts",
+    "reset-password": "bun apps/hub/src/reset-password.ts",
     "check": "bun run lint && bun run typecheck && bun run deps && bun run test",
     "lint": "biome check --error-on-warnings .",
     "format": "biome check --write .",

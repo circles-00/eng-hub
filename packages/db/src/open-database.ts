@@ -8,6 +8,8 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 
 export interface DatabaseOptions {
   file: string;
+  /** Without this, a missing or empty file is an error and stays as it is. */
+  create: boolean;
   migrationsFolder: string;
   backupsFolder: string;
   /** Starts the names of its backups. */
@@ -15,11 +17,13 @@ export interface DatabaseOptions {
   clock: Clock;
 }
 
-/** Opens or creates a database and brings it up to date, after a backup if it held anything. */
+/** Opens a database and brings it up to date, after a backup if it held anything. */
 export function openDatabase(options: DatabaseOptions) {
-  makePrivateFolder(dirname(options.file));
-  const client = new Database(options.file, { create: true, readwrite: true, strict: true });
+  const { file, create } = options;
+  if (create) makePrivateFolder(dirname(file));
+  const client = new Database(file, { create, readwrite: true, strict: true });
   try {
+    if (!create && lastMigration(client) === undefined) throw new Error(`${file} holds no data`);
     client.run('PRAGMA journal_mode = WAL');
     client.run('PRAGMA busy_timeout = 5000');
     const db = drizzle(client);

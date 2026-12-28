@@ -1,14 +1,16 @@
 import type {
+  LoginStore,
   PasskeyRepository,
   PasswordRepository,
   SessionRepository,
   StoredPasskey,
   StoredSession,
+  StoredWorkspace,
   WorkspaceRepository,
 } from '@eng/core';
 
 export function createFakeWorkspaces(): WorkspaceRepository {
-  const rows = new Map<string, ReturnType<WorkspaceRepository['list']>[number]>();
+  const rows = new Map<string, StoredWorkspace>();
   return {
     list: () => [...rows.values()],
     find: (id) => rows.get(id),
@@ -25,6 +27,9 @@ export function createFakePasswords(): PasswordRepository {
       if (saved !== undefined) return false;
       saved = hash;
       return true;
+    },
+    replace(hash) {
+      saved = hash;
     },
   };
 }
@@ -57,5 +62,15 @@ export function createFakePasskeys(): PasskeyRepository {
       if (passkey) rows.set(id, { ...passkey, counter, lastUsedAt: at });
     },
     remove: (id) => rows.delete(id),
+  };
+}
+
+/** Its `atomically` undoes nothing. No code here throws inside it. */
+export function createFakeLoginStore(): LoginStore {
+  return {
+    passwords: createFakePasswords(),
+    sessions: createFakeSessions(),
+    passkeys: createFakePasskeys(),
+    atomically: (work) => work(),
   };
 }

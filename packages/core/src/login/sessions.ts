@@ -64,6 +64,11 @@ export function revokeSession(sessions: SessionRepository, id: string): Result<{
     : refused('not_found', 'This session has already ended.');
 }
 
+/** Ends every session, or every one except `keptId`. */
+export function endSessions(sessions: SessionRepository, keptId?: string): void {
+  for (const { id } of sessions.list()) if (id !== keptId) sessions.remove(id);
+}
+
 function hashOf(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }

@@ -1,12 +1,24 @@
 import type { AuditEntry } from '@eng/contracts';
-import type { Clock, StoredConnection, WorkspaceContext, WorkspaceContexts } from '@eng/core';
+import {
+  type Clock,
+  type StoredConnection,
+  type WorkspaceContext,
+  type WorkspaceContexts,
+  WorkspaceDamaged,
+} from '@eng/core';
 
 export function createFakeWorkspaceContexts(clock: Clock): WorkspaceContexts {
   const contexts = new Map<string, WorkspaceContext>();
   return {
-    open(workspaceId) {
-      const context = contexts.get(workspaceId) ?? createFakeWorkspaceContext(clock);
+    create(workspaceId) {
+      if (contexts.has(workspaceId)) throw new Error('This workspace already exists');
+      const context = createFakeWorkspaceContext(clock);
       contexts.set(workspaceId, context);
+      return context;
+    },
+    open(workspaceId) {
+      const context = contexts.get(workspaceId);
+      if (!context) throw new WorkspaceDamaged(workspaceId, 'it was never made');
       return context;
     },
   };

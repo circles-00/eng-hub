@@ -1,16 +1,66 @@
-import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
-import { HubStatusPage } from './hub-status/hub-status-page';
+import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
+import { z } from 'zod';
+import { AuditPage } from './audit/audit-page';
+import { ConnectionsPage } from './connections/connections-page';
+import { LoginPage } from './login/login-page';
+import { SetupPage } from './login/setup-page';
+import { SignInPage } from './login/sign-in-page';
 import { NotFoundPage } from './not-found-page';
+import { WorkspaceShell } from './shell/shell';
+import { StartPage } from './start-page';
+import { SettingsPage } from './workspaces/settings-page';
+import { WelcomePage } from './workspaces/welcome-page';
+import { WorkspaceData } from './workspaces/workspace-data';
+import { WorkspacesPage } from './workspaces/workspaces-page';
 
 const rootRoute = createRootRoute({ notFoundComponent: NotFoundPage });
 
-const hubStatusRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/',
-  component: HubStatusPage,
+const outside = { getParentRoute: () => rootRoute };
+
+/** Only an address inside the app, so that a link can't lead elsewhere after signing in. */
+const loginSearch = z.object({ back: z.string().startsWith('/w/').optional().catch(undefined) });
+
+const workspaceRoute = createRoute({
+  ...outside,
+  path: '/w/$workspaceId',
+  component: WorkspaceShell,
 });
 
-export const router = createRouter({ routeTree: rootRoute.addChildren([hubStatusRoute]) });
+const inside = { getParentRoute: () => workspaceRoute };
+
+const dataRoute = createRoute({ ...inside, id: 'data', component: WorkspaceData });
+
+const insideData = { getParentRoute: () => dataRoute };
+
+const routeTree = rootRoute.addChildren([
+  createRoute({ ...outside, path: '/', component: StartPage }),
+  createRoute({ ...outside, path: '/setup', component: SetupPage }),
+  createRoute({
+    ...outside,
+    path: '/login',
+    component: LoginPage,
+    validateSearch: loginSearch,
+  }),
+  createRoute({ ...outside, path: '/welcome', component: WelcomePage }),
+  workspaceRoute.addChildren([
+    createRoute({
+      ...inside,
+      path: '/',
+      beforeLoad: ({ params }) => {
+        throw redirect({ to: '/w/$workspaceId/connections', params, replace: true });
+      },
+    }),
+    dataRoute.addChildren([
+      createRoute({ ...insideData, path: 'connections', component: ConnectionsPage }),
+      createRoute({ ...insideData, path: 'audit', component: AuditPage }),
+      createRoute({ ...insideData, path: 'settings', component: SettingsPage }),
+    ]),
+    createRoute({ ...inside, path: 'workspaces', component: WorkspacesPage }),
+    createRoute({ ...inside, path: 'sign-in', component: SignInPage }),
+  ]),
+]);
+
+export const router = createRouter({ routeTree, scrollRestoration: true });
 
 declare module '@tanstack/react-router' {
   interface Register {

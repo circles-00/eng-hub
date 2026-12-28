@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { listPasskeysRoute, passkeyCreationRoute, passkeyRequestRoute } from '@eng/contracts';
 import { createFakeClock } from '@eng/testing';
@@ -129,6 +129,37 @@ test('a passkey signs in without the password, until it is removed', async () =>
   expect((await logIn(authenticator.get(await logInChallenge()))).status).toBe(403);
 });
 
+test('a passkey removed while it signs in starts no session', async () => {
+  const authenticator = await addPasskey();
+  const answer = authenticator.get(await logInChallenge());
+  const { passkeys, sessions } = hub.storage.login;
+  const { find } = passkeys;
+  const finding = spyOn(passkeys, 'find').mockImplementationOnce((id) => {
+    const passkey = find(id);
+    passkeys.remove(id);
+    return passkey;
+  });
+  const response = await logIn(answer);
+  finding.mockRestore();
+  expect(response.status).toBe(403);
+  expect(sessions.list()).toHaveLength(1);
+});
+
+test('a device signed out while it adds a passkey adds none', async () => {
+  const answer = createAuthenticator().create(await addingChallenge());
+  const { passkeys, sessions } = hub.storage.login;
+  const { find } = passkeys;
+  // The hub looks for a duplicate only once the answer is verified.
+  const finding = spyOn(passkeys, 'find').mockImplementationOnce((id) => {
+    for (const { id } of sessions.list()) sessions.remove(id);
+    return find(id);
+  });
+  const response = await add(answer);
+  finding.mockRestore();
+  expect(response.status).toBe(401);
+  expect(passkeys.list()).toEqual([]);
+});
+
 test('an answer works once', async () => {
   const authenticator = await addPasskey();
   const answer = authenticator.get(await logInChallenge());
@@ -162,7 +193,7 @@ test('a challenge for signing in cannot add a passkey', async () => {
   expect((await add(authenticator.create(await logInChallenge()))).status).toBe(400);
   const elsewhere = { host: 'evil.example' };
   expect((await add(authenticator.create(await addingChallenge(), elsewhere))).status).toBe(400);
-  expect(hub.storage.passkeys.list()).toEqual([]);
+  expect(hub.storage.login.passkeys.list()).toEqual([]);
 });
 
 test('an address without a name says why it cannot have passkeys', async () => {

@@ -86,7 +86,8 @@ export function MenuLink({ icon: Icon, link, children }: MenuLinkProps) {
 
 interface MenuChoicesProps<Value extends string> {
   label: string;
-  options: readonly { value: Value; label: string }[];
+  /** `keys` is a shortcut that does the same, to show beside it. */
+  options: readonly { value: Value; label: string; keys?: string | undefined }[];
   value: Value;
   onChange: (value: Value) => void;
 }
@@ -111,6 +112,7 @@ export function MenuChoices<Value extends string>({
             <Check size={16} aria-hidden />
           </Radix.ItemIndicator>
           {option.label}
+          {option.keys && <kbd className={styles.keys}>{option.keys}</kbd>}
         </Radix.RadioItem>
       ))}
     </Radix.RadioGroup>

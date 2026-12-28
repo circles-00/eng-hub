@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { readdir } from 'node:fs/promises';
+import { readdir, rename, rm, truncate } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   changeWorkspaceRoute,
@@ -9,7 +9,7 @@ import {
   listWorkspacesRoute,
   type Workspace,
 } from '@eng/contracts';
-import { createTestHub, readAs, type TestHub } from '../test-hub';
+import { createTestHub, messageFrom, readAs, type TestHub } from '../test-hub';
 
 let hub: TestHub;
 let session: string;
@@ -38,12 +38,76 @@ test('a workspace is created, changed, archived and restored', async () => {
 
   const { workspaces } = await readAs(listWorkspacesRoute, await send('GET', '/api/workspaces'));
   expect(workspaces).toEqual([
-    { id, name: 'Acme Corp', colour: 'indigo', archived: true },
-    { id: expect.any(String), name: 'Side project', colour: 'teal', archived: false },
+    { id, name: 'Acme Corp', colour: 'indigo', archived: true, damaged: false },
+    {
+      id: expect.any(String),
+      name: 'Side project',
+      colour: 'teal',
+      archived: false,
+      damaged: false,
+    },
   ]);
   const restored = await send('PATCH', path, { archived: false });
   expect((await readAs(changeWorkspaceRoute, restored)).archived).toBe(false);
   expect(await readdir(join(hub.folder, 'data/workspaces'))).toHaveLength(2);
+});
+
+test('an archived workspace refuses every change until it is restored', async () => {
+  const { id } = await createWorkspace();
+  const connections = `/api/w/${id}/connections`;
+  const body = { service: 'gitlab', label: 'Work account', token: 'glpat-first' };
+  await send('POST', connections, body);
+  const [connection] = hub.storage.contexts.open(id).connections.list();
+  await send('PATCH', `/api/workspaces/${id}`, { archived: true });
+
+  const refused = [
+    await send('PATCH', `/api/workspaces/${id}`, { name: 'Other' }),
+    await send('POST', connections, { ...body, label: 'Second' }),
+    await send('PUT', `${connections}/${connection?.id}/token`, { token: 'glpat-second' }),
+    await send('DELETE', `${connections}/${connection?.id}`),
+  ];
+  expect(refused.map(({ status }) => status)).toEqual([409, 409, 409, 409]);
+  expect((await send('GET', connections)).status).toBe(200);
+  expect(hub.storage.contexts.open(id).audit.page({ size: 10 }).entries).toHaveLength(3);
+
+  await send('PATCH', `/api/workspaces/${id}`, { archived: false });
+  expect((await send('DELETE', `${connections}/${connection?.id}`)).status).toBe(200);
+});
+
+test.each([
+  ['missing', (file: string) => rm(file)],
+  ['emptied', (file: string) => truncate(file)],
+  ['overwritten', (file: string) => Bun.write(file, 'not a database, '.repeat(100))],
+])('a workspace whose database is %s is shown as damaged and not made again', async (_, harm) => {
+  const { id } = await createWorkspace();
+  const other = await createWorkspace('Side project');
+  const folder = join(hub.folder, 'data/workspaces', id);
+  const file = join(folder, 'workspace.sqlite');
+  await hub.restart(async () => {
+    await Bun.write(join(hub.folder, 'saved.sqlite'), Bun.file(file));
+    await harm(file);
+  });
+  const before = await readdir(folder);
+
+  const { workspaces } = await readAs(listWorkspacesRoute, await send('GET', '/api/workspaces'));
+  expect(workspaces.map(({ damaged }) => damaged)).toEqual([true, false]);
+  const audit = await send('GET', `/api/w/${id}/audit`);
+  expect(audit.status).toBe(500);
+  expect(await messageFrom(audit)).toContain(`workspaces/${id}`);
+  expect((await send('PATCH', `/api/workspaces/${id}`, { name: 'Other' })).status).toBe(500);
+  expect((await send('GET', `/api/w/${other.id}/audit`)).status).toBe(200);
+  expect(await readdir(folder)).toEqual(before);
+
+  await rename(join(hub.folder, 'saved.sqlite'), file);
+  const restored = await readAs(listAuditRoute, await send('GET', `/api/w/${id}/audit`));
+  expect(restored.entries).toHaveLength(1);
+});
+
+test('a database deleted while the hub runs is noticed', async () => {
+  const { id } = await createWorkspace();
+  await rm(join(hub.folder, 'data/workspaces', id), { recursive: true });
+  expect((await send('GET', `/api/w/${id}/audit`)).status).toBe(500);
+  expect(await readdir(join(hub.folder, 'data/workspaces'))).toEqual([]);
 });
 
 test.each([
