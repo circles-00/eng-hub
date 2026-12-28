@@ -4,25 +4,21 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Antigravity orchestrating. S2 fix round (builder, worktree agent-a4410dfc88d8fb9fe) and S3 fix round (builder, worktree agent-a9f170591da40b597). **Last pass:** 2026-12-28.
+**Now running:** Antigravity orchestrating. S2 merged into `build`; S3 fix round (builder, worktree agent-a9f170591da40b597) running. Starting S6 (Day + Jira) next. **Last pass:** 2026-12-28.
 
 ## Next steps
 
 Kept current for whoever continues.
 
-1. **S2**, `task/S2-machines` at bc6493c: verified once, no injection, key, socket or isolation hole found. Three things block the merge. This is its one round of fixes, each with a test that fails first; the orchestrator then rechecks them itself and merges:
-   - SK-3: a non-ASCII file name (`é.md`) in a skill makes every sync fail with a 500 (`ArchiveHeaderError`, `packages/machines/src/folders.ts:45`).
-   - SK-4: the automatic readiness check runs `claude auth status` (`packages/machines/src/survey.ts`), which can rewrite `~/.claude.json` and create `~/.claude/backups/` when Claude has a settings migration to do. Reproduce in a throwaway home with `migrationVersion: 14`. Find a way to tell whether Claude is logged in that writes nothing there.
-   - Two syncs at once collide in `replaceFolder` (`folders.ts`): 8 of 50 failed and left a stray `library/new`. Allow one at a time per workspace and machine.
-   Fix in the same round, small: limit an import's size while unpacking (1.2 MB of gzip took 2.4 GB of memory); refuse a skill file named like `SKILL.md/x`; the setup script says nothing else changed after changing `authorized_keys` permissions, and says "Unchanged" when the key is only there commented out; an account that refuses commands shows SSH as ready; audit failed syncs and imports.
+1. **S2** merged into `build` (`68749a6`, `bun run check` 683 pass, `bun run e2e` 105 pass). `ARCHITECTURE.md` updated for decision 0011.
 2. **S3**, `task/S3-review` at c5cd31f: verified once (`bun run check` 627, `bun run e2e` 120, RV-13 283 ms desktop / 835 ms 4× mobile, 32 screenshots, 0 axe violations). Four blocking issues found; now in its one round of fixes, each with a test that fails first; the orchestrator then rechecks them itself and merges:
    - RV-11 / RV-10: stopping an interrupted GitLab verdict-only review that already succeeded on GitLab (`carriedOut: true`, `progress: null`) skips `forge.stopReview` and falsely reports `not_posted` (`packages/forge/src/gitlab/post-review.ts:66`, `packages/core/src/reviews/submissions.ts:212-214`).
    - RV-17: when all findings are skipped because someone else commented meanwhile, `submit-page.tsx:154` hides `SubmissionResult` (no author/link/finding shown) and saving `details.threads` causes a second submit to post the skipped finding; partial skips don't name which finding was left out.
    - RV-10: refused per-comment reasons (e.g. GitLab `/merge` quick action) are dropped by `submit-page.tsx:154-195` when `state === 'not_posted'`.
    - RV-14 / DESIGN: at 390 px, the Reviews tab bar clips `"Hidden"` mid-word (`tabs.module.css`) and Select-all group checkboxes are `26×44 px` (`choice.module.css`).
    Fix in the same round, small: clarify unposted verdict in `submission.tsx`; restrict `ExternalLink` to `http:`/`https:`.
-3. Merge S2 first, then S3. Expect conflicts in router, shell, call-hub, queries, `e2e/hub.ts` and `forge-hub.ts`. Afterwards add the Jira keys field to the Projects page (WS-5) and update ARCHITECTURE.md for decision 0011.
-4. Then S4 (AI review) and S6 (day) together, then S5 (agents, decision 0003 is required reading), S7, S8. S4 and S5 both build on S2's machines, so don't run those two together before the shared parts exist.
+3. Merge S3 once its fix round finishes and passes `bun run check` and `bun run e2e`. Expect conflicts in router, shell, call-hub, queries, `e2e/hub.ts` and `forge-hub.ts`. Afterwards add the Jira keys field to the Projects page (WS-5).
+4. Start S6 (Day + Jira) now on `build` alongside S3's fix round, then S4 (AI review) once S3 merges, then S5 (agents, decision 0003 is required reading), S7, S8. S4 and S5 both build on S2's machines, so don't run those two together before the shared parts exist.
 
 Look at the user's design preferences in the log and in DESIGN.md before building any screen.
 
@@ -54,7 +50,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | T02 | Proof: live Claude through headless herdr to a browser | | T01 | merged |
 | T03 | Design tokens, base components, gallery | SY-8 | T01 | merged |
 | S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | merged |
-| S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | building |
+| S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | merged |
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | building |
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | waiting |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
@@ -72,7 +68,7 @@ Small things that didn't block a merge.
 - Any tailnet device can trigger the global login delay.
 - A database locked by another process freezes the hub for about 5 s, then gives a 500.
 - Workspace names accept text-direction control characters. A missing request body gives a technical message.
-- Machines: ssh processes can stay 5 to 10 s after the hub stops while a machine sleeps; folder names with newlines or tabs show as broken suggestions; shared-library edits have no audit entry.
+- Machines: ssh processes can stay 5 to 10 s after the hub stops while a machine sleeps; folder names with newlines or tabs show as broken suggestions; shared-library edits have no audit entry; on macOS, read-only Claude auth check cannot see Keychain-only OAuth tokens without `.credentials.json`.
 - The main web bundle is still 588 kB after splitting by page.
 - The start page opens Connections; it should open Reviews, and later Today.
 - Files without lines show "Changed since you looked" after any new commit.
@@ -87,7 +83,12 @@ Status: `open`, `needs-live`, `user-check`, `passed`. Add a row when work on a c
 | --- | --- | --- |
 | WS-1 to WS-4 | passed | 5057bcd: independent verifier used and attacked a running hub at 03b746d; e2e 90 pass on the merged code |
 | SY-1 | passed | Same. The one defect, an old login surviving a password change or reset, was fixed; the orchestrator repeated the attack on the merged code: 0 of 16 rounds left a live session. Real passkey devices not tested |
-| SY-6 | open | Works for workspace and connection changes; machine and outside actions still to come |
+| SY-6 | open | Works for workspace, connection, project, machine, and library changes (including failed sync/import); outside review/Jira/agent actions still to come |
+| MA-1 | needs-live | Verified against fake Tailscale JSON and e2e on `build` (`68749a6`); needs live check on the user's tailnet (U1) |
+| MA-2 to MA-5 | passed | Verified against real local `sshd` and real `claude` 2.1.358 in throwaway home, plus e2e 105 pass on merged `build` (`68749a6`) |
+| MA-6 | needs-live | Verified sleep/wake live socket updates in e2e (`machines.e2e.ts`) on `build`; needs live check across two machines (U1) |
+| SK-1 SK-2 SK-4 SK-5 | passed | Verified on merged `build` (`68749a6`): UTF-8/bounded tar, read-only Claude probe (`migrationVersion: 14` untouched), serialized syncs, conflicting paths refused, e2e 105 pass |
+| SK-3 | needs-live | Plugin layout (`rules.md`, `skills/`, `agents/`) and workspace isolation verified via `bun run check` (683) and `bun run e2e` (105) on `build`; live Claude loading on a real machine runs with S4/S5 |
 
 ## Log
 
@@ -121,3 +122,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S2 verification: three blocking problems, listed under Next steps. Claude stopped at its usage limit with no agents running.
 - 2026-12-28: Antigravity took over per HANDOFF.md. All worktrees were clean. Started the S2 fix round and the S3 verification together. Git writes need the sandbox off (.git is read-only inside it).
 - 2026-12-28: S3 verification failed on 4 blockers (GitLab interrupted verdict-only stop, skipped-finding display & retry re-post, refused per-comment reasons hidden on submit, 390 px tab clipping & 26 px checkbox). RV-8, RV-9, RV-12, RV-13, RV-16, RV-18, WS-2, SY-6, SY-8, SY-10 passed; RV-1, RV-15 passed fakes (`user-check`). Sent S3 to its one round of fixes alongside S2.
+- 2026-12-28: S2 fix round finished at `68749a6` (all 3 blockers + 5 small fixes with regression tests, verified against real `claude` 2.1.358 in throwaway home). Merged S2 into `build`; orchestrator ran `bun run check` (683 pass) and `bun run e2e` (105 pass) on `build`. Updated `ARCHITECTURE.md` for decision 0011.

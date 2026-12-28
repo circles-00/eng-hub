@@ -70,12 +70,12 @@ Each port has one contract test suite, run against both its fake and its real ad
 
 ```
 data/
-  hub.sqlite                      login, sessions, workspace list, machines, shared library index
-  workspaces/<id>/workspace.sqlite
-  workspaces/<id>/library/        rules, skills, agent profiles
-  shared-library/
+  hub.sqlite                      login, sessions, workspace list, shared library items
+  workspaces/<id>/workspace.sqlite  projects, machines, workspace library items, reviews, audit
   backups/
 ```
+
+(Machines and libraries are kept in SQLite databases rather than folders under `data/`; see `docs/decisions/0011-machines-and-libraries-in-databases.md`.)
 
 - Workspace routes live under `/api/w/:workspaceId`. Middleware opens that workspace's context, holding its repositories, secrets and machine links. Handlers receive only this context, so there is no global database to misuse.
 - Secrets are encrypted with a key read from a separate file with mode 0600, outside `data/` and not included in backups. The restore guide says so.
