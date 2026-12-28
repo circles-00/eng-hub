@@ -78,6 +78,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
   - Each finding is one short sentence on an exact line. More detail appears only when opened.
   - Posted text is the sentence alone for critical, and starts with `[not blocking]` or `[nit]` for the others.
   - Before posting, the head commit and comments are read again. If the code changed, posting stops and says so. Findings someone else raised meanwhile are skipped and listed.
+- **RV-18** The user can hide changes from the list. A "Select" button turns on selection; they pick several, a whole project, or everything older than a chosen age, then choose Hide from the actions. Hiding is private to the hub and changes nothing on GitHub or GitLab. It happens at once with Undo. Hidden changes leave the counts and notifications, stay listed under "Hidden" where they can be brought back, and return by themselves only if the user's review is requested again after hiding, marked as such.
 
 ### Agents (AG)
 

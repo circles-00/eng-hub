@@ -78,7 +78,7 @@ Mobile screens are designed for the phone, not squeezed from desktop. Details op
 
 ## Key screens
 
-**Reviews.** Opens on "To review", grouped by project with a count per project. Other tabs: Mine, All open. Each row leads into the review, and the review's header has previous and next with "3 of 11".
+**Reviews.** Opens on "To review", grouped by project with a count per project. Other tabs: Mine, All open, Hidden. "Select" shows checkboxes and an action bar ("4 selected": Hide, Start AI review, Cancel), at the bottom on phones. Shift-click selects a range on desktop. Each row leads into the review, and the review's header has previous and next with "3 of 11".
 
 **Review, desktop.** Files on the left with counts of findings and a viewed mark. Diff in the middle. The thread for the selected finding or lines on the right. Findings sit at their line as one compact row (severity, first sentence) and expand in place. AI and human remarks are clearly told apart by label. Keys: `j`/`k` change, `n`/`p` finding, `]`/`[` file, `v` viewed, `c` comment, `a` accept, `e` edit, `x` dismiss, `?` help.
 
