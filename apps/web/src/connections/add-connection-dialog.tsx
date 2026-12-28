@@ -13,6 +13,7 @@ import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
 import { serviceNames } from './services';
 import { TokenField } from './token-field';
+import { TokenGuide } from './token-guide';
 
 const formId = 'add-connection';
 const options = connectionServices.map((value) => ({ value, label: serviceNames[value] }));
@@ -32,6 +33,7 @@ interface AddConnectionDialogProps {
 
 export function AddConnectionDialog({ workspace, onClose }: AddConnectionDialogProps) {
   const [service, setService] = useState<ConnectionService>('github');
+  const [address, setAddress] = useState('');
   const save = useHubMutation(saveConnectionRoute, onClose);
   const { errors, onSubmit } = useForm(formSchema, (fields) =>
     save.mutate({ params: { workspaceId: workspace.id }, body: { service, ...fields } }),
@@ -69,8 +71,10 @@ export function AddConnectionDialog({ workspace, onClose }: AddConnectionDialogP
             error={errors.address}
             autoComplete="off"
             inputMode="url"
+            onChange={(event) => setAddress(event.target.value)}
           />
         )}
+        <TokenGuide key={service} service={service} address={address} />
         <TokenField error={errors.token} />
         {save.error && <Notice kind="error" title={save.error.message} />}
       </form>

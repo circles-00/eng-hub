@@ -180,6 +180,38 @@ test('a connection is added, replaced and removed, and never shows its token', a
   }
 });
 
+test('a guide leads to the page where each token is made', async ({ app: { page } }) => {
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  const add = page.getByRole('dialog', { name: 'Add connection' });
+  const create = add.getByRole('link', { name: 'Create a token on' });
+  await expect(create).toBeHidden();
+  await add.getByText('How to get a GitHub token').focus();
+  await page.keyboard.press('Enter');
+  await expect(create).toHaveAttribute('href', /^https:\/\/github\.com\/.+pull_requests=write/);
+  await expect(create).toHaveAttribute('target', '_blank');
+  await expectAccessible(page);
+
+  await add.getByLabel('Service').selectOption('GitLab');
+  await add.getByText('How to get a GitLab token').click();
+  await expect(create).toHaveAttribute('href', /^https:\/\/gitlab\.com\/.+scopes=api/);
+  await add.getByLabel('Address').fill('git.example');
+  await expect(create).toBeHidden();
+  await add.getByLabel('Address').fill('https://git.example.com');
+  await expect(create).toHaveAttribute('href', /^https:\/\/git\.example\.com\/.+scopes=api/);
+  await expectAccessible(page);
+  await add.getByLabel('Label').fill('Own GitLab');
+  await add.getByLabel('Token').fill('glpat-secret');
+  await add.getByRole('button', { name: 'Save connection' }).click();
+
+  await page.getByRole('button', { name: 'Replace token of Own GitLab' }).click();
+  const replace = page.getByRole('dialog', { name: 'Replace the token of Own GitLab' });
+  await replace.getByText('How to get a GitLab token').click();
+  await expect(replace.getByRole('link', { name: 'Create a token on' })).toHaveAttribute(
+    'href',
+    /^https:\/\/git\.example\.com\//,
+  );
+});
+
 test('losing the hub keeps what was typed, and it recovers by itself', async ({
   app: { page },
   hub,
