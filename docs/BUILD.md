@@ -12,6 +12,20 @@ At most **two subagents run at any moment**, whatever their role. Subagents neve
 | `builder` | One task in its own worktree and branch, with tests | Mark criteria passed, edit the spec, touch files outside its task |
 | `verifier` | Tries to prove a task is not done, by running it | Fix anything, or see the builder's reasoning |
 
+## Budget
+
+The user has a limited usage allowance. Spend it on features, not on repeated checking.
+
+- Work in the large slices listed in `PROGRESS.md`. One builder takes a whole slice, end to end.
+- **One verification per slice, one round of fixes.** The orchestrator checks the fixes itself by running them, then merges. No second verifier.
+- Only these block a merge: a criterion that doesn't work, a security or data-loss problem, a broken main flow, or a "not allowed" design item. Everything else goes to "Later" in `PROGRESS.md` and is handled in the last slice.
+- Tests cover behaviour that matters. Don't build tooling to guard against unlikely mistakes.
+- Smaller process, same quality: the result is production code. "Later" must be empty before the build is done.
+- No guessing. Check an API, flag or library in its docs, types or help output before using it. A claim in a report counts only with the command that was run and what it showed; otherwise write "not tested". The orchestrator reruns the checks itself before merging.
+- No loops. Never retry something without new information about why it failed.
+- Briefs and reports are short. Verifiers check the slice's criteria and main risks, not every variation.
+- If the allowance runs out, `PROGRESS.md` and commits must be enough to continue.
+
 ## One pass
 
 1. **Read** `PROGRESS.md`, git state and any finished subagent reports. If they disagree, trust git and running code, and correct the file.
@@ -21,7 +35,7 @@ At most **two subagents run at any moment**, whatever their role. Subagents neve
 5. **Save** `PROGRESS.md` and commit it.
 6. **Continue** when a subagent reports. In a loop, set only a long fallback wake-up.
 
-Split a task that is too big for one focused builder before dispatching it. Add tasks whenever a gap appears; the starting list is a plan, not a limit.
+Builders commit working steps as they go, so an interrupted slice can be continued.
 
 ## Briefs
 
@@ -31,7 +45,7 @@ A brief contains: task ID, goal, criteria IDs, allowed paths, base commit, contr
 
 - `main` holds the spec and is not touched by the build. Work is integrated on `build`.
 - Each task uses `task/<id>-<slug>` in its own worktree, starting from the base commit in the brief.
-- Merge to `build` only after the verifier passes and `bun run check` and `bun run e2e` pass on the merged result. If they fail there, undo the merge and return the task.
+- Merge to `build` only when nothing blocking is left and `bun run check` and `bun run e2e` pass on the merged result. If they fail there, undo the merge and return the task.
 - Conventional commits: `feat(T12): show findings beside their lines`. Never skip hooks.
 - No pushing and no remote. The user decides that.
 
@@ -49,10 +63,9 @@ The user does the live checks for GitHub, GitLab and Jira personally. When such 
 
 ## When stuck
 
-- After two failed verifications, the orchestrator reads the code itself and changes the approach or splits the task. It does not send the same brief a third time.
-- After three approaches, write down what was tried, park the task and continue elsewhere.
+- If a problem survives the round of fixes, the orchestrator reads the code and fixes it or changes the approach. If that fails too, park it and continue elsewhere.
 - Never weaken a criterion, delete or skip a failing test, or call a fake real in order to move on.
-- After each milestone, a verifier reviews the whole of `build` for duplication, wrong boundaries and inconsistent UI. Its findings become tasks before the next milestone begins.
+- The whole product is reviewed for duplication, boundaries and consistent UI once, in the final audit.
 
 ## Limits
 

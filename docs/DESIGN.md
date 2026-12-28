@@ -5,7 +5,7 @@ A working tool used many times a day, often for thirty seconds on a phone. It sh
 ## Principles
 
 1. **The work is the interface.** Diffs, terminals and tickets get the space. Chrome is thin.
-2. **Always know where you are.** Each workspace has a colour. It fills the workspace bar and appears nowhere else as decoration. A glance tells job from side project.
+2. **Always know where you are.** Each workspace has a colour. It fills the sidebar and colours the main button and selected items, so a glance tells job from side project. It never signals a status.
 3. **Show what needs you first.** Lists are ordered by what the user should do next, not by type.
 4. **One main action per screen.** On mobile it sits within thumb reach.
 5. **Never lose work.** Drafts save as typed and survive reloads, reconnects and app restarts.
@@ -13,25 +13,29 @@ A working tool used many times a day, often for thirty seconds on a phone. It sh
 
 ## Foundations
 
-**Type.** IBM Plex Sans for the interface, IBM Plex Mono for code, terminals and IDs only. Self-hosted. Sizes: 12, 13, 14 (default on desktop), 16 (default on mobile and all inputs), 20, 26. Weights 400, 500 and 600. Numbers in tables and timers are tabular.
+**Type.** IBM Plex Sans for the interface, IBM Plex Mono for code, terminals and IDs only. Self-hosted. Sizes: 13 (smallest), 15 (default on desktop), 16 (default on mobile and all inputs), 18 (section), 24 (page title). Line height 1.5 for text. Weights 400, 500 and 600; bold marks the one thing to read first in a row, not everything. Numbers in tables and timers are tabular.
 
-**Colour.** Neutrals plus meaning. Starting tokens, tuned until contrast passes:
+**Colour.** The page is softly tinted and content sits on clean white (or lighter dark) panels, so areas separate at a glance. Starting tokens, tuned until contrast passes:
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| `bg` | `#FFFFFF` | `#161716` |
-| `surface` | `#F4F5F3` | `#1E201F` |
-| `line` | `#DCDEDA` | `#323533` |
-| `text` | `#1B1D1C` | `#E9EBE8` |
-| `text-muted` | `#5D625F` | `#A0A6A2` |
-| `action` | `#1D5FBF` | `#7DB0F5` |
+| `bg` | `#F3F3F0` | `#131413` |
+| `panel` | `#FFFFFF` | `#1D1F1E` |
+| `line` | `#DEDFDA` | `#343735` |
+| `text` | `#191B1A` | `#EEF0ED` |
+| `text-muted` | `#565B58` | `#ABB1AD` |
 | `danger` | `#B3261E` | `#F2938C` |
 | `warn` | `#8A5A00` | `#E3B45C` |
 | `ok` | `#1E6E42` | `#7CC79A` |
+| `info` | `#1D5FBF` | `#7DB0F5` |
 
-Workspace colours, chosen from six: rust, ochre, moss, teal, plum, slate. Each has light and dark versions with a readable text colour, checked by a test. Colour never carries meaning alone; pair it with text or a shape.
+Workspace colours, chosen from six: cobalt, teal, forest, plum, magenta, graphite. None is close to danger or warn. Each has a strong shade for the sidebar and main button, a soft shade for selected rows, and readable text on both, checked by a test.
 
-**Space.** Steps of 4 px. Desktop rows are 32 to 36 px, touch targets at least 44 px. Corners are 4 px on controls and 8 px on overlays. Shadows on overlays only. Separate content with space and hairlines before reaching for boxes.
+Status colours come with a soft background when the user must act (needs you, blocker, failed) and as plain icon and text otherwise. Colour never carries meaning alone.
+
+**Buttons.** Three clear levels: main (filled with the workspace colour, one per screen), normal (visible fill and border), quiet (text only, for minor actions). Danger is filled only in the final confirmation. 36 px high on desktop, 48 px for the main action on phones, weight 600. Every button looks pressable without hovering.
+
+**Space.** Steps of 4 px. Desktop rows are 44 px, or 56 px with a second line. Code and dense tables may be tighter. Touch targets at least 44 px. Corners are 6 px on controls and 10 px on panels and overlays. Shadows on overlays only. Separate groups with space first, then one panel per group. Panels never nest. Content never floats on the page: apart from the page header, all text sits inside a panel with a background and border, lined up to one left edge with even padding. Messages in a thread each have their own soft background.
 
 **Motion.** 120 to 180 ms, only to show where something came from or went. None with reduced motion. Never animate a list the user is reading.
 
@@ -41,14 +45,19 @@ Workspace colours, chosen from six: rust, ochre, moss, teal, plum, slate. Each h
 
 **Desktop**
 ```
-┌──┬──────────────────────────────────────────────┐
-│W │ Today  Reviews  Agents  Tickets   ⌘K  ● 0:42 │
-│o ├──────────┬────────────────────────┬──────────┤
-│r │ files    │ diff                   │ thread   │
-│k │          │                        │          │
-└──┴──────────┴────────────────────────┴──────────┘
+┌────────────┬─────────────────────────────────────┐
+│ Work     ▾ │ Reviews                 ⌘K  ● 0:42  │
+│            ├─────────────────────────────────────┤
+│ Today    3 │                                     │
+│ Reviews  5 │  page content on panels             │
+│ Agents   1 │                                     │
+│ Tickets    │                                     │
+│            │                                     │
+│ Machines   │                                     │
+│ Settings   │                                     │
+└────────────┴─────────────────────────────────────┘
 ```
-The left bar carries the workspace colour and switcher. Side panels resize and collapse, and remember it. Projects, machines, rules and settings sit behind the workspace menu.
+Every section is its own page with its own address, reached from a labelled sidebar in the workspace colour. Counts show only what needs the user. Opening a review or agent gives it the full width: the sidebar shrinks to icons, and side panels resize, collapse and remember it.
 
 **Mobile**
 ```
