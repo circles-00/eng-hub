@@ -101,7 +101,7 @@ Only `agent-runtime` knows herdr exists. The word does not appear in `core`, `co
 ## Reviews
 
 1. Fetch the head commit into a detached worktree in the workspace's folder on the machine.
-2. Run `claude -p` with JSON schema output, streaming progress, read-only tools (`Read`, `Grep`, `Glob`) and strict MCP config. The diff, ticket and existing comments are passed as marked untrusted data.
+2. Run `claude -p` with JSON schema output, streaming progress, `--restricted`, tools that only read (`Read`, `Grep`, `Glob`, `Skill`) and strict MCP config (decision 0014). The diff, ticket and existing comments are passed as marked untrusted data.
 3. Validate the result, anchor findings with `diff`, and save them.
 4. Follow-ups resume that Claude session as a fork, still read-only.
 5. "Fix this" is the only path that can write. It starts a normal agent through `AgentRuntime` in a new worktree.
