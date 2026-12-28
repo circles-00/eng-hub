@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S12 (builder, `task/S12-agent-interface`). S7 and S10 were started but nothing was built, so both are ready again. **Last pass:** 2026-12-28.
+**Now running:** S12 is built (`task/S12-agent-interface`, `8c8fb97`) and with its verifier. S7 and S10 were started but nothing was built, so both are ready again. **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -53,7 +53,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | merged |
 | S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | ready |
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
-| S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | building |
+| S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | verifying |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
 | S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | waiting |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
@@ -153,3 +153,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: The user found the agent page blank. Two causes, both fixed at `52d56e6`: `--add-dir` made Claude ask to trust our library before starting, and closing a terminal that was opened twice (React in development) cut off the second. Check 1086 and e2e 222 pass. `498e7fc` opens the dev server to the local network at the user's request; Vite no longer hands out `data/`.
 - 2026-12-28: The user approved new agent criteria (AG-1, AG-7, AG-9 to AG-12, SY-2 for development): one web interface for three tools, plugged into sessions that herdr keeps, with the terminal as fallback. Proven with the real tools and written down in decision 0018. During the proof an Enter accepted Codex's update screen, so Codex on this laptop went from 0.179.0 to 0.180.0; RV-19 was proven with 0.179.0.
 - 2026-12-28: The user approved a changed MA-1: machines are also found on the local network, which is used when Tailscale isn't up, and can be added by address (S14, next after S12). MA-1 needs verifying again. Their other laptop answered a ping at 192.168.1.111, but SSH gave no answer.
+- 2026-12-28: S12 built. Builder's e2e: 231 pass; its `bun run check` failed only on a path in `vite.config.ts` that came with 498e7fc, fixed on `build` in d22ea81 (check: 1086 pass; all 60 requests for files in `data/` over the network address refused). To settle before relying on Antigravity: in 1 of 5 runs with the conversation open it called an approved command canceled although it had run; cause unproven. Test runs leave herdr-core processes and socket files behind (`apps/hub/src/agents-on-machine.test.ts`, `endRunner`); ending the leftovers was denied to the builder, so the user decides.
