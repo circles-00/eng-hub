@@ -171,8 +171,12 @@ export interface Forge {
   readonly name: ForgeName;
   /** The user name the token belongs to. */
   whoAmI(): Promise<ForgeResult<string>>;
-  /** Names of the repositories the user works with, the last active ones first. */
-  listRepositories(): Promise<ForgeResult<string[]>>;
+  /**
+   * Names of the repositories the user works with, the last active ones first, or of those of one
+   * owner. GitHub leaves an organization's out unless it is asked for them by name, when the token
+   * is a fine-grained one.
+   */
+  listRepositories(owner?: string): Promise<ForgeResult<string[]>>;
   findRepository(repository: string): Promise<ForgeResult<ForgeRepository>>;
   /** Open changes that ask for the user's review, or have been reviewed by them. */
   listToReview(): Promise<ForgeResult<ForgeChange[]>>;

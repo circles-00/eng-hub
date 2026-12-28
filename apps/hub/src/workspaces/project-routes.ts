@@ -30,8 +30,8 @@ export const projectRoutes = ({
   machines: Machines;
 }) => [
   workspaceRoute(listProjectsRoute, (workspace) => done({ projects: workspace.projects.list() })),
-  workspaceRoute(listRepositoriesRoute, (workspace, { params }) =>
-    listRepositories(workspace, openForge, params.connectionId),
+  workspaceRoute(listRepositoriesRoute, (workspace, { params, query }) =>
+    listRepositories(workspace, openForge, params.connectionId, query.owner),
   ),
   workspaceRoute(addProjectRoute, (workspace, { body }) => addProject(workspace, openForge, body)),
   workspaceRoute(changeProjectRoute, (workspace, { params, body }) =>

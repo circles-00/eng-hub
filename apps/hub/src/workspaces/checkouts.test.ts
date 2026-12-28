@@ -92,6 +92,13 @@ test('a connection lists the repositories that are not projects yet', async () =
   const path = `/connections/${project.connectionId}/repositories`;
   const listed = await readAs(listRepositoriesRoute, await send('GET', path));
   expect(listed).toEqual({ repositories: ['acme/api'] });
+  world.listsOrganizations = false;
+  // The project's owner is asked for by name.
+  expect(await readAs(listRepositoriesRoute, await send('GET', path))).toEqual(listed);
+  const other = await readAs(listRepositoriesRoute, await send('GET', `${path}?owner=other`));
+  expect(other).toEqual({ repositories: [] });
+  world.listsOrganizations = true;
+  expect((await send('GET', `${path}?owner=..%2Fuser`)).status).toBe(400);
   expect((await send('GET', '/connections/nowhere/repositories')).status).toBe(404);
 });
 

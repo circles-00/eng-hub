@@ -7,7 +7,7 @@ import {
 import { Button, ButtonLink, Dialog, Notice, Select, TextField } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { serviceNames } from '../connections/services';
 import { hubQuery, slowMs, useHubMutation } from '../hub/queries';
@@ -40,9 +40,11 @@ interface AddProjectDialogProps {
 export function AddProjectDialog({ workspaceId, connections, onClose }: AddProjectDialogProps) {
   const [connectionId, setConnectionId] = useState(connections[0]?.id ?? '');
   const service = connections.find(({ id }) => id === connectionId)?.service;
+  const [typedOwner, setTypedOwner] = useState('');
+  const owner = useSettled(service === 'github' ? ownerIn(typedOwner) : '');
   const params = { workspaceId, connectionId };
   const found = useQuery({
-    ...hubQuery(listRepositoriesRoute, { params }, slowMs),
+    ...hubQuery(listRepositoriesRoute, { params, query: owner ? { owner } : {} }, slowMs),
     // Typing the name works without it.
     retry: false,
     meta: { isBackground: true },
@@ -50,6 +52,7 @@ export function AddProjectDialog({ workspaceId, connections, onClose }: AddProje
   const projects = useQuery(hubQuery(listProjectsRoute, { params: { workspaceId } }));
   const seesNothing =
     found.data?.repositories.length === 0 &&
+    (service === 'gitlab' || owner !== '') &&
     projects.data?.projects.every((project) => project.connectionId !== connectionId);
   const add = useHubMutation(addProjectRoute, onClose, slowMs);
   const { errors, onSubmit } = useForm(formSchema, (fields) =>
@@ -80,10 +83,25 @@ export function AddProjectDialog({ workspaceId, connections, onClose }: AddProje
           value={connectionId}
           onChange={setConnectionId}
         />
+        {service === 'github' && (
+          <TextField
+            label="Organization"
+            hint="GitHub may not list an organization's repositories until you name it here. Leave it empty for your own."
+            placeholder="The name in github.com/name"
+            value={typedOwner}
+            onChange={(event) => setTypedOwner(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault();
+            }}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+        )}
         {seesNothing && (
           <Notice
             kind="warning"
-            title={`This token can't see any of your repositories`}
+            title={`This token can't see any repositories here`}
             action={
               <ButtonLink link={<Link to="/w/$workspaceId/connections" params={{ workspaceId }} />}>
                 Go to Connections
@@ -91,7 +109,7 @@ export function AddProjectDialog({ workspaceId, connections, onClose }: AddProje
             }
           >
             {service === 'github'
-              ? 'On GitHub, check that the token belongs to the owner of the repositories, that you chose them under Repository access, and that your organization has approved it.'
+              ? 'On GitHub, check that you chose the repositories under Repository access and that the organization has approved the token.'
               : 'Check that you are a member of the projects on GitLab.'}
           </Notice>
         )}
@@ -99,7 +117,7 @@ export function AddProjectDialog({ workspaceId, connections, onClose }: AddProje
           label="Repository"
           name="repository"
           list={`${formId}-repositories`}
-          hint={hintFor(found)}
+          hint={hintFor(found, service === 'github' && !owner)}
           placeholder={service === 'gitlab' ? 'group/subgroup/name' : 'owner/name'}
           error={errors.repository}
           autoComplete="off"
@@ -131,10 +149,29 @@ interface Found {
   error: Error | null;
 }
 
-function hintFor({ data, error }: Found): string {
+/** The name alone, also when the page's address was pasted. */
+function ownerIn(typed: string): string {
+  return typed
+    .trim()
+    .replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '')
+    .replace(/^@|\/.*$/g, '');
+}
+
+/** The text once typing has stopped, so that GitHub isn't asked about every letter. */
+function useSettled(text: string): string {
+  const [settled, setSettled] = useState(text);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(text), 500);
+    return () => clearTimeout(timer);
+  }, [text]);
+  return settled;
+}
+
+function hintFor({ data, error }: Found, mayNeedOwner: boolean): string {
   if (error) return `Type its name. The list could not be read: ${error.message}`;
   if (!data) return 'Loading your repositories…';
   const count = data.repositories.length;
+  if (count === 0 && mayNeedOwner) return 'Nothing listed. Enter your organization above.';
   if (count === 0) return 'No more repositories to choose from. You can type a name.';
   return `Choose one of ${count}, or type to search.`;
 }

@@ -259,23 +259,33 @@ test('without projects the page says so, and a repository is chosen from a list'
   await page.getByRole('button', { name: 'Add project' }).first().click();
   const add = page.getByRole('dialog', { name: 'Add project' });
   await expect(add.getByText(/^Choose one of \d+, or type to search/)).toBeVisible();
-  await expect(add.getByText("can't see any of your repositories")).toBeHidden();
+  await expect(add.getByText("can't see any repositories here")).toBeHidden();
   const name = await add.locator('datalist option').first().getAttribute('value');
   await add.getByLabel('Repository').fill(name ?? '');
   await add.getByRole('button', { name: 'Add project' }).click();
   await expect(page.getByRole('list', { name: 'Projects' })).toContainText(name ?? '');
 });
 
-test('a token that sees no repositories is explained', async ({ app: { page }, connected }) => {
+test('the repositories of an organization are listed once it is named', async ({
+  app: { page },
+  connected,
+  github,
+}) => {
   expect(connected.github).not.toBe('');
-  await page.route('**/connections/*/repositories', (route) =>
-    route.fulfill({ json: { repositories: [] } }),
-  );
+  await github({ do: 'set', values: { listsOrganizations: false } });
   await openSection(page, 'Projects');
   await page.getByRole('button', { name: 'Add project' }).first().click();
   const add = page.getByRole('dialog', { name: 'Add project' });
-  await expect(add.getByText("can't see any of your repositories")).toBeVisible();
+  await expect(add.getByText('Nothing listed. Enter your organization above.')).toBeVisible();
+  await add.getByLabel('Organization').fill('https://github.com/acme');
+  await expect(add.getByText(/^Choose one of \d+, or type to search/)).toBeVisible();
+  await expect(add.locator('option[value="acme/web"]')).toBeAttached();
   await expectAccessible(page);
+  await page.route('**/repositories?owner=empty', (route) =>
+    route.fulfill({ json: { repositories: [] } }),
+  );
+  await add.getByLabel('Organization').fill('empty');
+  await expect(add.getByText("can't see any repositories here")).toBeVisible();
   await add.getByRole('link', { name: 'Go to Connections' }).click();
   await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible();
 });

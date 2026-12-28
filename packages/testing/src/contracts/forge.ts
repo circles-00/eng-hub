@@ -123,6 +123,8 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
       expect(names).toHaveLength(121);
       expect(names).toContain('acme/web');
       expect(names).toContain('acme/part-120');
+      world.repositories.set('other/site', { defaultBranch: 'main', files: new Map() });
+      expect(await read(forge.listRepositories('acme'))).toHaveLength(121);
     });
 
     test('a change has its text, state and commits', async () => {

@@ -8,6 +8,8 @@ export interface ForgeWorld {
   /** Team or group name to its members. */
   teams: Record<string, string[]>;
   repositories: Map<string, WorldRepository>;
+  /** False for a fine-grained GitHub token, which sees an organization's only when asked by name. */
+  listsOrganizations: boolean;
   changes: WorldChange[];
   /** Turned off, the token can't see checks or teams. */
   mayReadDetails: boolean;
@@ -76,6 +78,7 @@ export function createForgeWorld(): ForgeWorld {
   return {
     me: 'sam',
     teams: {},
+    listsOrganizations: true,
     repositories: new Map([['acme/web', { defaultBranch: 'main', files: new Map() }]]),
     changes: [],
     mayReadDetails: true,
