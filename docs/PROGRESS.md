@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S1 (builder, screens), S3 (builder, everything except screens). **Last pass:** 2026-12-28.
+**Now running:** S1 (builder, its one round of fixes), S3 (builder, everything except screens). **Last pass:** 2026-12-28.
 
 ## Needs the user
 
@@ -49,6 +49,9 @@ Small things that didn't block a merge.
 - `HUB_HOST` accepts any address (S7 must enforce SY-2).
 - HEAD responses report content-length 0.
 - Login: a way to change the password and to reset it from the machine; without one, a lost password locks the user out. Any tailnet device can trigger the global login delay.
+- A database locked by another process freezes the hub for about 5 s, then gives a 500.
+- Workspace names accept text-direction control characters. A missing request body gives a technical message.
+- The web bundle is over 500 kB: split it by page.
 - S7 must set `HUB_ORIGIN`. Jira site and email, and self-hosted GitLab addresses, belong to connections (S3, S6).
 
 ## Criteria
@@ -81,3 +84,5 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S1 server side finished at e0aab15 on task/S1-app; screens wait for T03. User is away and asked for a handover to agy at 97% usage: docs/HANDOFF.md, with scripts and log in ~/.local/state/eng-system-build.
 - 2026-12-28: S1 server side merged; check and e2e pass. Independent verification of S1 happens once its screens are in. S3 started without its screens. The user is away, so S1 screens go ahead with the new design when T03 merges, without waiting for approval.
 - 2026-12-28: T03 merged after the orchestrator reviewed desktop and phone screenshots; the user has not approved the look yet. For S3 screens: resizable panels, keyboard shortcuts, Hidden tab, Select mode, steady columns between projects.
+- 2026-12-28: S1 screens finished at 03b746d, sent to its one verification. For Later: switching workspace discards unsaved form text; web bundle is over 500 kB.
+- 2026-12-28: S1 verification: all criteria pass except SY-1, where a login with the old password can survive a password change. Returned once; the orchestrator rechecks the fix, then merges.
