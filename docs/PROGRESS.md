@@ -179,3 +179,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-29: S15 built (`e508ad9`), verified: FAIL (unfinished or disguised refused commands reach the tool, a plan question offers the mode that never asks, two messages can swap order). In its one fix round.
 - 2026-12-29: the user's rule: never stop or touch their own herdr sessions, on any machine.
 - 2026-12-29: S17 built (`944077b`), verified: FAIL (could fast-forward the wrong branch when a worktree lost its `.git` file; Codex in "Decide by itself" can't commit). In its one fix round, with a block on push commands added.
+- 2026-12-29: the user reports a scroll flicker when returning to an agent page from another tab. Added to the S15 fix round.
