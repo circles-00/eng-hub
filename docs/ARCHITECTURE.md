@@ -130,4 +130,4 @@ Reviews are jobs saved in the workspace database. After a hub restart, a job is 
 - Comments explain why, not what. No commented-out code or TODOs; unfinished work goes in `PROGRESS.md`.
 - Tests describe behaviour through public interfaces. Every fixed bug gets a test that failed first.
 
-`bun run check` runs formatting, lint, types, dependency rules, unit and contract tests. `bun run e2e` runs Playwright. Both must pass before merging.
+`bun run check` runs formatting, lint, types, dependency rules, unit and contract tests. `bun run e2e` runs all of Playwright. The first and the affected browser tests must pass before merging (`docs/BUILD.md`).

@@ -12,7 +12,7 @@ A private, self-hosted web dashboard for one engineer: separate workspaces, AI a
 
 `/loop /build` runs the build until the spec is satisfied. `/build` runs one pass.
 
-- `bun run check` and `bun run e2e` must pass before anything is called done.
+- `bun run check` and the affected browser tests must pass before anything is called done. `docs/BUILD.md` says which are affected, and when all of them run.
 - Read current docs for a library or CLI before using it. Don't rely on memory.
 - herdr is a hidden engine. It never shows in the interface or outside `packages/agent-runtime`.
 - Report what was actually seen working. If something was not run, say so.

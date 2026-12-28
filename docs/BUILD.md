@@ -45,14 +45,16 @@ A brief contains: task ID, goal, criteria IDs, allowed paths, base commit, contr
 
 - `main` holds the spec and is not touched by the build. Work is integrated on `build`.
 - Each task uses `task/<id>-<slug>` in its own worktree, starting from the base commit in the brief.
-- Merge to `build` only when nothing blocking is left and `bun run check` and `bun run e2e` pass on the merged result. If they fail there, undo the merge and return the task.
+- Merge to `build` only when nothing blocking is left and `bun run check` and the affected browser tests pass on the merged result. If they fail there, undo the merge and return the task.
 - Conventional commits: `feat(T12): show findings beside their lines`. Never skip hooks.
 - No pushing and no remote. The user decides that.
 
 ## Definition of done for a task
 
 - Behaviour matches the criteria, including failure, empty, offline and long-content states.
-- `bun run check` and `bun run e2e` pass, and new behaviour has tests that would fail without it.
+- `bun run check` and the affected browser tests pass, and new behaviour has tests that would fail without it.
+- Affected browser tests are the files in `e2e/` for the pages a change touches, at all three sizes: `bun run build && bunx playwright test e2e/<page>.e2e.ts`. Add `e2e/gallery.e2e.ts` (after `bun run --filter @eng/ui build:gallery`) when `packages/ui` changed. The report names the files that ran.
+- All of them (`bun run e2e`) run only when a change reaches every page (the shell, login, routing, shared styles or the test setup), and in the final audit (S8).
 - `ARCHITECTURE.md` rules hold. No TODOs, dead code, stubs, or sample data in the product.
 - For UI, the verifier passed the design review in `DESIGN.md` using screenshots it took.
 - The verifier used the feature as a user would, rather than relying on tests alone.
