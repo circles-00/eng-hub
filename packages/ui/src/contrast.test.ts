@@ -1,29 +1,29 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { workspaceColours } from './workspace-colours';
+
+interface Pair {
+  light: string;
+  dark: string;
+}
 
 const css = await Bun.file(new URL('styles/tokens.css', import.meta.url)).text();
 const colour = /--([\w-]+): light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\)/g;
 const root = readColours(css.slice(0, css.indexOf('\n}')));
 
-const pages = ['bg', 'surface', 'overlay'];
-const states = ['hover', 'pressed', 'selected'];
-const onAnyBackground = [...pages, ...states];
+const panels = ['bg', 'panel', 'hover', 'pressed'];
+const fills = ['fill', 'fill-hover', 'fill-pressed'];
 
 /** WCAG 2.2 AA: 4.5 for text, 3 for the edge of a control. */
 const pairings: { front: string; backs: string[]; least: number }[] = [
-  ...['text', 'text-muted', 'action', 'danger', 'warn', 'ok'].map((front) => ({
-    front,
-    backs: onAnyBackground,
-    least: 4.5,
-  })),
-  ...['action-hover', 'action-pressed'].map((front) => ({ front, backs: pages, least: 4.5 })),
-  {
-    front: 'on-fill',
-    backs: ['action', 'action-hover', 'action-pressed', 'danger', 'danger-hover', 'danger-pressed'],
-    least: 4.5,
-  },
-  { front: 'bg', backs: ['text'], least: 4.5 },
-  { front: 'control', backs: onAnyBackground, least: 3 },
+  { front: 'text', backs: [...panels, ...fills, 'danger-soft', 'warn-soft'], least: 4.5 },
+  { front: 'text-muted', backs: panels, least: 4.5 },
+  { front: 'danger', backs: [...panels, 'danger-soft'], least: 4.5 },
+  { front: 'warn', backs: [...panels, 'warn-soft'], least: 4.5 },
+  { front: 'ok', backs: panels, least: 4.5 },
+  { front: 'info', backs: panels, least: 4.5 },
+  { front: 'on-strong', backs: ['danger-strong', 'danger-strong-hover'], least: 4.5 },
+  { front: 'panel', backs: ['text'], least: 4.5 },
+  { front: 'control', backs: panels, least: 3 },
 ];
 
 const cases = pairings.flatMap(({ front, backs, least }) =>
@@ -37,19 +37,35 @@ test.each(cases)('$front on $back in $theme', ({ front, back, theme, least }) =>
 });
 
 test('every colour is checked against something', () => {
-  // A hairline only decorates: whatever it separates is also set apart by space.
-  const checked = new Set(['line', ...pairings.flatMap(({ front, backs }) => [front, ...backs])]);
+  // These only decorate: a panel is also set apart by space, and a button by its label.
+  const checked = new Set(['line', 'fill-line', ...pairings.flatMap(({ front, backs }) => [front, ...backs])]);
   expect([...root.keys()].filter((name) => !checked.has(name))).toEqual([]);
 });
 
-test.each([...workspaceColours])('text can be read on %s', (name) => {
+describe.each([...workspaceColours])('%s', (name) => {
   const start = css.indexOf(`[data-workspace-colour="${name}"]`);
-  const fill = readColours(css.slice(start, css.indexOf('}', start))).get('workspace');
-  const text = /--workspace-text: (#[0-9a-f]{6})/.exec(css)?.[1];
-  if (!fill || !text) throw new Error(`tokens.css has no ${name}`);
-  expect(contrast(text, fill.light)).toBeGreaterThanOrEqual(4.5);
-  expect(contrast(text, fill.dark)).toBeGreaterThanOrEqual(4.5);
+  const shades = readColours(css.slice(start, css.indexOf('}', start)));
+
+  test.each(['sidebar', 'accent', 'accent-hover'])('white can be read on %s', (shade) => {
+    expectContrast(get('on-strong'), get(shade, shades), 4.5);
+  });
+
+  test('text can be read on a selected row', () => {
+    for (const front of ['text', 'text-muted', 'ok', 'info', 'warn', 'danger']) {
+      expectContrast(get(front), get('accent-soft', shades), 4.5);
+    }
+  });
+
+  test('the main button stands out from its background', () => {
+    expectContrast(get('accent', shades), get('panel'), 3);
+    expectContrast(get('accent', shades), get('bg'), 3);
+  });
 });
+
+function expectContrast(front: Pair, back: Pair, least: number) {
+  expect(contrast(front.light, back.light)).toBeGreaterThanOrEqual(least);
+  expect(contrast(front.dark, back.dark)).toBeGreaterThanOrEqual(least);
+}
 
 function readColours(block: string) {
   return new Map(
@@ -60,8 +76,8 @@ function readColours(block: string) {
   );
 }
 
-function get(name: string) {
-  const found = root.get(name);
+function get(name: string, colours = root): Pair {
+  const found = colours.get(name);
   if (!found) throw new Error(`tokens.css has no --${name}`);
   return found;
 }

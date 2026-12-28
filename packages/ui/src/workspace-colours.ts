@@ -1,4 +1,15 @@
-/** Set one as `data-workspace-colour` to get `--workspace` and `--workspace-text` inside it. */
-export const workspaceColours = ['rust', 'ochre', 'moss', 'teal', 'plum', 'slate'] as const;
+export const workspaceColours = [
+  'cobalt',
+  'teal',
+  'forest',
+  'plum',
+  'magenta',
+  'graphite',
+] as const;
 
 export type WorkspaceColour = (typeof workspaceColours)[number];
+
+/** Colours the whole page, so that dialogs and menus follow too. */
+export function applyWorkspaceColour(colour: WorkspaceColour): void {
+  document.documentElement.dataset.workspaceColour = colour;
+}

@@ -2,42 +2,46 @@
 :root {
   color-scheme: light dark;
 
-  --bg: light-dark(#ffffff, #161716);
-  --surface: light-dark(#f4f5f3, #1e201f);
-  --overlay: light-dark(#ffffff, #1e201f);
-  --hover: light-dark(#ebedea, #292c2a);
-  --pressed: light-dark(#e0e3de, #343836);
-  --selected: light-dark(#e3ecf8, #1f2f43);
+  --bg: light-dark(#f3f3f0, #131413);
+  --panel: light-dark(#ffffff, #1d1f1e);
+  --hover: light-dark(#f3f4f0, #262927);
+  --pressed: light-dark(#e8e9e4, #303432);
   /* Hairlines only separate. A control's edge uses --control, which can be seen on its own. */
-  --line: light-dark(#dcdeda, #323533);
+  --line: light-dark(#dedfda, #343735);
   --control: light-dark(#7d827f, #7e8480);
 
-  --text: light-dark(#1b1d1c, #e9ebe8);
-  --text-muted: light-dark(#5d625f, #a0a6a2);
-  --on-fill: light-dark(#ffffff, #161716);
+  /* The normal button. */
+  --fill: light-dark(#eaebe6, #2e312f);
+  --fill-hover: light-dark(#dfe1da, #393d3a);
+  --fill-pressed: light-dark(#d3d6ce, #444946);
+  --fill-line: light-dark(#c3c6bf, #505552);
 
-  --action: light-dark(#1d5fbf, #7db0f5);
-  --action-hover: light-dark(#184f9f, #9ac2f8);
-  --action-pressed: light-dark(#133f80, #b5d2fa);
+  --text: light-dark(#191b1a, #eef0ed);
+  --text-muted: light-dark(#565b58, #abb1ad);
+  --on-strong: light-dark(#ffffff, #ffffff);
+
+  /* Soft is the background of a state that waits for the user. */
   --danger: light-dark(#b3261e, #f2938c);
-  --danger-hover: light-dark(#96201a, #f6aea9);
-  --danger-pressed: light-dark(#7a1a15, #f9c6c2);
+  --danger-soft: light-dark(#fbe7e5, #45211e);
+  --danger-strong: light-dark(#b3261e, #c23b32);
+  --danger-strong-hover: light-dark(#96201a, #a93128);
   --warn: light-dark(#8a5a00, #e3b45c);
+  --warn-soft: light-dark(#fbefd6, #3d3017);
   --ok: light-dark(#1e6e42, #7cc79a);
+  --info: light-dark(#1d5fbf, #7db0f5);
 
-  --focus: var(--action);
+  --focus: var(--info);
   --scrim: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.6));
   --overlay-shadow: 0 8px 24px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.5));
 
   --sans: "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
   /* Size and line height, for the `font` shorthand. */
-  --type-12: 0.75rem / 1rem;
   --type-13: 0.8125rem / 1.25rem;
-  --type-14: 0.875rem / 1.25rem;
-  --type-16: 1rem / 1.5rem;
-  --type-20: 1.25rem / 1.75rem;
-  --type-26: 1.625rem / 2rem;
+  --type-15: 0.9375rem / 1.5;
+  --type-16: 1rem / 1.5;
+  --type-18: 1.125rem / 1.5rem;
+  --type-24: 1.5rem / 2rem;
   --regular: 400;
   --medium: 500;
   --strong: 600;
@@ -49,30 +53,26 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --corner: 4px;
-  --overlay-corner: 8px;
+  --corner: 6px;
+  --panel-corner: 10px;
 
   --motion-fast: 120ms;
   --motion: 180ms;
 
   /* These follow the device. */
   --type-body: var(--type-16);
-  --type-small: var(--type-13);
   --control-height: 44px;
-  --row-height: 44px;
 }
 
 @media (pointer: fine) {
   :root {
-    --control-height: 32px;
-    --row-height: 36px;
+    --control-height: 36px;
   }
 }
 
 @media (pointer: fine) and (min-width: 1024px) {
   :root {
-    --type-body: var(--type-14);
-    --type-small: var(--type-12);
+    --type-body: var(--type-15);
   }
 }
 
@@ -91,31 +91,49 @@
   color-scheme: dark;
 }
 
-[data-workspace-colour] {
-  --workspace-text: #ffffff;
-  --focus: var(--workspace-text);
-}
-
-[data-workspace-colour="rust"] {
-  --workspace: light-dark(#9c3d1f, #8a3f27);
-}
-
-[data-workspace-colour="ochre"] {
-  --workspace: light-dark(#7f5a06, #6f5316);
-}
-
-[data-workspace-colour="moss"] {
-  --workspace: light-dark(#4d6a1f, #4a6128);
+/*
+ * A workspace's colour. In the dark, the sidebar is deeper than the main button: it is large, and
+ * the button has to stand out from its panel.
+ */
+:root,
+[data-workspace-colour="cobalt"] {
+  --sidebar: light-dark(#234b9f, #1c3260);
+  --accent: light-dark(#234b9f, #3f70d1);
+  --accent-hover: light-dark(#1b3c82, #3462bd);
+  --accent-soft: light-dark(#e4ebf9, #22314f);
 }
 
 [data-workspace-colour="teal"] {
-  --workspace: light-dark(#0f6b6b, #1d6060);
+  --sidebar: light-dark(#0f5f63, #123f42);
+  --accent: light-dark(#0f5f63, #1c7f84);
+  --accent-hover: light-dark(#0b4b4e, #176c70);
+  --accent-soft: light-dark(#dceeee, #183739);
+}
+
+[data-workspace-colour="forest"] {
+  --sidebar: light-dark(#2a613a, #1f4229);
+  --accent: light-dark(#2a613a, #3a8350);
+  --accent-hover: light-dark(#204c2d, #307044);
+  --accent-soft: light-dark(#e0eee3, #20392a);
 }
 
 [data-workspace-colour="plum"] {
-  --workspace: light-dark(#85386a, #74395f);
+  --sidebar: light-dark(#663b78, #432b4e);
+  --accent: light-dark(#663b78, #9560a9);
+  --accent-hover: light-dark(#522e61, #825096);
+  --accent-soft: light-dark(#f0e6f4, #392b41);
 }
 
-[data-workspace-colour="slate"] {
-  --workspace: light-dark(#465566, #475465);
+[data-workspace-colour="magenta"] {
+  --sidebar: light-dark(#942a62, #58243f);
+  --accent: light-dark(#942a62, #bf4a84);
+  --accent-hover: light-dark(#79204f, #a83d72);
+  --accent-soft: light-dark(#f9e4ee, #452739);
+}
+
+[data-workspace-colour="graphite"] {
+  --sidebar: light-dark(#414b54, #2d343a);
+  --accent: light-dark(#414b54, #67747f);
+  --accent-hover: light-dark(#323b42, #57636d);
+  --accent-soft: light-dark(#e6eaed, #2c3338);
 }
