@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Claude orchestrating. S4 (builder, worktree s4-ai-review), S6 (fix round, worktree s6-day). **Last pass:** 2026-12-28.
+**Now running:** Claude orchestrating. S4 (verifier, at ff60260), S6 (fix round, worktree s6-day). **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -47,7 +47,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | merged |
 | S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | merged |
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | merged |
-| S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | building |
+| S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | verifying |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | building |
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | waiting |
@@ -126,3 +126,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: check (792) and e2e (141) pass on what agy merged. Orchestrator replaced its readiness check, which copied the Claude login to a temporary folder: it now only sees whether a login file exists. On macOS it says it can't tell. An expired login shows up when an agent or review starts.
 - 2026-12-28: S6 verification failed at a205b7a. Passed: DY-4, DY-6, DY-8, WS-2, WS-3, SY-6; DY-1 on the fake. Blocking, in its one fix round: (1) worklogs sent twice after a lost answer, two sends at once or a killed hub; (2) edits and deletes during a send are undone; (3) an entry changed while the preview is open is sent unseen; (4) with two Jira sites an update goes to the wrong one; (5) slow Jira blanks Today; (6) Jira down blanks the ticket page; (7) a damaged workspace can lead to two running timers; (8) the same key on two sites opens the wrong ticket. The orchestrator rechecks these, 1 to 3 by attacking a running hub, then merges.
 - 2026-12-28: For the user's Jira check after the merge, on a sandbox ticket: add the connection and press Check; compare Tickets with Jira; change a status; send a 30 minute entry; edit it to 45 minutes and send again, still one worklog; clear its note and send, the comment clears.
+- 2026-12-28: e2e (141) passes on build with the new readiness check. S4 finished at ff60260, build merged in; its builder reports check (826) and e2e (153) passing and three real Claude runs. It found and fixed that a reviewed change's own Claude hooks ran on the machine (decision 0014). Sent to its one verification. When merging after S6: renumber one workspace migration, pass S6's `TicketReader` to `createApp`. Reviews need Claude Code 2.1.259 or later.
