@@ -196,6 +196,7 @@ test('a connection is checked, and a forge that fails keeps the list', async ({
   await addSamples(github, gitlab);
   expect(connected.gitlab).not.toBe('');
   await page.reload();
+  await openSection(page, 'Connections');
   await page.getByRole('button', { name: 'Check Work GitHub' }).click();
   await expect(page.getByText('Work GitHub works, and is signed in as sam')).toBeVisible();
   await openSection(page, 'Reviews');
