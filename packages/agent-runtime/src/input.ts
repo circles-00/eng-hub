@@ -18,6 +18,8 @@ export function readInput(
     tool === 'codex'
       ? lines.findLastIndex((line) => marker.test(line))
       : lines.findLastIndex((line, at) => at < bottom && rule.test(line)) + 1;
+  // With one line only, this is the first of what was said.
+  if (tool !== 'codex' && start === 0) return undefined;
   const [, sign] = marker.exec(lines[start] ?? '') ?? [];
   if (!sign) return undefined;
   const box = lines.slice(start, bottom);
@@ -37,18 +39,14 @@ export function holds(input: string, prompt: string): boolean {
   );
 }
 
-/** Whether the tool still keeps something to read later. */
-export const isQueued = (tool: AgentTool, screen: string) =>
-  (tool === 'codex'
-    ? /^• Queued follow-up/m
-    : /^\s*[❯>] Press up to edit queued|^\s{2}Press up to edit queued/m
-  ).test(screen);
+/** Whether `agy` still keeps something that it was sent, to read it later. */
+export const isPending = (screen: string) => /^\s*▸ /m.test(screen);
 
 /** What was written above the box since `before`, without the command itself. */
 export function drawnSince(tool: AgentTool, before: string, after: string): string | null {
   const [old, now] = [before, after].map((screen) => {
     const lines = screen.split('\n').map((line) => line.trimEnd());
-    const box = tool === 'codex' ? /^› / : rule;
+    const box = tool === 'codex' ? /^›( |$)/ : rule;
     let end = lines.findLastIndex((line) => box.test(line));
     if (tool !== 'codex') end = lines.findLastIndex((line, at) => at < end && rule.test(line));
     return lines.slice(0, Math.max(0, end)).filter((line) => line !== '');

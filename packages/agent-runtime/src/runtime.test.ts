@@ -177,6 +177,7 @@ test('the box of each tool is found, with what is still in it', () => {
   expect(readInput('codex', codex)?.text).toBe('Fix it\n  and more');
   expect(readInput('codex', '! ls\n\n  GPT')?.isShell).toBe(true);
   expect(readInput('claude', 'Pick a theme')).toBeUndefined();
+  expect(readInput('claude', `❯ Reply ok\n${rule}\n  Select model`)).toBeUndefined();
 
   expect(holds('Fix it\n  and more', 'Fix it\nand more ')).toBe(true);
   expect(holds('[Pasted text #1 +40 lines]', 'a long one')).toBe(true);

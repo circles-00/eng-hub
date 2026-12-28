@@ -49,16 +49,18 @@ export function readDialog(tool: AgentTool, screen: string): Dialog | null {
   const body = withoutIndent(
     lines.slice(startOf(tool, lines)).filter((line) => !/^\s*[─━]{8,}$/.test(line)),
   );
-  const { options, pointsAt, from, to } = readOptions(body);
+  const { options, pointsAt, from, to } = readOptions(body, tool === 'claude');
   const isMore = options.length > 0 || hints.some(({ key }) => /^(↑|↓|pgup)/.test(key));
-  const rest = [...body.slice(0, from), '', ...body.slice(to)]
-    .filter((line) => !/^\s*(⌕|[↑↓](\s+\d+ more)?$)/.test(line))
+  const rest = [...body.slice(0, from), '', ...body.slice(to)].filter(
+    (line) => !/^\s*(⌕|[↑↓](\s+\d+ more)?$)/.test(line),
+  );
+  const text = withoutIndent(rest)
     .join('\n')
     .replaceAll(/\n{3,}/g, '\n\n')
     .replace(/^\n+/, '')
     .trimEnd();
   return {
-    text: withoutOwnFolder(rest).slice(0, longestText),
+    text: withoutOwnFolder(text).slice(0, longestText),
     options,
     pointsAt,
     takes: hints.find(({ key, does }) => key === 's' && /session/i.test(does))?.key ?? 'enter',
@@ -146,9 +148,9 @@ const wordsOf = (hints: readonly Hint[], key: string) =>
 
 /**
  * Finds the options around the one that the tool points at. They are lines with the same indent,
- * or, when each stands apart, the first line of each group.
+ * or, when each stands apart as in Claude, the first line of each group.
  */
-function readOptions(body: readonly string[]) {
+function readOptions(body: readonly string[], mayStandApart: boolean) {
   const none = { options: [], pointsAt: -1, from: body.length, to: body.length };
   const at = body.findLastIndex((line) => pointer.test(line));
   const [, before = ''] = pointer.exec(body[at] ?? '') ?? [];
@@ -159,7 +161,7 @@ function readOptions(body: readonly string[]) {
     line !== undefined && (index === at || line === '' || indentOf(line) >= column);
   let from = at;
   // What is above a box for searching is no option.
-  const isSearch = (line = '') => /^\s*(⌕|type to search)/i.test(line);
+  const isSearch = (line = '') => /^\s*(⌕|type to search|search:)/i.test(line);
   while (from > 0 && isOf(body[from - 1], from - 1) && !isSearch(body[from - 1])) from -= 1;
   let to = at + 1;
   while (to < body.length && isOf(body[to], to)) to += 1;
@@ -170,7 +172,8 @@ function readOptions(body: readonly string[]) {
     else groups.at(-1)?.push(index);
   }
   const filled = groups.filter((group) => group.length > 0);
-  const standsApart = filled.length > 1 && filled.every((group) => group.length <= 2);
+  const standsApart =
+    mayStandApart && filled.length > 1 && filled.every((group) => group.length <= 2);
   const isNumbered = (index: number) =>
     numbered.test((body[index] ?? '').replace(/^\s*(?:[❯›>]\s+)?/, ''));
   const firsts = isNumbered(at)

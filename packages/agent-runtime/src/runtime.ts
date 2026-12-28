@@ -17,7 +17,7 @@ import { type Asked, type Connection, connect } from './connection';
 import { followConversation } from './conversation/follow';
 import { findConversations } from './find-conversations';
 import { createGuard, type Guard } from './guard';
-import { drawnSince, holds, isQueued, readInput, withoutOffer } from './input';
+import { drawnSince, holds, isPending, readInput, withoutOffer } from './input';
 import { prepare, trust } from './prepare';
 import { type OnScreen, optionAt, readOnScreen } from './question';
 import { codexModes, readKeptSettings, readShownSettings } from './settings';
@@ -336,11 +336,11 @@ export function createAgentRuntime(
     return pressed.ok ? ready(undefined) : pressed;
   }
 
-  async function untilRead(host: AgentHost, terminal: Terminal, tool: AgentTool) {
+  async function untilRead(host: AgentHost, terminal: Terminal) {
     const giveUpAt = performance.now() + absorbMs;
     while (performance.now() < giveUpAt) {
       const screen = await screenOf(host, terminal);
-      if (!screen.ok || !isQueued(tool, screen.value)) return;
+      if (!screen.ok || !isPending(screen.value)) return;
       await Bun.sleep(settleMs);
     }
   }
@@ -605,7 +605,7 @@ export function createAgentRuntime(
           taken += 1;
           if (own === 'agy') {
             await guard.inTurn(() => force(host, agentId, own));
-            await untilRead(host, terminal, own);
+            await untilRead(host, terminal);
           }
         }
         const own = tool;
