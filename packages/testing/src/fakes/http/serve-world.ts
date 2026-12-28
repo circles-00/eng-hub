@@ -26,7 +26,8 @@ export function serveWorld(
           { status: 429, headers: { 'retry-after': '60' } },
         );
       }
-      const fate = takeStep(world);
+      const isQuery = request.method === 'GET' || request.url.endsWith('/graphql');
+      const fate = takeStep(world, !isQuery);
       if (fate === 'lost_before') return lost();
       const answer = await handle(request, new URL(request.url));
       return fate === 'lost_after' ? lost() : answer;

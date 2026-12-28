@@ -4,21 +4,16 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Antigravity orchestrating. S2 merged into `build`; S3 fix round (builder, worktree agent-a9f170591da40b597) running. Starting S6 (Day + Jira) next. **Last pass:** 2026-12-28.
+**Now running:** Claude orchestrating. S4 (builder, worktree s4-ai-review), S6 (fix round, worktree s6-day). **Last pass:** 2026-12-28.
 
 ## Next steps
 
 Kept current for whoever continues.
 
 1. **S2** merged into `build` (`68749a6`, `bun run check` 683 pass, `bun run e2e` 105 pass). `ARCHITECTURE.md` updated for decision 0011.
-2. **S3**, `task/S3-review` at c5cd31f: verified once (`bun run check` 627, `bun run e2e` 120, RV-13 283 ms desktop / 835 ms 4× mobile, 32 screenshots, 0 axe violations). Four blocking issues found; now in its one round of fixes, each with a test that fails first; the orchestrator then rechecks them itself and merges:
-   - RV-11 / RV-10: stopping an interrupted GitLab verdict-only review that already succeeded on GitLab (`carriedOut: true`, `progress: null`) skips `forge.stopReview` and falsely reports `not_posted` (`packages/forge/src/gitlab/post-review.ts:66`, `packages/core/src/reviews/submissions.ts:212-214`).
-   - RV-17: when all findings are skipped because someone else commented meanwhile, `submit-page.tsx:154` hides `SubmissionResult` (no author/link/finding shown) and saving `details.threads` causes a second submit to post the skipped finding; partial skips don't name which finding was left out.
-   - RV-10: refused per-comment reasons (e.g. GitLab `/merge` quick action) are dropped by `submit-page.tsx:154-195` when `state === 'not_posted'`.
-   - RV-14 / DESIGN: at 390 px, the Reviews tab bar clips `"Hidden"` mid-word (`tabs.module.css`) and Select-all group checkboxes are `26×44 px` (`choice.module.css`).
-   Fix in the same round, small: clarify unposted verdict in `submission.tsx`; restrict `ExternalLink` to `http:`/`https:`.
-3. Merge S3 once its fix round finishes and passes `bun run check` and `bun run e2e`. Expect conflicts in router, shell, call-hub, queries, `e2e/hub.ts` and `forge-hub.ts`. Afterwards add the Jira keys field to the Projects page (WS-5).
-4. Start S6 (Day + Jira) now on `build` alongside S3's fix round, then S4 (AI review) once S3 merges, then S5 (agents, decision 0003 is required reading), S7, S8. S4 and S5 both build on S2's machines, so don't run those two together before the shared parts exist.
+2. **S3** merged into `build` (`8772226`, `bun run check` 792 pass, `bun run e2e` 141 pass). All 4 verification blockers + 2 extras fixed and verified on the merged tree.
+3. Now building **S4 (AI review, findings, follow-ups, ticket coverage, plus WS-5 Jira keys field on Projects page)** and **S6 (Day + Jira)** in parallel on separate worktrees (`task/S4-ai-review` and `task/S6-day`).
+4. When S4 and S6 finish, verify each once, merge (renumbering workspace migration `0003`/`0004` cleanly and wiring S6's Jira ticket reader into S4's review engine), then build **S5 (Agents, decision 0003 is required reading)**, **S7**, and **S8**.
 
 Look at the user's design preferences in the log and in DESIGN.md before building any screen.
 
@@ -51,10 +46,10 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | T03 | Design tokens, base components, gallery | SY-8 | T01 | merged |
 | S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | merged |
 | S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | merged |
-| S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | building |
-| S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | waiting |
+| S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | merged |
+| S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | building |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
-| S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | waiting |
+| S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | building |
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | waiting |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
@@ -83,7 +78,9 @@ Status: `open`, `needs-live`, `user-check`, `passed`. Add a row when work on a c
 | --- | --- | --- |
 | WS-1 to WS-4 | passed | 5057bcd: independent verifier used and attacked a running hub at 03b746d; e2e 90 pass on the merged code |
 | SY-1 | passed | Same. The one defect, an old login surviving a password change or reset, was fixed; the orchestrator repeated the attack on the merged code: 0 of 16 rounds left a live session. Real passkey devices not tested |
-| SY-6 | open | Works for workspace, connection, project, machine, and library changes (including failed sync/import); outside review/Jira/agent actions still to come |
+| RV-1 RV-10 RV-15 | user-check | Verified against local HTTP GitHub & GitLab fakes on merged `build` (`8772226`, `bun run check` 792 pass, `bun run e2e` 141 pass); user check steps listed above |
+| RV-8 RV-9 RV-11 RV-12 RV-13 RV-14 RV-16 RV-18 | passed | Independent verifier checked server + screens + 32 screenshots + RV-13 (283 ms desktop, 835 ms 4× mobile); all 4 blockers fixed at `c1f9d81` and merged at `8772226` (792 check, 141 e2e pass) |
+| SY-6 | open | Works for workspace, connection, project, machine, library, and review submission actions; Jira/agent/AI-review actions still to come |
 | MA-1 | needs-live | Verified against fake Tailscale JSON and e2e on `build` (`68749a6`); needs live check on the user's tailnet (U1) |
 | MA-2 to MA-5 | passed | Verified against real local `sshd` and real `claude` 2.1.358 in throwaway home, plus e2e 105 pass on merged `build` (`68749a6`) |
 | MA-6 | needs-live | Verified sleep/wake live socket updates in e2e (`machines.e2e.ts`) on `build`; needs live check across two machines (U1) |
@@ -123,3 +120,9 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: Antigravity took over per HANDOFF.md. All worktrees were clean. Started the S2 fix round and the S3 verification together. Git writes need the sandbox off (.git is read-only inside it).
 - 2026-12-28: S3 verification failed on 4 blockers (GitLab interrupted verdict-only stop, skipped-finding display & retry re-post, refused per-comment reasons hidden on submit, 390 px tab clipping & 26 px checkbox). RV-8, RV-9, RV-12, RV-13, RV-16, RV-18, WS-2, SY-6, SY-8, SY-10 passed; RV-1, RV-15 passed fakes (`user-check`). Sent S3 to its one round of fixes alongside S2.
 - 2026-12-28: S2 fix round finished at `68749a6` (all 3 blockers + 5 small fixes with regression tests, verified against real `claude` 2.1.358 in throwaway home). Merged S2 into `build`; orchestrator ran `bun run check` (683 pass) and `bun run e2e` (105 pass) on `build`. Updated `ARCHITECTURE.md` for decision 0011.
+- 2026-12-28: S3 fix round finished at `c1f9d81` (all 4 blockers + 2 extras with regression tests). Merged S3 into `build` at `8772226` after resolving 4 small conflicts; orchestrator ran `bun run check` (792 pass) and `bun run e2e` (141 pass) on `build`. Started S4 (AI review) alongside S6 (Day + Jira).
+- 2026-12-28: S6 (Day + Jira) finished at `a205b7a` on `task/S6-day`, sent to independent verification alongside ongoing S4 build.
+- 2026-12-28: agy stopped at 09:34, out of quota on both models. Claude resumed at about 11:00 and reran check on build (792 pass). S4's uncommitted work was committed as wip; S6 verification had not reported, so it starts again.
+- 2026-12-28: check (792) and e2e (141) pass on what agy merged. Orchestrator replaced its readiness check, which copied the Claude login to a temporary folder: it now only sees whether a login file exists. On macOS it says it can't tell. An expired login shows up when an agent or review starts.
+- 2026-12-28: S6 verification failed at a205b7a. Passed: DY-4, DY-6, DY-8, WS-2, WS-3, SY-6; DY-1 on the fake. Blocking, in its one fix round: (1) worklogs sent twice after a lost answer, two sends at once or a killed hub; (2) edits and deletes during a send are undone; (3) an entry changed while the preview is open is sent unseen; (4) with two Jira sites an update goes to the wrong one; (5) slow Jira blanks Today; (6) Jira down blanks the ticket page; (7) a damaged workspace can lead to two running timers; (8) the same key on two sites opens the wrong ticket. The orchestrator rechecks these, 1 to 3 by attacking a running hub, then merges.
+- 2026-12-28: For the user's Jira check after the merge, on a sandbox ticket: add the connection and press Check; compare Tickets with Jira; change a status; send a 30 minute entry; edit it to 45 minutes and send again, still one worklog; clear its note and send, the comment clears.

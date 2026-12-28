@@ -1,0 +1,256 @@
+.scroller {
+  --code-line: 20px;
+
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+  background: var(--panel);
+}
+
+.scroller:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Easier to hit with a finger. */
+@media (pointer: coarse) {
+  .scroller {
+    --code-line: 24px;
+  }
+}
+
+.rows {
+  position: relative;
+  min-width: 100%;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 100%;
+}
+
+.scroller[data-wrap] .row {
+  width: 100%;
+}
+
+.stuck {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  height: 48px;
+}
+
+/* Stays in sight when long lines are scrolled sideways. */
+.stuck > *,
+.row > header,
+.wide {
+  position: sticky;
+  left: 0;
+  width: 100cqw;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: auto 3ch minmax(0, 1fr);
+  font: var(--regular) var(--type-13) var(--mono);
+  line-height: var(--code-line);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.none {
+  background: var(--bg);
+}
+
+.half:last-child,
+.none:last-child {
+  border-left: 1px solid var(--line);
+}
+
+.numbers {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+}
+
+button.numbers {
+  cursor: pointer;
+}
+
+.numbers > span {
+  min-width: 4ch;
+}
+
+.numbers > [data-number]::before {
+  content: attr(data-number);
+}
+
+.single {
+  display: none;
+}
+
+@container (max-width: 639px) {
+  .both {
+    display: none;
+  }
+
+  .single {
+    display: inline;
+  }
+
+  .numbers {
+    padding-left: var(--space-1);
+  }
+}
+
+.sign {
+  user-select: none;
+}
+
+.sign > span {
+  color: var(--link);
+  font-weight: var(--strong);
+}
+
+.code {
+  min-width: 0;
+  min-height: var(--code-line);
+  padding-right: var(--space-4);
+  color: var(--text);
+  font: inherit;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.scroller[data-wrap] .code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* A long press chooses lines there. */
+@media (pointer: coarse) {
+  .code {
+    user-select: none;
+  }
+}
+
+.line[data-kind="added"] {
+  background: var(--ok-soft);
+}
+
+.line[data-kind="removed"] {
+  background: var(--danger-soft);
+}
+
+.line:is([data-kind="added"], [data-kind="removed"]) .numbers {
+  color: var(--text-body);
+}
+
+.line[data-kind="added"] [data-changed] {
+  background: var(--ok-soft-pressed);
+}
+
+.line[data-kind="removed"] [data-changed] {
+  background: var(--danger-soft-pressed);
+}
+
+.code [data-token="comment"] {
+  color: var(--syntax-comment);
+}
+
+.code [data-token="constant"] {
+  color: var(--syntax-constant);
+}
+
+.code [data-token="function"] {
+  color: var(--syntax-function);
+}
+
+.code [data-token="keyword"] {
+  color: var(--syntax-keyword);
+}
+
+.code [data-token="string"] {
+  color: var(--syntax-string);
+}
+
+@media (hover: hover) {
+  button.numbers:hover {
+    background: var(--accent);
+    color: var(--on-strong);
+  }
+}
+
+.line[data-selected] .numbers {
+  background: var(--accent);
+  color: var(--on-strong);
+}
+
+.line[data-selected] .code,
+.line[data-selected] .sign {
+  background: var(--accent-soft);
+}
+
+.noNewline {
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
+.gap {
+  display: flex;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  background: var(--bg);
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
+.gap button {
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--corner);
+  background: none;
+  color: var(--link);
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .gap button {
+    min-height: 44px;
+  }
+}
+
+@media (hover: hover) {
+  .gap button:hover {
+    background: var(--fill);
+    text-decoration: underline;
+  }
+}
+
+.message {
+  padding: var(--space-4);
+  color: var(--text-muted);
+}
+
+.end {
+  padding: var(--space-6) var(--space-4);
+}

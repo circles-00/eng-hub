@@ -151,6 +151,18 @@
   padding-inline: var(--space-6);
 }
 
+.shell .fill {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding-bottom: var(--space-4);
+}
+
+.fill > :last-child {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
 @media (max-width: 1023px) {
   .shell,
   .compact {
@@ -176,6 +188,12 @@
   .main,
   .compact .main {
     padding: var(--space-3) var(--space-3) 88px;
+  }
+
+  /* The bar above it is 52px high. */
+  .shell .fill {
+    height: calc(100dvh - 52px);
+    padding: 0;
   }
 
   .tabs {

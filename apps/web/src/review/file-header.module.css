@@ -1,0 +1,58 @@
+.header {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  height: 48px;
+  padding: 0 var(--space-3) 0 var(--space-1);
+  border-block: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.path {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--code);
+  font: var(--strong) var(--type-13) var(--mono);
+  white-space: nowrap;
+}
+
+/* The name is what tells files apart, so the folder gives way first. */
+.folder {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-weight: var(--regular);
+  text-overflow: ellipsis;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.badges {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.badges:empty {
+  display: none;
+}
+
+.size {
+  flex: none;
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  margin-left: auto;
+}

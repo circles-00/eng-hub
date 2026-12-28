@@ -349,6 +349,30 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
       },
     );
 
+    test.each([true, false])(
+      'stopping an interrupted verdict-only approval reports whether it arrived (carried out: %p)',
+      async (carriedOut) => {
+        let checked = 0;
+        for (let step = 1; ; step += 1) {
+          const { world, forge } = start();
+          const change = addWorldChange(world);
+          world.loseAnswer = { step, carriedOut };
+          const wanted = { verdict: 'approve' } as const;
+          const { result, progress } = await post(forge, change, wanted);
+          if (world.steps < step) break;
+          if (result.outcome !== 'interrupted') continue;
+          checked += 1;
+          expect(progress).toBeDefined();
+          if (!progress) continue;
+          const stopped = await forge.stopReview(change, toReview(change, wanted), progress);
+          expect(change.pendingReview).toBeNull();
+          const { verdicts } = publishedBy(world, change);
+          expect(stopped.outcome).toBe(verdicts.includes('approve') ? 'posted' : 'not_posted');
+        }
+        expect(checked).toBeGreaterThan(0);
+      },
+    );
+
     test('a comment the forge refuses stops the whole review before anyone sees it', async () => {
       const { world, forge } = start();
       const change = addWorldChange(world);

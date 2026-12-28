@@ -1,0 +1,29 @@
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.branches,
+.findings,
+.count {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.branches > a {
+  margin-left: auto;
+}
+
+.count {
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.none {
+  color: var(--text-muted);
+}

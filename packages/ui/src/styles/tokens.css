@@ -45,6 +45,13 @@
   --warn-soft: light-dark(#fbefd6, #3d3017);
   --info: light-dark(#1d5fbf, #7db0f5);
 
+  /* Code. Inside a changed line, the changed words get the pressed shade of its soft colour. */
+  --syntax-comment: light-dark(#4f5552, #b7bcb8);
+  --syntax-constant: light-dark(#7d3c00, #f0b98a);
+  --syntax-function: light-dark(#1a4a96, #a4c8fa);
+  --syntax-keyword: light-dark(#7a2a6b, #e0a8d6);
+  --syntax-string: light-dark(#1f5130, #a5d6a0);
+
   --focus: var(--info);
   --scrim: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.6));
   --overlay-shadow: 0 8px 24px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.5));

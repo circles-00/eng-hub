@@ -13,10 +13,40 @@ export function List({ label, children }: { label: string; children: ReactNode }
   );
 }
 
+interface ListGroupProps {
+  title: string;
+  /** How many rows it has. */
+  count: number;
+  /** Selects all of them. */
+  select?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+}
+
+/** Rows under a heading, inside a `List`. The columns line up with those of the other groups. */
+export function ListGroup({ title, count, select, action, children }: ListGroupProps) {
+  return (
+    <li className={styles.group}>
+      <div className={styles.heading}>
+        {select}
+        <h2>
+          {title} <span>{count}</span>
+        </h2>
+        {action}
+      </div>
+      <ul className={styles.rows} aria-label={title}>
+        {children}
+      </ul>
+    </li>
+  );
+}
+
 interface ListRowProps {
   title: string;
   /** The whole row can be pressed. */
   opener?: Opener;
+  /** A checkbox. Make the opener its label, so that the whole row can be pressed. */
+  select?: ReactNode;
   mark?: ReactNode;
   /** Instead of `mark`: something small that stays beside the title on phones too. */
   icon?: ReactNode;
@@ -31,6 +61,7 @@ interface ListRowProps {
 export function ListRow({
   title,
   opener,
+  select,
   mark,
   icon,
   detail,
@@ -43,6 +74,7 @@ export function ListRow({
   return (
     <li className={styles.row}>
       <div className={classes.filter(Boolean).join(' ')}>
+        {select && <div className={styles.select}>{select}</div>}
         {mark && <div className={styles.mark}>{mark}</div>}
         {icon && <div className={`${styles.mark} ${styles.icon}`}>{icon}</div>}
         <div className={styles.text}>

@@ -19,14 +19,24 @@ interface ExternalLinkProps
   href: string;
 }
 
-/** Leaves the app, so it opens beside it. */
+/** Leaves the app, so it opens beside it. Only `http:` and `https:` addresses become links. */
 export function ExternalLink({ standalone = false, children, ...props }: ExternalLinkProps) {
+  if (!isWebUrl(props.href)) return <span>{children}</span>;
   return (
     <a {...props} className={linkClass(standalone)} target="_blank" rel="noopener noreferrer">
       {children}
       <ArrowUpRight size={16} role="img" aria-label="(opens in a new tab)" />
     </a>
   );
+}
+
+function isWebUrl(href: string): boolean {
+  try {
+    const { protocol } = new URL(href);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function linkClass(standalone: boolean) {

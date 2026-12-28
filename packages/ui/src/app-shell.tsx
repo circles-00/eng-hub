@@ -30,6 +30,8 @@ interface AppShellProps<Workspace extends string> {
   status?: ReactNode;
   /** One thing is open and gets the space: the sidebar shows only icons, and phones no tabs. */
   compact?: boolean;
+  /** The page is as tall as the screen, and scrolls inside. */
+  fill?: boolean;
   children: ReactNode;
 }
 
@@ -42,6 +44,7 @@ export function AppShell<Workspace extends string>({
   rest,
   status,
   compact = false,
+  fill = false,
   children,
 }: AppShellProps<Workspace>) {
   const name = workspaces.find(({ value }) => value === workspace)?.label ?? '';
@@ -107,7 +110,7 @@ export function AppShell<Workspace extends string>({
           ))}
         </div>
       </nav>
-      <main className={styles.main}>
+      <main className={fill ? `${styles.main} ${styles.fill}` : styles.main}>
         <ShellStatus value={status}>{children}</ShellStatus>
       </main>
       <nav className={styles.tabs} aria-label="Sections">

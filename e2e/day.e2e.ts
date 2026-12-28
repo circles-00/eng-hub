@@ -86,7 +86,7 @@ test('connects Jira, shows tickets & safe ticket detail, transitions status with
 
   await connectJira(page, 'Acme Jira', acmeSite);
   await page.getByRole('button', { name: 'Check Acme Jira' }).click();
-  await expect(page.getByText('Connected as Sam Rivera (sam@acme.com)')).toBeVisible();
+  await expect(page.getByText('Acme Jira works, and is signed in as Sam Rivera (sam@acme.com)')).toBeVisible();
   expect(await page.content()).not.toContain(jiraToken);
 
   await openSection(page, 'Tickets');

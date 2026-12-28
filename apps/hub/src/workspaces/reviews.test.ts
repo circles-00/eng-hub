@@ -11,6 +11,7 @@ import {
   readPatchesRoute,
   readPendingReviewRoute,
   saveConnectionRoute,
+  stopSubmissionRoute,
   submitReviewRoute,
 } from '@eng/contracts';
 import { openForge } from '@eng/forge';
@@ -145,6 +146,36 @@ test('an interrupted review survives a restart, waits for the user, and is poste
   expect(await readAs(continueSubmissionRoute, continued)).toMatchObject({ state: 'posted' });
   expect(publishedBy(world, change).notes).toHaveLength(1);
 });
+
+test.each([true, false])(
+  'stopping an interrupted GitLab approval-only review reports whether it was recorded (carried out: %p)',
+  async (carriedOut) => {
+    const change = addWorldChange(world);
+    requestReview(change, 'sam', '2026-01-03T09:00:00.000Z');
+    const { inside } = await connect();
+    const lists = await readAs(listChangesRoute, await send('GET', `${inside}/changes`));
+    const path = `${inside}/changes/${lists.groups[0]?.changes[0]?.id}`;
+    const { headCommit: commit } = await readAs(openChangeRoute, await send('GET', path));
+
+    world.loseAnswer = { step: world.writes + 1, carriedOut, of: 'writes' };
+    const review = { commit, comments: [], verdict: 'approve', summary: '' };
+    const submitted = await readAs(
+      submitReviewRoute,
+      await send('POST', `${path}/submissions`, review),
+    );
+    expect(submitted).toMatchObject({ state: 'interrupted', unfinished: true });
+
+    const stopped = await readAs(
+      stopSubmissionRoute,
+      await send('POST', `${path}/submissions/${submitted.id}/stop`),
+    );
+    expect(stopped).toMatchObject({
+      state: carriedOut ? 'posted' : 'not_posted',
+      unfinished: false,
+    });
+    expect(publishedBy(world, change).verdicts).toEqual(carriedOut ? ['approve'] : []);
+  },
+);
 
 test('a change with 300 files and 20,000 changed lines opens quickly', async () => {
   const lines = Array.from({ length: 67 }, (_, index) => `+const value${index} = ${index};`);

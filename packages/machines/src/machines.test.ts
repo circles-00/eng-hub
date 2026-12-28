@@ -527,15 +527,12 @@ describe('finding what is on a machine', () => {
       ]),
     );
 
-  test('finds tools outside the path that SSH gives, and asks whether Claude is signed in', async () => {
+  test('finds tools outside the path that SSH gives, and sees whether a Claude login is stored', async () => {
     const { home } = network.machine('laptop');
     const claude = await fake(
       home,
       '.nvm/versions/node/v24.1.0/bin/claude',
-      `if [ "$1" = auth ]; then
-        creds="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
-        if [ -e "$creds" ]; then echo '{ "loggedIn": true }'; else echo '{ "loggedIn": false }'; exit 1; fi
-      else echo '2.1.358 (Claude Code)'; fi`,
+      `echo '2.1.358 (Claude Code)'`,
     );
     await fake(home, '.local/bin/agent-runner', 'echo agent-runner 0.9.4');
     const before = await check();
@@ -568,26 +565,12 @@ describe('finding what is on a machine', () => {
 
   test('never modifies ~/.claude, ~/.claude.json, or workspace Claude config during readiness check', async () => {
     const { home } = network.machine('laptop');
-    // Fake claude that mimics migration rewriting .claude.json and creating backups/ in whatever
-    // config location it is pointed at, while checking .credentials.json for auth state.
+    // Anything but asking for the version would let Claude touch a login or migrate settings.
+    const calls = join(home, 'claude-calls');
     await fake(
       home,
       '.nvm/versions/node/v24.1.0/bin/claude',
-      `if [ "$1" = auth ]; then
-        if [ -n "\${CLAUDE_CONFIG_DIR:-}" ]; then
-          cfg="$CLAUDE_CONFIG_DIR/.claude.json"
-          creds="$CLAUDE_CONFIG_DIR/.credentials.json"
-          backups="$CLAUDE_CONFIG_DIR/backups"
-        else
-          cfg="$HOME/.claude.json"
-          creds="$HOME/.claude/.credentials.json"
-          backups="$HOME/.claude/backups"
-        fi
-        mkdir -p "$backups"
-        printf '{"migrationVersion":15}\\n' > "$cfg.tmp" && mv "$cfg.tmp" "$cfg"
-        printf '{}' > "$backups/backup.json"
-        if [ -f "$creds" ]; then echo '{ "loggedIn": true }'; else echo '{ "loggedIn": false }'; exit 1; fi
-      else echo '2.1.358 (Claude Code)'; fi`,
+      `echo "$*" >> ${calls}; echo '2.1.358 (Claude Code)'`,
     );
 
     // 1. Default ~/.claude.json with pending migrationVersion 14
@@ -632,6 +615,9 @@ describe('finding what is on a machine', () => {
     expect(wsAfterStat.ino).toBe(wsBeforeStat.ino);
     expect(wsAfterStat.mtimeMs).toBe(wsBeforeStat.mtimeMs);
     expect((await readdir(wsDir)).sort()).toEqual(wsBeforeDir);
+    expect(new Set((await readFile(calls, 'utf8')).trim().split('\n'))).toEqual(
+      new Set(['--version']),
+    );
   });
 
   test('marks SSH failed and tools not_checked when account refuses commands', async () => {

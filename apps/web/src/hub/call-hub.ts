@@ -8,7 +8,7 @@ import {
   type RouteResponse,
 } from '@eng/contracts';
 
-const timeoutMs = 10_000;
+const usualTimeoutMs = 10_000;
 const slowTimeoutMs = 60_000;
 
 type Problem =
@@ -47,8 +47,9 @@ export async function callHub<Route extends RouteContract>(
   route: Route,
   input: RouteInput<Route>,
   signal?: AbortSignal,
+  timeoutMs?: number,
 ): Promise<RouteResponse<Route>> {
-  const timeout = AbortSignal.timeout(route.slow ? slowTimeoutMs : timeoutMs);
+  const timeout = AbortSignal.timeout(timeoutMs ?? (route.slow ? slowTimeoutMs : usualTimeoutMs));
   const { params, query, body }: LooseInput = input;
   let response: Response;
   let answer: unknown;
@@ -81,14 +82,16 @@ export async function callHub<Route extends RouteContract>(
 
 interface LooseInput {
   params?: Record<string, string>;
-  query?: Record<string, string | undefined>;
+  query?: Record<string, string | number | undefined>;
   body?: unknown;
 }
 
 function addressOf(path: string, params: LooseInput['params'], query: LooseInput['query']) {
   const address = path.replaceAll(/:(\w+)/g, (_, name) => encodeURIComponent(params?.[name] ?? ''));
   const search = new URLSearchParams();
-  for (const [name, value] of Object.entries(query ?? {})) if (value) search.set(name, value);
+  for (const [name, value] of Object.entries(query ?? {})) {
+    if (value !== undefined) search.set(name, String(value));
+  }
   return search.size > 0 ? `${address}?${search}` : address;
 }
 

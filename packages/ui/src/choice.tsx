@@ -25,7 +25,7 @@ export function Choice({ label, hideLabel = false, hint, look, glyph, ...input }
   const hintId = `${id}-hint`;
 
   return (
-    <label className={styles.choice}>
+    <label className={hideLabel ? `${styles.choice} ${styles.bare}` : styles.choice}>
       <span className={styles.control}>
         <input
           {...input}

@@ -14,4 +14,26 @@ export function readTheme(): Theme {
   return saved === 'light' || saved === 'dark' ? saved : 'system';
 }
 
+/** A setting of this browser that is one of a few words. */
+export function setting<Value extends string>(
+  name: string,
+  values: readonly Value[],
+  usual: Value,
+) {
+  const key = `eng.${name}`;
+  return {
+    read: () => values.find((value) => value === localStorage.getItem(key)) ?? usual,
+    remember: (value: Value) => localStorage.setItem(key, value),
+  };
+}
+
+/** A size of this browser, in pixels. */
+export function size(name: string, usual: number) {
+  const key = `eng.${name}`;
+  return {
+    read: () => Number(localStorage.getItem(key)) || usual,
+    remember: (value: number) => localStorage.setItem(key, String(value)),
+  };
+}
+
 export const rememberTheme = (chosen: Theme) => localStorage.setItem(theme, chosen);

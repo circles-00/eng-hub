@@ -65,11 +65,14 @@ export async function postGitlabReview(
 ): Promise<PostingResult> {
   const notes = notesOf(review);
   const earlier = progress && progressSchema.parse(progress);
+  if (notes.length === 0) {
+    if (!earlier?.publishing) saveProgress({ lastNoteId: 0, publishing: true });
+    return giveVerdict(context, review, {});
+  }
   if (earlier?.publishing) return publish(context, review, notes, earlier, { isAgain: true });
 
   const commands = notes.filter(({ body }) => quickAction.test(body));
   if (commands.length > 0) return refuseCommands(review, commands);
-  if (notes.length === 0) return giveVerdict(context, review, {});
 
   const cleared = await removeDrafts(context, notes, { isOurs: earlier !== undefined });
   if (!cleared.ok) {
@@ -118,6 +121,14 @@ export async function stopGitlabReview(
 ): Promise<PostingResult> {
   const notes = notesOf(review);
   const { publishing, lastNoteId } = progressSchema.parse(progress);
+  if (notes.length === 0) {
+    if (!publishing) return notPosted(review, stopped);
+    const recorded = await hasVerdict(context, review.verdict);
+    if (!recorded.ok) return interrupted(review, recorded.problem);
+    return recorded.value
+      ? { outcome: 'posted', comments: {}, problem: null }
+      : notPosted(review, stopped);
+  }
   const removed = await deleteOurDrafts(context, notes);
   if (!removed.ok) return interrupted(review, removed.problem);
   if (!publishing) return notPosted(review, stopped);
@@ -133,8 +144,10 @@ export async function stopGitlabReview(
   const comments = commentsOnly(review, results);
   const states = Object.values(results).map(({ state }) => state);
   if (states.every((state) => state === 'waiting')) return notPosted(review, stopped);
-  if (review.verdict === 'comment' && !states.includes('waiting')) {
-    return { outcome: 'posted', comments, problem: null };
+  if (!states.includes('waiting')) {
+    const recorded = await hasVerdict(context, review.verdict);
+    if (!recorded.ok) return interrupted(review, recorded.problem);
+    if (recorded.value) return { outcome: 'posted', comments, problem: null };
   }
   return { outcome: 'partly_posted', comments, problem: { ...stopped, message: stoppedHalfway } };
 }
@@ -259,42 +272,55 @@ async function giveVerdict(
     : interrupted(review, given.problem);
 }
 
-async function approve({ http, url, me }: Context, sha: string): Promise<ForgeResult<null>> {
+async function isApproved({ http, url, me }: Context): Promise<ForgeResult<boolean>> {
   const schema = z.object({
     approved_by: z.array(z.object({ user: z.object({ username: z.string() }) })),
   });
   const read = await http.read(schema, { path: `${url}/approvals` });
   if (!read.ok) return read;
-  if (read.value.value.approved_by.some(({ user }) => user.username === me)) {
-    return { ok: true, value: null };
-  }
+  return { ok: true, value: read.value.value.approved_by.some(({ user }) => user.username === me) };
+}
+
+async function isChangesRequested({ http, url, me }: Context): Promise<ForgeResult<boolean>> {
+  const schema = z.array(z.object({ user: z.object({ username: z.string() }), state: z.string() }));
+  const read = await http.read(schema, { path: `${url}/reviewers` });
+  if (!read.ok) return read;
+  const mine = read.value.value.find(({ user }) => user.username === me);
+  return { ok: true, value: mine?.state === 'requested_changes' };
+}
+
+function hasVerdict(
+  context: Context,
+  verdict: ReviewToPost['verdict'],
+): Promise<ForgeResult<boolean>> {
+  if (verdict === 'approve') return isApproved(context);
+  if (verdict === 'request_changes') return isChangesRequested(context);
+  return Promise.resolve({ ok: true, value: true });
+}
+
+async function approve(context: Context, sha: string): Promise<ForgeResult<null>> {
+  const before = await isApproved(context);
+  if (!before.ok) return before;
+  if (before.value) return { ok: true, value: null };
   // GitLab refuses this when the code is no longer what was reviewed.
+  const { http, url } = context;
   const sent = await http.send({ method: 'POST', path: `${url}/approve`, json: { sha } });
   return sent.ok ? { ok: true, value: null } : sent;
 }
 
-async function requestChanges(
-  { http, url, me }: Context,
-  review: ReviewToPost,
-): Promise<ForgeResult<null>> {
-  const schema = z.array(z.object({ user: z.object({ username: z.string() }), state: z.string() }));
-  const isDone = async (): Promise<ForgeResult<boolean>> => {
-    const read = await http.read(schema, { path: `${url}/reviewers` });
-    if (!read.ok) return read;
-    const mine = read.value.value.find(({ user }) => user.username === me);
-    return { ok: true, value: mine?.state === 'requested_changes' };
-  };
-  const before = await isDone();
+async function requestChanges(context: Context, review: ReviewToPost): Promise<ForgeResult<null>> {
+  const before = await isChangesRequested(context);
   if (!before.ok) return before;
   if (before.value) return { ok: true, value: null };
 
+  const { http, url } = context;
   const sent = await http.send({
     method: 'POST',
     path: `${url}/draft_notes/bulk_publish`,
     json: { reviewer_state: reviewerState(review), ids: [] },
   });
   if (!sent.ok) return sent;
-  const after = await isDone();
+  const after = await isChangesRequested(context);
   if (!after.ok) return after;
   if (after.value) return { ok: true, value: null };
   return {
