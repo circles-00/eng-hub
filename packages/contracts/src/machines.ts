@@ -76,8 +76,6 @@ const machineSchema = z.object({
   /** Where Claude keeps its sign-in and settings for this workspace. */
   claudeFolder: z.string(),
   check: machineCheckSchema.nullable(),
-  /** When its copy of the rules and skills was made, and whether that is still what they are. */
-  library: z.object({ at: z.iso.datetime(), current: z.boolean() }).nullable(),
 });
 
 export type Machine = z.infer<typeof machineSchema>;

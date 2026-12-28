@@ -24,6 +24,17 @@ const environmentSchema = z
       .optional(),
     HUB_DATA_DIR: folder.default(defaultDataFolder),
     HUB_KEY_FILE: folder.default(join(homedir(), '.config/eng-system/hub.key')),
+    HUB_TAILSCALE: z.string().min(1, 'Expected a program').default('tailscale'),
+    HUB_SSH_PORT: z
+      .string()
+      .regex(/^[1-9]\d*$/, 'Expected a port number')
+      .transform(Number)
+      .pipe(z.number().max(65535))
+      .default(22),
+    HUB_IN_CONTAINER: z
+      .enum(['yes', 'no'])
+      .default('no')
+      .transform((answer) => answer === 'yes'),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   })
   .refine(({ HUB_DATA_DIR, HUB_KEY_FILE }) => isOutside(HUB_DATA_DIR, HUB_KEY_FILE), {
@@ -38,6 +49,12 @@ export interface Config {
   publicOrigin: string | undefined;
   dataFolder: string;
   keyFile: string;
+  /** The program that knows the user's Tailscale network. */
+  tailscale: string;
+  /** Where SSH listens on every machine. */
+  sshPort: number;
+  /** Then commands for the computer it runs on go over SSH, as for any other. */
+  inContainer: boolean;
   logLevel: 'debug' | 'info' | 'warn' | 'error';
 }
 
@@ -60,6 +77,9 @@ export function readConfig(environment: Record<string, string | undefined>): Con
       publicOrigin: data.HUB_ORIGIN,
       dataFolder: data.HUB_DATA_DIR,
       keyFile: data.HUB_KEY_FILE,
+      tailscale: data.HUB_TAILSCALE,
+      sshPort: data.HUB_SSH_PORT,
+      inContainer: data.HUB_IN_CONTAINER,
       logLevel: data.LOG_LEVEL,
     },
   };

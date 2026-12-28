@@ -7,7 +7,17 @@ export {
   sessionLengthMs,
   startSession,
 } from './login/sessions';
-export { machineProblemText } from './machines/problems';
+export {
+  addMachine,
+  checkMachine,
+  describeMachine,
+  isClaudeTaken,
+  type MachineServices,
+  placeOnMachine,
+  removeMachine,
+  trustMachine,
+} from './machines/machines';
+export { machineProblemText, refusedByMachine } from './machines/problems';
 export { newId } from './new-id';
 export type { Clock } from './ports/clock';
 export type {
@@ -66,6 +76,7 @@ export type {
   StoredDetail,
   StoredDiff,
   StoredLists,
+  StoredMachine,
   StoredRemark,
   StoredSubmission,
   StoredViewedFile,

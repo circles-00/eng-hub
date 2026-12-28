@@ -15,6 +15,13 @@
       "when": 1798433524893,
       "tag": "0001_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798434991093,
+      "tag": "0002_yummy_sentinel",
+      "breakpoints": true
     }
   ]
 }

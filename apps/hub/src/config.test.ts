@@ -12,6 +12,9 @@ test('listens on loopback and keeps its data in the project unless told otherwis
       publicOrigin: undefined,
       dataFolder: resolve(import.meta.dir, '../../..', 'data'),
       keyFile: join(homedir(), '.config/eng-system/hub.key'),
+      tailscale: 'tailscale',
+      sshPort: 22,
+      inContainer: false,
       logLevel: 'info',
     },
   });
@@ -25,6 +28,9 @@ test('reads every setting', () => {
       HUB_ORIGIN: 'https://hub.example.ts.net',
       HUB_DATA_DIR: '/srv/hub/data',
       HUB_KEY_FILE: '/srv/hub/key',
+      HUB_TAILSCALE: '/opt/tailscale',
+      HUB_SSH_PORT: '2222',
+      HUB_IN_CONTAINER: 'yes',
       LOG_LEVEL: 'debug',
     }),
   ).toEqual({
@@ -35,6 +41,9 @@ test('reads every setting', () => {
       publicOrigin: 'https://hub.example.ts.net',
       dataFolder: '/srv/hub/data',
       keyFile: '/srv/hub/key',
+      tailscale: '/opt/tailscale',
+      sshPort: 2222,
+      inContainer: true,
       logLevel: 'debug',
     },
   });

@@ -1,4 +1,4 @@
-import type { Project, Remark, Submission } from '@eng/contracts';
+import type { MachineCheck, Project, Remark, Submission } from '@eng/contracts';
 import type { Anchor } from '@eng/diff';
 import type {
   ForgeChange,
@@ -89,6 +89,20 @@ export interface StoredSubmission extends Submission {
   changeId: string;
   review: ReviewToPost;
   progress: PostingProgress | null;
+}
+
+/** One of the workspace's machines. Other workspaces may have the same one, on their own terms. */
+export interface StoredMachine {
+  id: string;
+  /** Its name on the Tailscale network. */
+  device: string;
+  /** Such as `linux` or `macOS`. */
+  system: string;
+  /** Null for the hub's own computer. */
+  login: { user: string; hostKey: string; fingerprint: string } | null;
+  /** Claude has a sign-in and settings of its own for this workspace there. */
+  ownClaude: boolean;
+  check: MachineCheck | null;
 }
 
 /** Everything about projects and reviews that a workspace keeps. */

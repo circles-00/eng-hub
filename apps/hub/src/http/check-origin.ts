@@ -13,7 +13,10 @@ const thisComputer = ['localhost', '127.0.0.1', '[::1]'];
 export function checkOrigin(publicOrigin: string | undefined): MiddlewareHandler {
   return async (c, next) => {
     const origin = c.req.header('origin');
-    if (readingMethods.includes(c.req.method) || isHub(origin, c.req.header('host'))) {
+    // A socket starts as a GET, and browsers let any site open one.
+    const onlyReads =
+      readingMethods.includes(c.req.method) && c.req.header('upgrade') === undefined;
+    if (onlyReads || isHub(origin, c.req.header('host'))) {
       return next();
     }
     return refuse(c, refused('forbidden', 'This request did not come from the hub.').problem);

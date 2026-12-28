@@ -1,5 +1,7 @@
 import { type Health, healthRoute } from '@eng/contracts';
 import {
+  type MachineServices,
+  type Machines,
   type OpenForge,
   refused,
   type WorkspaceContexts,
@@ -12,6 +14,7 @@ import { checkOrigin } from './http/check-origin';
 import type { HubEnv } from './http/hub-env';
 import { requireSession } from './http/session-cookie';
 import { internalError } from './internal-error';
+import { addLiveRoute } from './live/live-route';
 import { createLoginRoutes, type LoginOptions } from './login/routes';
 import { securityHeaders } from './security-headers';
 import { webApp } from './web-app';
@@ -19,6 +22,7 @@ import { auditRoutes } from './workspaces/audit-routes';
 import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
 import { addWorkspaceListRoutes } from './workspaces/list-routes';
+import { machineRoutes } from './workspaces/machine-routes';
 import { projectRoutes } from './workspaces/project-routes';
 import { reviewRoutes } from './workspaces/review-routes';
 import { enterWorkspace, workspacePath } from './workspaces/workspace-route';
@@ -29,6 +33,10 @@ export interface AppOptions extends LoginOptions {
   workspaces: WorkspaceRepository;
   contexts: WorkspaceContexts;
   openForge: OpenForge;
+  machines: Machines;
+  isOnline: MachineServices['isOnline'];
+  /** Who the hub runs as. */
+  hubUser: string;
   webRoot: string;
 }
 
@@ -78,10 +86,12 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...auditRoutes,
     ...projectRoutes(options.openForge),
     ...changeRoutes(options),
+    ...machineRoutes(options),
     ...reviewRoutes(options),
   ]) {
     add(app);
   }
+  addLiveRoute(app);
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
 
   app.route('/', webApp(webRoot));

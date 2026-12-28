@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MachineAccess, MachineResult, Machines } from '@eng/core';
-import { type SshNetwork, startSshNetwork } from '@eng/testing';
+import { type SshNetwork, startSshNetwork, testMachines } from '@eng/testing';
 import { openMachines } from './index';
 
 // Against real SSH servers of its own, on this computer.
@@ -27,7 +27,9 @@ const own: MachineAccess = { id: 'own', device: 'hub', login: null };
 const encode = (text: string) => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
-const open = (more = {}) =>
+const open = (more = {}) => openOn(network, more);
+
+const openOn = (network: SshNetwork, more = {}) =>
   openMachines({
     // A space and a percent sign mean something to SSH.
     keyFile: join(folder, 'keys %h', 'ssh key'),
@@ -59,8 +61,26 @@ afterAll(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-async function runSetup(home: string) {
-  const setup = Bun.spawnSync(['sh', '-c', machines.setupScript], {
+testMachines(async () => {
+  const network = await startSshNetwork(['laptop']);
+  const machines = await openOn(network, {
+    keyFile: join(network.folder, 'ssh-key'),
+    folder: network.folder,
+  });
+  const laptop = network.machine('laptop');
+  return {
+    ...laptop,
+    machines,
+    letHubIn: () => runSetup(laptop.home, machines.setupScript),
+    async stop() {
+      machines.close();
+      await network.stop();
+    },
+  };
+});
+
+async function runSetup(home: string, setupScript = machines.setupScript) {
+  const setup = Bun.spawnSync(['sh', '-c', setupScript], {
     env: { HOME: home, PATH: process.env.PATH },
   });
   if (setup.exitCode !== 0) throw new Error(setup.stderr.toString());

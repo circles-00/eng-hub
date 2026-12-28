@@ -4,6 +4,7 @@ import type {
   StoredDetail,
   StoredDiff,
   StoredLists,
+  StoredMachine,
   StoredRemark,
   StoredSubmission,
   StoredViewedFile,
@@ -43,6 +44,7 @@ function changeRecords<Item>() {
   return { ...records<Item>(), changeId: text('change_id').notNull() };
 }
 
+export const machines = sqliteTable('machines', records<StoredMachine>());
 export const projects = sqliteTable('projects', records<Project>());
 export const changes = sqliteTable('changes', records<StoredChange>());
 export const changeLists = sqliteTable('change_lists', records<StoredLists>());

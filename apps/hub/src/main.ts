@@ -1,8 +1,14 @@
+import { homedir, userInfo } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { agentProgram } from '@eng/agent-runtime';
 import { newId } from '@eng/core';
 import { openForge } from '@eng/forge';
+import { openMachines } from '@eng/machines';
 import { createApp } from './app';
 import { readConfig } from './config';
+import { createLiveSockets } from './live/live-sockets';
+import { watchMachines } from './live/machine-presence';
 import { createLogger } from './logger';
 import { openStorage } from './open-storage';
 import { serve } from './serve';
@@ -19,7 +25,8 @@ if (!result.ok) {
   process.exit(1);
 }
 
-const { host, port, publicOrigin, dataFolder, keyFile, logLevel } = result.config;
+const { host, port, publicOrigin, dataFolder, keyFile, tailscale, sshPort, inContainer, logLevel } =
+  result.config;
 const logger = createLogger(logLevel);
 const clock = { now: () => new Date() };
 const setupCode = newId();
@@ -28,8 +35,25 @@ const storage = await openStorage({ dataFolder, keyFile, clock, logger }).catch(
   logger.error({ err: error }, 'could not open the data');
   process.exit(1);
 });
+const machines = await openMachines({
+  keyFile: join(dirname(keyFile), 'machines.key'),
+  folder: join(dataFolder, 'machines'),
+  home: homedir(),
+  tailscale,
+  sshPort,
+  isOnHost: !inContainer,
+  agents: agentProgram,
+}).catch((error) => {
+  logger.error({ err: error }, 'could not prepare the connection to machines');
+  process.exit(1);
+});
+const live = createLiveSockets({ sessions: storage.login.sessions, clock });
+const presence = watchMachines({ machines, contexts: storage.contexts, live, logger });
 const app = createApp({
   ...storage,
+  machines,
+  isOnline: presence.isOnline,
+  hubUser: userInfo().username,
   clock,
   logger,
   openForge,
@@ -48,7 +72,7 @@ if (storage.login.passwords.read() === undefined) {
 
 function listen() {
   try {
-    return serve({ host, port, logger, fetch: app.fetch });
+    return serve({ host, port, logger, live, fetch: app.fetch });
   } catch (error) {
     logger.error({ err: error, host, port }, 'could not listen');
     process.exit(1);
@@ -57,9 +81,12 @@ function listen() {
 
 async function shutDown(signal: NodeJS.Signals) {
   logger.info({ signal }, 'hub stopping');
+  presence.stop();
+  live.close();
   if (!(await stopServer(server, shutdownGraceMs))) {
     logger.warn('some requests did not finish in time');
   }
+  machines.close();
   storage.close();
   logger.info('hub stopped');
   process.exit(0);
