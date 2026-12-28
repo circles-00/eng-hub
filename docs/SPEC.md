@@ -22,7 +22,7 @@ A private web dashboard for one engineer who works in several separate contexts,
 
 ### Not in scope
 
-Multiple users, public internet access, native mobile apps, harnesses other than Claude Code, email or calendar, merging changes, and any herdr UI. The user never sees or needs herdr's own interface.
+Multiple users, public internet access, native mobile apps, terminal agents (AG) other than Claude Code, email or calendar, merging changes, and any herdr UI. The user never sees or needs herdr's own interface.
 
 ## Acceptance criteria
 
@@ -44,6 +44,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 - **SK-3** Agents and reviews started in a workspace load that workspace's items and the shared items it switched on, and nothing from another workspace. **Live:** Claude on a real machine.
 - **SK-4** The system never edits the user's own `~/.claude` files on any machine.
 - **SK-5** Import an existing skill folder from a machine, by copy.
+- **SK-6** Rules, skills and agent profiles are set for the whole workspace, and a project can optionally differ. In a project the user can replace a workspace item with its own version, add one, or switch one off. Everything else keeps following the workspace, also when it changes later. The project shows what it changes and what it inherits, and going back to the workspace's version is one action. AI reviews, follow-ups and agents that work in a project use that project's result, and nothing from another project.
 
 ### Machines (MA)
 
@@ -76,9 +77,15 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
   - The whole change is reviewed at its head commit, and each finding is confirmed against the actual code or dropped.
   - Findings come only from the code. Existing comments are never repeated or built on; a possible duplicate names the comment it may repeat.
   - Each finding is one short sentence on an exact line. More detail appears only when opened.
-  - Posted text is the sentence alone for critical, and starts with `[not blocking]` or `[nit]` for the others.
+  - Posted text is the sentence alone for critical, and starts with `[not blocking]` or `[nit]` for the others, on a line of its own as in that skill.
   - Before posting, the head commit and comments are read again. If the code changed, posting stops and says so. Findings someone else raised meanwhile are skipped and listed.
 - **RV-18** The user can hide changes from the list. A "Select" button turns on selection; they pick several, a whole project, or everything older than a chosen age, then choose Hide from the actions. Hiding is private to the hub and changes nothing on GitHub or GitLab. It happens at once with Undo. Hidden changes leave the counts and notifications, stay listed under "Hidden" where they can be brought back, and return by themselves only if the user's review is requested again after hiding, marked as such.
+- **RV-19** The user chooses which coding tool and model does an AI review. Claude Code, Codex and Antigravity (`agy`) are supported first, then Gemini CLI, OpenCode, Cursor and Pi. **Live** for each tool offered.
+  - A machine's page shows which of them it has, their versions, and whether they are signed in where that can be told without reading credentials.
+  - The workspace has a default tool and model. It can be changed when a review is started, for one or several, and only what the chosen machine has can be picked. Models come from the tool itself where it lists them, and can also be typed.
+  - Rules and skills are defined once, for the workspace with optional overrides per project (SK-6), and every tool gets the same ones, whether or not it has rules or skills of its own. None is written for one tool, and a tool's own settings, rules and skills on the machine are not used. If one can't be given to a tool, the review says so instead of leaving it out silently.
+  - Every tool also gets the same ticket, diff and form of answer. The review names the tool and model that made it, and follow-ups go to the same ones.
+  - Each is held to the same limits as Claude: it can't write, run code of the change, or read outside the checkout and the workspace's library. A tool that can't be held to them on a machine isn't offered there, and the page says why.
 
 ### Agents (AG)
 
