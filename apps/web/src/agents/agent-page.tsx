@@ -350,7 +350,7 @@ function SourceLink({ workspaceId, agent }: { workspaceId: string; agent: Agent 
         to="/w/$workspaceId/reviews/$changeId"
         params={{ workspaceId, changeId: source.changeId }}
       >
-        Its review
+        {source.kind === 'findings' ? 'Its review' : 'Its change'}
       </Link>
     );
   }

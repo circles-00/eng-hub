@@ -203,6 +203,15 @@
     grid-template-areas: "mark text meta action";
   }
 
+  /* The three don't fit beside each other. */
+  .line:has(.mark):has(.meta):has(.action):not(:has(.icon, .select)) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "text text"
+      "mark meta"
+      "action action";
+  }
+
   .title,
   .title > :is(a, button, label),
   .detail {

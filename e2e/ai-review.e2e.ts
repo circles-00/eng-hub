@@ -321,7 +321,7 @@ test('the default review rules become a rule of the workspace once they are chan
   await openSection(page, 'Rules and skills');
   await expect(page.getByText('Default review rules')).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.getByRole('button', { name: 'Change: Default review rules' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'review' })).toBeVisible();
   await expect(page.getByRole('textbox').first()).toHaveValue(
     /Check every finding against the actual code/,
@@ -329,6 +329,26 @@ test('the default review rules become a rule of the workspace once they are chan
   await page.getByRole('link', { name: 'Back to rules and skills' }).click();
   await expect(page.getByRole('link', { name: 'review', exact: true })).toBeVisible();
   await expect(page.getByText('Default review rules')).toBeHidden();
+});
+
+test('the default conflict rules are read, changed, and then the ones an agent follows', async ({
+  app: { page },
+}) => {
+  await openSection(page, 'Rules and skills');
+  await page.getByRole('link', { name: 'Default conflict rules' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Default conflict rules' });
+  await expect(dialog).toContainText('Commit the merge locally');
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.getByRole('link', { name: 'Default conflict rules' }).click();
+  await dialog.getByRole('button', { name: 'Change: Default conflict rules' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'conflicts' })).toBeVisible();
+  await expect(page.getByRole('textbox').first()).toHaveValue(/Commit the merge locally/);
+  await page.getByRole('link', { name: 'Back to rules and skills' }).click();
+  await expect(page.getByRole('link', { name: 'conflicts', exact: true })).toBeVisible();
+  await expect(page.getByText('Default conflict rules')).toBeHidden();
+  await expect(page.getByText('Default review rules')).toBeVisible();
 });
 
 test('batch AI review pre-fills from workspace settings and starts with chosen tool and model', async ({

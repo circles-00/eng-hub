@@ -27,28 +27,31 @@ const words: Record<Exclude<AgentState, 'stopped'>, string> = {
 
 interface FixConflictsProps {
   change: Pick<Change, 'id' | 'title'>;
-  /** False when the change is closed. */
-  canStart?: boolean;
 }
 
-/** Starts an agent on the conflicts of a change, or leads to the one that is on them. */
-export function FixConflicts({ change, canStart = true }: FixConflictsProps) {
-  const { id: workspaceId, archived } = useWorkspace();
+/** Leads to the agent that is on the conflicts of a change, or starts one. */
+export function FixConflicts({ change }: FixConflictsProps) {
+  const { id: workspaceId } = useWorkspace();
+  const agent = useConflictAgent(change.id);
+  if (!agent || agent.state === 'stopped') return <StartConflictFix change={change} />;
+  return (
+    <ButtonLink
+      icon={Bot}
+      link={
+        <Link to="/w/$workspaceId/agents/$agentId" params={{ workspaceId, agentId: agent.id }} />
+      }
+    >
+      {words[agent.state]}
+    </ButtonLink>
+  );
+}
+
+/** Nothing while an agent is on them. */
+export function StartConflictFix({ change }: FixConflictsProps) {
+  const { archived } = useWorkspace();
   const agent = useConflictAgent(change.id);
   const [isStarting, setStarting] = useState(false);
-  if (agent && agent.state !== 'stopped') {
-    return (
-      <ButtonLink
-        icon={Bot}
-        link={
-          <Link to="/w/$workspaceId/agents/$agentId" params={{ workspaceId, agentId: agent.id }} />
-        }
-      >
-        {words[agent.state]}
-      </ButtonLink>
-    );
-  }
-  if (!canStart || archived) return null;
+  if (archived || (agent && agent.state !== 'stopped')) return null;
   return (
     <>
       <Button

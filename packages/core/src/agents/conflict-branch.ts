@@ -100,7 +100,7 @@ export function refusedByBranch(
       case 'uncommitted': {
         const { folder, count, files } = problem;
         const more = count > files.length ? ` and ${count - files.length} more` : '';
-        return `${folder} on ${device} has the branch ${branch}, and ${counted(count, 'file', 'files')} there with changes in no commit: ${files.join(', ')}${more}. Commit or remove them first.`;
+        return `${folder} on ${device} has the branch ${branch}, with uncommitted changes in ${counted(count, 'file', 'files')}: ${files.join(', ')}${more}. Commit or undo them first.`;
       }
       case 'folder_gone':
         return `Git on ${device} says that the branch ${branch} is in ${problem.folder}, and that folder is gone. Run “git worktree prune” in ${checkout} first.`;

@@ -66,7 +66,10 @@ export function DefaultRules({ rules }: { rules: { name: DefaultRuleName; text: 
           }
           actions={changeButton(open.name)}
         >
-          <Markdown>{open.text}</Markdown>
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard scrolls the dialog from here. */}
+          <section aria-label={words[open.name].title} tabIndex={0} data-focus-first>
+            <Markdown>{open.text}</Markdown>
+          </section>
           {change.error && <Notice kind="error" title={change.error.message} />}
         </Dialog>
       )}

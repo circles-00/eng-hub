@@ -167,7 +167,9 @@ test('what stands in the way is said with its folder, and no agent is there afte
     expect(workspace.agents.list()).toEqual([]);
   };
   copies.block({ kind: 'uncommitted', folder, count: 7, files: ['a.ts', 'b.ts'] });
-  await isRefused(`${folder} on laptop has the branch ${branch}, and 7 files`);
+  await isRefused(
+    `${folder} on laptop has the branch ${branch}, with uncommitted changes in 7 files: a.ts, b.ts and 5 more.`,
+  );
   copies.block({ kind: 'unfinished', folder });
   await isRefused(`under way in ${folder}`);
   copies.block({ kind: 'not_pushed', folder, ahead: 1, behind: 0 });
@@ -210,7 +212,7 @@ test('a branch that changes between the look and the start is left alone, and it
   await until(() => workspace.agents.list()[0]?.phase === 'stopped');
   expect(workspace.agents.list()[0]).toMatchObject({
     work: null,
-    problem: expect.stringContaining('1 file there'),
+    problem: expect.stringContaining('uncommitted changes in 1 file: a.ts.'),
   });
 });
 
