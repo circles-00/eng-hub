@@ -4,14 +4,14 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S2 (verifier, at bc6493c), S3 (builder, screens). **Last pass:** 2026-12-28.
+**Now running:** S2 (verifier, at bc6493c). **Last pass:** 2026-12-28.
 
 ## Next steps
 
 Kept current for whoever continues.
 
 1. **S2**, `task/S2-machines` at bc6493c: built, all checks pass. Being verified. If the log below has no verification result, verify it once: injection through ssh, host key pinning, key handling, library path tricks, the socket, workspace isolation, hanging machines, then normal use. Fix what blocks, then merge.
-2. **S3 screens**, `task/S3-review`: projects, inbox, review and submit pages are committed. Left: the final e2e run, one screenshot review and round of fixes, RV-13 measurements. Then its one verification, including the server side: posting exactly once, only what the user saw, isolation, and the phone flow.
+2. **S3 screens**, `task/S3-review` at c5cd31f: finished, the builder reports check (627) and e2e (120) passing and RV-13 measured. Not verified yet: do its one verification, including the server side: posting exactly once, only what the user saw, isolation, and the phone flow. Look closely at what has no e2e test: stopping a partly posted review, a finding left out because someone else commented, and editing a finding. Screenshots: `/tmp/claude-1000/s/743802039667/scratchpad/s3-shots`.
 3. Merge S2 first, then S3. Expect conflicts in router, shell, call-hub, queries, `e2e/hub.ts` and `forge-hub.ts`. Afterwards add the Jira keys field to the Projects page (WS-5) and update ARCHITECTURE.md for decision 0011.
 4. Then S4 (AI review) and S6 (day) together, then S5 (agents, decision 0003 is required reading), S7, S8. S4 and S5 both build on S2's machines, so don't run those two together before the shared parts exist.
 
@@ -46,7 +46,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | T03 | Design tokens, base components, gallery | SY-8 | T01 | merged |
 | S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | merged |
 | S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | verifying |
-| S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | building |
+| S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | verifying |
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | waiting |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | waiting |
@@ -63,7 +63,9 @@ Small things that didn't block a merge.
 - Any tailnet device can trigger the global login delay.
 - A database locked by another process freezes the hub for about 5 s, then gives a 500.
 - Workspace names accept text-direction control characters. A missing request body gives a technical message.
-- The web bundle is over 500 kB: split it by page.
+- The main web bundle is still 588 kB after splitting by page.
+- The start page opens Connections; it should open Reviews, and later Today.
+- Files without lines show "Changed since you looked" after any new commit.
 - S7 must set `HUB_ORIGIN`. Jira site and email, and self-hosted GitLab addresses, belong to connections (S3, S6).
 
 ## Criteria
@@ -104,3 +106,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S1 merged at 5057bcd. S2 started. e2e takes about 100 s: keep it separate from other checks, and watch its time.
 - 2026-12-28: S3 server side merged at 34caf57 (forges only tested against local fakes). Its one verification comes with the screens. GitLab approval groups and requesting changes need GitLab Premium; GitHub check runs may show as unknown with fine-grained tokens (decision 0010).
 - 2026-12-28: S2 finished at bc6493c, sent to its one verification. When merging with S3 screens: the Projects page needs a Jira keys field (WS-5), conflicts expected in router, shell, call-hub, queries, e2e/hub.ts and forge-hub.ts. For Later: shared-library edits have no audit entry.
+- 2026-12-28: S3 screens finished at c5cd31f, waiting for verification. Not started at 94% usage, so it isn't cut off halfway.
