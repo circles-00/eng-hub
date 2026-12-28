@@ -86,7 +86,7 @@ export function createFakeWorkingCopies() {
 
   return {
     workingCopies,
-    ...createFakeBranches(answer, makeWorktree),
+    ...createFakeBranches(answer, makeWorktree, (folder) => workIn(folder).uncommitted),
     work: workIn,
     has: (folder: string) => works.has(folder),
     /** Makes Git refuse everything, until it is called without a message. */

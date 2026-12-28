@@ -44,6 +44,8 @@ interface ToolOffer {
   name: string;
   /** What it may do. Not every tool has all of them. */
   permissions: readonly AgentPermissions[];
+  /** Those in which its sandbox keeps it from committing. */
+  cannotCommit: readonly AgentPermissions[];
   /** Its own commands that are worth a button. Any other can be typed. */
   commands: readonly { command: string; does: string; needsTerminal: boolean }[];
 }
@@ -53,6 +55,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
   claude: {
     name: reviewToolNames.claude,
     permissions: ['plan', 'manual', 'acceptEdits', 'auto'],
+    cannotCommit: [],
     commands: [
       { command: '/compact', does: 'Shorten the conversation', needsTerminal: false },
       { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
@@ -64,6 +67,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
   codex: {
     name: reviewToolNames.codex,
     permissions: ['manual', 'acceptEdits', 'auto'],
+    cannotCommit: ['auto'],
     commands: [
       { command: '/compact', does: 'Shorten the conversation', needsTerminal: false },
       { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
@@ -75,6 +79,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
   agy: {
     name: reviewToolNames.agy,
     permissions: ['plan', 'manual', 'acceptEdits', 'auto'],
+    cannotCommit: [],
     commands: [
       { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
       { command: '/rewind', does: 'Go back to an earlier point', needsTerminal: true },

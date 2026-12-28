@@ -26,7 +26,11 @@ const conflictFixSchema = z.object({
     .object({
       /** On the right branch, with nothing of the merge under way. */
       isCommitted: z.boolean(),
+      /** Begun and not committed. */
+      isUnderWay: z.boolean(),
       isPushed: z.boolean(),
+      /** What pushes it. Null while there is nothing to push. */
+      pushCommand: z.string().nullable(),
       /** Commits from before the merge are gone from the branch. */
       isRewritten: z.boolean(),
       /** The folder has another branch now, or none. */

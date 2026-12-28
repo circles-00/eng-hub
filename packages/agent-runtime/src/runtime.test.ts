@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import type { AgentLaunch } from '@eng/core';
 import { createGuard } from './guard';
 import { holds, readInput, withoutOffer } from './input';
+import { localOnly } from './local-only';
 import { readQuestion } from './question';
 import { argumentsOf, type Prepared } from './tools';
 
@@ -16,6 +17,7 @@ const launch: AgentLaunch = {
   workspaceFolder: '.local/share/eng-system/work',
   library: '.local/share/eng-system/work/library',
   claudeFolder: null,
+  staysLocal: false,
 };
 const library = '/home/sam/.local/share/eng-system/work/library';
 const prepared: Prepared = {
@@ -184,4 +186,72 @@ test('a prompt ends in nothing that opens a list', () => {
   expect(withoutOffer('$skill')).toBe('$skill ');
   expect(withoutOffer('Mail sam@example.com')).toBe('Mail sam@example.com');
   expect(withoutOffer('/clear')).toBe('/clear');
+});
+
+test('an agent that stays local is told to refuse pushes, and no other agent is', () => {
+  const settingsOf = (tool: 'claude' | 'agy', staysLocal: boolean) => {
+    const given = words({ tool, staysLocal });
+    return JSON.parse(given[given.indexOf('--settings') + 1] ?? '');
+  };
+  const claude = settingsOf('claude', true);
+  expect(claude.permissions.deny).toEqual(localOnly.claude);
+  expect(claude.permissions.disableBypassPermissionsMode).toBe('disable');
+  expect(claude.hooks).toEqual(localOnly.claudeHooks);
+  expect(settingsOf('claude', false)).not.toHaveProperty('hooks');
+  expect(settingsOf('claude', false).permissions).not.toHaveProperty('deny');
+  expect(settingsOf('agy', true).permissions.deny).toEqual([
+    ...settingsOf('agy', false).permissions.deny,
+    ...localOnly.agy,
+  ]);
+  expect(words({ tool: 'codex', staysLocal: true })).toEqual(words({ tool: 'codex' }));
+});
+
+/** What the hook says about a command, which nothing runs. */
+function decide(input: unknown) {
+  const [hook] = localOnly.claudeHooks.PreToolUse[0]?.hooks ?? [];
+  if (!hook) throw new Error('There is no hook');
+  const stdin = Buffer.from(typeof input === 'string' ? input : JSON.stringify(input));
+  return Bun.spawnSync([hook.command, ...hook.args], { stdin }).exitCode;
+}
+const decideOn = (command: string) =>
+  decide({
+    ...{ cwd: '/home/sam/gh', tool_name: 'Bash' },
+    tool_input: { command, description: 'Not a git push, nor gh pr' },
+  });
+
+test('the hook refuses every usual way to push, and lets other commands through', () => {
+  const refused = [
+    'git push',
+    'git push -u origin main',
+    'git -C . push',
+    'git -C "/home/sam/my web" push origin x',
+    "git -c push.default=current -C 'a b' push",
+    'git --no-pager push',
+    'cd web && git push; ls',
+    'git commit -m "x"\ngit push',
+    'git status\n\tgit push',
+    '/usr/bin/git push',
+    'GIT_TRACE=1 git push',
+    'bash -c "git push"',
+    '$(git push)',
+    'gh pr merge 1',
+    'ls | glab mr list',
+    'true && /usr/bin/gh api x',
+    'echo a\ngh pr list',
+  ];
+  const fine = [
+    'git status',
+    'git merge origin/main',
+    'git stash push',
+    'git commit -m "Retry a push"',
+    'git log --grep push',
+    'git diff -- src/push.ts',
+    'git checkout feature/push',
+    'cd docs/gh && ls',
+    'cat high.txt',
+    'npm run push-notifications',
+  ];
+  expect(refused.filter((command) => decideOn(command) !== 2)).toEqual([]);
+  expect(fine.filter((command) => decideOn(command) !== 0)).toEqual([]);
+  expect(decide('not JSON')).toBe(2);
 });

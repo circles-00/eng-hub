@@ -10,8 +10,11 @@ export interface FolderInUse {
   title: string | null;
 }
 
-/** These mean nothing to a shell, as agents write branch names in commands. */
-const plainName = /^[\p{L}\p{N}._/@%+=,#-]+$/u;
+/**
+ * These mean nothing to a shell, as agents write branch names in commands. Claude reads the file
+ * that a word with `@` in front names.
+ */
+const plainName = /^(?!@)[\p{L}\p{N}._/@%+=,#-]+$/u;
 
 /** A change whose conflicts an agent can solve. */
 export function findConflict(workspace: WorkspaceContext, changeId: string): Result<StoredChange> {
@@ -32,7 +35,7 @@ export function findConflict(workspace: WorkspaceContext, changeId: string): Res
   if (odd !== undefined) {
     return refused(
       'conflict',
-      `The name of the branch ${odd} has characters that a shell could run as a command, so no agent is started on it.`,
+      `The name of the branch ${odd} has characters that a shell could run as a command or that make an agent read a file, so no agent is started on it.`,
     );
   }
   return change;
@@ -68,13 +71,16 @@ export function wantedBranch(
   };
 }
 
+const named = (files: string[], count: number) =>
+  files.join(', ') + (count > files.length ? ` and ${count - files.length} more` : '');
+
 const counted = (count: number, one: string, more: string) =>
   `${count} ${count === 1 ? one : more}`;
 
 /** Why no agent can work on the branch now, and what to do about it. */
 export function refusedByBranch(
   problem: BranchProblem,
-  { branch, target, checkout }: WantedBranch,
+  { branch, target, checkout }: Pick<WantedBranch, 'branch' | 'target' | 'checkout'>,
   { device }: StoredMachine,
   inUse: readonly FolderInUse[],
 ) {
@@ -99,11 +105,16 @@ export function refusedByBranch(
         return `A merge or rebase of ${branch} is under way in ${problem.folder} on ${device}. Finish or cancel it there first.`;
       case 'uncommitted': {
         const { folder, count, files } = problem;
-        const more = count > files.length ? ` and ${count - files.length} more` : '';
-        return `${folder} on ${device} has the branch ${branch}, with uncommitted changes in ${counted(count, 'file', 'files')}: ${files.join(', ')}${more}. Commit or undo them first.`;
+        return `${folder} on ${device} has the branch ${branch}, with uncommitted changes in ${counted(count, 'file', 'files')}: ${named(files, count)}. Commit or undo them first.`;
       }
       case 'folder_gone':
-        return `Git on ${device} says that the branch ${branch} is in ${problem.folder}, and that folder is gone. Run “git worktree prune” in ${checkout} first.`;
+        return `Git on ${device} says that the branch ${branch} is in ${problem.folder}, and that folder is gone or no worktree any more. Run “git worktree prune” in ${checkout} first.`;
+      case 'would_replace': {
+        const { folder, count, files } = problem;
+        return `${folder} on ${device} has ${counted(count, 'file', 'files')} that Git ignores and the merge would replace: ${named(files, count)}. Move ${count === 1 ? 'it' : 'them'} elsewhere first.`;
+      }
+      case 'elsewhere':
+        return `${problem.folder} on ${device} is not on the branch ${branch} any more. Check it out there first.`;
       case 'not_pushed': {
         const { folder, ahead, behind } = problem;
         const where = `The branch ${branch} in ${folder ?? checkout} on ${device}`;

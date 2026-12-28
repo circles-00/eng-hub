@@ -28,7 +28,11 @@ export type BranchProblem =
   | { kind: 'unfinished'; folder: string }
   /** `files` are the first of `count`. */
   | { kind: 'uncommitted'; folder: string; count: number; files: string[] }
-  /** Git knows a worktree with it, and the folder is gone. */
+  /** Files that git ignores, where a merge would put others. `files` are the first of `count`. */
+  | { kind: 'would_replace'; folder: string; count: number; files: string[] }
+  /** Another branch is checked out there, or none. */
+  | { kind: 'elsewhere'; folder: string }
+  /** Git knows a worktree with it, and the folder is gone or no worktree any more. */
   | { kind: 'folder_gone'; folder: string }
   /** `behind` is 0 when the remote has nothing new. `folder` is null when it is checked out nowhere. */
   | { kind: 'not_pushed'; folder: string | null; ahead: number; behind: number };
@@ -70,6 +74,8 @@ export interface MergeState {
   uncommitted: number;
   /** The remote had the commit when it was last asked. */
   isPushed: boolean;
+  /** Git knows where to push the branch. */
+  hasUpstream: boolean;
 }
 
 /** Branches that others made, in the user's repositories. Nothing here ever pushes. */
@@ -84,6 +90,14 @@ export interface Branches {
     machine: MachineAccess,
     wanted: WantedBranch & { place: string },
   ): Promise<GitResult<OpenedBranch>>;
+  /**
+   * Whether somebody can go on in a folder that was opened before. What was done there since stands
+   * in nobody's way. Null when nothing does.
+   */
+  check(
+    machine: MachineAccess,
+    wanted: Pick<WantedBranch, 'checkout' | 'branch' | 'inUse'> & { folder: string },
+  ): Promise<GitResult<BranchProblem | null>>;
   /** How far the merge of `targetCommit` is that began at `base`. */
   readMerge(
     machine: MachineAccess,

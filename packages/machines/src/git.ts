@@ -11,6 +11,22 @@ cd -- "$1" 2>/dev/null || { echo "The folder $1 does not exist." >&2; exit 1; }
 shift
 `;
 
+/**
+ * A folder that lost its `.git` file is part of whatever repository is around it, and git then
+ * works on that one. So nothing is asked or changed in a worktree before this says yes.
+ */
+export const ownWorktree = `
+is_worktree() {
+  [ -d "$1" ] || return 1
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) && [ "$top" -ef "$1" ]
+}
+need_worktree() {
+  is_worktree "$1" && return
+  echo "The folder $1 is no worktree any more. Run “git worktree repair” in your checkout." >&2
+  exit 1
+}
+`;
+
 export function createGit({ run }: Pick<MachineExecutor, 'run'>) {
   async function read(
     machine: MachineAccess,

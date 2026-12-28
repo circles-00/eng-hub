@@ -27,6 +27,8 @@ const environment = () => ({
   HOME: home,
   PATH: process.env.PATH ?? '',
   GIT_CONFIG_NOSYSTEM: '1',
+  // For submodules from a folder.
+  GIT_ALLOW_PROTOCOL: 'file',
   GIT_AUTHOR_NAME: 'Sam',
   GIT_AUTHOR_EMAIL: 'sam@example.com',
   GIT_COMMITTER_NAME: 'Sam',
@@ -152,6 +154,38 @@ test('finds commits on no branch, and leaves out those that another branch keeps
   await commit(folder, 'loose.txt', 'x\n', 'Loose');
   const { commits } = unwrap(await copies.loss(machine, worktree));
   expect(commits.map(({ title }) => title)).toEqual(['Loose']);
+});
+
+test('names commits of its submodules that are nowhere else', async () => {
+  const library = join(home, `library-${count}.git`);
+  git(home, 'clone', '--quiet', '--bare', origin, library);
+  git(checkout, 'submodule', '--quiet', 'add', library, 'a lib');
+  git(checkout, 'commit', '--quiet', '-m', 'Add a library');
+  const commitWithIt = git(checkout, 'rev-parse', 'HEAD');
+  const { folder, worktree } = await addWorktree({ commit: commitWithIt });
+  git(folder, 'submodule', '--quiet', 'update', '--init');
+  const kept = { ...worktree, keepsBranch: true };
+  expect(unwrap(await copies.loss(machine, kept))).toMatchObject({ commits: [], uncommitted: [] });
+  await commit(join(folder, 'a lib'), 'b.txt', 'x\n', 'Only here');
+  git(folder, 'commit', '--quiet', '--all', '-m', 'Use it');
+  const loss = unwrap(await copies.loss(machine, kept));
+  expect(loss.commits.map(({ title }) => title)).toEqual(['a lib: Only here']);
+  expect(loss.uncommitted).toEqual([]);
+});
+
+test('a folder that is no worktree any more is neither looked at nor removed', async () => {
+  const { folder, worktree } = await addWorktree();
+  // As with a home folder that is a repository itself.
+  git(home, 'init', '--quiet');
+  await rm(join(folder, '.git'));
+  await writeFile(join(folder, 'mine.txt'), 'mine\n');
+  const refused = { problem: { message: expect.stringContaining('is no worktree any more') } };
+  expect(await copies.loss(machine, worktree)).toMatchObject(refused);
+  expect(await copies.remove(machine, worktree, null)).toMatchObject(refused);
+  expect(existsSync(join(folder, 'mine.txt'))).toBe(true);
+  git(checkout, 'worktree', 'repair');
+  expect(unwrap(await copies.loss(machine, worktree)).uncommitted).toEqual(['mine.txt']);
+  await rm(join(home, '.git'), { recursive: true });
 });
 
 test('removes the worktree and its branch, and nothing of the user', async () => {

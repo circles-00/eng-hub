@@ -30,6 +30,7 @@ import type { StoredAgent, StoredMachine } from '../ports/records';
 import type { GitProblem } from '../ports/working-copies';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
+import { findChange } from '../reviews/change-state';
 import { noSuchProject } from '../reviews/projects';
 import {
   type FolderInUse,
@@ -257,6 +258,11 @@ export function createAgents(services: AgentServices) {
       }
     }
 
+    if (agent.source.kind === 'conflicts' && agent.work) {
+      const checked = await checkBranch(workspace, machine, agent);
+      if (!checked.ok) return checked;
+    }
+
     const starting = `Starting ${agentTools[agent.tool].name}`;
     agent = step(starting);
     if (!agent?.work) return stopped;
@@ -278,6 +284,7 @@ export function createAgents(services: AgentServices) {
       workspaceFolder,
       library: `${workspaceFolder}/library`,
       claudeFolder,
+      staysLocal: agent.source.kind === 'conflicts',
     });
     if (!started.ok) return refusedByRuntime(started.problem, machine);
     if (!step(starting)) {
@@ -312,6 +319,25 @@ export function createAgents(services: AgentServices) {
       work: { folder, base: commit, targetCommit },
       worktree: isNew ? worktree : null,
     });
+  }
+
+  /** Since it stopped, somebody else may work in its folder, or have put another branch there. */
+  async function checkBranch(
+    workspace: WorkspaceContext,
+    machine: StoredMachine,
+    { id, checkout, work, source }: StoredAgent,
+  ): Promise<Result<void>> {
+    if (!work || source.kind !== 'conflicts') return done(undefined);
+    const change = findChange(workspace, source.changeId);
+    if (!change.ok) return change;
+    const { sourceBranch: branch, targetBranch: target } = change.value.listed;
+    const inUse = await foldersInUse(workspace, machine, id);
+    const folders = inUse.map(({ folder }) => folder);
+    const wanted = { checkout, folder: work.folder, branch, inUse: folders };
+    const checked = await machines.branches.check(machine, wanted);
+    if (!checked.ok) return refusedByGit(checked.problem, machine);
+    if (!checked.value) return done(undefined);
+    return refusedByBranch(checked.value, { checkout, branch, target }, machine, inUse);
   }
 
   /** Where agents are open on a machine, also those of other workspaces and of nobody. */
@@ -498,6 +524,7 @@ export function createAgents(services: AgentServices) {
         if (!found.ok) return found;
         const second = refuseSecond(workspace, source.changeId);
         if (!second.ok) return second;
+        if (agentTools[tool].cannotCommit.includes(permissions)) return cannotCommit(tool);
         const { sourceBranch, headCommit } = found.value.listed;
         from = { branch: sourceBranch, commit: headCommit };
       }
@@ -572,6 +599,12 @@ export function createAgents(services: AgentServices) {
       if (!reached.ok) return reached;
       const { agent, machine, host } = reached.value;
       if (!agentTools[agent.tool].permissions.includes(permissions)) return notOffered(agent.tool);
+      if (
+        agent.source.kind === 'conflicts' &&
+        agentTools[agent.tool].cannotCommit.includes(permissions)
+      ) {
+        return cannotCommit(agent.tool);
+      }
       const isRunning = agent.phase === 'running';
       const isStarting = starting.has(id) || agent.phase === 'starting';
       if (isStarting || (isRunning && agent.seen?.activity !== 'waiting')) {
@@ -762,6 +795,13 @@ const noShellCommands = () =>
 
 function notOffered(tool: AgentTool) {
   return refused('invalid', `${agentTools[tool].name} has no such way to work.`);
+}
+
+function cannotCommit(tool: AgentTool) {
+  return refused(
+    'invalid',
+    `When ${agentTools[tool].name} decides by itself, it can’t commit, and the merge has to be committed. Choose another mode.`,
+  );
 }
 
 export function noCheckout({ repository }: Project, { device }: StoredMachine) {

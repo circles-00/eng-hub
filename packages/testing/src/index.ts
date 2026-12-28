@@ -1,4 +1,5 @@
 export { type AgentRuntimeUnderTest, testAgentRuntime } from './contracts/agent-runtime';
+export { type BranchesUnderTest, testBranches } from './contracts/branches';
 export { testForge, toReview } from './contracts/forge';
 export {
   testPasskeyRepository,

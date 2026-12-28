@@ -73,8 +73,15 @@ export function createConflictFixes({ machines, shared, agents }: Services) {
     if (!read.ok) return refusedByGit(read.problem, machine);
     const { value: state } = read;
     const isElsewhere = state.branch !== branch;
+    const isCommitted = state.isMerged && !state.isUnfinished && !isElsewhere;
+    const upstream = state.hasUpstream ? '' : '-u ';
     return done({
-      isCommitted: state.isMerged && !state.isUnfinished && !isElsewhere,
+      isCommitted,
+      isUnderWay: state.isUnfinished,
+      pushCommand:
+        isCommitted && !state.isPushed
+          ? `git -C ${forShell(folder)} push ${upstream}origin ${branch}`
+          : null,
       isPushed: state.isPushed,
       isRewritten: !state.keepsCommits,
       isElsewhere,
@@ -141,6 +148,10 @@ export function createConflictFixes({ machines, shared, agents }: Services) {
     },
   };
 }
+
+/** The branch needs none of this, as others are refused. */
+const forShell = (text: string) =>
+  /^[\w./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
 
 export type ConflictFixes = ReturnType<typeof createConflictFixes>;
 

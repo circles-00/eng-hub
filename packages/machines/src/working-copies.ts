@@ -5,7 +5,7 @@ import type {
   MachineExecutor,
   WorkingCopies,
 } from '@eng/core';
-import { createGit, networkMs, partsOf, start } from './git';
+import { createGit, networkMs, ownWorktree, partsOf, start } from './git';
 
 const largestDiff = 30_000_000;
 const mostCommits = 200;
@@ -27,15 +27,27 @@ git worktree add --quiet --no-track -b "$branch" -- "$folder" "$commit" >&2 || e
 printf '%s\\n' "$stale" "$commit" "$folder"
 `;
 
-const readTips = `${start}
+const readTips = `${start}${ownWorktree}
 git rev-parse --verify --quiet "refs/heads/$2^{commit}" || echo
-if [ -d "$1" ]; then git -C "$1" rev-parse HEAD; else echo; fi
+if [ -d "$1" ]; then need_worktree "$1"; git -C "$1" rev-parse HEAD; else echo; fi
+`;
+
+/**
+ * Git keeps the submodules of a worktree with it, so their commits go too. For each submodule its
+ * path after a tab, and then its commits that are on no remote.
+ */
+const listInSubmodules = `${start}
+git submodule --quiet foreach --recursive '
+  printf "\\t%s\\0" "$displaypath"
+  git log -z --no-show-signature --format=%h%x09%s -n${mostCommits + 1} HEAD --branches \\
+    $(git rev-parse --quiet --verify refs/stash) --not --remotes --
+'
 `;
 
 /** Only the hub's own folders, whatever it is asked. A branch goes only when nobody uses it. */
-const removeWorktree = `${start}
+const removeWorktree = `${start}${ownWorktree}
 case "$1" in "$HOME/.local/share/eng-system/"*/worktrees/*) ;; *) echo "Not a worktree of the hub." >&2; exit 1 ;; esac
-if [ -d "$1" ]; then git worktree remove --force -- "$1" || exit 1; else git worktree prune; fi
+if [ -d "$1" ]; then need_worktree "$1"; git worktree remove --force -- "$1" || exit 1; else git worktree prune; fi
 if [ -n "$3" ] && [ "$(git rev-parse --verify --quiet "refs/heads/$2")" = "$3" ]; then
   git branch --quiet -D -- "$2"
 fi
@@ -74,6 +86,23 @@ export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): Work
     return { ok: true, value: { commits: commits.slice(0, mostCommits), complete } };
   }
 
+  async function listInside(
+    machine: MachineAccess,
+    folder: string,
+  ): Promise<GitResult<{ commits: CommitLine[]; complete: boolean }>> {
+    const listed = await read(machine, listInSubmodules, [folder]);
+    if (!listed.ok) return listed;
+    const commits: CommitLine[] = [];
+    let path = '';
+    for (const line of partsOf(listed.value)) {
+      const [id = '', ...title] = line.split('\t');
+      if (id) commits.push({ id, title: `${path}: ${title.join('\t')}` });
+      else path = title.join('\t');
+    }
+    const complete = commits.length <= mostCommits;
+    return { ok: true, value: { commits: commits.slice(0, mostCommits), complete } };
+  }
+
   return {
     async add(machine, { checkout, place, branch, from }) {
       const added = await read(
@@ -99,10 +128,10 @@ export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): Work
       const known = [branchCommit, headCommit].filter(Boolean);
       const leaving = keepsBranch ? [] : [`--exclude=${branch}`];
       const elsewhere = ['--not', '--remotes', ...leaving, '--branches'];
-      const [commits, status] = await Promise.all([
-        known.length > 0
-          ? listCommits(machine, checkout, [...known, ...elsewhere, '--'])
-          : { ok: true as const, value: { commits: [], complete: true } },
+      const nothing = { ok: true as const, value: { commits: [], complete: true } };
+      const [commits, inside, status] = await Promise.all([
+        known.length > 0 ? listCommits(machine, checkout, [...known, ...elsewhere, '--']) : nothing,
+        headCommit ? listInside(machine, folder) : nothing,
         headCommit
           ? git(machine, folder, [
               ...['status', '--porcelain=v1', '-z', '--no-renames'],
@@ -111,6 +140,7 @@ export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): Work
           : { ok: true as const, value: '' },
       ]);
       if (!commits.ok) return commits;
+      if (!inside.ok) return inside;
       if (!status.ok) return status;
       const files = partsOf(status.value).map((line) => ({
         isIgnored: line.startsWith('!!'),
@@ -121,7 +151,8 @@ export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): Work
       return {
         ok: true,
         value: {
-          ...commits.value,
+          commits: [...commits.value.commits, ...inside.value.commits],
+          complete: commits.value.complete && inside.value.complete,
           uncommitted: pathsOf(false),
           ignored: pathsOf(true),
           branchCommit: branchCommit || null,

@@ -138,6 +138,7 @@ describe('Agents on a real machine', () => {
     workspaceFolder: 'work',
     library: 'work/library',
     claudeFolder: 'work/claude',
+    staysLocal: false,
     ...more,
   });
 
