@@ -20,6 +20,8 @@ interface FakeAgent {
   launch: AgentLaunch | undefined;
   seen: SeenAgent;
   question: AgentQuestion | null;
+  /** What it asks right after that, in the same turn. */
+  later: AgentQuestion[];
   /** What it was told, in order. */
   prompts: string[];
   /** Everything that was typed in its terminal. */
@@ -120,11 +122,17 @@ export function createFakeAgentRuntime() {
     return agent;
   }
 
-  function set(agentId: string, seen: Partial<SeenAgent>, question: AgentQuestion | null = null) {
+  function set(
+    agentId: string,
+    seen: Partial<SeenAgent>,
+    question: AgentQuestion | null = null,
+    ...later: AgentQuestion[]
+  ) {
     const agent = find(agentId);
     turn += 1;
     agent.seen = { ...agent.seen, ...seen, turn };
     agent.question = question;
+    agent.later = later;
     draw(agent);
     tellAll();
   }
@@ -160,6 +168,7 @@ export function createFakeAgentRuntime() {
           conversation: { id, claudeFolder },
         },
         question: null,
+        later: [],
         prompts: isKnown ? [] : [prompt],
         typed: '',
         lines: isKnown ? ['It goes on.'] : prompt.split('\n').map((line) => `> ${line}`),
@@ -211,7 +220,11 @@ export function createFakeAgentRuntime() {
       const chosen = question?.options.find((option) => option.key === key);
       if (question?.id !== questionId || !chosen) return failed({ kind: 'other_question' });
       agent.value.lines.push(`Answered: ${chosen.label}`);
-      set(agentId, { activity: 'working' });
+      const next = agent.value.later.shift();
+      if (next) {
+        agent.value.question = next;
+        draw(agent.value);
+      } else set(agentId, { activity: 'working' });
       return { ok: true, value: chosen.label };
     },
     watch(host, tell) {
@@ -318,6 +331,7 @@ export function createFakeAgentRuntime() {
           ...seen,
         },
         question: null,
+        later: [],
         prompts: [],
         typed: '',
         lines: ['Started elsewhere.'],

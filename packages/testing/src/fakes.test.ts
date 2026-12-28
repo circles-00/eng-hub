@@ -66,6 +66,8 @@ testAgentRuntime(async () => {
     folder: '/home/sam/web',
     work: async (id) => fake.set(id, { activity: 'waiting' }),
     ask: async (id) => fake.set(id, { activity: 'asking' }, question),
+    askTwice: async (id) =>
+      fake.set(id, { activity: 'asking' }, question, { ...question, id: 'next' }),
     sleep: async () => fake.setUnreachable('laptop', 'no_answer'),
     wake: async () => fake.setUnreachable('laptop'),
     stop: async () => {},

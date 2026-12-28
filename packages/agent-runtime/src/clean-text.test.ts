@@ -66,7 +66,7 @@ const permission = `
 `;
 
 test('reads what Claude asks, and answers that take two lines', () => {
-  const question = readQuestion(permission, 1);
+  const question = readQuestion(permission);
   expect(question?.text).toBe(
     'Bash command\n\n   bun test src/refunds\n\n Do you want to proceed?',
   );
@@ -75,13 +75,12 @@ test('reads what Claude asks, and answers that take two lines', () => {
     { key: '2', label: "Yes, and don't ask again for bun test commands in /home/sam/web" },
     { key: '3', label: 'No' },
   ]);
-  expect(readQuestion(permission, 2)?.id).not.toBe(question?.id);
 });
 
 test('leaves what it does not know to the terminal', () => {
   const trust =
     ' Do you trust the files in this folder?\n\n ❯ No, exit\n   Yes, I trust this folder\n';
-  expect(readQuestion(trust, 1)).toBeNull();
-  expect(readQuestion(' Steps:\n 1. Read it\n 2. Change it\n', 1)).toBeNull();
-  expect(readQuestion('', 1)).toBeNull();
+  expect(readQuestion(trust)).toBeNull();
+  expect(readQuestion(' Steps:\n 1. Read it\n 2. Change it\n')).toBeNull();
+  expect(readQuestion('')).toBeNull();
 });

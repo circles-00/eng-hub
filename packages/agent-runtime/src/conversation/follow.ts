@@ -291,7 +291,7 @@ function readAgy(
   /** It keeps what it read once, so every look takes a new one. */
   async function readOnce(): Promise<Ending | undefined> {
     const updates: unknown[] = [];
-    const isBusy = looks.isBusy();
+    const wasBusy = looks.isBusy();
     const opened = await openTool(machines, machine, folder, ['agy', 'acp'], (update) =>
       updates.push(update),
     );
@@ -304,7 +304,8 @@ function readAgy(
       (await tool.ask('session/load', { sessionId: id, cwd: folder, mcpServers: [] })).ok;
     if (!loaded) return tool.whyNot();
     tool.stop();
-    tell(itemsOfUpdates(updates, folder, isBusy));
+    // What it does now is told only after the first look began.
+    tell(itemsOfUpdates(updates, folder, wasBusy || looks.isBusy()));
     return undefined;
   }
 

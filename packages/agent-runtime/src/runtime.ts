@@ -1,3 +1,4 @@
+import type { AgentTool } from '@eng/contracts';
 import type {
   AgentActivity,
   AgentHost,
@@ -14,6 +15,8 @@ import { oneLine, withoutKeys } from './clean-text';
 import { type Asked, type Connection, connect } from './connection';
 import { followConversation } from './conversation/follow';
 import { findConversations } from './find-conversations';
+import { createGuard, type Guard } from './guard';
+import { holds, readInput, withoutOffer } from './input';
 import { prepare, trust } from './prepare';
 import { readQuestion } from './question';
 import { openTerminal } from './terminal';
@@ -31,7 +34,9 @@ const sendMs = 75_000;
 const keysMs = 15_000;
 const interruptMs = 5_000;
 const appearMs = 20_000;
-const reactMs = 1_500;
+const reactMs = 3_000;
+const lookAtScreenMs = 50;
+const keysAtOnce = 500;
 const longestSaid = 1_000;
 
 const statusSchema = z.object({
@@ -57,6 +62,7 @@ const terminalSchema = z.object({
 const listSchema = z.object({ terminals: z.array(terminalSchema) });
 const readSchema = z.object({ text: z.string() });
 const putSchema = z.object({ path: z.string() });
+const sentSchema = z.object({ started: z.boolean().nullable() });
 const subscribedSchema = z.object({ channel: z.number() });
 
 type Terminal = z.infer<typeof terminalSchema>;
@@ -74,6 +80,7 @@ export function createAgentRuntime(
   machines: Pick<MachineExecutor, 'run' | 'stream'>,
 ): AgentRuntime {
   const sessions = new Map<string, Session>();
+  const guards = new Map<string, Guard>();
 
   function sessionOf({ machine, session }: AgentHost): Session {
     const key = `${machine.id}/${session ?? ''}`;
@@ -82,6 +89,14 @@ export function createAgentRuntime(
     const created: Session = { connection: undefined, steps: 0, conversations: new Map() };
     sessions.set(key, created);
     return created;
+  }
+
+  /** The same for all workspaces that reach a terminal. */
+  function guardOf({ machine, session }: AgentHost, agentId: string): Guard {
+    const key = JSON.stringify([machine.device, machine.login?.user, session, agentId]);
+    const guard = guards.get(key) ?? createGuard();
+    guards.set(key, guard);
+    return guard;
   }
 
   function open(host: AgentHost, mayStart = false): Promise<AgentResult<Connection>> {
@@ -176,14 +191,44 @@ export function createAgentRuntime(
     return read.ok ? ready(readSchema.parse(read.value).text) : read;
   }
 
+  /** Only for who has the turn at its guard. */
   async function currentQuestion(host: AgentHost, agentId: string) {
     const found = await find(host, agentId);
     if (!found.ok) return found;
-    const terminal = found.value;
-    if (activityOf(terminal) !== 'asking') return ready({ terminal, question: null });
-    const screen = await screenOf(host, terminal);
-    if (!screen.ok) return screen;
-    return ready({ terminal, question: readQuestion(screen.value, terminal.turn) });
+    const { address, created_ms, turn } = found.value;
+    let shown = null;
+    if (activityOf(found.value) === 'asking') {
+      const screen = await screenOf(host, found.value);
+      if (!screen.ok) return screen;
+      shown = readQuestion(screen.value);
+    }
+    const question = guardOf(host, agentId).see(shown, `${created_ms}/${turn}`);
+    return ready({ address, question });
+  }
+
+  /** Makes sure that nothing of a prompt stays in the box, where the next one would join it. */
+  async function settlePrompt(
+    host: AgentHost,
+    terminal: Terminal,
+    tool: AgentTool,
+    text: string,
+  ): Promise<AgentResult<void>> {
+    const giveUpAt = performance.now() + reactMs;
+    let left: string;
+    do {
+      const screen = await screenOf(host, terminal);
+      if (!screen.ok) return screen;
+      const input = readInput(tool, screen.value);
+      if (!input || !holds(input.text, text)) return ready(undefined);
+      left = input.text;
+      await Bun.sleep(lookAtScreenMs);
+    } while (performance.now() < giveUpAt);
+    for (let count = Math.max(left.length, text.length); count > 0; count -= keysAtOnce) {
+      const keys = Array.from({ length: Math.min(count, keysAtOnce) }, () => 'backspace');
+      const erased = await ask(host, 'terminal.keys', { terminal: terminal.address, keys }, keysMs);
+      if (!erased.ok) return erased;
+    }
+    return failed({ kind: 'not_taken' });
   }
 
   /** Runs `work`, after which `watch` tells nothing that it saw before. */
@@ -284,28 +329,41 @@ export function createAgentRuntime(
     start: (host, launch) => step(host, () => startNew(host, launch)),
     stop: (host, agentId) => step(host, () => end(host, agentId)),
 
-    async prompt(host, agentId, text) {
-      const found = await find(host, agentId);
-      if (!found.ok) return found;
-      const activity = activityOf(found.value);
-      if (activity === 'asking' || activity === 'unclear') return failed({ kind: activity });
-      const { address } = found.value;
-      const sent = await ask(
-        host,
-        'terminal.send',
-        { terminal: address, text: withoutKeys(text) },
-        sendMs,
-      );
-      if (sent.ok) return ready(undefined);
-      if (isGone(sent)) return failed({ kind: 'not_running' });
-      return 'refusal' in sent && sent.refusal === 'blocked' ? failed({ kind: 'asking' }) : sent;
+    prompt(host, agentId, text) {
+      const guard = guardOf(host, agentId);
+      return guard.promptInTurn(async () => {
+        const found = await find(host, agentId);
+        if (!found.ok) return found;
+        const activity = activityOf(found.value);
+        if (activity === 'asking' || activity === 'unclear') return failed({ kind: activity });
+        const tool = toolOf(found.value);
+        const screen = await screenOf(host, found.value);
+        if (!screen.ok) return screen;
+        if (tool && readInput(tool, screen.value)?.isShell) return failed({ kind: 'in_shell' });
+        const typed = withoutOffer(withoutKeys(text));
+        const params = { terminal: found.value.address, text: typed };
+        const sent = await ask(host, 'terminal.send', params, sendMs);
+        if (sent.ok) {
+          // One that was at work says nothing about this prompt.
+          const isTaken = activity === 'waiting' && sentSchema.parse(sent.value).started;
+          if (isTaken || !tool) return ready(undefined);
+          return guard.inTurn(() => settlePrompt(host, found.value, tool, typed));
+        }
+        if (isGone(sent)) return failed({ kind: 'not_running' });
+        return 'refusal' in sent && sent.refusal === 'blocked' ? failed({ kind: 'asking' }) : sent;
+      });
     },
 
-    async interrupt(host, agentId) {
-      const seconds = interruptMs / 1_000;
-      const params = { timeout: seconds };
-      const stopped = await act(host, agentId, 'terminal.interrupt', params, keysMs);
-      return stopped.ok ? ready(undefined) : stopped;
+    interrupt(host, agentId) {
+      const guard = guardOf(host, agentId);
+      return guard.inTurn(async () => {
+        // It takes a question away, and an answer must not come after that.
+        guard.close();
+        const seconds = interruptMs / 1_000;
+        const params = { timeout: seconds };
+        const stopped = await act(host, agentId, 'terminal.interrupt', params, keysMs);
+        return stopped.ok ? ready(undefined) : stopped;
+      });
     },
 
     async attach(host, agentId, { name, content }) {
@@ -314,28 +372,33 @@ export function createAgentRuntime(
       return put.ok ? ready(putSchema.parse(put.value).path) : put;
     },
 
-    async question(host, agentId) {
-      const found = await currentQuestion(host, agentId);
-      return found.ok ? ready(found.value.question) : found;
-    },
+    question: (host, agentId) =>
+      guardOf(host, agentId).inTurn(async () => {
+        const found = await currentQuestion(host, agentId);
+        return found.ok ? ready(found.value.question) : found;
+      }),
 
-    async answer(host, agentId, { questionId, key }) {
-      const found = await currentQuestion(host, agentId);
-      if (!found.ok) return found;
-      const { question, terminal } = found.value;
-      const chosen = question?.options.find((option) => option.key === key);
-      if (question?.id !== questionId || !chosen) return failed({ kind: 'other_question' });
-      const { address } = terminal;
-      const pressed = await ask(host, 'terminal.keys', { terminal: address, keys: [key] }, keysMs);
-      if (!pressed.ok) return pressed;
-      // It still counts as asking for a moment, and then the same question would show again.
-      const giveUpAt = performance.now() + reactMs;
-      while (performance.now() < giveUpAt) {
-        const now = await currentQuestion(host, agentId);
-        if (!now.ok || now.value.question?.id !== questionId) break;
-        await Bun.sleep(100);
-      }
-      return ready(chosen.label);
+    answer(host, agentId, { questionId, key }) {
+      const guard = guardOf(host, agentId);
+      return guard.inTurn(async () => {
+        await guard.untilQuiet();
+        const found = await currentQuestion(host, agentId);
+        if (!found.ok) return found;
+        const { question, address } = found.value;
+        const chosen = question?.options.find((option) => option.key === key);
+        if (question?.id !== questionId || !chosen) return failed({ kind: 'other_question' });
+        guard.close();
+        const params = { terminal: address, keys: [key] };
+        const pressed = await ask(host, 'terminal.keys', params, keysMs);
+        if (!pressed.ok) return pressed;
+        // The next question can look the same, so it is known only by the change to it.
+        const giveUpAt = performance.now() + reactMs;
+        while (guard.isMovingOn() && performance.now() < giveUpAt) {
+          await Bun.sleep(lookAtScreenMs);
+          await currentQuestion(host, agentId);
+        }
+        return ready(chosen.label);
+      });
     },
 
     /** Looks after every event, and every few seconds, which shows that the machine is there. */
@@ -396,7 +459,17 @@ export function createAgentRuntime(
       if (!found.ok) return found;
       const opened = await open(host);
       if (!opened.ok) return opened;
-      return openTerminal(opened.value, found.value.address, size, onScreen);
+      const terminal = await openTerminal(opened.value, found.value.address, size, onScreen);
+      if (!terminal.ok) return terminal;
+      const { press, paste, close } = terminal.value;
+      const guard = guardOf(host, agentId);
+      return ready({
+        ...terminal.value,
+        press: (keys) => guard.type(() => press(keys)),
+        paste: (text) => guard.type(() => paste(text)),
+        // What was typed before goes first.
+        close: () => void guard.inTurn(async () => close()),
+      });
     },
 
     async endEarlier(machine, conversation) {

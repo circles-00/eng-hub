@@ -37,7 +37,10 @@ For all three: the state comes from `events.subscribe`, text goes in with `termi
 
 - `agy` asked for approval in its terminal, and it was answered from outside.
 - Reading in the middle of a turn works for all three. Another process calls a Codex turn under way `interrupted`, so what the agent does now decides. `agy acp` keeps what it read once, so each look takes a new process (about 1 s).
-- Codex says "thread not loaded" before the first turn. After `/clear` it holds two locks, and the lowest ID is the conversation on screen.
+- Codex says "thread not loaded" before the first turn. After `/clear` it holds the old lock for about a minute, and after `/resume` too: the lock that was opened last is the conversation on screen. It can open a second one of its own in the same moment as the first, and then the lower ID is the one.
+- Codex keeps one turn through a run of questions, and only the line "You approved…" above tells two equal ones apart. Claude counts a turn for each. The hub names each question itself, and takes nothing more after an answer until the screen moved on.
+- A `!` in front runs the rest in the shell at once in Claude and Codex, also when it is pasted, so the hub refuses such a prompt. `agy` takes it as text. No other sign that was tried switches a mode.
+- At the end of a prompt, `@file` or `$skill` can open a list that takes the Enter, and then `terminal.send` says `started: false`. A space behind it closes the list. Local commands such as `/status` say `false` too.
 - **No MCP servers:** Claude has its strict empty config. Codex gets every configured server switched off for the run, and `apps` and `plugins` disabled; the adapter checks the result and refuses to start otherwise. `agy` has no such switch: a deny rule refuses every call, but the server processes still start.
 - **Rules and skills:** a plugin folder for Claude, `developer_instructions` for Codex, and an added folder with `AGENTS.md` for `agy`.
 - Another mode or model means ending the tool and resuming its conversation, because no tool takes them in a way that can be checked. The hub offers it only while the agent waits.

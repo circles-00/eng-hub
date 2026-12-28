@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { itemsOfUpdates } from './agy';
 import { claudeReader } from './claude';
 import { itemsOfTurn } from './codex';
+import { followConversation } from './follow';
 
 // Records as the tools keep them, cut down to what is read. Each tells the same story.
 
@@ -123,4 +124,39 @@ test('agy, whose step under way is told as failed', () => {
   const failed = [{ ...run, status: 'failed' }];
   expect(itemsOfUpdates(failed, folder, true)).toMatchObject([{ state: 'running' }]);
   expect(itemsOfUpdates(failed, folder, false)).toMatchObject([{ state: 'failed' }]);
+});
+
+test('a step that waits for approval is not called failed, also not at first', async () => {
+  const update = { sessionUpdate: 'tool_call', toolCallId: '3', title: 'ls', status: 'failed' };
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  const say = (message: object) =>
+    writer.write(new TextEncoder().encode(`${JSON.stringify(message)}\n`));
+  const seen = Promise.withResolvers<unknown>();
+  const followed = followConversation(
+    {
+      run: () => Promise.reject(new Error('Nothing is run')),
+      stream: async () => ({
+        ok: true,
+        value: {
+          output: readable,
+          async write(line) {
+            const { id, method } = JSON.parse(String(line));
+            if (method === 'session/load')
+              void say({ method: 'session/update', params: { update } });
+            void say({ id, result: {} });
+          },
+          endInput() {},
+          ended: Promise.resolve({ ok: true, value: { exitCode: 0, errors: '' } }),
+          stop() {},
+        },
+      }),
+    },
+    { id: 'laptop', device: 'laptop', login: null },
+    { tool: 'agy', id: 'one', folder, claudeFolder: null },
+    seen.resolve,
+  );
+  followed.agentIs('asking');
+  expect(await seen.promise).toMatchObject({ items: [{ state: 'running' }] });
+  followed.stop();
 });

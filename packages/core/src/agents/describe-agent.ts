@@ -79,6 +79,10 @@ export function agentProblemText(
       return 'It asks something first. Answer that, and send this after it.';
     case 'unclear':
       return 'It shows something the hub does not know. Look at its terminal and answer it there.';
+    case 'in_shell':
+      return 'Its terminal is set to run a shell command. Clear that there, and send this again.';
+    case 'not_taken':
+      return 'It did not take this, and nothing was sent. Try again, or type it in the terminal.';
     case 'other_question':
       return 'It asks something else by now. Nothing was pressed.';
   }

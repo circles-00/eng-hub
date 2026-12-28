@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { AgentLaunch } from '@eng/core';
+import { createGuard } from './guard';
+import { holds, readInput, withoutOffer } from './input';
 import { readQuestion } from './question';
 import { argumentsOf, type Prepared } from './tools';
 
@@ -115,7 +117,6 @@ test('a question is read from the screen of each tool, with only its own words',
       '',
       ' Esc to cancel',
     ].join('\n'),
-    1,
   );
   expect(claude?.text).toBe('Bash command\n\n   bun test\n\n Do you want to proceed?');
   expect(claude?.options.map(({ label }) => label)).toEqual([
@@ -132,10 +133,55 @@ test('a question is read from the screen of each tool, with only its own words',
     '› 1. Yes, proceed (y)',
     '  2. No (esc)',
   ].join('\n');
-  expect(readQuestion(codex, 1)?.text).toBe(
+  expect(readQuestion(codex)?.text).toBe(
     'Would you like to run the following command?\n  $ touch a.txt',
   );
-  expect(readQuestion(codex, 1)?.options.map(({ label }) => label)).toEqual(['Yes, proceed', 'No']);
-  expect(readQuestion(codex, 1)?.id).not.toBe(readQuestion(codex, 2)?.id);
-  expect(readQuestion('1. One\n2. Two', 1)).toBeNull();
+  expect(readQuestion(codex)?.options.map(({ label }) => label)).toEqual(['Yes, proceed', 'No']);
+  expect(readQuestion('1. One\n2. Two')).toBeNull();
+});
+
+test('the same question again is another one only when something shows that it is', () => {
+  const guard = createGuard();
+  const shown = { text: 'Proceed?', options: [{ key: '1', label: 'Yes' }], answered: [] };
+  const first = guard.see(shown, '1');
+  expect(guard.see(shown, '1')).toEqual(first);
+  guard.close();
+  expect(guard.see(shown, '1')).toBeNull();
+  expect(guard.isMovingOn()).toBe(true);
+  // Codex tells only by the answer above it, and Claude by its turn.
+  const second = guard.see({ ...shown, answered: ['✔ You approved codex to run ls'] }, '1');
+  expect(second?.id).not.toBe(first?.id);
+  guard.close();
+  const third = guard.see(shown, '2');
+  expect(third).not.toBeNull();
+  guard.see(null, '2');
+  expect(guard.see(shown, '2')?.id).not.toBe(third?.id);
+  // A hub that starts again takes no answer to what it did not show.
+  expect(createGuard().see(shown, '2')?.id).not.toBe(guard.see(shown, '2')?.id);
+});
+
+test('the box of each tool is found, with what is still in it', () => {
+  const rule = '─'.repeat(20);
+  const claude = ['❯ Reply ok', '● ok', rule, '❯ Fix @notes.txt', rule, '  5h 54%'].join('\n');
+  expect(readInput('claude', claude)).toEqual({ text: 'Fix @notes.txt', isShell: false });
+  const shell = [rule, '! ls', rule, '  ! for shell mode'].join('\n');
+  expect(readInput('claude', shell)).toEqual({ text: 'ls', isShell: true });
+  const agy = [rule, '> Hi', '  ok', rule, '> left @no', rule, '> Type to search'].join('\n');
+  expect(readInput('agy', agy)?.text).toBe('left @no');
+  const codex = ['› Reply ok', '', '• ok', '', '› Fix it', '  and more', '', '  GPT'].join('\n');
+  expect(readInput('codex', codex)?.text).toBe('Fix it\n  and more');
+  expect(readInput('codex', '! ls\n\n  GPT')?.isShell).toBe(true);
+  expect(readInput('claude', 'Pick a theme')).toBeUndefined();
+
+  expect(holds('Fix it\n  and more', 'Fix it\nand more ')).toBe(true);
+  expect(holds('[Pasted text #1 +40 lines]', 'a long one')).toBe(true);
+  expect(holds('Ask Codex to do anything', 'Ask')).toBe(false);
+  expect(holds('', 'Ask')).toBe(false);
+});
+
+test('a prompt ends in nothing that opens a list', () => {
+  expect(withoutOffer('Look at @src/a.ts')).toBe('Look at @src/a.ts ');
+  expect(withoutOffer('$skill')).toBe('$skill ');
+  expect(withoutOffer('Mail sam@example.com')).toBe('Mail sam@example.com');
+  expect(withoutOffer('/clear')).toBe('/clear');
 });

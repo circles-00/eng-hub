@@ -1,11 +1,14 @@
 import type { AgentTool } from '@eng/contracts';
 import type { MachineAccess, MachineExecutor, SeenAgent } from '@eng/core';
+import { z } from 'zod';
+import { parseJson } from './connection';
 
 const findMs = 8_000;
 
 /**
  * Each tool keeps a file for the conversation that a process has open: Claude names it after the
- * process, and the others hold a lock on it.
+ * process, and the others hold a lock on it. Prints Claude's file, or each lock with the second
+ * in which it was opened.
  */
 const script = `
 files() {
@@ -15,17 +18,24 @@ files() {
     lsof -p "$1" -Fn 2>/dev/null | sed -n 's/^n//p'
   fi
 }
+locks() {
+  files "$1" | grep "/$2/[0-9a-f-]*\\.lock$" | while read -r lock; do
+    id=\${lock##*/}
+    opened=$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null)
+    printf '%s %s,' "\${id%.lock}" "$opened"
+  done
+}
 while [ $# -gt 0 ]; do
-  tool=$1 pid=$2 id= config=
+  tool=$1 pid=$2 open= config=
   shift 2
   case $tool in
     claude)
       config=$(tr '\\0' '\\n' <"/proc/$pid/environ" 2>/dev/null | sed -n 's/^CLAUDE_CONFIG_DIR=//p')
-      id=$(sed -n 's/.*"sessionId" *: *"\\([0-9a-f-]*\\)".*/\\1/p' "\${config:-$HOME/.claude}/sessions/$pid.json" 2>/dev/null) ;;
-    codex) id=$(files "$pid" | sed -n 's|.*/thread-writer-locks/\\([0-9a-f-]*\\)\\.lock$|\\1|p' | sort | head -n 1) ;;
-    agy) id=$(files "$pid" | sed -n 's|.*/presence/\\([0-9a-f-]*\\)\\.lock$|\\1|p' | sort | head -n 1) ;;
+      open=$(tr -d '\\n' <"\${config:-$HOME/.claude}/sessions/$pid.json" 2>/dev/null) ;;
+    codex) open=$(locks "$pid" thread-writer-locks) ;;
+    agy) open=$(locks "$pid" presence) ;;
   esac
-  printf '%s\\t%s\\t%s\\n' "$pid" "$id" "$config"
+  printf '%s\\t%s\\t%s\\n' "$pid" "$config" "$open"
 done
 `;
 
@@ -43,8 +53,32 @@ export async function findConversations(
   });
   if (!looked.ok) return found;
   for (const line of new TextDecoder().decode(looked.value.output).split('\n')) {
-    const [pid, id, claudeFolder] = line.split('\t');
+    const [pid, claudeFolder, open = ''] = line.split('\t');
+    const id = open.startsWith('{')
+      ? sessionSchema.safeParse(parseJson(open)).data?.sessionId
+      : lastOpened(open);
     if (id) found.set(Number(pid), { id, claudeFolder: claudeFolder || null });
   }
   return found;
+}
+
+const sessionSchema = z.object({ sessionId: z.uuid() });
+
+/**
+ * Codex keeps the lock of the one before for about a minute after `/clear`. It can also open a
+ * second one for itself together with the first.
+ */
+function lastOpened(locks: string): string | undefined {
+  const all = locks
+    .split(',')
+    .filter(Boolean)
+    .map((lock) => {
+      const [id = '', opened] = lock.split(' ');
+      return { id, opened: Number(opened) };
+    });
+  const newest = Math.max(...all.map(({ opened }) => opened));
+  return all
+    .filter(({ opened }) => opened >= newest - 1)
+    .map(({ id }) => id)
+    .toSorted()[0];
 }

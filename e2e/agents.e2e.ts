@@ -81,6 +81,8 @@ test('an agent is started, answered, told more, looked at and removed', async ({
   await github({ do: 'agent', id, seen: { activity: 'asking' }, question });
   await expect(page.getByRole('region', { name: 'What it asks' })).toContainText('bun test');
   await expectAccessible(page);
+  // A press that comes sooner was not meant for it.
+  await page.waitForTimeout(700);
   await page.getByRole('button', { name: 'Yes', exact: true }).click();
   await expect(page.getByText('Working').first()).toBeVisible();
   await switchTerminal(page);
@@ -159,6 +161,116 @@ test('an agent is started, answered, told more, looked at and removed', async ({
   await expect(page.getByText('No agents yet')).toBeVisible();
   await openSection(page, 'Audit log');
   await expect(page.getByText('Removed an agent')).toBeVisible();
+});
+
+test('no press meant for one question answers the next, in one tab or two', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+  context,
+  isMobile,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Make some folders');
+  // The same words each time, as for the same command twice.
+  const later = [2, 3, 4, 5].map((number) => ({ ...question, id: `question-${number}` }));
+  const answers = async () => {
+    const audit = await call('GET', `/api/w/${connected.workspaceId}/audit`);
+    return JSON.stringify(audit).split('"agent_answered"').length - 1;
+  };
+  await github({ do: 'agent', id, seen: { activity: 'asking' }, question, later });
+  const yes = page.getByRole('button', { name: 'Yes', exact: true });
+  await expect(yes).toBeVisible();
+  // Longer than a double click takes, as a person needs to read it.
+  const read = () => page.waitForTimeout(800);
+  await read();
+  if (isMobile) {
+    await yes.tap();
+    await page.waitForTimeout(300);
+    await yes.tap();
+  } else await yes.click({ clickCount: 2, delay: 90 });
+  await read();
+  expect(await answers()).toBe(1);
+
+  // A slower one, whose second press begins when the next question is already there.
+  await yes.click();
+  await page.waitForTimeout(400);
+  await yes.click();
+  await read();
+  expect(await answers()).toBe(2);
+
+  // A key that is held down.
+  await yes.focus();
+  for (let count = 0; count < 12; count += 1) {
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(100);
+  }
+  await page.keyboard.up('Enter');
+  await read();
+  expect(await answers()).toBe(3);
+
+  // Another tab shows the next question by itself, and both at once answer one.
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const otherYes = other.getByRole('button', { name: 'Yes', exact: true });
+  await expect(otherYes).toBeVisible();
+  await other.waitForTimeout(800);
+  await Promise.all([yes.click(), otherYes.click()]);
+  await expect.poll(answers).toBe(4);
+  await other.waitForTimeout(2_500);
+  await otherYes.click();
+  await expect.poll(answers).toBe(5);
+  await expect(yes).toBeHidden();
+});
+
+test('a prompt that would run in the shell is refused, and its text is kept', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Look at the refunds');
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  await prompt.fill('  !touch file');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Type shell commands in the terminal')).toBeVisible();
+  await expect(prompt).toHaveValue('  !touch file');
+  await expectAccessible(page);
+  expect(await github({ do: 'agent_told', id })).toMatchObject({
+    prompts: ['Look at the refunds'],
+  });
+});
+
+test('the terminal shows every colour, under the content policy of the hub', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Paint');
+  await switchTerminal(page);
+  const lines = [
+    '',
+    '\u001b[38;2;255;100;0mTRUETEXT\u001b[0m',
+    '\u001b[48;2;0;90;200mTRUEBACK\u001b[0m',
+  ];
+  await github({ do: 'agent', id, lines });
+  const styleOf = (text: string) =>
+    terminal(page)
+      .getByText(text)
+      .evaluate((element) => {
+        const { color, backgroundColor } = getComputedStyle(element);
+        return { color, backgroundColor };
+      });
+  expect(await styleOf('TRUETEXT')).toMatchObject({ color: 'rgb(255, 100, 0)' });
+  expect(await styleOf('TRUEBACK')).toMatchObject({ backgroundColor: 'rgb(0, 90, 200)' });
 });
 
 test('the terminal comes back whole, and is as large as whoever uses it wants', async ({

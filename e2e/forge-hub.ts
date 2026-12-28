@@ -221,6 +221,8 @@ export type Command = { service: Service } & (
       id: string;
       seen?: Partial<SeenAgent>;
       question?: AgentQuestion;
+      /** Asked right after it, in the same turn. */
+      later?: AgentQuestion[];
       lines?: string[];
     }
   | { do: 'agent_told'; id: string }
@@ -312,7 +314,13 @@ function run(command: Command): unknown {
       return void fakeTickets.set(command.ticket);
     case 'agent':
       if (command.lines) fakeAgents.write(command.id, ...command.lines);
-      return command.seen && fakeAgents.set(command.id, command.seen, command.question ?? null);
+      if (!command.seen) return undefined;
+      return fakeAgents.set(
+        command.id,
+        command.seen,
+        command.question ?? null,
+        ...(command.later ?? []),
+      );
     case 'agent_told': {
       const { prompts, typed, launch, size } = fakeAgents.agent(command.id);
       return { prompts, typed, size, launch };

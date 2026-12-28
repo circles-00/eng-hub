@@ -20,6 +20,8 @@ export interface AgentRuntimeUnderTest {
   work(agentId: string): Promise<unknown>;
   /** Makes an agent that waits ask for permission. */
   ask(agentId: string): Promise<unknown>;
+  /** The same, and the same question once more right after its answer. */
+  askTwice(agentId: string): Promise<unknown>;
   sleep(): Promise<unknown>;
   wake(): Promise<unknown>;
   stop(): Promise<unknown>;
@@ -103,6 +105,26 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
       expect(await runtime.answer(host, 'one', { questionId, key: '1' })).toEqual(
         problem('other_question'),
       );
+    }, 60_000);
+
+    test('answers that cross each other answer one question, also when the next looks the same', async () => {
+      const { runtime, host } = under;
+      await under.work('one');
+      await until(() => seen('one')?.activity === 'waiting');
+      await under.askTwice('one');
+      await until(() => seen('one')?.activity === 'asking');
+      const first = unwrap(await runtime.question(host, 'one'));
+      const answer = { questionId: first?.id ?? '', key: '1' };
+      const answers = await Promise.all([1, 2, 3].map(() => runtime.answer(host, 'one', answer)));
+      expect(answers.map(({ ok }) => ok)).toEqual([true, false, false]);
+      expect(answers[1]).toEqual(problem('other_question'));
+      const second = unwrap(await runtime.question(host, 'one'));
+      expect(second?.text).toBe(first?.text ?? '');
+      expect(second?.id).not.toBe(first?.id);
+      unwrap(await runtime.answer(host, 'one', { questionId: second?.id ?? '', key: '1' }));
+      expect(unwrap(await runtime.question(host, 'one'))).toBeNull();
+      await under.work('one');
+      await until(() => seen('one')?.activity === 'waiting');
     }, 60_000);
 
     test('a terminal starts with a whole screen, and sends one after each new size', async () => {

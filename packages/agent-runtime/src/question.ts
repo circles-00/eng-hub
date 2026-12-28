@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { AgentQuestion } from '@eng/contracts';
 import { withoutOwnFolder } from './clean-text';
 
@@ -10,13 +9,21 @@ const line = /^[\s─━╌╍-]*[─━╌╍]{8}[\s─━╌╍]*$/;
 const entry = /^\s{0,4}[•●›❯>▸✔✘✗]\s/;
 /** The key that does the same in the terminal. */
 const keyBehind = / \((?:[a-z]|esc|shift\+tab)\)$/;
+/** Codex notes each answer above the next question, and nothing else tells the two apart. */
+const answered = /^\s*[✔✗✘] You /;
 const longestText = 4_000;
+
+/** A question as it is on a screen. */
+export interface ShownQuestion extends Omit<AgentQuestion, 'id'> {
+  /** The answers above it. */
+  answered: string[];
+}
 
 /**
  * Reads a question with numbered answers from the end of a screen. Null when there is none, so
- * that the user answers it in the terminal. `turn` tells two equal questions in a row apart.
+ * that the user answers it in the terminal.
  */
-export function readQuestion(screen: string, turn: number): AgentQuestion | null {
+export function readQuestion(screen: string): ShownQuestion | null {
   const lines = screen.split('\n').map((text) => text.trimEnd());
   // The last list that counts up from 1. Text above it may hold others.
   const first = lines.findLastIndex((text) => option.exec(text)?.[1] === '1');
@@ -46,8 +53,5 @@ export function readQuestion(screen: string, turn: number): AgentQuestion | null
     .replaceAll(/\n{3,}/g, '\n\n')
     .trim()
     .slice(-longestText);
-  const id = createHash('sha256')
-    .update(JSON.stringify([turn, text, options]))
-    .digest('hex');
-  return { id, text, options };
+  return { text, options, answered: above.filter((each) => answered.test(each)) };
 }

@@ -105,7 +105,12 @@ testAgentRuntime(async () => {
   const laptop = await createLaptop();
   const { runtime, host } = laptop;
   const send = async (id: string, text: string) => unwrap(await runtime.prompt(host, id, text));
-  return { ...laptop, work: async () => {}, ask: (id) => send(id, 'ask') };
+  return {
+    ...laptop,
+    work: async () => {},
+    ask: (id) => send(id, 'ask'),
+    askTwice: (id) => send(id, 'ask twice'),
+  };
 });
 
 const settingsFor = (library: string) =>
@@ -164,6 +169,19 @@ describe('Agents on a real machine', () => {
     while (!isDone(text) && performance.now() < giveUpAt) await Bun.sleep(20);
     terminal.close();
     return text;
+  }
+
+  /** It goes on in a new conversation, although its tool still knows the one before. */
+  async function cleared(agentId: string) {
+    const { runtime, host } = laptop;
+    const at = (isIt: (id: string) => boolean) => (sighting: AgentSighting) => {
+      const id = sighting.ok ? sighting.agents.get(agentId)?.conversation?.id : undefined;
+      return id !== undefined && isIt(id);
+    };
+    const before = await sight(at(() => true));
+    const old = before.ok ? before.agents.get(agentId)?.conversation?.id : undefined;
+    unwrap(await runtime.prompt(host, agentId, '/clear'));
+    await sight(at((id) => id !== old));
   }
 
   test('what it is started with reaches Claude as it is, and no shell', async () => {
@@ -231,6 +249,57 @@ describe('Agents on a real machine', () => {
     expect(await laptop.runs()).toHaveLength(1);
   }, 60_000);
 
+  test('a prompt that ends in a file is sent, and one that is not taken leaves nothing', async () => {
+    const { runtime, host, home } = laptop;
+    const kept = join(home, 'work/claude/projects/x', `${conversation}.jsonl`);
+    const told = async () => (await readFile(kept, 'utf8')).match(/"text":"[^"]*"/g)?.at(-2);
+    unwrap(await runtime.prompt(host, 'one', 'Read @notes.txt'));
+    await sight(does('waiting'));
+    expect(await told()).toBe('"text":"Read @notes.txt"');
+    expect(await runtime.prompt(host, 'one', 'stuck: a prompt it does not take')).toMatchObject({
+      problem: { kind: 'not_taken' },
+    });
+    unwrap(await runtime.prompt(host, 'one', 'The next one'));
+    await sight(does('waiting'));
+    expect(await told()).toBe('"text":"The next one"');
+  }, 60_000);
+
+  test('nothing is sent to a box that someone left set to run a shell command', async () => {
+    const { runtime, host, folder } = laptop;
+    const size = { columns: 100, rows: 40 };
+    const terminal = unwrap(await runtime.openTerminal(host, 'one', size, () => {}));
+    terminal.press('!');
+    await Bun.sleep(300);
+    expect(await runtime.prompt(host, 'one', 'touch it')).toMatchObject({
+      problem: { kind: 'in_shell' },
+    });
+    terminal.press('\u007f');
+    terminal.close();
+    await terminal.closed;
+    expect(existsSync(join(folder, 'shell.txt'))).toBe(false);
+  }, 60_000);
+
+  test('an answer waits for who types, and answers only what it was given for', async () => {
+    const { runtime, host, folder } = laptop;
+    await rm(join(folder, 'answer.txt'));
+    unwrap(await runtime.prompt(host, 'one', 'ask twice'));
+    await sight(does('asking'));
+    const first = unwrap(await runtime.question(host, 'one'));
+    const size = { columns: 100, rows: 40 };
+    const terminal = unwrap(await runtime.openTerminal(host, 'one', size, () => {}));
+    terminal.press('2');
+    const late = { questionId: first?.id ?? '', key: '1' };
+    expect(await runtime.answer(host, 'one', late)).toMatchObject({
+      problem: { kind: 'other_question' },
+    });
+    terminal.close();
+    expect(await readFile(join(folder, 'answer.txt'), 'utf8')).toBe('2');
+    const second = unwrap(await runtime.question(host, 'one'));
+    unwrap(await runtime.answer(host, 'one', { questionId: second?.id ?? '', key: '1' }));
+    expect(await readFile(join(folder, 'answer.txt'), 'utf8')).toBe('21');
+    await sight(does('waiting'));
+  }, 60_000);
+
   test('a screen that is not known is not called waiting, and gets no prompt', async () => {
     unwrap(await laptop.runtime.prompt(laptop.host, 'one', 'unknown screen'));
     await sight(does('unclear'));
@@ -254,6 +323,7 @@ describe('Agents on a real machine', () => {
       ...['--append-system-prompt-file', join(library, 'rules.md')],
       ...['--resume', conversation],
     ]);
+    await cleared('one');
   }, 60_000);
 
   for (const tool of ['codex', 'agy'] as const) {
@@ -290,6 +360,20 @@ describe('Agents on a real machine', () => {
       const { args } = (await laptop.runs(tool)).at(-1);
       expect(args).toContain(id);
       expect(args).not.toContain('ask');
+
+      // Each question is answered once, also when the tool calls all of them one turn.
+      await rm(join(folder, 'answer.txt'), { force: true });
+      unwrap(await runtime.prompt(host, tool, 'ask twice'));
+      await sight(at('asking'));
+      const same = unwrap(await runtime.question(host, tool));
+      const twice = { questionId: same?.id ?? '', key: '1' };
+      const answers = [runtime.answer(host, tool, twice), runtime.answer(host, tool, twice)];
+      expect((await Promise.all(answers)).map(({ ok }) => ok)).toEqual([true, false]);
+      expect(await readFile(join(folder, 'answer.txt'), 'utf8')).toBe('1');
+      const next = unwrap(await runtime.question(host, tool));
+      unwrap(await runtime.answer(host, tool, { questionId: next?.id ?? '', key: '1' }));
+      await sight(at('waiting'));
+      await cleared(tool);
       unwrap(await runtime.stop(host, tool));
     }, 60_000);
   }

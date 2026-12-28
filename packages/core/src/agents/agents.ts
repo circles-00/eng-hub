@@ -404,6 +404,7 @@ export function createAgents(services: AgentServices) {
     start(workspace: WorkspaceContext, wanted: WantedAgent): Result<Agent> {
       const { source, machineId, permissions, prompt, tool, model } = wanted;
       if (!agentTools[tool].permissions.includes(permissions)) return notOffered(tool);
+      if (isShellCommand(prompt)) return noShellCommands();
       const project = workspace.projects.find(wanted.projectId);
       if (!project) return noSuchProject();
       const machine = workspace.machines.find(machineId);
@@ -467,6 +468,7 @@ export function createAgents(services: AgentServices) {
       const reached = reachOwn(workspace, id);
       if (!reached.ok) return reached;
       const { agent, machine } = reached.value;
+      if (isShellCommand(agent.prompt)) return noShellCommands();
       if (agent.phase !== 'stopped' || starting.has(id)) {
         return refused('conflict', 'This agent is running already.');
       }
@@ -516,7 +518,8 @@ export function createAgents(services: AgentServices) {
       if (agent.startedEarlier && agent.conversation) {
         const ended = await runtime.endEarlier(machine, agent.conversation);
         if (!ended.ok) return refusedByRuntime(ended.problem, machine);
-        change(workspace, id, { startedEarlier: false });
+        // The problem was that it may still be at work.
+        change(workspace, id, { startedEarlier: false, problem: null });
       }
       if (agent.phase === 'stopped' && !starting.has(id)) return agents.read(workspace, id);
       const ended = { phase: 'stopped', step: null, seen: null, unread: false } as const;
@@ -533,6 +536,7 @@ export function createAgents(services: AgentServices) {
     },
 
     async prompt(workspace: WorkspaceContext, id: string, text: string) {
+      if (isShellCommand(text)) return noShellCommands();
       const sent = await ask(workspace, id, (host, name) => runtime.prompt(host, name, text));
       if (!sent.ok) return sent;
       record(workspace, id, 'agent_prompted', titleOf(text));
@@ -667,6 +671,15 @@ const slugOf = (title: string) =>
     .replaceAll(/[^a-z0-9]+/g, '-')
     .slice(0, 40)
     .replaceAll(/^-+|-+$/g, '') || 'work';
+
+/** Claude and Codex run it at once, without asking and whatever they may do otherwise. */
+const isShellCommand = (prompt: string) => /^[\p{C}\s]*!/u.test(prompt);
+
+const noShellCommands = () =>
+  refused(
+    'invalid',
+    'A prompt can’t start with “!”, because that runs a shell command without asking you. Type shell commands in the terminal.',
+  );
 
 function notOffered(tool: AgentTool) {
   return refused('invalid', `${agentTools[tool].name} has no such way to work.`);

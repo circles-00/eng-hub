@@ -77,6 +77,10 @@ export type AgentProblem =
   | { kind: 'asking' }
   /** It shows something unknown, and a prompt could press any button there. */
   | { kind: 'unclear' }
+  /** Someone left its box set to run a shell command, which a prompt would become. */
+  | { kind: 'in_shell' }
+  /** It did not take the prompt, and nothing of it was left there. */
+  | { kind: 'not_taken' }
   /** It asks something else by now, or nothing. */
   | { kind: 'other_question' };
 
@@ -134,7 +138,10 @@ export interface AgentRuntime {
   ): Promise<AgentResult<string>>;
   /** Null when it asks nothing that can be answered with one of a few keys. */
   question(host: AgentHost, agentId: string): Promise<AgentResult<AgentQuestion | null>>;
-  /** Presses the key only while it still asks this question. Returns the words of the answer. */
+  /**
+   * Presses the key only while it still asks this question, and once at most, whoever else answers
+   * at the same time. Returns the words of the answer.
+   */
   answer(
     host: AgentHost,
     agentId: string,

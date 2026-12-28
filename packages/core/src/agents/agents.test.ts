@@ -475,6 +475,33 @@ test('one of an earlier version of the hub is ended before it goes on', async ()
   expect(workspace.agents.find(id)?.startedEarlier).toBe(false);
 });
 
+test('one of an earlier version that was stopped is no longer said to be at work', async () => {
+  const { start, fake, agents, workspace } = await setUp();
+  const id = await start();
+  await agents.stop(workspace, id);
+  const stored = workspace.agents.find(id);
+  if (!stored) throw new Error('It is gone');
+  workspace.agents.save({ ...stored, startedEarlier: true, problem: 'It may still be at work.' });
+  expect(await agents.stop(workspace, id)).toMatchObject({ value: { problem: null } });
+  expect(fake.endedEarlier).toEqual([stored.conversation ?? '']);
+});
+
+test('no prompt runs a shell command, however it is sent', async () => {
+  const { start, fake, agents, workspace } = await setUp();
+  const id = await start();
+  fake.set(id, { activity: 'waiting' });
+  const told = [...fake.agent(id).prompts];
+  for (const text of ['!touch a', '  \n !touch a', '\u200b!touch a', '\u0001!touch a']) {
+    expect(await agents.prompt(workspace, id, text)).toMatchObject({
+      problem: { code: 'invalid', message: expect.stringContaining('in the terminal') },
+    });
+    expect(() => start({ prompt: text })).toThrow('in the terminal');
+  }
+  expect(fake.agent(id).prompts).toEqual(told);
+  expect(workspace.agents.list()).toHaveLength(1);
+  expect(await agents.prompt(workspace, id, 'Look!\n!important')).toMatchObject({ ok: true });
+});
+
 test('sessions started elsewhere are listed where their folder belongs, and nowhere else', async () => {
   const { fake, agents, workspace, side, machineId, events, library } = await setUp();
   const machine = workspace.machines.find(machineId);
