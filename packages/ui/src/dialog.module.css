@@ -1,9 +1,12 @@
+/* The page behind stays where it is. */
+:root:has(.scrim) {
+  overflow: hidden;
+}
+
 .scrim {
   position: fixed;
   z-index: var(--layer-overlay);
   inset: 0;
-  overflow: hidden;
-  overscroll-behavior: contain;
   background: var(--scrim);
   touch-action: none;
   animation: appear var(--motion) ease-out;

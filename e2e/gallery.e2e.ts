@@ -76,6 +76,20 @@ test('a destructive confirmation starts on Cancel, keeps the focus and gives it 
   await expect(opener).toBeFocused();
 });
 
+test('the page behind a dialog does not scroll or shift', async ({ gallery, isMobile }) => {
+  await gallery.setViewportSize({ width: 1100, height: 400 });
+  await gallery.goto('/northwind/agents');
+  const title = gallery.getByRole('heading', { level: 1, includeHidden: true });
+  await gallery.getByRole('button', { name: 'Start agent' }).click();
+  await expect(gallery.getByRole('dialog')).toBeVisible();
+  const before = await title.boundingBox();
+  // Mobile emulation has no wheel.
+  if (isMobile) await expect(gallery.locator('html')).toHaveCSS('overflow', 'hidden');
+  else await gallery.mouse.wheel(0, 200);
+  await gallery.waitForTimeout(200);
+  expect(await title.boundingBox()).toEqual(before);
+});
+
 test('a menu works with the arrow keys and gives the focus back', async ({ gallery }) => {
   await gallery.goto('/northwind/components/overlays');
   const opener = gallery.getByRole('button', { name: 'Agent actions' });

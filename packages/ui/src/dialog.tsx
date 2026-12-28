@@ -17,7 +17,7 @@ interface DialogProps {
 /** A bottom sheet on phones. */
 export function Dialog({ title, description, open, onOpenChange, actions, children }: DialogProps) {
   // Radix's overlay locks scrolling with an inline style, which the hub refuses (decision 0004).
-  // Ours takes every scroll and tap instead.
+  // Ours does it in dialog.module.css.
   const opener = useRef<Element>(null);
 
   function startFocus(event: Event) {

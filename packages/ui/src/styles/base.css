@@ -5,6 +5,8 @@
 }
 
 html {
+  /* Keeps the page still when its scrollbar goes, between pages and behind a dialog. */
+  scrollbar-gutter: stable;
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
