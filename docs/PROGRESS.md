@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Antigravity orchestrating. S4 AI review (builder, worktree s4-ai-review) and S6 Day + Jira (builder, worktree s6-day). **Last pass:** 2026-12-28.
+**Now running:** Antigravity orchestrating. S4 AI review (builder, worktree s4-ai-review) and S6 Day + Jira verification (verifier, worktree s6-day, read-only). **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -49,7 +49,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | merged |
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | building |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
-| S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | building |
+| S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | verifying |
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | waiting |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
@@ -121,3 +121,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S3 verification failed on 4 blockers (GitLab interrupted verdict-only stop, skipped-finding display & retry re-post, refused per-comment reasons hidden on submit, 390 px tab clipping & 26 px checkbox). RV-8, RV-9, RV-12, RV-13, RV-16, RV-18, WS-2, SY-6, SY-8, SY-10 passed; RV-1, RV-15 passed fakes (`user-check`). Sent S3 to its one round of fixes alongside S2.
 - 2026-12-28: S2 fix round finished at `68749a6` (all 3 blockers + 5 small fixes with regression tests, verified against real `claude` 2.1.358 in throwaway home). Merged S2 into `build`; orchestrator ran `bun run check` (683 pass) and `bun run e2e` (105 pass) on `build`. Updated `ARCHITECTURE.md` for decision 0011.
 - 2026-12-28: S3 fix round finished at `c1f9d81` (all 4 blockers + 2 extras with regression tests). Merged S3 into `build` at `8772226` after resolving 4 small conflicts; orchestrator ran `bun run check` (792 pass) and `bun run e2e` (141 pass) on `build`. Started S4 (AI review) alongside S6 (Day + Jira).
+- 2026-12-28: S6 (Day + Jira) finished at `a205b7a` on `task/S6-day`, sent to independent verification alongside ongoing S4 build.
