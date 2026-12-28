@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Antigravity orchestrating. S4 AI review (builder, worktree s4-ai-review) and S6 Day + Jira verification (verifier, worktree s6-day, read-only). **Last pass:** 2026-12-28.
+**Now running:** Claude orchestrating again. S4 (builder), S6 (verifier, at a205b7a). **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -122,3 +122,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S2 fix round finished at `68749a6` (all 3 blockers + 5 small fixes with regression tests, verified against real `claude` 2.1.358 in throwaway home). Merged S2 into `build`; orchestrator ran `bun run check` (683 pass) and `bun run e2e` (105 pass) on `build`. Updated `ARCHITECTURE.md` for decision 0011.
 - 2026-12-28: S3 fix round finished at `c1f9d81` (all 4 blockers + 2 extras with regression tests). Merged S3 into `build` at `8772226` after resolving 4 small conflicts; orchestrator ran `bun run check` (792 pass) and `bun run e2e` (141 pass) on `build`. Started S4 (AI review) alongside S6 (Day + Jira).
 - 2026-12-28: S6 (Day + Jira) finished at `a205b7a` on `task/S6-day`, sent to independent verification alongside ongoing S4 build.
+- 2026-12-28: agy stopped at 09:34, out of quota on both models. Claude resumed at about 11:00 and reran check on build (792 pass). S4's uncommitted work was committed as wip; S6 verification had not reported, so it starts again.
