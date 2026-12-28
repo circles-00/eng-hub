@@ -158,9 +158,7 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
           maxLength={20_000}
           disabled={!canAsk}
           placeholder={
-            review?.canFollowUp
-              ? 'Ask about this code or finding...'
-              : 'Finish an AI review to ask follow-up questions.'
+            review?.canFollowUp ? 'Ask about this code or finding...' : 'Run an AI review first.'
           }
           onChange={(event) => typed.set(draftKey, event.target.value)}
           onKeyDown={onKeyDown}

@@ -293,6 +293,18 @@ test('streams follow-up answers and records errors when session is unavailable',
     events.some((e) => e.type === 'follow_up' && e.thread.streaming === 'First part, second part.'),
   ).toBe(true);
 
+  // Asking the same again after a failure does not repeat the question.
+  const question = 'Is it safe now?';
+  const more = { reviewId, threadId: thread?.id, question };
+  fakeEngine.setFollowUp({ problem: { kind: 'failed', message: 'Claude stopped.' } });
+  await runner.askFollowUp(workspace, changeId, more);
+  await runner.whenIdle();
+  fakeEngine.setFollowUp({ chunks: ['Yes.'] });
+  await runner.askFollowUp(workspace, changeId, more);
+  await runner.whenIdle();
+  const texts = workspace.followUps.find(thread?.id ?? '')?.messages.map(({ text }) => text);
+  expect(texts?.slice(2)).toEqual([question, 'Yes.']);
+
   fakeEngine.expireSessions();
   const retry = await runner.askFollowUp(workspace, changeId, {
     reviewId,
@@ -305,14 +317,12 @@ test('streams follow-up answers and records errors when session is unavailable',
   expect(failed?.state).toBe('failed');
   expect(failed?.problem).toContain('no longer available');
 
-  // Asking the same again does not repeat the question.
-  await runner.askFollowUp(workspace, changeId, {
+  const again = await runner.askFollowUp(workspace, changeId, {
     reviewId,
     threadId: thread?.id,
     question: 'One more thing?',
   });
-  await runner.whenIdle();
-  expect(workspace.followUps.find(thread?.id ?? '')?.messages).toHaveLength(3);
+  expect(again.ok).toBe(false);
 });
 
 const states = (workspace: WorkspaceContext) =>

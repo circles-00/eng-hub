@@ -190,7 +190,7 @@ export function AiReviewSection() {
 function ReviewState({ review }: { review: AiReview }) {
   switch (review.state) {
     case 'running':
-      return <StatusMark kind="progress">{review.progress ?? 'Running'}</StatusMark>;
+      return <StatusMark kind="progress">Running</StatusMark>;
     case 'finished':
       return <StatusMark kind="success">Finished</StatusMark>;
     case 'cancelled':
@@ -235,9 +235,15 @@ function TicketCoverageView({ coverage }: { coverage: TicketCoverage }) {
             <li key={index} className={styles.requirement}>
               <div className={styles.requirementRow}>
                 {requirementMarks[item.status]}
-                <span className={styles.requirementText}>{item.requirement}</span>
+                <div className={styles.requirementText}>
+                  <Markdown>{item.requirement}</Markdown>
+                </div>
               </div>
-              {item.note.trim() !== '' && <p className={styles.requirementNote}>{item.note}</p>}
+              {item.note.trim() !== '' && (
+                <div className={styles.requirementNote}>
+                  <Markdown>{item.note}</Markdown>
+                </div>
+              )}
             </li>
           ))}
         </ul>

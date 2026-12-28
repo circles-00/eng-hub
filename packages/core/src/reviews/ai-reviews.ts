@@ -667,6 +667,11 @@ export function createAiReviewRunner(services: AiReviewServices) {
           });
           return;
         }
+        // Asking again would fail the same way until there is a new review.
+        const asked = workspace.aiReviews.find(review.id);
+        if (asked && result.problem.kind === 'session_unavailable') {
+          saveReview(workspace, { ...asked, sessionId: null });
+        }
         const message =
           result.problem.kind === 'machine'
             ? machineProblemText(result.problem.problem, machine)

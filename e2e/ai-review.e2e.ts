@@ -275,12 +275,12 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
     page.getByText('Line 10 skips orders with no remaining refundable balance.'),
   ).toBeVisible();
 
-  // Expired session produces a clear error with Retry button.
+  // A conversation that is gone says so, and there is nothing more to ask it.
   await github({ do: 'ai_expire_sessions' });
   await page.getByLabel('Follow-up question').fill('Anything else?');
   await page.getByRole('button', { name: 'Ask', exact: true }).click();
   await expect(page.getByText(/no longer available/i)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Follow-up question')).toBeDisabled();
   if (isNarrow(page)) {
     await page
       .getByRole('dialog', { name: 'Follow-up' })
