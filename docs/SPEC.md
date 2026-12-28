@@ -16,13 +16,13 @@ A private web dashboard for one engineer who works in several separate contexts,
 | Workspace | A separate context holding many projects, plus its own data, credentials, rules, skills and machines. |
 | Project | One git repository, on GitHub or GitLab, checked out on one or more machines. |
 | Machine | A computer on the user's Tailscale network that the hub can reach over SSH. |
-| Agent | An interactive Claude session kept alive on a machine by headless herdr. |
+| Agent | An interactive Claude Code, Codex or Antigravity session kept alive on a machine by herdr, whether or not this app runs. |
 | Change | A GitHub PR, a GitLab MR, or a local branch compared with its base. |
 | Finding | One review remark tied to a line, file or whole change, from AI or the user. |
 
 ### Not in scope
 
-Multiple users, public internet access, native mobile apps, terminal agents (AG) other than Claude Code, email or calendar, merging changes, and any herdr UI. The user never sees or needs herdr's own interface.
+Multiple users, public internet access, native mobile apps, agents (AG) other than Claude Code, Codex and Antigravity, email or calendar, merging changes, and any herdr UI. The user never sees or needs herdr's own interface.
 
 ## Acceptance criteria
 
@@ -90,14 +90,18 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 
 ### Agents (AG)
 
-- **AG-1** Start a Claude agent from a project, a Jira ticket or a finding, choosing machine and optionally a new git worktree. **Live.**
+- **AG-1** Start a Claude Code, Codex or Antigravity (`agy`) agent from a project, a Jira ticket or a finding, choosing machine and optionally a new git worktree. **Live** for each tool.
 - **AG-2** See every agent in the workspace across machines with its state: working, needs you, idle, done or offline. State changes appear within 2 seconds.
 - **AG-3** Open an agent's live terminal with colours, scrollback and correct resizing, and type into it, on desktop and mobile. **Live.**
 - **AG-4** On mobile, a proper text box for prompts, plus buttons for the keys a phone lacks (Esc, Tab, arrows, Ctrl-C, Enter), so approvals need no keyboard.
 - **AG-5** Agents survive closing the browser, restarting the hub and dropped connections. The view reconnects by itself without losing or repeating output.
 - **AG-6** View an agent's uncommitted and committed changes in the review screen, and send comments back to it as one prompt.
-- **AG-7** Notify on phone and desktop when an agent needs the user or finishes, and when a review finishes. The notification opens the right place. Off by default per workspace, with quiet hours.
+- **AG-7** Notify in the app, on desktop and on phone when an agent needs the user, finishes or fails, and when a review finishes, with optional sound. The notification opens the right place, and an approval can be answered there. Off by default per workspace, with quiet hours, and each agent can be muted.
 - **AG-8** Stop an agent, and remove its worktree. Removing a worktree with uncommitted or unpushed work requires confirming what would be lost.
+- **AG-9** See every session on each machine, including ones started outside the dashboard. They are matched to a workspace by project folder, and the rest are listed under "Other".
+- **AG-10** One web interface for every tool: Claude Code, Codex and Antigravity look and work the same, and show messages, tool calls, diffs, progress and approvals. It is what an agent opens in. It plugs into the session that runs on the machine and never runs it: closing the page or stopping the hub changes nothing for the agent. The terminal is a fallback, one press away, for anything it can't show, and switching either way keeps the conversation and what the agent may do. Sessions started outside the dashboard open the same way, and in the terminal when their conversation can't be read. **Live** for each tool.
+- **AG-11** Everything has a visible button: approve, deny, stop, model, mode, attach a file, and slash commands. No key combination is ever required.
+- **AG-12** Terminals have full controls: spaces, tabs, splits, rename, move, zoom, search, copy and close, by button or touch. Closing something that is running asks first.
 
 ### Day (DY)
 
@@ -113,7 +117,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 ### Whole system (SY)
 
 - **SY-1** Single-user login with a strong password, passkey support, rate-limited attempts, and a list of sessions that can be revoked. Every route and socket except login and health requires a session.
-- **SY-2** The hub listens only on loopback or the Tailscale interface. It is served over HTTPS inside the tailnet and is never exposed publicly.
+- **SY-2** The hub listens only on loopback or the Tailscale interface. It is served over HTTPS inside the tailnet and is never exposed publicly. In development only, the dev server may be opened on the local network over HTTP.
 - **SY-3** Installable as an app on phone and desktop.
 - **SY-4** The hub runs from one Docker Compose file with data in one folder. Moving that folder to another host moves the hub.
 - **SY-5** Daily backups with a tested restore. Database changes migrate forward automatically after taking a backup.
