@@ -1,0 +1,56 @@
+import type { Severity } from '@eng/contracts';
+import { Button, ExternalLink } from '@eng/ui';
+import { MessageSquarePlus } from 'lucide-react';
+import { isUndecided } from './collect-notes';
+import { Markdown } from './markdown';
+import { SeverityMark } from './notes';
+import styles from './overview.module.css';
+import { useReview } from './review-context';
+
+const severities: Severity[] = ['critical', 'not_blocking', 'nit'];
+
+/** What the change is about, before its code. */
+export function Overview() {
+  const { open, canEdit, startComment } = useReview();
+  const { change, description, remarks } = open;
+  const findings = remarks.filter(({ author }) => author === 'ai');
+  const undecided = findings.filter(isUndecided).length;
+
+  return (
+    <div className={styles.overview}>
+      <p className={styles.branches}>
+        <code>{change.sourceBranch}</code> into <code>{change.targetBranch}</code>
+        <ExternalLink href={change.url}>
+          Open on {change.service === 'github' ? 'GitHub' : 'GitLab'}
+        </ExternalLink>
+      </p>
+      {findings.length > 0 && (
+        <div className={styles.findings}>
+          {severities.map((severity) => {
+            const count = findings.filter((finding) => finding.severity === severity).length;
+            return (
+              count > 0 && (
+                <span key={severity} className={styles.count}>
+                  {count} <SeverityMark severity={severity} />
+                </span>
+              )
+            );
+          })}
+          <span>{undecided === 0 ? 'All decided' : `${undecided} to decide`}</span>
+        </div>
+      )}
+      {description.trim() === '' ? (
+        <p className={styles.none}>The author wrote no description.</p>
+      ) : (
+        <Markdown>{description}</Markdown>
+      )}
+      {canEdit && (
+        <div>
+          <Button icon={MessageSquarePlus} onClick={() => startComment({ kind: 'change' })}>
+            Comment on the change
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

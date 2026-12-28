@@ -1,0 +1,60 @@
+.panel {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-width: 200px;
+  overflow: clip;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-corner);
+  background: var(--panel);
+}
+
+.header {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.title {
+  font: var(--strong) var(--type-body) var(--sans);
+}
+
+.body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Fills the space between two panels, which is easier to hit than a line. */
+.edge {
+  position: relative;
+  flex: none;
+  width: var(--space-3);
+  border-radius: var(--corner);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.edge::after {
+  position: absolute;
+  inset: calc(50% - 16px) 4px;
+  border-radius: 2px;
+  background: var(--fill-line);
+  content: "";
+}
+
+@media (hover: hover) {
+  .edge:hover::after {
+    background: var(--control);
+  }
+}
+
+.edge:active::after {
+  background: var(--accent);
+}

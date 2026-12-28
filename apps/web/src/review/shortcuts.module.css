@@ -1,0 +1,16 @@
+.keys > div {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: center;
+  padding-block: var(--space-1);
+}
+
+.keys kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--fill-line);
+  border-radius: 4px;
+  background: var(--fill);
+  font: var(--medium) var(--type-13) var(--mono);
+  white-space: nowrap;
+}

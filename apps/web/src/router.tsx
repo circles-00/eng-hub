@@ -1,22 +1,49 @@
-import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
+import { changeListSchema } from '@eng/contracts';
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  redirect,
+} from '@tanstack/react-router';
 import { z } from 'zod';
-import { AuditPage } from './audit/audit-page';
-import { ConnectionsPage } from './connections/connections-page';
-import { SharedItemPage, WorkspaceItemPage } from './library/item-page';
-import { LibraryPage } from './library/library-page';
-import { LoginPage } from './login/login-page';
-import { SetupPage } from './login/setup-page';
-import { SignInPage } from './login/sign-in-page';
-import { AddMachinePage } from './machines/add-machine-page';
-import { MachinePage } from './machines/machine-page';
-import { MachinesPage } from './machines/machines-page';
 import { NotFoundPage } from './not-found-page';
+import { PageFailed } from './page-failed';
 import { WorkspaceShell } from './shell/shell';
 import { StartPage } from './start-page';
-import { SettingsPage } from './workspaces/settings-page';
-import { WelcomePage } from './workspaces/welcome-page';
 import { WorkspaceData } from './workspaces/workspace-data';
-import { WorkspacesPage } from './workspaces/workspaces-page';
+
+// Each page is a file of its own, loaded when it is first opened.
+const AddMachinePage = lazyRouteComponent(
+  () => import('./machines/add-machine-page'),
+  'AddMachinePage',
+);
+const AuditPage = lazyRouteComponent(() => import('./audit/audit-page'), 'AuditPage');
+const ConnectionsPage = lazyRouteComponent(
+  () => import('./connections/connections-page'),
+  'ConnectionsPage',
+);
+const LibraryPage = lazyRouteComponent(() => import('./library/library-page'), 'LibraryPage');
+const LoginPage = lazyRouteComponent(() => import('./login/login-page'), 'LoginPage');
+const MachinePage = lazyRouteComponent(() => import('./machines/machine-page'), 'MachinePage');
+const MachinesPage = lazyRouteComponent(() => import('./machines/machines-page'), 'MachinesPage');
+const ProjectsPage = lazyRouteComponent(() => import('./projects/projects-page'), 'ProjectsPage');
+const ReviewPage = lazyRouteComponent(() => import('./review/review-page'), 'ReviewPage');
+const ReviewsPage = lazyRouteComponent(() => import('./reviews/reviews-page'), 'ReviewsPage');
+const SettingsPage = lazyRouteComponent(() => import('./workspaces/settings-page'), 'SettingsPage');
+const SetupPage = lazyRouteComponent(() => import('./login/setup-page'), 'SetupPage');
+const SharedItemPage = lazyRouteComponent(() => import('./library/item-page'), 'SharedItemPage');
+const SubmitPage = lazyRouteComponent(() => import('./review/submit-page'), 'SubmitPage');
+const SignInPage = lazyRouteComponent(() => import('./login/sign-in-page'), 'SignInPage');
+const WelcomePage = lazyRouteComponent(() => import('./workspaces/welcome-page'), 'WelcomePage');
+const WorkspaceItemPage = lazyRouteComponent(
+  () => import('./library/item-page'),
+  'WorkspaceItemPage',
+);
+const WorkspacesPage = lazyRouteComponent(
+  () => import('./workspaces/workspaces-page'),
+  'WorkspacesPage',
+);
 
 const rootRoute = createRootRoute({ notFoundComponent: NotFoundPage });
 
@@ -26,6 +53,13 @@ const outside = { getParentRoute: () => rootRoute };
 const loginSearch = z.object({ back: z.string().startsWith('/w/').optional().catch(undefined) });
 
 const librarySearch = z.object({ shared: z.literal(true).optional().catch(undefined) });
+
+const reviewsSearch = z.object({ list: changeListSchema.optional().catch(undefined) });
+
+const reviewSearch = reviewsSearch.extend({
+  /** The file that is open, where the screen has room for one at a time. */
+  file: z.string().optional().catch(undefined),
+});
 
 const workspaceRoute = createRoute({
   ...outside,
@@ -59,6 +93,27 @@ const routeTree = rootRoute.addChildren([
     }),
     dataRoute.addChildren([
       createRoute({ ...insideData, path: 'connections', component: ConnectionsPage }),
+      createRoute({
+        ...insideData,
+        path: 'reviews',
+        component: ReviewsPage,
+        validateSearch: reviewsSearch,
+      }),
+      createRoute({
+        ...insideData,
+        path: 'reviews/$changeId',
+        component: ReviewPage,
+        validateSearch: reviewSearch,
+        staticData: { space: 'screen' },
+      }),
+      createRoute({
+        ...insideData,
+        path: 'reviews/$changeId/submit',
+        component: SubmitPage,
+        validateSearch: reviewsSearch,
+        staticData: { space: 'wide' },
+      }),
+      createRoute({ ...insideData, path: 'projects', component: ProjectsPage }),
       createRoute({ ...insideData, path: 'machines', component: MachinesPage }),
       createRoute({ ...insideData, path: 'machines/add', component: AddMachinePage }),
       createRoute({ ...insideData, path: 'machines/$machineId', component: MachinePage }),
@@ -78,10 +133,20 @@ const routeTree = rootRoute.addChildren([
   ]),
 ]);
 
-export const router = createRouter({ routeTree, scrollRestoration: true });
+export const router = createRouter({
+  routeTree,
+  scrollRestoration: true,
+  defaultPreload: 'intent',
+  defaultErrorComponent: PageFailed,
+});
 
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router;
+  }
+
+  interface StaticDataRouteOption {
+    /** `wide` gives one opened thing the space of the sidebar. `screen` also scrolls inside. */
+    space?: 'wide' | 'screen';
   }
 }

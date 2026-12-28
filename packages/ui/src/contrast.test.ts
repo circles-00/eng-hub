@@ -14,6 +14,11 @@ const panels = ['bg', 'panel', 'pressed'];
 const fills = ['fill', 'fill-hover', 'fill-pressed'];
 const steps = (name: string) => [name, `${name}-hover`, `${name}-pressed`];
 
+const syntax = ['comment', 'constant', 'function', 'keyword', 'string'].map(
+  (name) => `syntax-${name}`,
+);
+const codeBacks = ['panel', 'ok-soft', 'ok-soft-pressed', 'danger-soft', 'danger-soft-pressed'];
+
 /** WCAG 2.2 AA: 4.5 for text, 3 for the edge of a control. */
 const pairings: { front: string; backs: string[]; least: number }[] = [
   { front: 'text', backs: [...panels, ...fills, 'danger-soft', 'warn-soft'], least: 4.5 },
@@ -28,6 +33,7 @@ const pairings: { front: string; backs: string[]; least: number }[] = [
   { front: 'on-strong', backs: steps('danger-strong'), least: 4.5 },
   { front: 'panel', backs: ['text'], least: 4.5 },
   { front: 'control', backs: panels, least: 3 },
+  ...['text', ...syntax].map((front) => ({ front, backs: codeBacks, least: 4.5 })),
 ];
 
 const cases = pairings.flatMap(({ front, backs, least }) =>
@@ -66,6 +72,7 @@ describe.each([...workspaceColours])('%s', (name) => {
       'info',
       'warn',
       'danger',
+      ...syntax,
     ];
     for (const front of fronts) expectContrast(get(front), get(shade, shades), 4.5);
   });

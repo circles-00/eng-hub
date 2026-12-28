@@ -1,9 +1,11 @@
 import { listWorkspacesRoute, type Workspace } from '@eng/contracts';
 import { AppShell, applyTheme, applyWorkspaceColour, ButtonLink, MenuLink } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, Outlet, useMatches, useNavigate, useParams } from '@tanstack/react-router';
 import {
   BookOpen,
+  FolderGit2,
+  GitPullRequest,
   History,
   KeyRound,
   Laptop,
@@ -18,6 +20,7 @@ import { HubNotice } from '../hub/hub-notice';
 import { Loaded } from '../hub/loaded';
 import { hubQuery } from '../hub/queries';
 import { useLive } from '../hub/use-live';
+import { useWaitingReviews } from '../reviews/use-waiting-reviews';
 import { readTheme, rememberLastWorkspace, rememberTheme } from '../shared/browser-memory';
 import { FrontPage } from '../shared/front-page';
 import layout from '../shared/layout.module.css';
@@ -56,6 +59,7 @@ export function WorkspaceShell() {
 function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Workspace[] }) {
   const navigate = useNavigate();
   const { dark, switchTheme } = useDarkTheme();
+  const space = useMatches({ select: (matches) => matches.at(-1)?.staticData.space });
   const params = { workspaceId: workspace.id };
   const options = workspaces
     .filter(({ id, archived }) => !archived || id === workspace.id)
@@ -68,6 +72,8 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
   return (
     <CurrentWorkspace value={workspace}>
       <AppShell
+        compact={space !== undefined}
+        fill={space === 'screen'}
         workspaces={options}
         workspace={workspace.id}
         onWorkspaceChange={(workspaceId) =>
@@ -87,6 +93,17 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
           </MenuLink>
         }
         sections={[
+          {
+            label: 'Reviews',
+            icon: GitPullRequest,
+            count: useWaitingReviews(workspace) || undefined,
+            link: <Link to="/w/$workspaceId/reviews" params={params} />,
+          },
+          {
+            label: 'Projects',
+            icon: FolderGit2,
+            link: <Link to="/w/$workspaceId/projects" params={params} />,
+          },
           {
             label: 'Connections',
             icon: Plug,

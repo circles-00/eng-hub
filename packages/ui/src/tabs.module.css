@@ -42,3 +42,14 @@
   font-weight: var(--regular);
   font-variant-numeric: tabular-nums;
 }
+
+@media (max-width: 639px) {
+  .list {
+    gap: var(--space-3);
+  }
+
+  .tab {
+    gap: var(--space-1);
+    padding: 0;
+  }
+}

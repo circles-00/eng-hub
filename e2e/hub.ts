@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { test as base, expect, type Page } from '@playwright/test';
 
 const main = fileURLToPath(new URL('../apps/hub/src/main.ts', import.meta.url));
+export const forgeHub = fileURLToPath(new URL('./forge-hub.ts', import.meta.url));
 const galleryServer = fileURLToPath(new URL('./gallery-server.ts', import.meta.url));
 
 interface Hub {

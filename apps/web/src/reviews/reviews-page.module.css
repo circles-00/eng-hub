@@ -1,0 +1,69 @@
+.tools {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  color: var(--text);
+}
+
+.updated {
+  color: var(--text-muted);
+}
+
+@container (max-width: 640px) {
+  .updated {
+    display: none;
+  }
+}
+
+.problems {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* The same widths in every row, so that the words line up. */
+.facts {
+  display: grid;
+  grid-template-columns: 148px 124px;
+  gap: var(--space-3);
+  align-items: center;
+  text-align: left;
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.size {
+  text-align: right;
+}
+
+.unselectable {
+  user-select: none;
+}
+
+@container (max-width: 640px) {
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .size {
+    text-align: left;
+  }
+}

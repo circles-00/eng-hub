@@ -26,7 +26,11 @@ export function changeRoutes({ openForge, clock }: { openForge: OpenForge; clock
   return [
     workspaceRoute(listChangesRoute, async (workspace, { query }) =>
       done(
-        await inbox.read(workspace, { list: query.list, isUrgent: query.refresh !== undefined }),
+        await inbox.read(workspace, {
+          list: query.list,
+          isUrgent: query.refresh !== undefined,
+          isSaved: query.saved !== undefined,
+        }),
       ),
     ),
     workspaceRoute(hideChangesRoute, (workspace, { body }) =>

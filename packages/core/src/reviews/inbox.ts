@@ -11,6 +11,14 @@ import { hasUnsent, isHidden, removeChange, toChange } from './change-state';
 const freshForMs = 60_000;
 const keepClosedForMs = 30 * 24 * 60 * 60_000;
 
+interface Reading {
+  list: ChangeListName;
+  /** Asks the forges now, instead of once a minute at most. */
+  isUrgent: boolean;
+  /** Doesn't ask them at all. */
+  isSaved?: boolean;
+}
+
 export type ReviewInbox = ReturnType<typeof createReviewInbox>;
 
 /** The lists of changes. They are read from the forges when asked for, and kept in between. */
@@ -106,8 +114,9 @@ export function createReviewInbox({ openForge, clock }: { openForge: OpenForge; 
   return {
     async read(
       workspace: WorkspaceContext,
-      { list, isUrgent }: { list: ChangeListName; isUrgent: boolean },
+      { list, isUrgent, isSaved = false }: Reading,
     ): Promise<ChangeLists> {
+      if (isSaved) return showLists(workspace, list);
       const connections = workspace.connections.list().filter(({ service }) => isForge(service));
       await Promise.all(connections.map((each) => refresh(workspace, each, isUrgent)));
       return showLists(workspace, list);

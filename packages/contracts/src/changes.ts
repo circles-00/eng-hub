@@ -48,7 +48,7 @@ const changeSchema = z.object({
 
 export type Change = z.infer<typeof changeSchema>;
 
-const changeListSchema = z.enum(['to_review', 'mine', 'open', 'hidden']);
+export const changeListSchema = z.enum(['to_review', 'mine', 'open', 'hidden']);
 
 export type ChangeListName = z.infer<typeof changeListSchema>;
 
@@ -95,6 +95,8 @@ export const listChangesRoute = {
     list: changeListSchema.default('to_review'),
     /** Asks GitHub and GitLab now, instead of once a minute at most. */
     refresh: z.literal('now').optional(),
+    /** Answers at once with what the hub has saved, without asking them. */
+    saved: z.literal('yes').optional(),
   }),
   response: changeListsSchema,
 } as const satisfies RouteContract;

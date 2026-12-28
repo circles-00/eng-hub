@@ -1,19 +1,27 @@
-import { type Connection, listConnectionsRoute, removeConnectionRoute } from '@eng/contracts';
+import {
+  type Connection,
+  checkConnectionRoute,
+  listConnectionsRoute,
+  removeConnectionRoute,
+} from '@eng/contracts';
 import {
   Button,
   ConfirmDialog,
   EmptyState,
+  ExternalLink,
   List,
   ListRow,
+  Notice,
   PageHeader,
   Panel,
   StatusMark,
 } from '@eng/ui';
-import { useQuery } from '@tanstack/react-query';
-import { Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { PlugZap, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { callHub } from '../hub/call-hub';
 import { Loaded } from '../hub/loaded';
-import { hubQuery, useHubMutation } from '../hub/queries';
+import { hubQuery, slowMs, useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useWorkspacePage } from '../shell/workspace';
 import { AddConnectionDialog } from './add-connection-dialog';
@@ -28,6 +36,15 @@ export function ConnectionsPage() {
   const query = useQuery(hubQuery(listConnectionsRoute, { params: { workspaceId: workspace.id } }));
   const [open, setOpen] = useState<Open>();
   const close = () => setOpen(undefined);
+  const check = useMutation({
+    mutationFn: ({ id }: Connection) =>
+      callHub(
+        checkConnectionRoute,
+        { params: { workspaceId: workspace.id, connectionId: id } },
+        undefined,
+        slowMs,
+      ),
+  });
 
   const addButton = !workspace.archived && (
     <Button variant="main" icon={Plus} onClick={() => setOpen({ dialog: 'add' })}>
@@ -40,6 +57,17 @@ export function ConnectionsPage() {
       <PageHeader title="Connections">
         {query.data && query.data.connections.length > 0 && addButton}
       </PageHeader>
+      {check.isSuccess && (
+        <Notice
+          kind="info"
+          title={`${check.variables.label} works, and is signed in as ${check.data.account}`}
+        />
+      )}
+      {check.error && (
+        <Notice kind="error" title={`${check.variables?.label} does not work`}>
+          {check.error.message}
+        </Notice>
+      )}
       <Panel flush>
         <Loaded query={query} label="Loading connections">
           {({ connections }) =>
@@ -56,12 +84,27 @@ export function ConnectionsPage() {
                     detail={
                       <span className={styles.detail}>
                         {serviceNames[connection.service]}
+                        {connection.address && (
+                          <ExternalLink href={connection.address}>
+                            {new URL(connection.address).host}
+                          </ExternalLink>
+                        )}
                         <ConnectionStatus status={connection.status} />
                       </span>
                     }
                     action={
                       !workspace.archived && (
                         <div className={layout.actions}>
+                          {connection.service !== 'jira' && connection.status !== 'unreadable' && (
+                            <Button
+                              icon={PlugZap}
+                              aria-label={`Check ${connection.label}`}
+                              pending={check.isPending && check.variables.id === connection.id}
+                              onClick={() => check.mutate(connection)}
+                            >
+                              Check
+                            </Button>
+                          )}
                           <Button
                             icon={RefreshCw}
                             aria-label={`Replace token of ${connection.label}`}
