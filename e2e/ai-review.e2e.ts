@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { worldFile } from '../packages/testing/src/fakes/forge-world';
 import { fakeFingerprint } from '../packages/testing/src/fakes/machines';
 import { expectAccessible, openSection } from './app';
-import { daysAgo, type Forge, test } from './forges';
+import { daysAgo, type Forge, openReviews, test } from './forges';
 
 const retryPath = 'src/refunds/retry.ts';
 const retryPatch = [
@@ -79,7 +79,7 @@ test('Jira project keys can be edited and validated on the Projects page', async
   });
   expect(connected.github).not.toBe('');
 
-  await openSection(page, 'Reviews');
+  await openReviews(page);
   await page.getByRole('button', { name: 'Add as project: northwind/storefront' }).click();
   await expect(
     page.getByRole('button', { name: 'Add as project: northwind/storefront' }),
@@ -137,7 +137,7 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
   });
   await setupProjectAndMachine({ github, call, connected });
 
-  await openSection(page, 'Reviews');
+  await openReviews(page);
   await page.getByRole('link', { name: 'WEB-42 Retry failed refunds' }).click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'WEB-42 Retry failed refunds' }),
@@ -408,7 +408,7 @@ test('batch AI review can be started from the Reviews list', async ({
     },
   });
 
-  await openSection(page, 'Reviews');
+  await openReviews(page);
   await page.getByRole('button', { name: 'Select', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Select all in northwind/storefront' }).check();
   await page.getByRole('checkbox', { name: 'Select all in northwind/other-repo' }).check();

@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { expectAccessible, openSection } from './app';
-import { daysAgo, type Forge, test } from './forges';
+import { daysAgo, type Forge, openReviews, test } from './forges';
 
 async function addSamples(github: Forge, gitlab: Forge) {
   await github({ do: 'set', values: { teams: { 'northwind/payments-platform': ['sam', 'ana'] } } });
@@ -64,7 +64,7 @@ test('reviews from both forges are listed, hidden and brought back', async ({
 }) => {
   await addSamples(github, gitlab);
   expect(connected.github).not.toBe('');
-  await openSection(page, 'Reviews');
+  await openReviews(page);
   const tablist = page.getByRole('tablist', { name: 'Changes' });
   expect(await tablist.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   const listBox = await tablist.boundingBox();
@@ -137,7 +137,7 @@ test('the list follows the chosen author and order, also inside a review', async
 }) => {
   await addSamples(github, gitlab);
   expect(connected.github).not.toBe('');
-  await openSection(page, 'Reviews');
+  await openReviews(page);
   const list = page.getByRole('list', { name: 'Changes', exact: true });
   const projects = list.getByRole('heading');
   await expect(projects).toHaveText(['northwind/storefront 2', 'company/mobile/ios-app 1']);
@@ -170,7 +170,7 @@ test('shift selects a range', async ({ app: { page }, github, connected, hasTouc
       request: { at: daysAgo(9 - number) },
     });
   }
-  await openSection(page, 'Reviews');
+  await openReviews(page);
   await page.getByRole('button', { name: 'Select', exact: true }).click();
   const row = (name: string) => page.locator('label').filter({ hasText: name }).last();
   await row('Number 1').click();
@@ -200,7 +200,7 @@ test('a repository is added from the list, edited and removed', async ({
   await expectAccessible(page);
   await add.getByRole('button', { name: 'Cancel' }).click();
 
-  await openSection(page, 'Reviews');
+  await openReviews(page);
   await page.getByRole('button', { name: 'Add as project: northwind/storefront' }).click();
   await expect(
     page.getByRole('button', { name: 'Add as project: northwind/storefront' }),
@@ -231,7 +231,7 @@ test('a connection is checked, and a forge that fails keeps the list', async ({
   await openSection(page, 'Connections');
   await page.getByRole('button', { name: 'Check Work GitHub' }).click();
   await expect(page.getByText('Signed in as sam, checked just now')).toBeVisible();
-  await openSection(page, 'Reviews');
+  await openReviews(page);
   await expect(page.getByText('Show the order total')).toBeVisible();
 
   await gitlab({ do: 'set', values: { outage: 'token_refused' } });
