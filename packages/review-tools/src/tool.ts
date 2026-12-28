@@ -48,6 +48,8 @@ export interface Failures {
 interface AnyTool {
   tool: ReviewTool;
   program: string;
+  /** The limits were tried out with this version. */
+  oldestVersion: string;
   failures: Failures;
   /** How the prompt names the ways to look at the code. */
   readers: string;
@@ -77,8 +79,6 @@ export interface BoxedTool extends AnyTool {
   signInFile: string;
   /** A file that marks the folder two above the program as belonging to it. Null for one program. */
   packageFile: string | null;
-  /** The limits were tried out with this version. */
-  oldestVersion: string;
   launch(job: Job, box: { reader: string[]; folder: string; instructions: string }): BoxedLaunch;
 }
 

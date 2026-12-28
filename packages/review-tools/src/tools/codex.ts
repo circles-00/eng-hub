@@ -6,7 +6,8 @@ import { type BoxedTool, describeRead, isFields, textOf } from '../tool';
 const offFeatures = [
   ...['shell_tool', 'unified_exec', 'shell_snapshot', 'view_image', 'image_generation'],
   ...['apps', 'plugins', 'hooks', 'tool_suggest', 'goals', 'sleep_tool'],
-  ...['browser_use', 'computer_use'],
+  ...['browser_use', 'browser_use_external', 'browser_use_full_cdp_access', 'in_app_browser'],
+  ...['computer_use', 'code_mode_host', 'skill_mcp_dependency_install', 'daemon_auto_start'],
 ];
 
 const catalogueSchema = z.object({
@@ -77,7 +78,8 @@ export const codex: BoxedTool = {
     return {
       args: [
         ...['exec', ...(sessionId ? ['resume'] : [])],
-        ...['--json', '--skip-git-repo-check', '--strict-config'],
+        ...['--json', '--skip-git-repo-check', '--strict-config', '--ignore-rules'],
+        ...(sessionId ? [] : ['--no-subagents']),
         ...(schema ? ['--output-schema', `${folder}/.codex/review.schema.json`] : []),
         ...(sessionId ? [sessionId] : []),
         '-',

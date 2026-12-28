@@ -50,7 +50,7 @@ for folder in "$files" "$checkout" "$library"; do
 done
 if [ -n "$files" ]; then
   while IFS= read -r file; do
-    set -- --ro-bind "$files/settings/$file" "${boxHome}/$file" "$@"
+    [ -z "$file" ] || set -- --ro-bind "$files/settings/$file" "${boxHome}/$file" "$@"
   done <<END
 $(cd "$files/settings" && find . -type f | sed 's|^\\./||')
 END

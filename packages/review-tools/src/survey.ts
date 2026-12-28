@@ -77,8 +77,16 @@ export function createReviewTools({ run }: Pick<MachineExecutor, 'run'>): Review
     if (!path) return { ...found, signedIn: null, canReview: false, problem: null };
     if (!tool) return { ...found, canReview: false, problem: whyUnproven(name) };
     const signIn = needsSignIn(tool, machine.device);
-    if (!tool.boxed)
+    if (!tool.boxed) {
+      if (!version || Bun.semver.order(version, tool.oldestVersion) < 0) {
+        return {
+          ...found,
+          canReview: false,
+          problem: `Reviews need ${reviewToolNames[name]} ${tool.oldestVersion} or newer. Run ${tool.failures.update} on ${machine.device}.`,
+        };
+      }
       return { ...found, canReview: true, problem: signedIn === false ? signIn : null };
+    }
     const boxed = await tryInBox(tool, machine);
     return {
       ...found,

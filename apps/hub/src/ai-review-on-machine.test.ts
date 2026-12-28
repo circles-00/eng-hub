@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MachineAccess, Machines, ReviewEngine, ReviewRequest } from '@eng/core';
@@ -111,9 +112,15 @@ async function until(isTrue: () => boolean | Promise<boolean>) {
 
 function isAlive(pid: number): boolean {
   try {
-    return process.kill(pid, 0);
+    process.kill(pid, 0);
   } catch {
     return false;
+  }
+  try {
+    // A dead child reparented to a sandbox init that does not reap stays a zombie in /proc.
+    return !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  } catch {
+    return true;
   }
 }
 
@@ -139,6 +146,37 @@ test('cancelling ends Claude on the machine', async () => {
   expect(isAlive(pid)).toBe(true);
   await engine.cancel('stopped');
   expect(await result).toEqual({ ok: false, problem: { kind: 'cancelled' } });
+  await until(() => !isAlive(pid));
+  expect(await readdir(worktrees)).toEqual([]);
+});
+
+test('cancelling during a slow git fetch ends git fetch on the machine and cleans up', async () => {
+  const checkout = join(home, 'slow-fetch');
+  git(home, 'init', '-q', checkout);
+  await writeFile(join(checkout, 'a.ts'), 'export const a = 1;\n');
+  git(checkout, 'add', '.');
+  git(checkout, 'commit', '-qm', 'Start');
+  const pidFile = join(home, 'fetch.pid');
+  const hangingSsh = join(home, 'login/hang-ssh');
+  await putProgram(
+    hangingSsh,
+    `echo $$ >'${pidFile}.new'; mv '${pidFile}.new' '${pidFile}'; exec sleep 300`,
+  );
+  git(checkout, 'remote', 'add', 'origin', 'ssh://forge/repo.git');
+  git(checkout, 'config', 'core.sshCommand', hangingSsh);
+
+  const missingCommit = 'b'.repeat(40);
+  const running = engine.review({
+    ...request('cancel-fetch'),
+    checkoutFolder: checkout,
+    headCommit: missingCommit,
+  });
+  await until(() => Bun.file(pidFile).exists());
+  const pid = Number(await Bun.file(pidFile).text());
+  expect(isAlive(pid)).toBe(true);
+
+  await engine.cancel('cancel-fetch');
+  expect(await running).toEqual({ ok: false, problem: { kind: 'cancelled' } });
   await until(() => !isAlive(pid));
   expect(await readdir(worktrees)).toEqual([]);
 });

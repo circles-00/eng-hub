@@ -62,7 +62,14 @@ export function createReviewEngine(
     const state: Running = { cancelled: false, process: undefined };
     running.set(runId, state);
     try {
-      const prepared = await worktrees.acquire(run, onProgress);
+      const prepared = await worktrees.acquire(run, {
+        onProgress,
+        isCancelled: () => state.cancelled,
+        onProcess: (process) => {
+          state.process = process;
+          if (state.cancelled) process?.stop();
+        },
+      });
       if (!prepared.ok) return state.cancelled ? wasCancelled : prepared;
       const { home, folder, release } = prepared.value;
       try {

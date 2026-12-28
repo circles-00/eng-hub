@@ -21,7 +21,8 @@ export const agy: BoxedTool = {
   readers:
     'the tools of the MCP server "code", which are called with call_mcp_tool: read_file {path, start, end}, search_files {pattern, path, glob, ignoreCase} and list_files {path, glob}',
   failures: {
-    signedOut: /not (?:logged|signed) in|sign in|log in|unauthenticated|invalid_grant/i,
+    signedOut:
+      /not (?:logged|signed) in|sign in|log in|unauthenticated|invalid_grant|authentication (?:failed|required)/i,
     noAllowance: /quota|resource_exhausted|usage limit|rate limit/i,
     noSession: /conversation .*not found|no such conversation|failed to (?:load|resume)/i,
     tooOld: /flag provided but not defined/i,

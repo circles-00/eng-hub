@@ -24,7 +24,8 @@ export interface ReviewToolServices {
 }
 
 export function readReviewSettings({ reviewSettings }: WorkspaceContext): ReviewSettings {
-  return reviewSettings.find(settingsId) ?? { tool: 'claude', choices: {} };
+  const stored = reviewSettings.find(settingsId);
+  return stored ? { tool: stored.tool, choices: stored.choices } : { tool: 'claude', choices: {} };
 }
 
 export function saveReviewSettings(

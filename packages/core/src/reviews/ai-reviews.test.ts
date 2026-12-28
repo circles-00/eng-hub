@@ -6,6 +6,7 @@ import {
   createFakeForge,
   createFakeMachines,
   createFakeReviewEngine,
+  createFakeReviewTools,
   createFakeTicketReader,
   createFakeWorkspaceContexts,
   createForgeWorld,
@@ -22,6 +23,13 @@ import { openChange } from './open-change';
 import { addProject } from './projects';
 import { changeRemark } from './remarks';
 import { changeReviewRules, defaultReviewRulesFor } from './review-rules';
+import {
+  findReviewTools,
+  listReviewModels,
+  readReviewSettings,
+  saveReviewSettings,
+  whyNotHere,
+} from './review-tools';
 import { findTicketKey } from './ticket-key';
 
 test('findTicketKey matches configured Jira keys in title, branch, or description without partial matches', () => {
@@ -492,3 +500,127 @@ const aFinding = {
   suggestion: null,
   possibleDuplicateOf: null,
 };
+
+test('saves review settings, audits changes, discovers tools and models, and enforces tool availability', async () => {
+  const { workspace, machineId, changeId, clock, fakeEngine, runner } = await setupWorkspace();
+  expect(readReviewSettings(workspace)).toEqual({ tool: 'claude', choices: {} });
+
+  const next = {
+    tool: 'codex' as const,
+    choices: { codex: { model: 'gpt-5.6-luna', effort: 'low' } },
+  };
+  expect(saveReviewSettings(workspace, next)).toEqual({ ok: true, value: next });
+  expect(readReviewSettings(workspace)).toEqual(next);
+  expect(workspace.audit.page({ size: 5 }).entries[0]).toMatchObject({
+    action: 'review_settings_changed',
+    subject: 'Codex',
+  });
+
+  const fakeTools = createFakeReviewTools();
+  fakeTools.setFound([
+    {
+      tool: 'claude',
+      path: '/usr/local/bin/claude',
+      version: '2.1.358',
+      signedIn: true,
+      canReview: true,
+      problem: null,
+    },
+    {
+      tool: 'codex',
+      path: '/usr/local/bin/codex',
+      version: '0.179.0',
+      signedIn: true,
+      canReview: false,
+      problem: 'Codex needs Bubblewrap on laptop.',
+    },
+  ]);
+  const found = await findReviewTools(
+    workspace,
+    { reviewTools: fakeTools.reviewTools, clock },
+    machineId,
+  );
+  expect(found.ok).toBe(true);
+  const machine = workspace.machines.find(machineId);
+  expect(machine && whyNotHere(machine, { tool: 'claude' })).toBeNull();
+  expect(machine && whyNotHere(machine, { tool: 'codex' })).toBe(
+    'Codex needs Bubblewrap on laptop.',
+  );
+  expect(machine && whyNotHere(machine, { tool: 'agy' })).toBe(
+    'Antigravity is not installed on laptop.',
+  );
+
+  // Starting with an unavailable tool is refused rather than silently picking another.
+  const refusedStart = await runner.start(workspace, changeId, {
+    machineId,
+    tool: 'codex',
+    model: 'gpt-5.6-luna',
+    effort: 'low',
+  });
+  expect(refusedStart).toEqual({
+    ok: false,
+    problem: { code: 'conflict', message: 'Codex needs Bubblewrap on laptop.' },
+  });
+
+  // Model listing surfaces models and maps failures cleanly.
+  const listed = await listReviewModels(
+    workspace,
+    { reviewTools: fakeTools.reviewTools, clock },
+    machineId,
+    'codex',
+  );
+  expect(listed.ok && listed.value.models[0]?.id).toBe('gpt-5.6-luna');
+  fakeTools.failModels({ kind: 'failed', message: 'Not signed in.' });
+  const failedList = await listReviewModels(
+    workspace,
+    { reviewTools: fakeTools.reviewTools, clock },
+    machineId,
+    'codex',
+  );
+  expect(failedList).toEqual({
+    ok: false,
+    problem: { code: 'unavailable', message: 'Not signed in.' },
+  });
+
+  // Review persists tool/model/effort/notGiven and passes them to follow-ups.
+  fakeTools.setFound([
+    {
+      tool: 'codex',
+      path: '/usr/local/bin/codex',
+      version: '0.179.0',
+      signedIn: true,
+      canReview: true,
+      problem: null,
+    },
+  ]);
+  await findReviewTools(workspace, { reviewTools: fakeTools.reviewTools, clock }, machineId);
+  fakeEngine.setReview({
+    output: { model: 'gpt-5.6-luna', notGiven: ['skills/check/chart.png'] },
+  });
+  const started = await runner.start(workspace, changeId, {
+    machineId,
+    tool: 'codex',
+    model: 'gpt-5.6-luna',
+    effort: 'low',
+  });
+  expect(started.ok).toBe(true);
+  await runner.whenIdle();
+  const stored = workspace.aiReviews.listFor(changeId).at(-1);
+  expect(stored).toMatchObject({
+    tool: 'codex',
+    model: 'gpt-5.6-luna',
+    effort: 'low',
+    notGiven: ['skills/check/chart.png'],
+  });
+  await runner.askFollowUp(workspace, changeId, {
+    reviewId: stored?.id ?? '',
+    place: { kind: 'change' },
+    question: 'Check again?',
+  });
+  await runner.whenIdle();
+  expect(fakeEngine.followUpRequests[0]).toMatchObject({
+    tool: 'codex',
+    model: 'gpt-5.6-luna',
+    effort: 'low',
+  });
+});

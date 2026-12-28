@@ -11,6 +11,7 @@ export const claude: SelfLimitedTool = {
   tool: 'claude',
   program: 'claude',
   boxed: false,
+  oldestVersion: '2.1.259',
   readers: 'Read, Grep and Glob',
   failures: {
     signedOut: /\/login|authentication_failed|failed to authenticate/i,

@@ -25,7 +25,9 @@ export function explainFailure(
 function describe(tool: Tool, device: string, exitCode: number, text: string) {
   const { failures } = tool;
   const name = reviewToolNames[tool.tool];
-  if (exitCode === boxExits.noBox) return needsBox(name, device);
+  if (exitCode === boxExits.noBox || (tool.boxed && /^bwrap: /m.test(text))) {
+    return needsBox(name, device);
+  }
   if (exitCode === boxExits.signedOut) return needsSignIn(tool, device);
   if (exitCode === programNotFound) {
     return `${name} was not found on ${device}. Install it there and try again.`;
@@ -35,7 +37,10 @@ function describe(tool: Tool, device: string, exitCode: number, text: string) {
     return `${name} has no allowance left on ${device}. It said: ${text}`;
   }
   if (failures.signedOut.test(text)) {
-    return `${name} is not signed in on ${device}. Run ${failures.signIn} there, sign in, and try again.`;
+    const signIn = `${name} is not signed in on ${device}. Run ${failures.signIn} there, sign in, and try again.`;
+    return tool.boxed
+      ? `${signIn} One that the system's keyring keeps can't be used for reviews.`
+      : signIn;
   }
   if (failures.tooOld.test(text)) {
     return `The version of ${name} on ${device} can't be used for reviews. Run ${failures.update} there and try again. It said: ${text}`;
