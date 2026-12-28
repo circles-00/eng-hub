@@ -36,6 +36,12 @@ export function openDatabase(options: DatabaseOptions) {
 
 export type OpenDatabase = ReturnType<typeof openDatabase>;
 
+/** Leaves everything in the one file, so that copying only that file loses nothing. */
+export function closeDatabase({ $client: client }: OpenDatabase): void {
+  client.run('PRAGMA wal_checkpoint(TRUNCATE)');
+  client.close();
+}
+
 export function makePrivateFolder(folder: string): void {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
 }

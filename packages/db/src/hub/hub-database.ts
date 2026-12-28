@@ -8,7 +8,7 @@ import type {
   WorkspaceRepository,
 } from '@eng/core';
 import { asc, getTableColumns as columnsOf, desc, eq, lte } from 'drizzle-orm';
-import { type OpenDatabase, openDatabase } from '../open-database';
+import { closeDatabase, type OpenDatabase, openDatabase } from '../open-database';
 import { passkeys, passwords, sessions, workspaces } from './schema';
 
 const migrationsFolder = fileURLToPath(new URL('../../migrations/hub', import.meta.url));
@@ -26,7 +26,7 @@ export function openHubDatabase({ dataFolder, clock }: { dataFolder: string; clo
     passwords: passwordRepository(db),
     sessions: sessionRepository(db),
     passkeys: passkeyRepository(db),
-    close: () => db.$client.close(),
+    close: () => closeDatabase(db),
   };
 }
 

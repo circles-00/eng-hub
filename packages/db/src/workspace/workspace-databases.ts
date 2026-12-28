@@ -9,7 +9,7 @@ import type {
   WorkspaceContexts,
 } from '@eng/core';
 import { asc, getTableColumns as columnsOf, desc, eq, lt } from 'drizzle-orm';
-import { type OpenDatabase, openDatabase } from '../open-database';
+import { closeDatabase, type OpenDatabase, openDatabase } from '../open-database';
 import { auditEntries, connections, secrets } from './schema';
 import { keyLength, seal, unseal } from './sealed-secret';
 
@@ -54,7 +54,7 @@ export function openWorkspaceDatabases({
       return context;
     },
     close() {
-      for (const { db } of opened.values()) db.$client.close();
+      for (const { db } of opened.values()) closeDatabase(db);
       opened.clear();
     },
   };

@@ -35,6 +35,11 @@ function closing<Closable extends { close(): void }>(database: Closable): Closab
   return database;
 }
 
+function close(database: { close(): void }) {
+  toClose = toClose.filter((other) => other !== database);
+  database.close();
+}
+
 const openHub = () => closing(openHubDatabase({ dataFolder: folder, clock }));
 const openWorkspaces = (options = {}) =>
   closing(openWorkspaceDatabases({ dataFolder: folder, key, clock, ...options }));
@@ -48,13 +53,22 @@ testWorkspaceContexts((contextClock) => openWorkspaces({ clock: contextClock }))
 test('what was saved is there after a restart', () => {
   const hub = openHub();
   hub.passwords.saveFirst('hash');
-  hub.close();
+  close(hub);
   expect(openHub().passwords.read()).toBe('hash');
 
   const workspaces = openWorkspaces();
   workspaces.open('acme').secrets.save('a', 'token');
-  workspaces.close();
+  close(workspaces);
   expect(openWorkspaces().open('acme').secrets.read('a')).toEqual({ ok: true, secret: 'token' });
+});
+
+test('after closing, the database file alone holds everything', async () => {
+  const hub = openHub();
+  hub.passwords.saveFirst('hash');
+  close(hub);
+  await cp(join(folder, 'hub.sqlite'), join(folder, 'moved/hub.sqlite'));
+  const moved = closing(openHubDatabase({ dataFolder: join(folder, 'moved'), clock }));
+  expect(moved.passwords.read()).toBe('hash');
 });
 
 test('each workspace has its own file, and nobody else can read the folder', async () => {
@@ -83,7 +97,7 @@ test('a secret is encrypted on disk', async () => {
 test('a secret cannot be read with another key, or after moving to another workspace', async () => {
   const workspaces = openWorkspaces();
   workspaces.open('acme').secrets.save('a', 'token');
-  workspaces.close();
+  close(workspaces);
   const unreadable = { ok: false, reason: 'unreadable' } as const;
 
   const otherKey = openWorkspaces({ key: randomBytes(32) });
@@ -137,12 +151,12 @@ function openNotes(migrationsFolder: string) {
 test('a migration keeps the data, and the backup holds the state before it', async () => {
   const before = openNotes(await writeMigrations('v1', [create]));
   before.run("INSERT INTO notes VALUES ('keep me')");
-  before.close();
+  close(before);
 
   const v2 = await writeMigrations('v2', [create, 'ALTER TABLE notes ADD COLUMN pinned integer']);
   const after = openNotes(v2);
   expect(after.query('SELECT * FROM notes').all()).toEqual([{ body: 'keep me', pinned: null }]);
-  after.close();
+  close(after);
   openNotes(v2);
 
   const backups = await readdir(backupsFolder());
