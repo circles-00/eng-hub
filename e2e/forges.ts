@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { fakeFingerprint } from '../packages/testing/src/fakes/machines';
 import { test as appTest, openSection } from './app';
 import type { Command } from './forge-hub';
 import { forgeHub } from './hub';
@@ -73,3 +74,39 @@ function call(page: Page, method: string, path: string, body: unknown): Promise<
 }
 
 export const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+
+/** The project is checked out on a laptop that the workspace has. */
+export async function setupProjectAndMachine({
+  github,
+  call,
+  connected,
+  jiraKeys = ['WEB'],
+}: {
+  github: Forge;
+  call: (method: string, path: string, body?: unknown) => Promise<Record<string, string>>;
+  connected: { workspaceId: string; github: string };
+  jiraKeys?: string[];
+}) {
+  const inside = `/api/w/${connected.workspaceId}`;
+  await github({
+    do: 'repo_on_machine',
+    machine: 'laptop',
+    path: '/home/sam/storefront',
+    remote: null,
+  });
+  const project = await call('POST', `${inside}/projects`, {
+    connectionId: connected.github,
+    repository: 'northwind/storefront',
+  });
+  if (jiraKeys.length > 0) {
+    await call('PATCH', `${inside}/projects/${project.id}`, { jiraKeys });
+  }
+  const machine = await call('POST', `${inside}/machines`, {
+    device: 'laptop',
+    login: { user: 'sam', fingerprint: fakeFingerprint('laptop') },
+  });
+  await call('PUT', `${inside}/projects/${project.id}/checkouts/${machine.id}`, {
+    folder: '~/storefront',
+  });
+  return { projectId: project.id, machineId: machine.id };
+}

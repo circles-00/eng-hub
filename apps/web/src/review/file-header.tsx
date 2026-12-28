@@ -1,6 +1,7 @@
 import type { ChangedFile } from '@eng/contracts';
 import { Badge, IconButton, Switch } from '@eng/ui';
 import { ChevronDown, ChevronRight, MessageSquarePlus } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { folderOf, nameOf } from './describe-place';
 import styles from './file-header.module.css';
 import { useReview } from './review-context';
@@ -17,10 +18,10 @@ interface FileHeaderProps {
   file: ChangedFile;
   collapsed: boolean;
   onToggle: () => void;
-  onViewed: (viewed: boolean) => void;
+  actions?: ReactNode;
 }
 
-export function FileHeader({ file, collapsed, onToggle, onViewed }: FileHeaderProps) {
+export function FileHeader({ file, collapsed, onToggle, actions }: FileHeaderProps) {
   const { path, additions, deletions } = file;
   const folder = folderOf(path);
   return (
@@ -38,9 +39,7 @@ export function FileHeader({ file, collapsed, onToggle, onViewed }: FileHeaderPr
       <span className={styles.size}>
         +{additions} −{deletions}
       </span>
-      <span className={styles.actions}>
-        <FileActions file={file} onViewed={onViewed} />
-      </span>
+      <span className={styles.actions}>{actions}</span>
     </header>
   );
 }
@@ -56,7 +55,12 @@ export function FileBadges({ file: { status, generated, sinceLook } }: { file: C
   );
 }
 
-export function FileActions({ file, onViewed }: Pick<FileHeaderProps, 'file' | 'onViewed'>) {
+interface FileActionsProps {
+  file: ChangedFile;
+  onViewed: (viewed: boolean) => void;
+}
+
+export function FileActions({ file, onViewed }: FileActionsProps) {
   const { canEdit, startComment } = useReview();
   if (!canEdit) return null;
   return (

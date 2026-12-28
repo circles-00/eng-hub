@@ -1,0 +1,271 @@
+import { type Agent, continueAgentRoute } from '@eng/contracts';
+import {
+  Button,
+  ButtonLink,
+  EmptyState,
+  IconButton,
+  Menu,
+  MenuItem,
+  Notice,
+  PageHeader,
+  Panel,
+  SidePanel,
+} from '@eng/ui';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { Ellipsis, FileDiff, PanelRight, Play, Square, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import { ticketLink } from '../day/ticket-link';
+import { Loaded } from '../hub/loaded';
+import { useHubMutation } from '../hub/queries';
+import { setting, size } from '../shared/browser-memory';
+import { useMedia } from '../shared/use-media';
+import { useSetting } from '../shared/use-setting';
+import { useWorkspace, useWorkspacePage } from '../shell/workspace';
+import { AgentChanges } from './agent-changes';
+import styles from './agent-page.module.css';
+import { AgentQuestion } from './agent-question';
+import { AgentTerminal } from './agent-terminal';
+import { AgentStateMark } from './agent-words';
+import { RemoveAgentDialog, StopAgentDialog } from './end-dialogs';
+import { KeyBar } from './key-bar';
+import { PromptBox } from './prompt-box';
+import { useTerminalLink } from './terminal-link';
+import { useAgents } from './use-agents';
+import { useRoomAboveKeyboard } from './use-room-above-keyboard';
+
+const from = '/w/$workspaceId/data/agents/$agentId';
+const changesShown = setting('agent.changes', ['yes', 'no'], 'yes');
+const changesWidth = size('agent.changes-width', 560);
+
+const backToAgents = (workspaceId: string) => ({
+  label: 'Back to agents',
+  link: <Link to="/w/$workspaceId/agents" params={{ workspaceId }} />,
+});
+
+export function AgentPage() {
+  const { agentId } = useParams({ from });
+  const { id: workspaceId } = useWorkspace();
+  const query = useAgents(workspaceId);
+  const agent = query.data?.agents.find(({ id }) => id === agentId);
+  if (agent) return <OpenAgent key={agent.id} agent={agent} />;
+  return (
+    <div className={styles.page}>
+      <div className={styles.top}>
+        <PageHeader title="Agent" back={backToAgents(workspaceId)} />
+      </div>
+      <Panel flush>
+        <Loaded query={query} label="Loading the agent">
+          {() => (
+            <EmptyState title="No such agent">
+              It was removed, or it belongs to another workspace.
+            </EmptyState>
+          )}
+        </Loaded>
+      </Panel>
+    </div>
+  );
+}
+
+function OpenAgent({ agent }: { agent: Agent }) {
+  const { id: workspaceId, archived } = useWorkspacePage(agent.title);
+  const { show } = useSearch({ from });
+  const navigate = useNavigate();
+  const isWide = useMedia('(min-width: 1024px)');
+  const isTouch = useMedia('(pointer: coarse)');
+  const hasBox = !isWide || isTouch;
+  const room = useRoomAboveKeyboard();
+  const [shown, setShown] = useSetting(changesShown);
+  const [width, setWidth] = useSetting(changesWidth);
+  const [dialog, setDialog] = useState<'stop' | 'remove'>();
+  const closeDialog = () => setDialog(undefined);
+  const params = { workspaceId, agentId: agent.id };
+  const resume = useHubMutation(continueAgentRoute);
+
+  const { state, folder, problem, device, repository, branch } = agent;
+  const isStopped = state === 'stopped';
+  const isShowing = !isStopped && state !== 'starting';
+  const { link, isLive } = useTerminalLink(workspaceId, agent.id, isShowing);
+  const canEdit = !archived;
+  const isChangesPage = !isWide && show === 'changes' && folder !== null;
+  const changes = folder !== null && (
+    <AgentChanges workspaceId={workspaceId} agent={agent} canEdit={canEdit} />
+  );
+
+  if (isChangesPage) {
+    return (
+      <div className={styles.page} data-keyboard={room && true} style={room}>
+        <div className={styles.top}>
+          <PageHeader
+            title="Changes"
+            detail={agent.title}
+            back={{
+              label: 'Back to the agent',
+              link: <Link to="/w/$workspaceId/agents/$agentId" params={params} />,
+            }}
+          />
+        </div>
+        {changes}
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.page} data-keyboard={room && true} style={room}>
+      <div className={styles.top}>
+        <PageHeader
+          title={agent.title}
+          detail={
+            <span className={styles.facts}>
+              <AgentStateMark state={state} />
+              <span>
+                {repository} on {device}
+              </span>
+              {branch && <code>{branch}</code>}
+              <SourceLink workspaceId={workspaceId} agent={agent} />
+            </span>
+          }
+          back={backToAgents(workspaceId)}
+        >
+          {folder !== null &&
+            (isWide ? (
+              <IconButton
+                label="Changes"
+                icon={PanelRight}
+                aria-pressed={shown === 'yes'}
+                onClick={() => setShown(shown === 'yes' ? 'no' : 'yes')}
+              />
+            ) : (
+              <ButtonLink
+                icon={FileDiff}
+                link={
+                  <Link
+                    to="/w/$workspaceId/agents/$agentId"
+                    params={params}
+                    search={{ show: 'changes' }}
+                  />
+                }
+              >
+                Changes
+              </ButtonLink>
+            ))}
+          {canEdit && (
+            <Menu trigger={<IconButton label="Stop or remove" icon={Ellipsis} />}>
+              {!isStopped && (
+                <MenuItem icon={Square} danger onSelect={() => setDialog('stop')}>
+                  Stop agent
+                </MenuItem>
+              )}
+              <MenuItem icon={Trash2} danger onSelect={() => setDialog('remove')}>
+                Remove agent
+              </MenuItem>
+            </Menu>
+          )}
+        </PageHeader>
+        {problem && !isStopped && <Notice kind="warning" title={problem} />}
+      </div>
+      <div className={styles.panes}>
+        <div className={styles.main}>
+          {isShowing && (
+            <AgentTerminal
+              link={link}
+              isLive={isLive}
+              canType={canEdit && !hasBox}
+              device={device}
+            />
+          )}
+          {state === 'starting' && (
+            <div className={styles.instead}>
+              <EmptyState title="Starting">{agent.doing}</EmptyState>
+            </div>
+          )}
+          {isStopped && (
+            <div className={styles.instead}>
+              {(problem || resume.error) && (
+                <Notice kind="error" title={resume.error?.message ?? problem ?? ''} />
+              )}
+              <EmptyState
+                title="Stopped"
+                action={
+                  canEdit && (
+                    <Button
+                      variant="main"
+                      icon={Play}
+                      pending={resume.isPending}
+                      onClick={() => resume.mutate({ params })}
+                    >
+                      Continue agent
+                    </Button>
+                  )
+                }
+              >
+                Its files and conversation are still on {device}. It goes on where it was.
+              </EmptyState>
+            </div>
+          )}
+          {isShowing && canEdit && (
+            <div className={styles.controls}>
+              {state === 'offline' && (
+                <Notice kind="info" title={`${device} does not answer`}>
+                  The agent goes on by itself once the machine is awake, and shows here again.
+                </Notice>
+              )}
+              {state === 'needs_you' && (
+                <AgentQuestion
+                  workspaceId={workspaceId}
+                  agent={agent}
+                  otherwise="Answer it in the terminal, with the keys."
+                />
+              )}
+              {hasBox && <KeyBar link={link} disabled={!isLive} />}
+              {hasBox && state !== 'needs_you' && (
+                <PromptBox workspaceId={workspaceId} agent={agent} />
+              )}
+            </div>
+          )}
+        </div>
+        {isWide && shown === 'yes' && changes && (
+          <SidePanel
+            title="Changes"
+            side="right"
+            width={width}
+            onWidthChange={setWidth}
+            action={<IconButton label="Hide changes" icon={X} onClick={() => setShown('no')} />}
+          >
+            {changes}
+          </SidePanel>
+        )}
+      </div>
+      {dialog === 'stop' && (
+        <StopAgentDialog workspaceId={workspaceId} agent={agent} onClose={closeDialog} />
+      )}
+      {dialog === 'remove' && (
+        <RemoveAgentDialog
+          workspaceId={workspaceId}
+          agent={agent}
+          onClose={closeDialog}
+          onRemoved={() => navigate({ to: '/w/$workspaceId/agents', params: { workspaceId } })}
+        />
+      )}
+    </div>
+  );
+}
+
+/** What it was started for, unless that is only a project. */
+function SourceLink({ workspaceId, agent }: { workspaceId: string; agent: Agent }) {
+  const { source } = agent;
+  if (source.kind === 'ticket') {
+    const { ticketKey, connectionId } = source;
+    return <Link {...ticketLink(workspaceId, ticketKey, connectionId)}>{ticketKey}</Link>;
+  }
+  if (source.kind === 'findings') {
+    return (
+      <Link
+        to="/w/$workspaceId/reviews/$changeId"
+        params={{ workspaceId, changeId: source.changeId }}
+      >
+        Its review
+      </Link>
+    );
+  }
+  return null;
+}

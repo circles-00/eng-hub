@@ -21,6 +21,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { RefreshCw, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { AgentStateMark } from '../agents/agent-words';
 import { Loaded } from '../hub/loaded';
 import { hubQuery } from '../hub/queries';
 import { formatAgo } from '../shared/format-time';
@@ -158,7 +159,13 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
                       {today.needsYou.agents.map((agent) => (
                         <ListRow
                           key={agent.id}
-                          mark={<StatusMark kind="attention">Agent asks</StatusMark>}
+                          opener={
+                            <Link
+                              to="/w/$workspaceId/agents/$agentId"
+                              params={{ workspaceId, agentId: agent.id }}
+                            />
+                          }
+                          mark={<AgentStateMark state={agent.state} />}
                           title={agent.title}
                           detail={agent.why}
                         />

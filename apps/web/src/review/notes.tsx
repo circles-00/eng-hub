@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { FixFinding } from '../agents/fix-finding';
 import { formatAgo } from '../shared/format-time';
 import layout from '../shared/layout.module.css';
 import { CommentForm } from './comment-form';
@@ -240,7 +241,7 @@ function FindingCard({ finding }: { finding: Remark }) {
               {posted?.url && <OnForge url={posted.url} />}
             </>
           )}
-          {!isEditing && (canChange || canFollowUp) && (
+          {!isEditing && (
             <div className={layout.actions}>
               {canChange && (
                 <>
@@ -270,6 +271,7 @@ function FindingCard({ finding }: { finding: Remark }) {
                     : 'Ask follow-up'}
                 </Button>
               )}
+              {canEdit && <FixFinding changeId={open.change.id} finding={finding} />}
             </div>
           )}
         </div>
