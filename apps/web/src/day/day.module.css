@@ -110,18 +110,38 @@
   }
 }
 
-/* Mobile topbar sits on the workspace colour, so controls adapt cleanly to --on-strong. */
+.mobileQuickAdd {
+  display: none;
+}
+
+/* Mobile topbar holds workspace switcher + running timer only; Quick add sits in thumb reach. */
 @media (max-width: 1023px) {
-  .shortcut {
+  .statusBarDesktopOnly,
+  .quickAddTrigger {
     display: none;
   }
 
-  .quickAddTrigger {
+  .mobileQuickAdd {
+    position: fixed;
+    z-index: var(--layer-bar);
+    right: var(--space-3);
+    bottom: 72px;
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
     min-height: 44px;
-    padding: 0 var(--space-2);
-    border-color: rgb(255 255 255 / 0.28);
-    background: rgb(255 255 255 / 0.14);
-    color: var(--on-strong);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--fill-line);
+    border-radius: var(--panel-corner);
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: var(--overlay-shadow);
+    font: var(--strong) var(--type-15) var(--sans);
+    cursor: pointer;
+  }
+
+  .mobileQuickAdd:active {
+    background: var(--fill-pressed);
   }
 
   .timerGroup {
@@ -136,9 +156,43 @@
   }
 
   .timerStop {
-    min-width: 44px;
+    min-width: 40px;
     min-height: 44px;
     color: var(--on-strong);
+  }
+}
+
+@media (max-width: 639px) {
+  .statusBar {
+    gap: var(--space-1);
+    flex: none;
+  }
+
+  .timerGroup {
+    padding: 0 2px 0 var(--space-2);
+  }
+
+  .timerLink {
+    gap: 4px;
+    padding: 0 2px;
+  }
+}
+
+.quickForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.plainLink {
+  color: var(--link);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .plainLink:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 }
 

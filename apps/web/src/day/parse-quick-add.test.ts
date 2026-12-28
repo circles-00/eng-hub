@@ -105,4 +105,16 @@ describe('parseQuickAdd (deterministic local parser)', () => {
       '2026-01-12',
     );
   });
+
+  test('prefers trailing delimited date over an earlier weekday mentioned in the text', () => {
+    expect(
+      parseQuickAdd('risk: Friday deploy freeze overlaps checkout release, friday', monday),
+    ).toEqual({
+      kind: 'risk',
+      text: 'Friday deploy freeze overlaps checkout release',
+      ticketKey: null,
+      person: null,
+      followUpDate: '2026-01-09',
+    });
+  });
 });

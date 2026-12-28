@@ -8,7 +8,6 @@ import {
 import { Button, Dialog, Notice, Select, TextField } from '@eng/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useHubMutation } from '../hub/queries';
-import layout from '../shared/layout.module.css';
 import styles from './day.module.css';
 import { parseQuickAdd } from './parse-quick-add';
 
@@ -115,7 +114,7 @@ export function QuickAddDialog({ workspaceId, initialTicketKey, onClose }: Quick
         </>
       }
     >
-      <form id={formId} className={layout.form} onSubmit={submit} noValidate>
+      <form id={formId} className={styles.quickForm} onSubmit={submit} noValidate>
         <TextField
           ref={quickInputRef}
           label="Type a line"

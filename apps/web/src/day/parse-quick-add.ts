@@ -113,18 +113,43 @@ export function parseQuickAdd(input: string, today = todayLocalIso()): ParsedQui
 }
 
 function extractDate(input: string, today: string): { date: string | null; rest: string } {
-  const lead = '(?:(?:,\\s*|\\s+(?:by|on|due|until)\\s+|\\s+|^))';
+  // Prefer explicit delimiter/preposition-led dates (e.g. ", friday" or "by 2026-02-01")
+  // before bare date words, and take the LAST match so a day mentioned in prose
+  // ("Friday deploy freeze, friday") keeps the prose intact.
+  const explicitLead = '(?:,\\s*|\\s+(?:by|on|due|until)\\s+)';
+  const bareLead = '(?:\\s+|^)';
+  for (const lead of [explicitLead, bareLead]) {
+    const matched = matchDateWithLead(input, today, lead);
+    if (matched) return matched;
+  }
+  return { date: null, rest: input };
+}
 
+function lastMatch(input: string, regex: RegExp): RegExpExecArray | null {
+  let latest: RegExpExecArray | null = null;
+  for (const match of input.matchAll(regex)) latest = match;
+  return latest;
+}
+
+function matchDateWithLead(
+  input: string,
+  today: string,
+  lead: string,
+): { date: string; rest: string } | null {
   // ISO YYYY-MM-DD
-  const isoRegex = new RegExp(`${lead}(\\d{4}-\\d{2}-\\d{2})(?=$|[\\s,.;])`, 'i');
-  const isoMatch = isoRegex.exec(input);
+  const isoMatch = lastMatch(
+    input,
+    new RegExp(`${lead}(\\d{4}-\\d{2}-\\d{2})(?=$|[\\s,.;])`, 'gi'),
+  );
   if (isoMatch?.[1] && isValidCalendarDate(isoMatch[1])) {
     return { date: isoMatch[1], rest: spliceMatch(input, isoMatch) };
   }
 
   // "in N days" / "in N weeks"
-  const inRegex = new RegExp(`${lead}in\\s+(\\d{1,2})\\s+(day|days|week|weeks)(?=$|[\\s,.;])`, 'i');
-  const inMatch = inRegex.exec(input);
+  const inMatch = lastMatch(
+    input,
+    new RegExp(`${lead}in\\s+(\\d{1,2})\\s+(day|days|week|weeks)(?=$|[\\s,.;])`, 'gi'),
+  );
   if (inMatch?.[1] && inMatch[2]) {
     const count = Number(inMatch[1]);
     const multiplier = inMatch[2].toLowerCase().startsWith('week') ? 7 : 1;
@@ -132,8 +157,10 @@ function extractDate(input: string, today: string): { date: string | null; rest:
   }
 
   // "next <weekday>"
-  const nextWeekdayRegex = new RegExp(`${lead}next\\s+(${weekdayPattern})(?=$|[\\s,.;])`, 'i');
-  const nextWeekdayMatch = nextWeekdayRegex.exec(input);
+  const nextWeekdayMatch = lastMatch(
+    input,
+    new RegExp(`${lead}next\\s+(${weekdayPattern})(?=$|[\\s,.;])`, 'gi'),
+  );
   if (nextWeekdayMatch?.[1]) {
     const targetDow = weekdays[nextWeekdayMatch[1].toLowerCase()];
     if (targetDow !== undefined) {
@@ -142,8 +169,7 @@ function extractDate(input: string, today: string): { date: string | null; rest:
   }
 
   // "today" / "tomorrow" / "tmr"
-  const relRegex = new RegExp(`${lead}(today|tomorrow|tmr)(?=$|[\\s,.;])`, 'i');
-  const relMatch = relRegex.exec(input);
+  const relMatch = lastMatch(input, new RegExp(`${lead}(today|tomorrow|tmr)(?=$|[\\s,.;])`, 'gi'));
   if (relMatch?.[1]) {
     const word = relMatch[1].toLowerCase();
     return {
@@ -153,8 +179,10 @@ function extractDate(input: string, today: string): { date: string | null; rest:
   }
 
   // "<weekday>" (upcoming occurrence; if same weekday as today, +7 days)
-  const weekdayRegex = new RegExp(`${lead}(${weekdayPattern})(?=$|[\\s,.;])`, 'i');
-  const weekdayMatch = weekdayRegex.exec(input);
+  const weekdayMatch = lastMatch(
+    input,
+    new RegExp(`${lead}(${weekdayPattern})(?=$|[\\s,.;])`, 'gi'),
+  );
   if (weekdayMatch?.[1]) {
     const targetDow = weekdays[weekdayMatch[1].toLowerCase()];
     if (targetDow !== undefined) {
@@ -162,7 +190,7 @@ function extractDate(input: string, today: string): { date: string | null; rest:
     }
   }
 
-  return { date: null, rest: input };
+  return null;
 }
 
 function spliceMatch(text: string, match: RegExpExecArray): string {

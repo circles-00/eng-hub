@@ -96,6 +96,16 @@ export function DayShellProvider({ children }: { children: ReactNode }) {
   return (
     <DayShellContext value={value}>
       {children}
+      {!workspace.archived && !workspace.damaged && (
+        <button
+          type="button"
+          className={styles.mobileQuickAdd}
+          onClick={() => setQuickAdd({ open: true })}
+        >
+          <Plus size={18} aria-hidden />
+          <span>Quick add</span>
+        </button>
+      )}
       {quickAdd && (
         <QuickAddDialog
           workspaceId={workspace.id}
@@ -121,19 +131,26 @@ export function DayShellStatus() {
   }, [timer]);
 
   const elapsed = timer ? Math.max(0, Math.floor((now - Date.parse(timer.startedAt)) / 1_000)) : 0;
+  const showDesktopQuickAdd = !workspace.archived && !workspace.damaged;
+
+  if (!showDesktopQuickAdd && !timer) return null;
 
   return (
-    <div className={styles.statusBar}>
-      {!workspace.archived && !workspace.damaged && (
+    <div
+      className={timer ? styles.statusBar : `${styles.statusBar} ${styles.statusBarDesktopOnly}`}
+    >
+      {showDesktopQuickAdd && (
         <button
           type="button"
           className={styles.quickAddTrigger}
+          title="Quick add blocker, risk, or waiting-on (⌘K)"
           onClick={() => openQuickAdd()}
-          aria-label="Quick add blocker, risk, or waiting-on"
         >
           <Plus size={16} aria-hidden />
           <span>Quick add</span>
-          <kbd className={styles.shortcut}>⌘K</kbd>
+          <span className={styles.shortcut} aria-hidden>
+            ⌘K
+          </span>
         </button>
       )}
       {timer && (

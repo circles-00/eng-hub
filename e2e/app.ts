@@ -34,7 +34,7 @@ export async function setUp(page: Page, code: string): Promise<void> {
 export async function createWorkspace(page: Page, name: string): Promise<void> {
   await page.getByLabel('Name').fill(name);
   await page.getByRole('button', { name: 'Create workspace' }).click();
-  await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
 }
 
 /** Opens a section from the sidebar, or on phones from the tabs or More. */

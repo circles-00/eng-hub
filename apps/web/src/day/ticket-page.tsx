@@ -140,7 +140,7 @@ export function TicketPage() {
                   <Link
                     to="/w/$workspaceId/time"
                     params={{ workspaceId: workspace.id }}
-                    className={styles.mono}
+                    className={styles.plainLink}
                   >
                     Manage time
                   </Link>

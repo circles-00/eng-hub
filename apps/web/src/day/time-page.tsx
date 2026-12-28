@@ -133,12 +133,8 @@ export function TimePage() {
                   {summary.weekEnd})
                 </span>
                 <div className={styles.inlineRow}>
-                  <Button
-                    icon={ChevronLeft}
-                    aria-label="Previous day"
-                    onClick={() => shiftDate(-1)}
-                  >
-                    Prev
+                  <Button icon={ChevronLeft} onClick={() => shiftDate(-1)}>
+                    Previous day
                   </Button>
                   <input
                     type="date"
@@ -149,8 +145,8 @@ export function TimePage() {
                       if (event.target.value) setDate(event.target.value);
                     }}
                   />
-                  <Button icon={ChevronRight} aria-label="Next day" onClick={() => shiftDate(1)}>
-                    Next
+                  <Button icon={ChevronRight} onClick={() => shiftDate(1)}>
+                    Next day
                   </Button>
                   <Button variant="quiet" onClick={() => setDate(todayLocalIso())}>
                     Today
@@ -164,7 +160,7 @@ export function TimePage() {
               tabs={[
                 {
                   value: 'day' as const,
-                  label: `Day (${summary.date})`,
+                  label: 'Day',
                   content: (
                     <div className={styles.totalsGrid}>
                       <TotalsPanel
@@ -184,7 +180,7 @@ export function TimePage() {
                 },
                 {
                   value: 'week' as const,
-                  label: `Week (${summary.weekStart} to ${summary.weekEnd})`,
+                  label: 'Week',
                   content: (
                     <div className={styles.totalsGrid}>
                       <TotalsPanel
@@ -269,10 +265,11 @@ export function TimePage() {
                     return (
                       <ListRow
                         key={entry.id}
-                        icon={
+                        mark={
                           canSelect ? (
                             <Checkbox
                               label={`Select ${entry.ticketKey} entry`}
+                              hideLabel
                               checked={validSelected.includes(entry.id)}
                               onChange={(event) => toggleSelected(entry.id, event.target.checked)}
                             />
@@ -398,24 +395,30 @@ function TotalsPanel({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.key}>
-                  <td>
-                    {mode === 'ticket' ? (
-                      <Link
-                        to="/w/$workspaceId/tickets/$ticketKey"
-                        params={{ workspaceId, ticketKey: row.key }}
-                        className={styles.mono}
-                      >
-                        {row.label}
-                      </Link>
-                    ) : (
-                      row.label
-                    )}
-                  </td>
-                  <td>{formatTracked(row.seconds)}</td>
-                </tr>
-              ))}
+              {rows.map((row) => {
+                const summaryPart = row.label.startsWith(`${row.key} — `)
+                  ? row.label.slice(row.key.length + 3)
+                  : null;
+                return (
+                  <tr key={row.key}>
+                    <td>
+                      {mode === 'ticket' ? (
+                        <Link
+                          to="/w/$workspaceId/tickets/$ticketKey"
+                          params={{ workspaceId, ticketKey: row.key }}
+                          className={styles.plainLink}
+                        >
+                          <code className={styles.mono}>{row.key}</code>
+                          {summaryPart ? ` — ${summaryPart}` : ''}
+                        </Link>
+                      ) : (
+                        row.label
+                      )}
+                    </td>
+                    <td>{formatTracked(row.seconds)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           <div className={styles.totalFooter}>

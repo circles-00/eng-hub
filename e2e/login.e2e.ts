@@ -53,7 +53,7 @@ test('signing out and in returns to the page a link was for', async ({ app: { pa
 
 test('a link to sign in cannot lead to another site', async ({ app: { page } }) => {
   await page.goto('/login?back=https://example.com/w/');
-  await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
 });
 
 test('a passkey is added, signs in, and is removed after asking', async ({ app: { page } }) => {
@@ -91,7 +91,7 @@ test('another device is signed out after asking', async ({ app: { page }, browse
   const other = await context.newPage();
   await other.goto('/');
   await signIn(other);
-  await expect(other.getByRole('heading', { name: 'Connections' })).toBeVisible();
+  await expect(other.getByRole('heading', { name: 'Today' })).toBeVisible();
 
   await openSection(page, 'Sign-in');
   const devices = page.getByRole('list', { name: 'Signed-in devices' });
