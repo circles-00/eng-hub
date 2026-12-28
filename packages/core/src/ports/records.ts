@@ -118,9 +118,9 @@ export type StoredFollowUpThread = FollowUpThread;
 /** One of the workspace's machines. Other workspaces may have the same one, on their own terms. */
 export interface StoredMachine {
   id: string;
-  /** Its name on the Tailscale network. */
+  /** Its name on Tailscale, or its name or address on the local network. */
   device: string;
-  /** Such as `linux` or `macOS`. */
+  /** Such as `linux` or `macOS`. Empty until the first check of one that Tailscale doesn't know. */
   system: string;
   /** Null for the hub's own computer. */
   login: { user: string; hostKey: string; fingerprint: string } | null;

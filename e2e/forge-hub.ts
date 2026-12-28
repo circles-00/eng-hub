@@ -180,7 +180,7 @@ const app = createApp({
   reviewTools,
   ticketReader: fakeTickets.reader,
   live,
-  isOnline: (name) => device(name).awake,
+  isOnline: (machine) => device(machine.device).awake,
   hubUser: 'sam',
   webRoot: new URL('../apps/web/dist', import.meta.url).pathname,
   openForge: (connection) =>

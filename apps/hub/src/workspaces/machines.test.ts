@@ -114,11 +114,11 @@ describe('checking', () => {
 
   test('a machine removed during the check does not come back', async () => {
     const { id } = await addLaptop();
-    const held = Promise.withResolvers<[]>();
+    const held = Promise.withResolvers<{ system: null; parts: [] }>();
     network.machines.survey.check = () => held.promise;
     const checking = send('POST', `${work}/machines/${id}/check`);
     await send('DELETE', `${work}/machines/${id}`);
-    held.resolve([]);
+    held.resolve({ system: null, parts: [] });
     expect((await checking).status).toBe(404);
     expect(await list()).toEqual([]);
   });

@@ -25,6 +25,15 @@ const environmentSchema = z
     HUB_DATA_DIR: folder.default(defaultDataFolder),
     HUB_KEY_FILE: folder.default(join(homedir(), '.config/eng-system/hub.key')),
     HUB_TAILSCALE: z.string().min(1, 'Expected a program').default('tailscale'),
+    HUB_LOCAL_NETWORK: z
+      .union([
+        z.enum(['auto', 'off']),
+        z
+          .string()
+          .transform((list) => list.split(','))
+          .pipe(z.array(z.cidrv4())),
+      ])
+      .default('auto'),
     HUB_SSH_PORT: z
       .string()
       .regex(/^[1-9]\d*$/, 'Expected a port number')
@@ -51,6 +60,8 @@ export interface Config {
   keyFile: string;
   /** The program that knows the user's Tailscale network. */
   tailscale: string;
+  /** Where to look for devices without Tailscale. `auto` is wherever its network cards are. */
+  localNetworks: 'auto' | 'off' | string[];
   /** Where SSH listens on every machine. */
   sshPort: number;
   /** Then commands for the computer it runs on go over SSH, as for any other. */
@@ -78,6 +89,7 @@ export function readConfig(environment: Record<string, string | undefined>): Con
       dataFolder: data.HUB_DATA_DIR,
       keyFile: data.HUB_KEY_FILE,
       tailscale: data.HUB_TAILSCALE,
+      localNetworks: data.HUB_LOCAL_NETWORK,
       sshPort: data.HUB_SSH_PORT,
       inContainer: data.HUB_IN_CONTAINER,
       logLevel: data.LOG_LEVEL,

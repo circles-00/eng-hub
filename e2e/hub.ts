@@ -33,6 +33,8 @@ export const test = base.extend<{ hub: Hub; script: string }>({
       HUB_KEY_FILE: join(folder, 'hub.key'),
       // The hub works on its own computer too, and tests must not reach the real home folder.
       HOME: folder,
+      // Nor look around on the network that this computer is on.
+      HUB_LOCAL_NETWORK: 'off',
     };
     let running = await startHub('0', script, ownData);
     const { url } = running;

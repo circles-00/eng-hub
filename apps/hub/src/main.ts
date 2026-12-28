@@ -27,8 +27,18 @@ if (!result.ok) {
   process.exit(1);
 }
 
-const { host, port, publicOrigin, dataFolder, keyFile, tailscale, sshPort, inContainer, logLevel } =
-  result.config;
+const {
+  host,
+  port,
+  publicOrigin,
+  dataFolder,
+  keyFile,
+  tailscale,
+  localNetworks,
+  sshPort,
+  inContainer,
+  logLevel,
+} = result.config;
 const logger = createLogger(logLevel);
 const clock = { now: () => new Date() };
 const setupCode = newId();
@@ -42,6 +52,8 @@ const machines = await openMachines({
   folder: join(dataFolder, 'machines'),
   home: homedir(),
   tailscale,
+  localNetworks,
+  nameLookup: 'avahi-resolve',
   sshPort,
   isOnHost: !inContainer,
   agents: agentProgram,

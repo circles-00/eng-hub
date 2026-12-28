@@ -14,6 +14,7 @@ import {
   describeMachine,
   done,
   isClaudeTaken,
+  listDevices,
   type MachineServices,
   refusedByMachine,
   removeMachine,
@@ -33,16 +34,19 @@ interface Options extends MachineServices {
 export function machineRoutes(options: Options) {
   const { machines, hubUser } = options;
   return [
-    workspaceRoute(listDevicesRoute, async () => {
-      const devices = await machines.directory.list();
-      if (!devices.ok) return refusedByMachine(devices.problem, { device: '', login: null });
-      return done({ devices: devices.value, suggestedUser: hubUser });
-    }),
-    workspaceRoute(readIdentityRoute, async (_, { query: { device } }) => {
-      const identity = await machines.directory.readIdentity(device);
+    workspaceRoute(listDevicesRoute, async (workspace, { query: { search } }) =>
+      done({
+        ...(await listDevices(workspace, machines, search === 'yes')),
+        suggestedUser: hubUser,
+      }),
+    ),
+    workspaceRoute(readIdentityRoute, async (workspace, { query: { device } }) => {
+      const saved = workspace.machines.list().find((machine) => machine.device === device);
+      const machine = saved ?? { device, login: null };
+      const identity = await machines.directory.readIdentity(machine);
       return identity.ok
-        ? done(identity.value)
-        : refusedByMachine(identity.problem, { device, login: null });
+        ? done({ fingerprint: identity.value.fingerprint })
+        : refusedByMachine(identity.problem, machine);
     }),
     workspaceRoute(machineSetupRoute, () => done({ script: machines.setupScript })),
     workspaceRoute(listMachinesRoute, (workspace) =>

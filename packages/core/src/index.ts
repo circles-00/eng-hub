@@ -62,6 +62,7 @@ export {
   checkMachine,
   describeMachine,
   isClaudeTaken,
+  listDevices,
   type MachineServices,
   placeOnMachine,
   removeMachine,
@@ -139,12 +140,15 @@ export type {
   Command,
   CommandResult,
   FolderFile,
+  FoundDevice,
+  FoundDevices,
   FoundRepository,
   MachineDirectory,
   MachineExecutor,
   MachineSurvey,
   Machines,
   RunningCommand,
+  TailscaleState,
 } from './ports/machines';
 export type { PasswordHasher } from './ports/password-hasher';
 export type {

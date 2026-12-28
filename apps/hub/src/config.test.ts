@@ -13,6 +13,7 @@ test('listens on loopback and keeps its data in the project unless told otherwis
       dataFolder: resolve(import.meta.dir, '../../..', 'data'),
       keyFile: join(homedir(), '.config/eng-system/hub.key'),
       tailscale: 'tailscale',
+      localNetworks: 'auto',
       sshPort: 22,
       inContainer: false,
       logLevel: 'info',
@@ -29,6 +30,7 @@ test('reads every setting', () => {
       HUB_DATA_DIR: '/srv/hub/data',
       HUB_KEY_FILE: '/srv/hub/key',
       HUB_TAILSCALE: '/opt/tailscale',
+      HUB_LOCAL_NETWORK: '192.168.1.0/24,10.0.0.0/16',
       HUB_SSH_PORT: '2222',
       HUB_IN_CONTAINER: 'yes',
       LOG_LEVEL: 'debug',
@@ -42,6 +44,7 @@ test('reads every setting', () => {
       dataFolder: '/srv/hub/data',
       keyFile: '/srv/hub/key',
       tailscale: '/opt/tailscale',
+      localNetworks: ['192.168.1.0/24', '10.0.0.0/16'],
       sshPort: 2222,
       inContainer: true,
       logLevel: 'debug',
@@ -60,6 +63,10 @@ test('names every wrong setting without repeating its value', () => {
   expect(result.problems[0]).toStartWith('HUB_HOST: ');
   expect(result.problems[1]).toStartWith('HUB_PORT: ');
   expect(result.problems.join()).not.toContain('hunter2');
+});
+
+test.each(['', 'on', '192.168.1.1', '192.168.1.0/24;x'])('refuses the local network %p', (list) => {
+  expect(readConfig({ HUB_LOCAL_NETWORK: list }).ok).toBe(false);
 });
 
 test.each(['http://hub.example', 'https://hub.example/', 'https://hub.example/path', 'hub'])(

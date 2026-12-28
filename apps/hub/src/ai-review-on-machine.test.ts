@@ -32,6 +32,8 @@ beforeAll(async () => {
     folder: network.folder,
     home: network.home,
     tailscale: network.tailscale,
+    localNetworks: 'off',
+    nameLookup: network.nameLookup,
     sshPort: network.port,
     isOnHost: true,
     agents: { program: 'none', oldestVersion: '1.0.0', install: '', update: '' },
@@ -42,7 +44,7 @@ beforeAll(async () => {
   const env = { HOME: home, PATH: process.env.PATH };
   const setup = Bun.spawnSync(['sh', '-c', machines.setupScript], { env });
   if (setup.exitCode !== 0) throw new Error(setup.stderr.toString());
-  const identity = await machines.directory.readIdentity('laptop');
+  const identity = await machines.directory.readIdentity({ device: 'laptop', login: null });
   if (!identity.ok) throw new Error(identity.problem);
   const { hostKey } = identity.value;
   laptop = { id: 'laptop', device: 'laptop', login: { user: machine.user, hostKey } };
