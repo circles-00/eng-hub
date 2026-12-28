@@ -38,3 +38,4 @@ export {
 } from './fakes/hub-repositories';
 export { fakePasswordHasher } from './fakes/password-hasher';
 export { createFakeWorkspaceContexts } from './fakes/workspace-contexts';
+export { type SshMachine, type SshNetwork, startSshNetwork } from './machines/ssh-network';

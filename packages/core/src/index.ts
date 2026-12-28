@@ -7,6 +7,7 @@ export {
   sessionLengthMs,
   startSession,
 } from './login/sessions';
+export { machineProblemText } from './machines/problems';
 export { newId } from './new-id';
 export type { Clock } from './ports/clock';
 export type {
@@ -41,6 +42,21 @@ export type {
   StoredWorkspace,
   WorkspaceRepository,
 } from './ports/hub-repositories';
+export type {
+  Command,
+  CommandResult,
+  FolderFile,
+  ForwardedSocket,
+  FoundRepository,
+  MachineAccess,
+  MachineDirectory,
+  MachineExecutor,
+  MachineProblem,
+  MachineResult,
+  MachineSurvey,
+  Machines,
+  RunningCommand,
+} from './ports/machines';
 export type { PasswordHasher } from './ports/password-hasher';
 export type {
   ChangeRecords,
