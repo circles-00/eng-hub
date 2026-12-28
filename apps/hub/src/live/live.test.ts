@@ -83,7 +83,10 @@ async function until(isTrue: () => boolean) {
 test('a machine that sleeps and wakes shows without asking again', async () => {
   const { id, machineId } = await createWorkspace('Work', 'laptop');
   const page = open(id);
-  const isLast = (online: boolean) => page.events.at(-1)?.online[machineId] === online;
+  const isLast = (online: boolean) => {
+    const last = page.events.at(-1);
+    return last?.type === 'machines_online' && last.online[machineId] === online;
+  };
   await until(() => isLast(true));
   expect(presence.isOnline('laptop')).toBe(true);
   network.device('laptop').awake = false;
@@ -99,7 +102,9 @@ test('one missed answer is not sleep', async () => {
   let asked = 0;
   network.machines.directory.answers = async () => ++asked % 2 === 0;
   await until(() => asked > 6);
-  expect(page.events.every(({ online }) => online[machineId])).toBe(true);
+  expect(
+    page.events.every((event) => event.type === 'machines_online' && event.online[machineId]),
+  ).toBe(true);
 });
 
 test('a page gets only what belongs to its workspace', async () => {
@@ -109,7 +114,8 @@ test('a page gets only what belongs to its workspace', async () => {
   await until(() => pages.every(({ events }) => events.length > 2));
   for (const [index, { machineId }] of [work, side].entries()) {
     for (const event of pages[index]?.events ?? []) {
-      expect(Object.keys(event.online)).toEqual([machineId]);
+      expect(event.type).toBe('machines_online');
+      if (event.type === 'machines_online') expect(Object.keys(event.online)).toEqual([machineId]);
     }
   }
 });

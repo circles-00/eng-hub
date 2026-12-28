@@ -24,17 +24,19 @@ import { folderOf, nameOf } from './describe-place';
 import { DiffView, type Jump } from './diff-view';
 import { FileActions, FileBadges } from './file-header';
 import { FilesList } from './files-list';
+import { FollowUpDialog, FollowUpPanel } from './follow-up-panel';
 import { NoteCard } from './notes';
 import { NotesList } from './notes-list';
 import { Overview } from './overview';
 import { ReviewBar } from './review-bar';
-import { type Review, ReviewContext } from './review-context';
+import { type FollowUpTarget, type Review, ReviewContext } from './review-context';
 import { ArrivedNotice, ReviewNotices } from './review-notices';
 import styles from './review-page.module.css';
 import { changeStarts, type Note, type Row } from './rows';
 import { extend, placeOf, type Selection, selectRow } from './selection';
 import { ShortcutsDialog, useShortcuts } from './shortcuts';
 import { TypingContext, useNewTyping } from './typing-context';
+import { useAiReview } from './use-ai-review';
 import { useFileLines } from './use-file-lines';
 import { useOpenChange } from './use-open-change';
 import { useRemarks } from './use-remarks';
@@ -94,8 +96,10 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
 
   const lines = useFileLines(workspaceId, open);
   const remarks = useRemarks(workspaceId, changeId, change.edit);
+  const ai = useAiReview(workspaceId, changeId, change.edit);
   const typing = useNewTyping(changeId);
   const [activeId, setActive] = useState<string>();
+  const [followUp, setFollowUp] = useState<FollowUpTarget>();
   const [selection, setSelection] = useState<Selection>();
   const [jump, setJump] = useState<Jump | undefined>(
     openPath && isWide ? { key: `file:${openPath}`, align: 'start' } : undefined,
@@ -175,6 +179,11 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     reveal({ id: key, place }, 'auto');
   }
 
+  function openFollowUp(target: FollowUpTarget) {
+    setFollowUp(target);
+    if (isWide && !view.comments.isShown) view.comments.toggle();
+  }
+
   function openFinding(finding: Remark | undefined) {
     if (!finding) return;
     setActive(finding.id);
@@ -235,6 +244,15 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
       if (canEdit && current) markViewed(current.path, !current.viewed);
     },
     c: () => canEdit && selection && startComment(placeOf(selection)),
+    f: () => {
+      if (!canEdit || !open.aiReview?.canFollowUp) return;
+      if (selection) {
+        openFollowUp({ kind: 'place', place: placeOf(selection) });
+        setSelection(undefined);
+      } else if (active) {
+        openFollowUp({ kind: 'finding', remark: active });
+      }
+    },
     a: () => canDecide(active) && decide(active, 'accepted'),
     x: () => canDecide(active) && decide(active, 'dismissed'),
     e: () => canDecide(active) && typing.start(`remark:${active.id}`, active.text),
@@ -248,10 +266,12 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     open,
     canEdit,
     remarks,
+    ai,
     activeId,
     setActive,
     decide,
     startComment,
+    openFollowUp,
   };
 
   const problem = remarks.problem ?? lines.problem;
@@ -349,11 +369,13 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
   const notesList = (
     <NotesList
       notes={ordered}
+      followUps={open.followUps}
       activeId={activeId}
       onOpen={(note) => {
         setActive(note.id);
         reveal(note);
       }}
+      onOpenFollowUp={(thread) => openFollowUp({ kind: 'thread', threadId: thread.id })}
     />
   );
 
@@ -380,15 +402,26 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
                 <div className={styles.code}>{diff}</div>
                 {view.comments.isShown && (
                   <SidePanel
-                    title="Comments"
+                    title={followUp ? 'Follow-up' : 'Comments'}
                     side="right"
                     width={view.comments.width}
                     onWidthChange={view.comments.setWidth}
                     action={
-                      <IconButton label="Hide comments" icon={X} onClick={view.comments.toggle} />
+                      <IconButton
+                        label={followUp ? 'Hide follow-up' : 'Hide comments'}
+                        icon={X}
+                        onClick={() => {
+                          setFollowUp(undefined);
+                          view.comments.toggle();
+                        }}
+                      />
                     }
                   >
-                    {notesList}
+                    {followUp ? (
+                      <FollowUpPanel target={followUp} onBack={() => setFollowUp(undefined)} />
+                    ) : (
+                      notesList
+                    )}
                   </SidePanel>
                 )}
               </div>
@@ -454,6 +487,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
           />
         </div>
         <ShortcutsDialog open={showsKeys} onOpenChange={setShowsKeys} />
+        {!isWide && <FollowUpDialog target={followUp} onClose={() => setFollowUp(undefined)} />}
       </ReviewContext>
     </TypingContext>
   );

@@ -13,6 +13,7 @@ import { openForge } from '../packages/forge/src/index';
 import { createJira } from '../packages/jira/src/index';
 import {
   addWorldTicket,
+  createFakeReviewEngine,
   createJiraWorld,
   type JiraOutage,
   serveJira,
@@ -98,6 +99,7 @@ const noMachines: Machines = {
 const app = createApp({
   ...storage,
   machines: noMachines,
+  reviewEngine: createFakeReviewEngine().engine,
   isOnline: () => null,
   hubUser: 'sam',
   clock,

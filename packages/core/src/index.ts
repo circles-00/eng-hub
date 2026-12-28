@@ -1,4 +1,5 @@
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
+export { createTicketReader } from './day/ticket-reader';
 export {
   listTickets,
   readTicket,
@@ -137,10 +138,12 @@ export type {
   DayTime,
   Records,
   ReviewStores,
+  StoredAiReview,
   StoredChange,
   StoredDayNote,
   StoredDetail,
   StoredDiff,
+  StoredFollowUpThread,
   StoredItem,
   StoredItemFile,
   StoredLists,
@@ -150,6 +153,19 @@ export type {
   StoredTimeEntry,
   StoredViewedFile,
 } from './ports/records';
+export type {
+  FollowUpOutput,
+  FollowUpRequest,
+  ReviewCommentContext,
+  ReviewEngine,
+  ReviewEngineProblem,
+  ReviewEngineResult,
+  ReviewOutput,
+  ReviewRequest,
+  ReviewRun,
+  TicketDetail,
+  TicketReader,
+} from './ports/review-engine';
 export type {
   AuditLog,
   ConnectionRepository,
@@ -162,6 +178,12 @@ export type {
 export { WorkspaceDamaged } from './ports/workspace-context';
 export { done, type Problem, type Result, refused } from './result';
 export { checkConnection } from './reviews/account';
+export {
+  type AiReviewRunner,
+  type AiReviewServices,
+  createAiReviewRunner,
+  type FollowUpInput,
+} from './reviews/ai-reviews';
 export { hideChanges, unhideChanges } from './reviews/hide';
 export { createReviewInbox, type ReviewInbox } from './reviews/inbox';
 export {
@@ -179,11 +201,13 @@ export {
   type NewFinding,
   removeRemark,
 } from './reviews/remarks';
+export { changeReviewRules } from './reviews/review-rules';
 export {
   createReviewSubmitter,
   type ReviewSubmitter,
   readPendingReview,
 } from './reviews/submissions';
+export { findTicketKey } from './reviews/ticket-key';
 export {
   listConnections,
   removeConnection,

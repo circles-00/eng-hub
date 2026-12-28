@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { worldFile } from '../packages/testing/src/fakes/forge-world';
-import { expectAccessible, openSection } from './app';
-import { daysAgo, type Forge, test } from './forges';
+import { expectAccessible } from './app';
+import { daysAgo, type Forge, openReviews, test } from './forges';
 
 const retryPath = 'src/refunds/retry.ts';
 const retryPatch = [
@@ -43,7 +43,7 @@ async function addRefunds(forge: Forge) {
 
 /** Opens the change from the list, as the user does. */
 async function openReview(page: Page) {
-  await openSection(page, 'Reviews');
+  await openReviews(page);
   await page.getByRole('link', { name: 'Retry failed refunds' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Retry failed refunds' })).toBeVisible();
   await expect(page.getByText('They were lost before.')).toBeVisible();

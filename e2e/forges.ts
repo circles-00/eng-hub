@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test as appTest } from './app';
+import { test as appTest, openSection } from './app';
 import type { Command } from './forge-hub';
 import { forgeHub } from './hub';
 
@@ -46,6 +46,16 @@ function commander(control: string | undefined, service: Command['service']): Fo
     if (!response.ok) throw new Error(await response.text());
     return response.json();
   };
+}
+
+/** The hub may have read its lists before the test was ready, and then not ask again for a minute. */
+export async function openReviews(page: Page) {
+  const workspaceId = new URL(page.url()).pathname.split('/')[2];
+  const path = `/api/w/${workspaceId}/changes?refresh=now`;
+  // The first can join a reading that began too early.
+  await call(page, 'GET', path, undefined);
+  await call(page, 'GET', path, undefined);
+  await openSection(page, 'Reviews');
 }
 
 function call(page: Page, method: string, path: string, body: unknown): Promise<Json> {

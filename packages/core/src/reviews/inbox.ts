@@ -207,7 +207,7 @@ function showLists(workspace: WorkspaceContext, list: ChangeListName): ChangeLis
   const toReview = shown.to_review.map((change) => toChange(workspace, change));
   const isWaitingForUser = ({ review }: Change) => review === 'new' || review === 'updated';
   return {
-    groups: groupByRepository(workspace, shown[list], list),
+    groups: groupByRepository(workspace, shown[list]),
     counts: {
       to_review: shown.to_review.length,
       mine: shown.mine.length,
@@ -233,13 +233,12 @@ function showLists(workspace: WorkspaceContext, list: ChangeListName): ChangeLis
 function groupByRepository(
   workspace: WorkspaceContext,
   stored: StoredChange[],
-  list: ChangeListName,
 ): ChangeLists['groups'] {
   const projects = workspace.projects.list();
   const groups = new Map<string, ChangeLists['groups'][number]>();
   for (const { change, connectionId } of stored
     .map((each) => ({ change: toChange(workspace, each), connectionId: each.connectionId }))
-    .sort((a, b) => (list === 'to_review' ? byRequest : byUpdate)(a.change, b.change))) {
+    .sort((a, b) => b.change.createdAt.localeCompare(a.change.createdAt))) {
     const { repository, service } = change;
     const key = `${connectionId} ${repository}`;
     const project = projects.find(
@@ -256,15 +255,4 @@ function groupByRepository(
     groups.set(key, group);
   }
   return [...groups.values()];
-}
-
-/** Oldest request first. Those that wait for the author come last. */
-function byRequest(a: Change, b: Change): number {
-  const isWaiting = Number(a.review === 'waiting') - Number(b.review === 'waiting');
-  const at = (change: Change) => change.request?.at ?? change.updatedAt;
-  return isWaiting || at(a).localeCompare(at(b));
-}
-
-function byUpdate(a: Change, b: Change): number {
-  return b.updatedAt.localeCompare(a.updatedAt);
 }

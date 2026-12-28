@@ -27,7 +27,7 @@ export function createLiveSockets({
 }) {
   const open = new Map<string, Set<Socket>>();
   let onFirst: (workspaceId: string) => void = () => {};
-  let latest = new Map<string, Map<LiveEvent['type'], string>>();
+  let latest = new Map<string, string>();
 
   // A session can end while its page is open, and no request would notice.
   const recheck = setInterval(() => {
@@ -53,7 +53,8 @@ export function createLiveSockets({
       sockets.add(socket);
       open.set(workspaceId, sockets);
       if (isFirst) latest.delete(workspaceId);
-      for (const message of latest.get(workspaceId)?.values() ?? []) socket.send(message);
+      const message = latest.get(workspaceId);
+      if (message) socket.send(message);
       if (isFirst) onFirst(workspaceId);
     },
     message() {},
@@ -72,11 +73,10 @@ export function createLiveSockets({
     whenFirstOpens(start: (workspaceId: string) => void) {
       onFirst = start;
     },
-    /** Pages that open later get the last event of each type first. */
+    /** Which machines are online is also told to pages that open later. They read the rest. */
     send(workspaceId: string, event: LiveEvent) {
       const message = JSON.stringify(event);
-      const events = latest.get(workspaceId) ?? new Map();
-      latest.set(workspaceId, events.set(event.type, message));
+      if (event.type === 'machines_online') latest.set(workspaceId, message);
       for (const socket of [...(open.get(workspaceId) ?? [])]) {
         if (isSignedIn(socket)) socket.send(message);
       }

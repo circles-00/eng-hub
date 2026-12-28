@@ -1,6 +1,7 @@
 import type { Severity } from '@eng/contracts';
 import { Button, ExternalLink } from '@eng/ui';
 import { MessageSquarePlus } from 'lucide-react';
+import { AiReviewSection } from './ai-review-section';
 import { isUndecided } from './collect-notes';
 import { Markdown } from './markdown';
 import { SeverityMark } from './notes';
@@ -51,6 +52,7 @@ export function Overview() {
           </Button>
         </div>
       )}
+      <AiReviewSection />
     </div>
   );
 }

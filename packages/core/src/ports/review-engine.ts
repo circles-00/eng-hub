@@ -1,0 +1,107 @@
+import type { Place, Severity, TicketCoverage, Verdict } from '@eng/contracts';
+import type { NewFinding } from '../reviews/remarks';
+import type { MachineAccess, MachineProblem } from './machines';
+import type { WorkspaceContext } from './workspace-context';
+
+export interface TicketDetail {
+  key: string;
+  title: string;
+  description: string;
+  comments: { author: string; body: string }[];
+}
+
+/** Optional read-only ticket reader (wired to Jira Cloud when available). */
+export interface TicketReader {
+  read(workspace: WorkspaceContext, ticketKey: string): Promise<TicketDetail | null>;
+}
+
+export type ReviewEngineProblem =
+  | { kind: 'machine'; problem: MachineProblem }
+  | { kind: 'cancelled' }
+  | { kind: 'session_unavailable'; message: string }
+  | { kind: 'failed'; message: string };
+
+export type ReviewEngineResult<Value> =
+  { ok: true; value: Value } | { ok: false; problem: ReviewEngineProblem };
+
+export interface ReviewCommentContext {
+  id: string;
+  author: string;
+  place: Place;
+  body: string;
+  url: string;
+}
+
+/** Which review, and where on the machine it finds what it needs. */
+export interface ReviewRun {
+  reviewId: string;
+  workspaceId: string;
+  machine: MachineAccess;
+  checkoutFolder: string;
+  /** Relative to the home folder. Null for the machine's own Claude settings. */
+  claudeFolder: string | null;
+  /** The synced rules and skills, relative to the home folder. */
+  libraryFolder: string;
+  headCommit: string;
+}
+
+export interface ReviewRequest extends ReviewRun {
+  /** The default ones. Null when the workspace has its own, which are among its rules. */
+  reviewRules: string | null;
+  baseBranch: string;
+  change: {
+    title: string;
+    description: string;
+    sourceBranch: string;
+    targetBranch: string;
+  };
+  /** Unified diff of all changed files at `headCommit`. */
+  diff: string;
+  existingComments: ReviewCommentContext[];
+  /** What earlier AI reviews of this change found, whatever the user decided about it. */
+  earlierFindings: { place: Place; text: string }[];
+  ticket: TicketDetail | null;
+  onProgress: (step: string) => void;
+}
+
+export interface ReviewOutput {
+  sessionId: string | null;
+  summary: string;
+  verdict: Verdict;
+  ticketCoverage: TicketCoverage | null;
+  findings: NewFinding[];
+  /** How many parts of the answer were left out, as they could not be read. */
+  unreadable: number;
+}
+
+export interface FollowUpRequest extends ReviewRun {
+  turnId: string;
+  sessionId: string;
+  context: {
+    place: Place;
+    finding: {
+      severity: Severity | null;
+      text: string;
+      explanation: string | null;
+      evidence: string | null;
+      suggestion: string | null;
+    } | null;
+    codeExcerpt: string | null;
+    previousMessages: { role: 'user' | 'assistant'; text: string }[];
+  };
+  question: string;
+  onChunk: (chunk: string) => void;
+}
+
+export interface FollowUpOutput {
+  text: string;
+}
+
+export interface ReviewEngine {
+  review(request: ReviewRequest): Promise<ReviewEngineResult<ReviewOutput>>;
+  followUp(request: FollowUpRequest): Promise<ReviewEngineResult<FollowUpOutput>>;
+  /** Stops a running review or follow-up by its `reviewId` or `turnId`. */
+  cancel(runId: string): Promise<void>;
+  /** Removes what a review left on the machine when the hub stopped in the middle of it. */
+  cleanUp(run: ReviewRun): Promise<void>;
+}

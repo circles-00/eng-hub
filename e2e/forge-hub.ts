@@ -1,17 +1,22 @@
 import { createApp } from '../apps/hub/src/app';
 import { readConfig } from '../apps/hub/src/config';
+import { createLiveSockets } from '../apps/hub/src/live/live-sockets';
 import { createLogger } from '../apps/hub/src/logger';
 import { openStorage } from '../apps/hub/src/open-storage';
 import { serve } from '../apps/hub/src/serve';
 import type { Place } from '../packages/contracts/src/index';
-import { addFindings, type NewFinding, newId } from '../packages/core/src/index';
+import { addFindings, type NewFinding, newId, type TicketDetail } from '../packages/core/src/index';
 import { createGithub } from '../packages/forge/src/github/github';
 import { createGitlab } from '../packages/forge/src/gitlab/gitlab';
 import {
   addNote,
   addWorldChange,
   createFakeMachines,
+  createFakeReviewEngine,
+  createFakeTicketReader,
   createForgeWorld,
+  type FakeFollowUpPlan,
+  type FakeReviewPlan,
   type ForgeWorld,
   publishedBy,
   requestReview,
@@ -36,14 +41,21 @@ const github = serveGithub(worlds.github, token);
 const gitlab = serveGitlab(worlds.gitlab, token);
 
 const storage = await openStorage({ dataFolder, keyFile, clock, logger });
+const { machines, device } = createFakeMachines(['laptop']);
+const fakeEngine = createFakeReviewEngine();
+const fakeTickets = createFakeTicketReader();
+const live = createLiveSockets({ sessions: storage.login.sessions, clock });
 const app = createApp({
   ...storage,
   clock,
   logger,
   setupCode,
   publicOrigin: undefined,
-  machines: createFakeMachines().machines,
-  isOnline: () => null,
+  machines,
+  reviewEngine: fakeEngine.engine,
+  ticketReader: fakeTickets.reader,
+  live,
+  isOnline: () => true,
   hubUser: 'sam',
   webRoot: new URL('../apps/web/dist', import.meta.url).pathname,
   openForge: (connection) =>
@@ -70,6 +82,11 @@ export type Command = { service: Service } & (
   | { do: 'lose'; after: number; carriedOut: boolean }
   | { do: 'find'; number: number; findings: Partial<NewFinding>[] }
   | { do: 'published'; number: number }
+  | { do: 'ai_plan'; review?: FakeReviewPlan; followUp?: FakeFollowUpPlan }
+  | { do: 'ai_release' }
+  | { do: 'ai_expire_sessions' }
+  | { do: 'ticket'; ticket: TicketDetail }
+  | { do: 'repo_on_machine'; machine: string; path: string; remote: string | null }
 );
 
 const control = Bun.serve({
@@ -112,6 +129,23 @@ function run(command: Command): unknown {
       return saveFindings(find(command), command.findings);
     case 'published':
       return publishedBy(world, find(command));
+    case 'ai_plan': {
+      if (command.review !== undefined) fakeEngine.setReview(command.review);
+      if (command.followUp !== undefined) fakeEngine.setFollowUp(command.followUp);
+      return undefined;
+    }
+    case 'ai_release':
+      return void fakeEngine.release();
+    case 'ai_expire_sessions':
+      return void fakeEngine.expireSessions();
+    case 'ticket':
+      return void fakeTickets.set(command.ticket);
+    case 'repo_on_machine':
+      return void device(command.machine).repositories.push({
+        path: command.path,
+        remote: command.remote,
+        branch: 'main',
+      });
   }
 }
 
@@ -149,6 +183,6 @@ function saveFindings({ repository, number }: WorldChange, findings: Partial<New
   }
 }
 
-const server = serve({ host, port, logger, fetch: app.fetch });
+const server = serve({ host, port, logger, live, fetch: app.fetch });
 logger.info({ url: server.url.origin, control: control.url.origin }, 'hub listening');
 logger.warn({ setupCode }, 'open the hub in a browser and enter this setup code');
