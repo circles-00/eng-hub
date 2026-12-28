@@ -1,0 +1,166 @@
+import { afterEach, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repository = fileURLToPath(new URL('..', import.meta.url));
+
+// Written out from docs/ARCHITECTURE.md, not read from the configuration being tested.
+const allowedImports: Record<string, string[]> = {
+  contracts: [],
+  diff: [],
+  ui: [],
+  core: ['contracts', 'diff'],
+  db: ['contracts', 'core'],
+  machines: ['contracts', 'core'],
+  'agent-runtime': ['contracts', 'core'],
+  claude: ['contracts', 'core'],
+  forge: ['contracts', 'core'],
+  jira: ['contracts', 'core'],
+  testing: ['contracts', 'core', 'diff'],
+  hub: ['contracts', 'core', 'diff', 'db', 'machines', 'agent-runtime', 'claude', 'forge', 'jira'],
+  web: ['contracts', 'diff', 'ui'],
+};
+const names = Object.keys(allowedImports);
+const folderOf = (name: string) =>
+  `${name === 'hub' || name === 'web' ? 'apps' : 'packages'}/${name}`;
+
+interface Violation {
+  from: string;
+  to: string;
+  rule: { name: string };
+}
+
+const temporaryFolders: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(temporaryFolders.splice(0).map((folder) => rm(folder, { recursive: true })));
+});
+
+/** Runs this repository's rules over a throwaway copy of its layout, holding only these files. */
+async function violationsIn(files: Record<string, string>): Promise<Violation[]> {
+  const root = await mkdtemp(join(tmpdir(), 'eng-dependency-rules-'));
+  temporaryFolders.push(root);
+
+  const dependencies = Object.fromEntries(names.map((name) => [`@eng/${name}`, 'workspace:*']));
+  await mkdir(join(root, 'node_modules/@eng'), { recursive: true });
+  for (const name of names) {
+    const folder = join(root, folderOf(name));
+    await Bun.write(
+      join(folder, 'package.json'),
+      JSON.stringify({ name: `@eng/${name}`, exports: './src/index.ts', dependencies }),
+    );
+    await Bun.write(join(folder, 'src/index.ts'), 'export {};\n');
+    await symlink(folder, join(root, 'node_modules/@eng', name));
+  }
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await Bun.write(join(root, path), content);
+  }
+
+  const run = Bun.spawn(
+    [
+      join(repository, 'node_modules/.bin/depcruise'),
+      ...['--config', join(repository, '.dependency-cruiser.mjs')],
+      ...['--output-type', 'json'],
+      ...['apps', 'packages'],
+    ],
+    { cwd: root, stderr: 'inherit' },
+  );
+  const report: { summary: { violations: Violation[] } } = JSON.parse(
+    await new Response(run.stdout).text(),
+  );
+  return report.summary.violations;
+}
+
+async function rulesBrokenBy(files: Record<string, string>): Promise<string[]> {
+  const violations = await violationsIn(files);
+  return [...new Set(violations.map((violation) => violation.rule.name))].sort();
+}
+
+test('each package can import exactly the packages the architecture allows', async () => {
+  const pairs = names.flatMap((from) =>
+    names.filter((to) => to !== from).map((to) => ({ from, to })),
+  );
+  const violations = await violationsIn(
+    Object.fromEntries(
+      pairs.map(({ from, to }) => [
+        `${folderOf(from)}/src/imports-${to}.ts`,
+        `import '@eng/${to}';\n`,
+      ]),
+    ),
+  );
+
+  // An app also breaks the deep import rule, so a pair can be reported twice.
+  const refused = [...new Set(violations.map(({ from, to }) => `${from} -> ${to}`))].sort();
+  const expected = pairs
+    .filter(({ from, to }) => !allowedImports[from]?.includes(to))
+    .map(({ from, to }) => `${folderOf(from)}/src/imports-${to}.ts -> ${folderOf(to)}/src/index.ts`)
+    .sort();
+  expect(refused).toEqual(expected);
+});
+
+test.each([
+  ['type-only import', "import type { Db } from '@eng/db';\nexport type A = Db;\n"],
+  ['inline type import', "export type A = import('@eng/db').Db;\n"],
+  ['dynamic import', "export const load = () => import('@eng/db');\n"],
+  ['re-export', "export * from '@eng/db';\n"],
+])('a forbidden %s is refused', async (_form, source) => {
+  expect(await rulesBrokenBy({ 'packages/core/src/a.ts': source })).toEqual([
+    'boundary-packages-core',
+  ]);
+});
+
+test('only tests can import the fakes', async () => {
+  const source = "import '@eng/testing';\n";
+  expect(await rulesBrokenBy({ 'packages/db/src/a.test.ts': source })).toEqual([]);
+  expect(await rulesBrokenBy({ 'packages/db/src/a.ts': source })).toEqual(['boundary-packages-db']);
+});
+
+test('a deep import by package name is refused', async () => {
+  expect(
+    await rulesBrokenBy({
+      'packages/contracts/src/inner.ts': 'export const inner = 1;\n',
+      'apps/web/src/a.ts': "import '@eng/contracts/src/inner';\n",
+    }),
+  ).toEqual(['no-unresolved-import']);
+});
+
+test('a deep import by relative path is refused', async () => {
+  expect(
+    await rulesBrokenBy({
+      'packages/contracts/src/inner.ts': 'export const inner = 1;\n',
+      'apps/web/src/a.ts': "import '../../../packages/contracts/src/inner';\n",
+    }),
+  ).toEqual(['no-deep-import', 'no-relative-import-between-packages']);
+});
+
+test('a relative import of another package is refused, even of its index', async () => {
+  expect(
+    await rulesBrokenBy({
+      'apps/web/src/a.ts': "import '../../../packages/contracts/src/index';\n",
+    }),
+  ).toEqual(['no-relative-import-between-packages']);
+});
+
+test.each([
+  ['', ''],
+  ['type-only ', 'type '],
+])('a %scycle is refused', async (_label, keyword) => {
+  expect(
+    await rulesBrokenBy({
+      'packages/core/src/a.ts': `import ${keyword}{ B } from './b';\nexport type A = B;\n`,
+      'packages/core/src/b.ts': `import ${keyword}{ A } from './a';\nexport type B = A;\n`,
+    }),
+  ).toEqual(['no-cycle']);
+});
+
+test('a package missing from the rules is refused', async () => {
+  expect(
+    await rulesBrokenBy({
+      'packages/newcomer/src/a.ts': "import './b';\n",
+      'packages/newcomer/src/b.ts': '',
+    }),
+  ).toEqual(['package-without-boundary']);
+});

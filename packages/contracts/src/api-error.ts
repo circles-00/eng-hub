@@ -1,0 +1,11 @@
+import { z } from 'zod';
+
+/** The body of every failed `/api` response. */
+export const apiErrorSchema = z.object({
+  error: z.object({
+    code: z.enum(['not_found', 'internal']),
+    message: z.string(),
+  }),
+});
+
+export type ApiError = z.infer<typeof apiErrorSchema>;

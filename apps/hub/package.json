@@ -1,0 +1,26 @@
+{
+  "name": "@eng/hub",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@eng/agent-runtime": "workspace:*",
+    "@eng/claude": "workspace:*",
+    "@eng/contracts": "workspace:*",
+    "@eng/core": "workspace:*",
+    "@eng/db": "workspace:*",
+    "@eng/diff": "workspace:*",
+    "@eng/forge": "workspace:*",
+    "@eng/jira": "workspace:*",
+    "@eng/machines": "workspace:*",
+    "@hono/bun": "^1.0.3",
+    "hono": "^5.0.6",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eng/testing": "workspace:*"
+  }
+}

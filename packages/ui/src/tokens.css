@@ -1,0 +1,9 @@
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#ffffff, #161716);
+  --line: light-dark(#dcdeda, #323533);
+  --text: light-dark(#1b1d1c, #e9ebe8);
+  --text-muted: light-dark(#5d625f, #a0a6a2);
+  --action: light-dark(#1d5fbf, #7db0f5);
+}

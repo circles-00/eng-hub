@@ -1,0 +1,16 @@
+{
+  "name": "@eng/core",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@eng/contracts": "workspace:*",
+    "@eng/diff": "workspace:*"
+  },
+  "devDependencies": {
+    "@eng/testing": "workspace:*"
+  }
+}
