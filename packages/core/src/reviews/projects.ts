@@ -5,6 +5,32 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { fromForge, openAccount } from './account';
 
+/** What can be added as a project with a connection. */
+export async function listRepositories(
+  workspace: WorkspaceContext,
+  openForge: OpenForge,
+  connectionId: string,
+  owner?: string,
+): Promise<Result<{ repositories: string[] }>> {
+  const forge = openAccount(workspace, openForge, connectionId);
+  if (!forge.ok) return forge;
+  const added = workspace.projects
+    .list()
+    .filter((project) => project.connectionId === connectionId)
+    .map(({ repository }) => repository);
+  const found = await forge.value.listRepositories(owner);
+  if (!found.ok) return fromForge(found.problem);
+  const names = new Set(found.value);
+  if (!owner && forge.value.name === 'github') {
+    // An owner that was named once isn't asked for again. One that is a person can't be listed.
+    const owners = new Set(added.map((repository) => repository.split('/')[0]));
+    const lists = await Promise.all([...owners].map((each) => forge.value.listRepositories(each)));
+    for (const list of lists) if (list.ok) for (const name of list.value) names.add(name);
+  }
+  for (const name of added) names.delete(name);
+  return done({ repositories: [...names] });
+}
+
 export async function addProject(
   workspace: WorkspaceContext,
   openForge: OpenForge,

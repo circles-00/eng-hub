@@ -507,3 +507,49 @@ test('a change with 300 files draws only what is on the screen', async ({
   await expect(page.getByText('const value0 = 0;')).toBeVisible();
   expect(await page.locator('[data-kind]').count()).toBeLessThan(150);
 });
+
+test('test files are hidden until they are asked for', async ({
+  app: { page },
+  github,
+  connected,
+}) => {
+  await addRefunds(github);
+  const patch = '@@ -1,1 +1,1 @@\n-old line\n+checked line';
+  const tests = ['src/refunds/__tests__/retry.test.ts', 'api/test_refunds.py'];
+  await github({
+    do: 'change',
+    number: 1284,
+    values: { files: [...files, ...tests.map((path) => worldFile(path, patch))] },
+  });
+  expect(connected.github).not.toBe('');
+  await openReview(page);
+  const list = page.getByRole('list', { name: 'Files' });
+  await expect(list.getByRole('button')).toHaveCount(2);
+  await expect(page.getByText('2 hidden')).toBeVisible();
+  await expectAccessible(page);
+
+  await page.getByLabel('Hide test files').click();
+  await expect(list.getByRole('button')).toHaveCount(4);
+  await openFile(page, 'test_refunds.py');
+  await expect(page.getByText('checked line').last()).toBeVisible();
+});
+
+test('a long description starts closed and opens when asked', async ({
+  app: { page },
+  github,
+  connected,
+}) => {
+  await addRefunds(github);
+  const description = Array.from({ length: 30 }, (_, index) => `Step ${index} of it.`).join('\n\n');
+  await github({ do: 'change', number: 1284, values: { description } });
+  expect(connected.github).not.toBe('');
+  await openReviews(page);
+  await page.getByRole('link', { name: 'Retry failed refunds' }).click();
+  await expect(page.getByText('Description')).toBeVisible();
+  await expect(page.getByText('Step 7 of it.')).toBeHidden();
+  await page.getByText('Description').click();
+  await expect(page.getByText('Step 7 of it.')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByText('Description').click();
+  await expect(page.getByText('Step 7 of it.')).toBeHidden();
+});

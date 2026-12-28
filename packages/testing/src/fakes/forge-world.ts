@@ -8,6 +8,8 @@ export interface ForgeWorld {
   /** Team or group name to its members. */
   teams: Record<string, string[]>;
   repositories: Map<string, WorldRepository>;
+  /** False for a fine-grained GitHub token, which sees an organization's only when asked by name. */
+  listsOrganizations: boolean;
   changes: WorldChange[];
   /** Turned off, the token can't see checks or teams. */
   mayReadDetails: boolean;
@@ -55,6 +57,7 @@ export interface WorldChange extends ChangeRef {
   baseCommit: string;
   headCommit: string;
   checks: Exclude<ForgeChange['checks'], 'unknown'>;
+  conflicts: boolean | null;
   files: ForgeFile[];
   /** Every request ever made. `open` ones are still waiting. */
   requests: { reviewer: string; at: string; open: boolean }[];
@@ -76,6 +79,7 @@ export function createForgeWorld(): ForgeWorld {
   return {
     me: 'sam',
     teams: {},
+    listsOrganizations: true,
     repositories: new Map([['acme/web', { defaultBranch: 'main', files: new Map() }]]),
     changes: [],
     mayReadDetails: true,
@@ -85,6 +89,21 @@ export function createForgeWorld(): ForgeWorld {
     loseAnswer: undefined,
     published: new Set(),
   };
+}
+
+/** Those whose last word is a request for changes. Comments don't take it back. */
+export function changesRequestedIn({ reviews, requests }: WorldChange) {
+  return [...new Set(reviews.map(({ author }) => author))]
+    .filter((author) => {
+      const last = reviews.findLast(
+        (review) => review.author === author && review.verdict !== 'comment',
+      );
+      return last?.verdict === 'request_changes';
+    })
+    .map((by) => ({
+      by,
+      askedAgain: requests.some(({ open, reviewer }) => open && reviewer === by),
+    }));
 }
 
 /** Adds an open change by someone else, with one small file unless told otherwise. */
@@ -105,6 +124,7 @@ export function addWorldChange(world: ForgeWorld, values: Partial<WorldChange> =
     baseCommit: commitId('base', number),
     headCommit: commitId('head', number),
     checks: 'passed',
+    conflicts: false,
     files: [worldFile('src/total.ts', samplePatch)],
     requests: [],
     reviews: [],

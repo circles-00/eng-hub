@@ -1,7 +1,15 @@
 import type { Place, Verdict } from '@eng/contracts';
-import { buildSchema, graphql } from 'graphql';
+import {
+  buildSchema,
+  type DocumentNode,
+  graphql,
+  Kind,
+  parse,
+  type SelectionSetNode,
+} from 'graphql';
 import {
   addNote,
+  changesRequestedIn,
   type ForgeWorld,
   findWorldChange,
   isInDiff,
@@ -42,6 +50,35 @@ const verdicts: Record<string, Verdict> = {
   APPROVE: 'approve',
   REQUEST_CHANGES: 'request_changes',
 };
+
+const mostNodes = 500_000;
+
+/** As GitHub does before it runs a query: every list counts in full, once for each item around it. */
+function countNodes({ definitions }: DocumentNode): number {
+  const fragments = new Map(
+    definitions.flatMap((each) =>
+      each.kind === Kind.FRAGMENT_DEFINITION ? [[each.name.value, each.selectionSet]] : [],
+    ),
+  );
+  const countIn = (set: SelectionSetNode | undefined, around: number): number =>
+    (set?.selections ?? []).reduce((sum, each) => {
+      if (each.kind === Kind.FRAGMENT_SPREAD) {
+        return sum + countIn(fragments.get(each.name.value), around);
+      }
+      if (each.kind === Kind.INLINE_FRAGMENT) return sum + countIn(each.selectionSet, around);
+      const size = each.arguments?.find(({ name }) =>
+        ['first', 'last'].includes(name.value),
+      )?.value;
+      if (size?.kind !== Kind.INT) return sum + countIn(each.selectionSet, around);
+      const count = around * Number(size.value);
+      return sum + count + countIn(each.selectionSet, count);
+    }, 0);
+  return definitions.reduce(
+    (sum, each) =>
+      sum + (each.kind === Kind.OPERATION_DEFINITION ? countIn(each.selectionSet, 1) : 0),
+    0,
+  );
+}
 
 /** Answers as GitHub's documentation describes, checking each query against its schema. */
 export function serveGithub(world: ForgeWorld, token: string) {
@@ -208,6 +245,15 @@ export function serveGithub(world: ForgeWorld, token: string) {
         world.mayReadDetails
           ? state && { state }
           : fail('FORBIDDEN', 'Resource not accessible by personal access token'),
+      mergeable:
+        change.conflicts === null ? 'UNKNOWN' : change.conflicts ? 'CONFLICTING' : 'MERGEABLE',
+      latestOpinionatedReviews: () => ({
+        nodes: changesRequestedIn(change).map(({ by }) => ({
+          id: `R_${by}`,
+          state: 'CHANGES_REQUESTED',
+          author: { __typename: 'User', login: by },
+        })),
+      }),
       reviewRequests: () => ({
         nodes: change.requests
           .filter((request) => request.open)
@@ -320,6 +366,12 @@ export function serveGithub(world: ForgeWorld, token: string) {
       query: string;
       variables: Record<string, unknown>;
     };
+    const nodes = countNodes(parse(query));
+    if (nodes > mostNodes) {
+      const [asked, most] = [nodes, mostNodes].map((count) => count.toLocaleString('en-US'));
+      const message = `This query requests up to ${asked} possible nodes which exceeds the maximum limit of ${most}.`;
+      return Response.json({ errors: [{ type: 'MAX_NODE_LIMIT_EXCEEDED', message }] });
+    }
     const result = await graphql({
       schema,
       source: query,
@@ -360,6 +412,23 @@ export function serveGithub(world: ForgeWorld, token: string) {
 
   return serveWorld(world, token, (request, url) => {
     if (url.pathname === '/graphql') return answerQuery(request);
+    const owner = /^\/orgs\/([^/]+)\/repos$/.exec(url.pathname)?.[1];
+    if (owner || url.pathname === '/user/repos') {
+      const page = Number(url.searchParams.get('page') ?? 1);
+      const perPage = Number(url.searchParams.get('per_page') ?? 30);
+      const names = [...world.repositories.keys()].filter((name) =>
+        owner ? name.startsWith(`${owner}/`) : world.listsOrganizations,
+      );
+      if (owner && names.length === 0) return notFound();
+      const repositories = names
+        .slice((page - 1) * perPage, page * perPage)
+        .map((name) => ({ full_name: name, archived: false }));
+      const next = `<${url.origin}${url.pathname}?page=${page + 1}>; rel="next"`;
+      return Response.json(
+        repositories,
+        page * perPage < names.length ? { headers: { link: next } } : {},
+      );
+    }
     const files = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/files$/.exec(url.pathname);
     if (files) return answerFiles(url, files[1] ?? '', Number(files[2]));
     const contents = /^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/.exec(url.pathname);

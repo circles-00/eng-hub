@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S15 (builder, `task/S15-commands-modes`) and S14 (builder, `task/S14-local-network`), which hardly overlap. S12 is merged (`71eccd6`). Then S16. S7 and S10 were started but nothing was built, so both are ready again. **Last pass:** 2026-12-28.
+**Now running:** S15 (builder, `task/S15-commands-modes`) and the one fix round of S14 (`task/S14-local-network`). S17 starts as soon as S14 is merged, then S16. S7 and S10 are ready. **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -55,9 +55,10 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
-| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | building |
+| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | checking |
 | S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | building |
 | S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | waiting |
+| S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | waiting |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -170,3 +171,6 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: Final word from the user on keys in S15, replacing the two entries above: while the agent works, Enter queues and Ctrl+Enter sends now to steer it, as in Claude. Otherwise Enter sends. Shift+Enter makes a new line; on touch, Enter does.
 - 2026-12-28: The user added to S15: the agent page needs a phone experience of its own. The direction is in the message to the builder: conversation first, a one-row composer with "+" and one main button, bottom sheets, approvals within reach of the thumb. The orchestrator looks at every phone screenshot before the merge.
 - 2026-12-28: The user asked again why the other laptop isn't on Machines. Its SSH now answers at 192.168.1.111 (OpenSSH 10.6), so only the hub is in the way: it asks Tailscale alone. S14 starts now, beside S15. Sidebar grouped at the user's request in b38c441 (affected tests pass, full e2e due with the next merge).
+- 2026-12-28: The user asked for labels for conflicts and for changes that are requested and not re-requested, in the list and in the change, a "Hide test files" switch that is on for each change, and a description that collapses. All three were built by the orchestrator on `build`.
+- 2026-12-28: The user asked for "Fix conflicts" with AI (S17). They want default rules that can be changed in the interface, work on the original branch and in its worktree if there is one, both sides kept, AGENTS.md checked again, a local commit only, and a summary of the conflicts and how they were solved. Orchestrator's choices: a merge and not a rebase, so that nothing has to be force-pushed, and stopping when the branch has uncommitted or diverged work.
+- 2026-12-28: S14 failed its check on two points: two workspaces could share one Claude folder after a machine was reinstalled (MA-5), and one device could be listed twice (MA-1). No way was found to reach a device without its pinned key. Sent back for its one round of fixes, with five small ones.

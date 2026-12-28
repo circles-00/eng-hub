@@ -141,6 +141,8 @@ async function setupWorkspace({ others = 0 } = {}) {
       headCommit: listed.headCommit,
       size: { files: 1, additions: 2, deletions: 1 },
       checks: 'passed',
+      conflicts: false,
+      changesRequested: [],
       mine: false,
       request: { at: '2026-01-03T09:00:00.000Z', groups: [] },
       reviewed: null,

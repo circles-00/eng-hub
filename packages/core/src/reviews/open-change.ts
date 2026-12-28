@@ -17,6 +17,7 @@ import { fromForge, openAccount } from './account';
 import {
   findChange,
   findProjectForChange,
+  keepConflicts,
   latestAiReview,
   latestSubmission,
   toAiReview,
@@ -88,7 +89,10 @@ async function readFromForge(
     const { description: _, open: __, baseCommit: ___, startCommit: ____, ...listed } = detail;
     // The lists know better when a review was requested, and which groups were asked.
     const request = listed.request && (latest.value.listed.request ?? listed.request);
-    workspace.changes.save({ ...latest.value, listed: { ...listed, request } });
+    workspace.changes.save({
+      ...latest.value,
+      listed: keepConflicts({ ...listed, request }, latest.value.listed),
+    });
     if (!findDiff(workspace, id, commit)) {
       workspace.diffs.save({ ...diff, id: diffId(id, commit), changeId: id, commit });
       forgetOldDiffs(workspace, id, [commit, latest.value.looked?.commit]);

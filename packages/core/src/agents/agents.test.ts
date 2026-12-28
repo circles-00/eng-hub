@@ -319,6 +319,7 @@ test('findings become one prompt that names no files to Claude by accident', asy
       size: null,
       mine: false,
       request: null,
+      changesRequested: [],
       reviewed: null,
     },
     hidden: null,

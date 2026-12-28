@@ -3,6 +3,7 @@ import {
   changeProjectRoute,
   findRepositoriesRoute,
   listProjectsRoute,
+  listRepositoriesRoute,
   removeCheckoutRoute,
   removeProjectRoute,
   setCheckoutRoute,
@@ -12,6 +13,7 @@ import {
   changeProject,
   done,
   findRepositories,
+  listRepositories,
   type Machines,
   type OpenForge,
   removeCheckout,
@@ -28,6 +30,9 @@ export const projectRoutes = ({
   machines: Machines;
 }) => [
   workspaceRoute(listProjectsRoute, (workspace) => done({ projects: workspace.projects.list() })),
+  workspaceRoute(listRepositoriesRoute, (workspace, { params, query }) =>
+    listRepositories(workspace, openForge, params.connectionId, query.owner),
+  ),
   workspaceRoute(addProjectRoute, (workspace, { body }) => addProject(workspace, openForge, body)),
   workspaceRoute(changeProjectRoute, (workspace, { params, body }) =>
     changeProject(workspace, params.projectId, body),

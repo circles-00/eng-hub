@@ -202,7 +202,7 @@ export type Command = { service: Service } & (
   | { do: 'request'; number: number; request: Request }
   | { do: 'note'; number: number; note: Note }
   | { do: 'file'; repository: string; commit: string; path: string; text: string }
-  | { do: 'set'; values: Partial<Pick<ForgeWorld, 'outage' | 'teams'>> }
+  | { do: 'set'; values: Partial<Pick<ForgeWorld, 'outage' | 'teams' | 'listsOrganizations'>> }
   /** Of the requests that write. Only for GitLab, as GitHub is written to with GraphQL. */
   | { do: 'lose'; after: number; carriedOut: boolean }
   | { do: 'find'; number: number; findings: Partial<NewFinding>[] }

@@ -227,7 +227,7 @@ export {
   readLines,
   readPatches,
 } from './reviews/open-change';
-export { addProject, changeProject, removeProject } from './reviews/projects';
+export { addProject, changeProject, listRepositories, removeProject } from './reviews/projects';
 export {
   addFindings,
   addRemark,

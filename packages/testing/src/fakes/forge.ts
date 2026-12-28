@@ -10,6 +10,7 @@ import type {
 } from '@eng/core';
 import {
   addNote,
+  changesRequestedIn,
   type ForgeWorld,
   findWorldChange,
   isInDiff,
@@ -50,6 +51,12 @@ export function createFakeForge(world: ForgeWorld): Forge {
   return {
     name: 'github',
     whoAmI: () => answer(() => world.me),
+    listRepositories: (owner) =>
+      answer(() =>
+        [...world.repositories.keys()].filter((name) =>
+          owner ? name.startsWith(`${owner}/`) : world.listsOrganizations,
+        ),
+      ),
     findRepository: (wanted) =>
       answer(() => {
         const found = [...world.repositories].find(
@@ -183,6 +190,8 @@ function toForgeChange(world: ForgeWorld, change: WorldChange): ForgeChange {
       deletions: change.files.reduce((sum, { deletions }) => sum + deletions, 0),
     },
     checks: world.mayReadDetails ? change.checks : 'unknown',
+    conflicts: change.conflicts,
+    changesRequested: changesRequestedIn(change),
     mine: change.author === world.me,
     request:
       open.length > 0

@@ -14,12 +14,13 @@ export async function readEveryPage<Item extends z.ZodType>(
   http: Http,
   item: Item,
   path: string,
+  query: Record<string, string> = {},
 ): Promise<ForgeResult<z.output<Item>[]>> {
   const items: z.output<Item>[] = [];
   for (let page = 1; page <= mostPages; page += 1) {
     const answer = await http.read(z.array(item), {
       path,
-      query: { per_page: String(pageSize), page: String(page) },
+      query: { ...query, per_page: String(pageSize), page: String(page) },
     });
     if (!answer.ok) return answer;
     const { value, headers } = answer.value;
