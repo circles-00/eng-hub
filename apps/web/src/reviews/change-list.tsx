@@ -132,6 +132,7 @@ function ChangeRow({ change, list, selection }: ChangeRowProps) {
       mark={checks[change.checks]}
       title={title}
       detail={describe(change)}
+      actionBelow
       action={change.conflicts && !selection && <FixConflicts change={change} />}
       meta={
         <span className={styles.facts}>

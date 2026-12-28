@@ -62,7 +62,7 @@ packages/
 
 ### Ports in `core`
 
-`MachineDirectory` (discover), `MachineExecutor` (run, stream), `AgentRuntime` (start, stop, prompt, interrupt, attach a file, read and answer a question, watch, follow a conversation, open terminal), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `SecretStore`, `Notifier`, `Clock`, and repositories.
+`MachineDirectory` (discover), `MachineExecutor` (run, stream), `Branches` (find, open, read a merge), `AgentRuntime` (start, stop, prompt, interrupt, attach a file, read and answer a question, watch, follow a conversation, open terminal), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `SecretStore`, `Notifier`, `Clock`, and repositories.
 
 Each port has one contract test suite, run against both its fake and its real adapter. A fake that drifts from reality therefore fails.
 
@@ -112,9 +112,17 @@ Only `agent-runtime` knows herdr exists. The word does not appear in `core`, `co
 2. Run `claude -p` with JSON schema output, streaming progress, `--restricted`, tools that only read (`Read`, `Grep`, `Glob`, `Skill`) and strict MCP config (decision 0014). The diff, ticket and existing comments are passed as marked untrusted data.
 3. Validate the result, anchor findings with `diff`, and save them.
 4. Follow-ups resume that Claude session as a fork, still read-only.
-5. "Fix this" is the only path that can write. It starts a normal agent through `AgentRuntime` in a new worktree.
+5. A review never writes. "Fix this" and "Fix conflicts" do, by starting a normal agent through `AgentRuntime`: the first in a new worktree on a branch of its own, the second on the branch of the change.
 
 Reviews are jobs saved in the workspace database. After a hub restart, a job is picked up again or clearly marked interrupted.
+
+### Fixing conflicts
+
+- `Branches` in `core` finds the branch of a change on a machine, opens it, and reads how far its merge is. It uses the folder that has the branch, or makes a worktree on it. It only ever moves a branch forward to its remote. Work that is uncommitted, unpushed, diverged or half merged, or another agent in that folder, stops it before anything changes. It looks when the dialog opens, and again when the agent starts.
+- There is one such agent at a time for a change. The check and saving the agent are one synchronous step.
+- A worktree made for it is marked `keepsBranch`: removing the agent removes that folder and never the branch. A folder that was there before is not recorded as the agent's, so it can't be removed.
+- The page of the change shows the summary from the agent's own last message, and beside it what Git says about the merge. The two are never mixed.
+- Its rules, like those of a review, are built in (`core/src/library/default-rules.ts`) until the workspace has a rule of the same name, `conflicts` or `review`.
 
 ## Security rules
 

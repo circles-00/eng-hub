@@ -203,8 +203,7 @@
     grid-template-areas: "mark text meta action";
   }
 
-  /* The three don't fit beside each other. */
-  .line:has(.mark):has(.meta):has(.action):not(:has(.icon, .select)) {
+  .actionBelow.actionBelow.actionBelow {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       "text text"
