@@ -243,6 +243,11 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
   // Ask a follow-up on this finding and verify streaming + persistence across reload.
   await diffRegion.getByRole('button', { name: 'Ask follow-up' }).click();
   await page.getByLabel('Follow-up question').fill('Should we key on order.id?');
+  // What is typed survives a reload.
+  await page.reload();
+  await firstFinding.click();
+  await diffRegion.getByRole('button', { name: 'Ask follow-up' }).click();
+  await expect(page.getByLabel('Follow-up question')).toHaveValue('Should we key on order.id?');
   await page.getByRole('button', { name: 'Ask', exact: true }).click();
   await expect(
     page.getByText('Yes, passing order.id as an idempotency key prevents duplicate charges.'),
@@ -299,6 +304,22 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
   }
   await aiSection.getByRole('button', { name: 'Run AI review again' }).click();
   await expect(aiSection.getByText('1 left out, as you dismissed it before')).toBeVisible();
+});
+
+test('the default review rules become a rule of the workspace once they are changed', async ({
+  app: { page },
+}) => {
+  await openSection(page, 'Rules and skills');
+  await expect(page.getByText('Default review rules')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'review' })).toBeVisible();
+  await expect(page.getByRole('textbox').first()).toHaveValue(
+    /Check every finding against the actual code/,
+  );
+  await page.getByRole('link', { name: 'Back to rules and skills' }).click();
+  await expect(page.getByRole('link', { name: 'review', exact: true })).toBeVisible();
+  await expect(page.getByText('Default review rules')).toBeHidden();
 });
 
 test('batch AI review can be started from the Reviews list', async ({
