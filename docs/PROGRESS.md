@@ -2,7 +2,7 @@
 
 Kept by the orchestrator. Rules are in `BUILD.md`.
 
-**Milestone:** 0. **Now running:** nothing. **Last pass:** none.
+**Milestone:** 0. **Now running:** T01 (builder). **Last pass:** 2026-12-28.
 
 ## Needs the user
 
@@ -28,7 +28,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `failed`, `parked`, `merged
 | ID | Task | Criteria | Main paths | After | Status |
 | --- | --- | --- | --- | --- | --- |
 | **M0** | **Foundation and proof** | | | | |
-| T01 | Monorepo, checks, dependency rules, test setup, empty hub and web apps | | root, all packages | | ready |
+| T01 | Monorepo, checks, dependency rules, test setup, empty hub and web apps | | root, all packages | | building |
 | T02 | Prove live Claude through headless herdr to a browser terminal, on this machine then over SSH; record findings in `docs/decisions/` | AG-3 | `agent-runtime`, `machines` | T01 | waiting |
 | T03 | Tokens and base components, with a page showing every component and state | SY-8 | `ui` | T01 | waiting |
 | T04 | Ports, contracts and fakes with shared contract tests | | `core`, `contracts`, `testing` | T01 | waiting |
@@ -80,3 +80,5 @@ Status: `open`, `needs-live`, `user-check`, `passed`. Add a row when work on a c
 ## Log
 
 Newest first, one line per pass: what merged, what failed and why, what was decided.
+
+- 2026-12-28: Build started. User rule: agents never touch real GitHub, GitLab, Jira or write-capable MCP tools; the user verifies those. T01 runs alone because everything depends on it.
