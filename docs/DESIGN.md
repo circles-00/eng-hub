@@ -9,7 +9,7 @@ A working tool used many times a day, often for thirty seconds on a phone. It sh
 3. **Show what needs you first.** Lists are ordered by what the user should do next, not by type.
 4. **One main action per screen.** On mobile it sits within thumb reach.
 5. **Never lose work.** Drafts save as typed and survive reloads, reconnects and app restarts.
-6. **Say what happened.** Outside actions show a preview before and a result after. Prefer undo to confirmation, except where something can't be undone.
+6. **Confirm, then say what happened.** Decisions, deletions and anything sent to another service ask first and show the result after. See Confirmation.
 
 ## Foundations
 
@@ -29,11 +29,11 @@ A working tool used many times a day, often for thirty seconds on a phone. It sh
 | `ok` | `#1E6E42` | `#7CC79A` |
 | `info` | `#1D5FBF` | `#7DB0F5` |
 
-Workspace colours, chosen from six: cobalt, teal, forest, plum, magenta, graphite. None is close to danger or warn. Each has a strong shade for the sidebar and main button, a soft shade for selected rows, and readable text on both, checked by a test.
+Workspace colours, chosen from six: cobalt, teal, indigo, plum, magenta, graphite. None is close to danger, warn or ok. Each has a strong shade for the sidebar and main button, a soft shade for selected rows, and readable text on both, checked by a test.
 
 Status colours come with a soft background when the user must act (needs you, blocker, failed) and as plain icon and text otherwise. Colour never carries meaning alone.
 
-**Buttons.** Three clear levels: main (filled with the workspace colour, one per screen), normal (visible fill and border), quiet (text only, for minor actions). Danger is filled only in the final confirmation. 36 px high on desktop, 48 px for the main action on phones, weight 600. Every button looks pressable without hovering.
+**Buttons.** Three clear levels: main (filled with the workspace colour, one per screen), normal (visible fill and border), quiet (text only, for minor actions). Two colours are reserved for meaning, in every workspace: **green** for accepting and approving, **red** for deleting, dismissing, stopping and anything destructive. On the page they are normal buttons with a coloured label, border and soft fill; in the confirmation dialog the final button is filled. Both have an icon, so they don't rely on colour. In dark mode they use deeper, calmer green and red fills that suit the dark panels, not bright pastel blocks, with contrast still passing. 36 px high on desktop, 48 px for the main action on phones, weight 600. Every button looks pressable without hovering.
 
 **Space.** Steps of 4 px. Desktop rows are 44 px, or 56 px with a second line. Code and dense tables may be tighter. Touch targets at least 44 px. Corners are 6 px on controls and 10 px on panels and overlays. Shadows on overlays only. Separate groups with space first, then one panel per group. Panels never nest. Content never floats on the page: apart from the page header, all text sits inside a panel with a background and border, lined up to one left edge with even padding. Messages in a thread each have their own soft background.
 
@@ -83,6 +83,8 @@ Mobile screens are designed for the phone, not squeezed from desktop. Details op
 **Agent.** Desktop: terminal beside its changes. Mobile: terminal on top, prompt box fixed above the keyboard, key buttons above that. A "needs you" state shows the last output and the likely keys at once.
 
 **Today.** One ordered list, not a grid of cards. Each row: what it is, why it is here, one action. When empty, it says you are clear and offers the next ticket.
+
+**Confirmation.** One dialog, used the same way everywhere, for: accepting or dismissing a finding, every write to GitHub, GitLab or Jira, every deletion, stopping an agent, and removing or revoking anything. It says exactly what will happen, to what, and where ("Post 4 comments to web #1284 on GitHub"), and whether it can be undone. The final button repeats the action, never "OK" or "Yes". Enter confirms and Esc cancels, except that destructive actions start with Cancel focused. On phones it is a bottom sheet. If something changed since the dialog opened, it says so instead of continuing. Things that are private and trivially reversed don't ask: starting a timer, marking a file viewed, typing drafts, filters and view settings.
 
 **Quick add.** `⌘K` on desktop, a button on mobile. Typing `waiting on Ana for API keys, friday` is understood and shown as editable fields before saving. Parsing is local and predictable, not AI.
 
