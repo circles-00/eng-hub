@@ -1,0 +1,9 @@
+{"id":"sub1","result":{"type":"subscription_started"}}
+{"data":{"pane":{"agent":"claude","agent_status":"unknown","cwd":"/srv/example/repo","focused":false,"foreground_cwd":"/srv/example/repo","pane_id":"w1:p4","revision":2,"scroll":{"max_offset_from_bottom":0,"offset_from_bottom":0,"viewport_rows":40},"tab_id":"w1:t4","terminal_id":"term_663a9abb5b6914","terminal_title":"✳ Claude Code","terminal_title_stripped":"Claude Code","workspace_id":"w1"},"type":"pane_updated"},"event":"pane_updated"}
+{"data":{"agent":"claude","agent_status":"idle","pane_id":"w1:p4","workspace_id":"w1"},"event":"pane.agent_status_changed"}
+{"data":{"agent":"claude","agent_status":"working","pane_id":"w1:p4","workspace_id":"w1"},"event":"pane.agent_status_changed"}
+{"data":{"agent":"claude","agent_status":"blocked","pane_id":"w1:p4","workspace_id":"w1"},"event":"pane.agent_status_changed"}
+{"data":{"pane":{"agent":"claude","agent_status":"blocked","cwd":"/srv/example/repo","focused":false,"foreground_cwd":"/srv/example/repo","pane_id":"w1:p4","revision":3,"scroll":{"max_offset_from_bottom":0,"offset_from_bottom":0,"viewport_rows":40},"tab_id":"w1:t4","terminal_id":"term_663a9abb5b6914","terminal_title":"✳ Tool call sequence with AskUserQuestion","terminal_title_stripped":"Tool call sequence with AskUserQuestion","workspace_id":"w1"},"type":"pane_updated"},"event":"pane_updated"}
+{"data":{"agent":"claude","agent_status":"working","pane_id":"w1:p4","workspace_id":"w1"},"event":"pane.agent_status_changed"}
+{"data":{"agent":"claude","agent_status":"blocked","pane_id":"w1:p4","workspace_id":"w1"},"event":"pane.agent_status_changed"}
+{"id":"sub1","error":{"code":"events_lost","message":"event subscription fell behind retained history; resubscribe and resync with session.snapshot"}}
