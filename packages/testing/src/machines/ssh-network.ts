@@ -14,8 +14,8 @@ export interface SshMachine {
   changeIdentity(): Promise<void>;
   turnSshOff(): Promise<void>;
   turnSshOn(): Promise<void>;
-  /** Gives it another address on the local network, as a router does. Null takes it off. */
-  moveTo(address: string | null): Promise<void>;
+  /** Gives it other addresses on the local network, as a router does. */
+  moveTo(...addresses: string[]): Promise<void>;
 }
 
 interface NetworkOptions {
@@ -88,11 +88,11 @@ async function startMachine(network: string, name: string, number: number, port:
   };
   await makeKey();
   const config = join(folder, 'sshd_config');
-  const writeConfig = (local: string | null) =>
+  const writeConfig = (local: string[]) =>
     writeFile(
       config,
       `ListenAddress ${address}:${port}
-${local ? `ListenAddress ${local}:${port}` : ''}
+${local.map((each) => `ListenAddress ${each}:${port}`).join('\n')}
 HostKey ${hostKey}
 PidFile none
 UsePAM no
@@ -106,10 +106,10 @@ ForceCommand cd "$HOME" && exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"
 `,
     );
 
-  async function moveTo(local: string | null) {
+  async function moveTo(...local: string[]) {
     if (server) await turnSshOff();
     await writeConfig(local);
-    await writeFile(join(folder, 'local-address'), local ?? '');
+    await writeFile(join(folder, 'local-addresses'), local.join(' '));
     await turnSshOn();
   }
 
@@ -170,46 +170,34 @@ ForceCommand cd "$HOME" && exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"
 }
 
 async function writeTailscale(folder: string, machines: { name: string; address: string }[]) {
-  const node = (name: string, address: string) => ({
+  const program = join(folder, 'tailscale');
+  const node = (name: string, address: string, online = true) => ({
     DNSName: `${name}.tail0000.ts.net.`,
     OS: 'linux',
-    // As the real one does for minutes after a device went to sleep.
-    Online: true,
+    // The real one also says so for minutes after a device went to sleep.
+    Online: online,
     TailscaleIPs: [address],
   });
-  const status = {
-    BackendState: 'Running',
-    MagicDNSSuffix: 'tail0000.ts.net',
-    Self: node('hub', '127.0.0.1'),
-    Peer: Object.fromEntries(
-      machines.map(({ name, address }) => [`nodekey:${name}`, node(name, address)]),
-    ),
-  };
-  const file = join(folder, 'status.json');
-  /** `missing` is as if it was never installed. */
-  async function set(state: 'Running' | 'Stopped' | 'NeedsLogin' | 'missing') {
-    await writeFile(file, JSON.stringify({ ...status, BackendState: state }));
-    if (state === 'missing') await rm(program);
-    else await writeProgram();
+
+  /** `missing` is as if it was never installed. `changed` is about single machines. */
+  async function set(
+    state: 'Running' | 'Stopped' | 'NeedsLogin' | 'missing',
+    changed: Record<string, { address?: string; online?: boolean }> = {},
+  ) {
+    if (state === 'missing') return rm(program);
+    const peers = machines.map(({ name, address }) => {
+      const { online } = changed[name] ?? {};
+      return [`nodekey:${name}`, node(name, changed[name]?.address ?? address, online)];
+    });
+    const status = {
+      BackendState: state,
+      MagicDNSSuffix: 'tail0000.ts.net',
+      Self: node('hub', '127.0.0.1'),
+      Peer: Object.fromEntries(peers),
+    };
+    await writeFile(join(folder, 'status.json'), JSON.stringify(status));
+    await writeFile(program, `#!/bin/sh\nexec cat '${folder}/status.json'\n`, { mode: 0o700 });
   }
-  const program = join(folder, 'tailscale');
-  const sleeping = machines.map(
-    ({ name, address }) => `  ${address}) asleep=${folder}/${name}/asleep ;;`,
-  );
-  const writeProgram = () =>
-    writeFile(
-      program,
-      `#!/bin/sh
-if [ "$1" = status ]; then exec cat '${folder}/status.json'; fi
-for address in "$@"; do :; done
-case "$address" in
-${sleeping.join('\n')}
-esac
-if [ -e "$asleep" ]; then sleep 1; echo "no reply" >&2; exit 1; fi
-echo pong
-`,
-      { mode: 0o700 },
-    );
   await set('Running');
   return { program, set };
 }
@@ -220,13 +208,14 @@ async function writeNameLookup(folder: string): Promise<string> {
     program,
     `#!/bin/sh
 for wanted in "$@"; do :; done
-for file in '${folder}'/*/local-address; do
-  machine=\${file%/local-address}
+for file in '${folder}'/*/local-addresses; do
+  machine=\${file%/local-addresses}
   [ -e "$machine/asleep" ] && continue
   name=\${machine##*/}.local
-  address=$(cat "$file")
-  if [ "$wanted" = "$address" ]; then printf '%s\\t%s\\n' "$address" "$name"; exit; fi
-  if [ "$wanted" = "$name" ]; then printf '%s\\t%s\\n' "$name" "$address"; exit; fi
+  for address in $(cat "$file"); do
+    if [ "$wanted" = "$address" ]; then printf '%s\\t%s\\n' "$address" "$name"; exit; fi
+    if [ "$wanted" = "$name" ]; then printf '%s\\t%s\\n' "$name" "$address"; exit; fi
+  done
 done
 echo "Failed to resolve" >&2
 `,

@@ -96,20 +96,23 @@ function FoundPanel({ workspaceId }: { workspaceId: string }) {
                 <DeviceList
                   label="Devices that are not added yet"
                   devices={others}
-                  action={({ name }) => (
-                    <ButtonLink
-                      icon={Plus}
-                      link={
-                        <Link
-                          to="/w/$workspaceId/machines/add"
-                          params={{ workspaceId }}
-                          aria-label={`Add ${name}`}
-                        />
-                      }
-                    >
-                      Add
-                    </ButtonLink>
-                  )}
+                  action={({ name, online }) =>
+                    online && (
+                      <ButtonLink
+                        icon={Plus}
+                        link={
+                          <Link
+                            to="/w/$workspaceId/machines/add"
+                            params={{ workspaceId }}
+                            search={{ device: name }}
+                            aria-label={`Add ${name}`}
+                          />
+                        }
+                      >
+                        Add
+                      </ButtonLink>
+                    )
+                  }
                 />
               )}
             </>

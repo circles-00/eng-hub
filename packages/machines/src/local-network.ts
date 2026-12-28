@@ -40,7 +40,8 @@ interface Options {
 
 /** The devices with SSH near the hub. It connects to that one port and to nothing else. */
 export function createLocalNetwork({ networks, nameLookup, hostKeys }: Options) {
-  let last: { at: number; devices: Promise<LocalDevice[]> } | undefined;
+  let last: { at: number; devices: LocalDevice[] } | undefined;
+  let running: Promise<LocalDevice[]> | undefined;
 
   const isAllowed = (address: string) =>
     [
@@ -83,7 +84,11 @@ export function createLocalNetwork({ networks, nameLookup, hostKeys }: Options) 
       }
     };
     await Promise.all(Array.from({ length: knocksAtOnce }, walk));
-    return devices.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    devices.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    // One on cable and Wi-Fi at once has two addresses.
+    return [
+      ...new Map(devices.toReversed().map((device) => [device.hostKey, device])).values(),
+    ].toReversed();
   }
 
   /** The name that a device gives itself on the network. Anyone can claim one, so it proves nothing. */
@@ -112,14 +117,26 @@ export function createLocalNetwork({ networks, nameLookup, hostKeys }: Options) 
       if (networks === 'off') return 'off';
       return ranges().length > 0 ? 'ready' : 'none';
     },
-    search(): Promise<LocalDevice[]> {
-      const now = performance.now();
-      if (!last || now - last.at > searchPauseMs) last = { at: now, devices: look() };
-      return last.devices;
+    /** One at a time, with a pause between them. */
+    async search(): Promise<LocalDevice[]> {
+      if (last && performance.now() - last.at < searchPauseMs) return last.devices;
+      running ??= look()
+        .then((devices) => {
+          last = { at: performance.now(), devices };
+          return devices;
+        })
+        .finally(() => {
+          running = undefined;
+        });
+      return running;
     },
     /** What the last search found. Undefined when that is too long ago. */
-    async found(): Promise<LocalDevice[] | undefined> {
+    found(): LocalDevice[] | undefined {
       return last && performance.now() - last.at < keepMs ? last.devices : undefined;
+    },
+    /** After the device with this key turned out to have another one now. */
+    forget(hostKey: string): void {
+      if (last) last.devices = last.devices.filter((device) => device.hostKey !== hostKey);
     },
     isAllowed,
     isOwn,

@@ -1,4 +1,4 @@
-import { changeListSchema } from '@eng/contracts';
+import { changeListSchema, deviceNameSchema } from '@eng/contracts';
 import {
   createRootRoute,
   createRoute,
@@ -59,6 +59,9 @@ const outside = { getParentRoute: () => rootRoute };
 const loginSearch = z.object({ back: z.string().startsWith('/w/').optional().catch(undefined) });
 
 const librarySearch = z.object({ shared: z.literal(true).optional().catch(undefined) });
+
+/** The device to add. */
+const addMachineSearch = z.object({ device: deviceNameSchema.optional().catch(undefined) });
 
 const ticketSearch = z.object({ site: z.string().optional().catch(undefined) });
 
@@ -142,7 +145,12 @@ const routeTree = rootRoute.addChildren([
       }),
       createRoute({ ...insideData, path: 'projects', component: ProjectsPage }),
       createRoute({ ...insideData, path: 'machines', component: MachinesPage }),
-      createRoute({ ...insideData, path: 'machines/add', component: AddMachinePage }),
+      createRoute({
+        ...insideData,
+        path: 'machines/add',
+        component: AddMachinePage,
+        validateSearch: addMachineSearch,
+      }),
       createRoute({ ...insideData, path: 'machines/$machineId', component: MachinePage }),
       createRoute({
         ...insideData,

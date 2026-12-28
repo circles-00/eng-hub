@@ -47,9 +47,15 @@ export type TailscaleState = DeviceList['tailscale'];
 
 /** Finds machines on Tailscale and on the local network. */
 export interface MachineDirectory {
-  /** `search` looks through the local network. Without it, only what was last found there counts. */
-  list(options?: { search?: boolean }): Promise<FoundDevices>;
-  /** Whether it is awake, and a machine with a login shows its pinned key where it was found. */
+  /**
+   * `search` looks through the local network. Without it, only what was last found there counts.
+   * `saved` machines help to recognise a device on both networks that is off on one of them.
+   */
+  list(options?: {
+    search?: boolean;
+    saved?: readonly Pick<MachineAccess, 'device' | 'login'>[];
+  }): Promise<FoundDevices>;
+  /** Whether it is reachable now. With a login, that is only so when it shows its pinned key. */
   answers(machine: Pick<MachineAccess, 'device' | 'login'>): Promise<boolean>;
   /** The key that its SSH server shows now. Nothing has proven yet that it is the right one. */
   readIdentity(

@@ -8,7 +8,7 @@ import {
 } from '@eng/contracts';
 import { Button, Command, Dialog, EmptyState, Notice, PageHeader, Panel, TextField } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Plus, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
@@ -25,7 +25,21 @@ export function AddMachinePage() {
   const workspace = useWorkspacePage('Add machine');
   const params = { workspaceId: workspace.id };
   const { query, error, isLooking, lookAgain } = useDevices(workspace.id, !workspace.archived);
-  const [chosen, setChosen] = useState<Pick<Device, 'name' | 'isHub'>>();
+  const { device: asked } = useSearch({ from: '/w/$workspaceId/data/machines/add' });
+  const navigate = useNavigate();
+  const [picked, setPicked] = useState<Pick<Device, 'name' | 'isHub'>>();
+  const chosen = picked ?? (asked && !workspace.archived ? findDevice(asked) : undefined);
+
+  /** One that was found on the page before can be gone from the list. */
+  function findDevice(name: string) {
+    const device = query.data?.devices.find((each) => each.name === name);
+    return device?.added ? undefined : (device ?? { name, isHub: false });
+  }
+
+  function close() {
+    setPicked(undefined);
+    if (asked) void navigate({ to: '.', search: {}, replace: true });
+  }
 
   return (
     <>
@@ -65,7 +79,7 @@ export function AddMachinePage() {
                         icon={Plus}
                         aria-label={`Add ${device.name}`}
                         disabled={!device.online}
-                        onClick={() => setChosen(device)}
+                        onClick={() => setPicked(device)}
                       >
                         Add
                       </Button>
@@ -78,14 +92,14 @@ export function AddMachinePage() {
         </Loaded>
       </Panel>
       {!workspace.archived && (
-        <AddressPanel onChoose={(name) => setChosen({ name, isHub: false })} />
+        <AddressPanel onChoose={(name) => setPicked({ name, isHub: false })} />
       )}
       {chosen && query.data && (
         <AddDialog
           workspaceId={workspace.id}
           device={chosen}
           suggestedUser={query.data.suggestedUser}
-          onClose={() => setChosen(undefined)}
+          onClose={close}
         />
       )}
     </>
@@ -209,6 +223,10 @@ function AddDialog({ workspaceId, device, suggestedUser, onClose }: AddDialogPro
       )}
       {!isHub && !login && (
         <form id={formId} className={layout.form} onSubmit={onSubmit} noValidate>
+          <p>
+            Run the setup command on {name} first. It lets the hub in, and prints the user name and
+            the fingerprint that you need here.
+          </p>
           <TextField
             label="User name on that machine"
             name="user"

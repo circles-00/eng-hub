@@ -72,7 +72,7 @@ export function createDirectory({
   return {
     checkOwn,
 
-    async list({ search = false } = {}) {
+    async list({ search = false, saved = [] } = {}) {
       const state = local.state();
       const [devices, nearby] = await Promise.all([
         readTailscale(),
@@ -80,6 +80,12 @@ export function createDirectory({
       ]);
       const onTailscale = devices.ok ? devices.value : [];
       if (search && nearby?.length) await readTailscaleKeys(onTailscale);
+      for (const { device, login } of saved) {
+        const isListed = onTailscale.some(({ name, isHub }) => name === device && !isHub);
+        if (login && isListed && !places.keyOf(device)) {
+          places.remember(login.hostKey, { tailscale: device });
+        }
+      }
       for (const { hostKey, name, address } of nearby ?? []) {
         places.remember(hostKey, { address, ...(name !== address && { name }) });
       }
@@ -112,6 +118,7 @@ export function createDirectory({
         const shown = await hostKeys.read(onTailscale.address);
         if (shown.ok) {
           places.remember(shown.value, { tailscale: onTailscale.name });
+          if (login && login.hostKey !== shown.value) local.forget(login.hostKey);
           return identity(shown.value, describe(onTailscale, null));
         }
         problem = shown.problem;
@@ -135,6 +142,7 @@ export function createDirectory({
       if (local.isOwn(address)) return fail('this_computer');
       const hostKey = await hostKeys.read(address);
       if (!hostKey.ok) return hostKey;
+      if (login && login.hostKey !== hostKey.value) local.forget(login.hostKey);
       const known = devices.ok
         ? devices.value.find(({ name }) => places.keyOf(name) === hostKey.value)
         : undefined;

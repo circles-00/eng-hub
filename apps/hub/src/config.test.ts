@@ -30,7 +30,7 @@ test('reads every setting', () => {
       HUB_DATA_DIR: '/srv/hub/data',
       HUB_KEY_FILE: '/srv/hub/key',
       HUB_TAILSCALE: '/opt/tailscale',
-      HUB_LOCAL_NETWORK: '192.168.1.0/24,10.0.0.0/16',
+      HUB_LOCAL_NETWORK: '192.168.1.0/24,10.0.5.0/24',
       HUB_SSH_PORT: '2222',
       HUB_IN_CONTAINER: 'yes',
       LOG_LEVEL: 'debug',
@@ -44,7 +44,7 @@ test('reads every setting', () => {
       dataFolder: '/srv/hub/data',
       keyFile: '/srv/hub/key',
       tailscale: '/opt/tailscale',
-      localNetworks: ['192.168.1.0/24', '10.0.0.0/16'],
+      localNetworks: ['192.168.1.0/24', '10.0.5.0/24'],
       sshPort: 2222,
       inContainer: true,
       logLevel: 'debug',
@@ -64,6 +64,16 @@ test('names every wrong setting without repeating its value', () => {
   expect(result.problems[1]).toStartWith('HUB_PORT: ');
   expect(result.problems.join()).not.toContain('hunter2');
 });
+
+test.each(['10.0.0.0/8', '10.0.0.0/16', '10.0.0.0/23,10.1.0.0/24', '0.0.0.0/0'])(
+  'refuses to search %p, and says how much it can',
+  (list) => {
+    expect(readConfig({ HUB_LOCAL_NETWORK: list })).toEqual({
+      ok: false,
+      problems: [expect.stringMatching(/^HUB_LOCAL_NETWORK: .*at most 512 addresses/)],
+    });
+  },
+);
 
 test.each(['', 'on', '192.168.1.1', '192.168.1.0/24;x'])('refuses the local network %p', (list) => {
   expect(readConfig({ HUB_LOCAL_NETWORK: list }).ok).toBe(false);

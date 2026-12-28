@@ -8,7 +8,9 @@ import type { Tailscale, TailscaleDevice } from './tailscale';
 const headStartMs = 1_500;
 /** The last address gets this one, because looking up names asks the whole network. */
 const lastAddressMs = 1_000;
-const answerSeconds = 3;
+const nearbySeconds = 3;
+/** A relayed connection between two networks can take some seconds. */
+const tailscaleSeconds = 4;
 /** Commands that follow each other go the same way without looking again. */
 const freshMs = 10_000;
 
@@ -52,13 +54,20 @@ export function createLocator({ tailscale, local, hostKeys, places }: Options) {
       if (nearby.ok || nearby.problem !== 'no_answer' || isLocalName(machine.device)) return nearby;
       return { ok: false, problem: devices.ok ? 'unknown_device' : 'no_network' };
     }
-    const { nearbyAddress: address } = device;
-    places.remember(hostKey, address ? { address } : {}, true);
-    const answers = tailscale.answers(device.name);
-    const viaTailscale = { ok: true, value: device.address } as const;
-    if (await Promise.race([answers, Bun.sleep(headStartMs)])) return viaTailscale;
+    const { name, address, nearbyAddress } = device;
+    if (nearbyAddress) places.remember(hostKey, { address: nearbyAddress }, true);
+    const viaTailscale = (): MachineResult<string> => {
+      places.remember(hostKey, { tailscale: name }, true);
+      return { ok: true, value: address };
+    };
+    // The list alone can call a sleeping device online for minutes, so this asks the device.
+    const check = findProblem(address, hostKey, tailscaleSeconds);
+    const early = await Promise.race([check, Bun.sleep(headStartMs).then(() => 'late')]);
+    if (early === undefined) return viaTailscale();
     const nearby = await findNearby(machine.device, hostKey);
-    return nearby.ok || !(await answers) ? nearby : viaTailscale;
+    if (nearby.ok) return nearby;
+    const problem = await check;
+    return problem === undefined ? viaTailscale() : explain([problem, nearby.problem]);
   }
 
   function onTailscale(devices: TailscaleDevice[], { device, login }: Named) {
@@ -73,7 +82,7 @@ export function createLocator({ tailscale, local, hostKeys, places }: Options) {
   async function findNearby(device: string, hostKey: string): Promise<MachineResult<string>> {
     const checks = new Map<string, Promise<MachineProblem | undefined>>();
     const check = (address: string) => {
-      const running = checks.get(address) ?? findProblem(address, hostKey);
+      const running = checks.get(address) ?? findProblem(address, hostKey, nearbySeconds);
       checks.set(address, running);
       return running;
     };
@@ -98,13 +107,11 @@ export function createLocator({ tailscale, local, hostKeys, places }: Options) {
     const address = await firstWithout(checks);
     if (address) return found(address);
     // Only about the name or address that the user knows it by. Elsewhere it is just another device.
-    const problems = await Promise.all((named ?? []).map(check));
-    const told = (['identity_changed', 'ssh_off'] as const).find((one) => problems.includes(one));
-    return { ok: false, problem: told ?? 'no_answer' };
+    return explain(await Promise.all((named ?? []).map(check)));
   }
 
-  async function findProblem(address: string, hostKey: string) {
-    const shown = await hostKeys.read(address, { expected: hostKey, seconds: answerSeconds });
+  async function findProblem(address: string, hostKey: string, seconds: number) {
+    const shown = await hostKeys.read(address, { expected: hostKey, seconds });
     if (!shown.ok) return shown.problem;
     return shown.value === hostKey ? undefined : 'identity_changed';
   }
@@ -126,6 +133,12 @@ export type Locator = ReturnType<typeof createLocator>;
 
 /** Tailscale's own names have no dot, unless the device belongs to someone else's network. */
 export const isLocalName = (device: string) => device.includes('.') && !device.endsWith('.ts.net');
+
+/** The most telling of what went wrong on each way. */
+function explain(problems: readonly (MachineProblem | undefined)[]): MachineResult<never> {
+  const told = (['identity_changed', 'ssh_off'] as const).find((one) => problems.includes(one));
+  return { ok: false, problem: told ?? 'no_answer' };
+}
 
 /** The first address that turns out to have no problem, without waiting for the others. */
 function firstWithout(

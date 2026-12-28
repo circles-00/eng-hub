@@ -63,7 +63,10 @@ export function createFakeMachines(names: readonly string[] = ['laptop']) {
         tailscale: 'ready',
         localNetwork: search ? 'searched' : 'not_searched',
       }),
-      answers: async ({ device }) => devices.get(device)?.awake ?? false,
+      async answers({ device: name, login }) {
+        const device = devices.get(name);
+        return device?.awake === true && (!login || login.hostKey === hostKeyOf(device));
+      },
       async readIdentity(machine) {
         const device = devices.get(machine.device);
         if (!device) return fail('unknown_device');

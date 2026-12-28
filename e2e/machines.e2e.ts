@@ -76,6 +76,14 @@ test('a machine on the local network is added by address, and followed', async (
   await expectAccessible(page);
   await page.getByRole('link', { name: 'Add spare.local' }).click();
 
+  // The device is chosen already. Closing that shows the page with the command.
+  const asked = page.getByRole('dialog', { name: 'Add spare.local' });
+  await expect(asked.getByLabel('User name on that machine')).toBeVisible();
+  await expectAccessible(page);
+  await asked.getByRole('button', { name: 'Cancel' }).click();
+  await expect(asked).toBeHidden();
+  await expect(page).toHaveURL(/\/machines\/add$/);
+
   const script = await page.getByRole('region', { name: 'the setup command' }).innerText();
   await act({ do: 'run', machine: 'spare', text: script });
   await page.getByLabel('Name or address').fill('-oProxyCommand=id');

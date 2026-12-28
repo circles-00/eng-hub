@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +7,7 @@ import type { FoundDevice, MachineAccess, MachineResult, Machines } from '@eng/c
 import { type SshNetwork, startSshNetwork } from '@eng/testing';
 import { openMachines } from './index';
 import { hostsOf, isIn, toRange } from './ipv4';
+import { createLocalNetwork } from './local-network';
 
 // Against real SSH servers of its own, on this computer. `laptop` is on Tailscale and on the local
 // network, and `spare` is only on the local network.
@@ -74,8 +75,8 @@ async function reachedAt(machine: MachineAccess): Promise<string> {
 }
 
 /** The hub asks Tailscale at most every two seconds. */
-async function turnTailscale(state: 'Running' | 'Stopped') {
-  await network.setTailscale(state);
+async function turnTailscale(...state: Parameters<SshNetwork['setTailscale']>) {
+  await network.setTailscale(...state);
   await Bun.sleep(2_100);
 }
 
@@ -118,6 +119,46 @@ describe('finding devices', () => {
     expect(devices.map(pick).slice(2)).toEqual([
       { name: '127.0.1.3', networks: ['local'], address: '127.0.1.3' },
     ]);
+  });
+
+  test('lists a device with two addresses once', async () => {
+    await network.machine('spare').moveTo('127.0.1.3', '127.0.1.9');
+    const { devices } = await machines.directory.list({ search: true });
+    expect(devices.map(pick).slice(2)).toEqual([
+      { name: 'spare.local', networks: ['local'], address: '127.0.1.3' },
+    ]);
+  });
+
+  test('lists a machine saved by an earlier version once, while it is off on Tailscale', async () => {
+    const laptop = await add('laptop', 'laptop');
+    await restart();
+    const off = { laptop: { address: '127.0.0.99', online: false } };
+    const once = { name: 'laptop', online: true, address: '127.0.1.2' };
+    const named = (devices: FoundDevice[]) => devices.filter(({ name }) => name.includes('laptop'));
+
+    // Nothing is known of it but what the workspace saved.
+    await turnTailscale('Running', off);
+    const { devices } = await machines.directory.list({ search: true, saved: [laptop] });
+    expect(named(devices)).toMatchObject([once]);
+
+    // It was used over Tailscale before.
+    await rm(join(folder, 'places.json'), { force: true });
+    await restart();
+    await turnTailscale('Running');
+    expect(await reachedAt(laptop)).toBe('127.0.0.2');
+    await turnTailscale('Running', off);
+    const after = await machines.directory.list({ search: true });
+    expect(named(after.devices)).toMatchObject([once]);
+  }, 20_000);
+
+  test('forgets what it found under a key that was replaced', async () => {
+    const laptop = await add('laptop', 'laptop');
+    await machines.directory.list({ search: true });
+    await network.machine('laptop').changeIdentity();
+    const { hostKey } = must(await machines.directory.readIdentity(laptop));
+    const { devices } = await machines.directory.list();
+    expect(devices.map(({ name }) => name)).toEqual(['hub', 'laptop', 'spare.local']);
+    expect(devices[1]?.hostKey).toBe(hostKey);
   });
 
   test('can be turned off', async () => {
@@ -232,6 +273,20 @@ describe('reaching a machine', () => {
     expect(await reachedAt(spare)).toBe('127.0.1.9');
   }, 20_000);
 
+  test('is not misled by another device at its Tailscale address', async () => {
+    const laptop = await add('laptop', 'laptop');
+    // That is where `spare` answers.
+    await turnTailscale('Running', { laptop: { address: '127.0.1.3' } });
+    expect(await machines.directory.answers(laptop)).toBe(true);
+    expect(await reachedAt(laptop)).toBe('127.0.1.2');
+    await network.machine('laptop').turnSshOff();
+    expect(await machines.directory.answers(laptop)).toBe(false);
+    expect(await machines.executor.run(laptop, { program: 'true' })).toEqual({
+      ok: false,
+      problem: 'identity_changed',
+    });
+  }, 20_000);
+
   test('refuses another key on either way', async () => {
     const laptop = await add('laptop', 'laptop');
     const spare = await add('spare.local', 'spare');
@@ -264,6 +319,41 @@ describe('reaching a machine', () => {
     expect(await machines.directory.answers(spare)).toBe(true);
     expect(await reachedAt(spare)).toBe('127.0.1.3');
   }, 30_000);
+});
+
+test('searches one at a time, with a pause after the end', async () => {
+  const gate = Promise.withResolvers<'silent'>();
+  let searches = 0;
+  const local = createLocalNetwork({
+    networks: ['127.0.1.2/32'],
+    nameLookup: 'not-there',
+    hostKeys: {
+      knock() {
+        searches += 1;
+        return gate.promise;
+      },
+      read: async () => ({ ok: false, problem: 'failed' }),
+    },
+  });
+  let now = 100_000;
+  const clock = spyOn(performance, 'now').mockImplementation(() => now);
+  try {
+    const first = local.search();
+    now += 60_000;
+    const second = local.search();
+    await Bun.sleep(20);
+    expect(searches).toBe(1);
+    gate.resolve('silent');
+    await Promise.all([first, second]);
+    now += 9_000;
+    await local.search();
+    expect(searches).toBe(1);
+    now += 2_000;
+    await local.search();
+    expect(searches).toBe(2);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('addresses in a network', () => {

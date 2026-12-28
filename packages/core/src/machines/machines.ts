@@ -76,8 +76,8 @@ export async function listDevices(
   { directory }: Machines,
   search: boolean,
 ): Promise<Omit<DeviceList, 'suggestedUser'>> {
-  const found = await directory.list({ search });
   const saved = machines.list();
+  const found = await directory.list({ search, saved });
   const devices = found.devices.map(({ hostKey, ...device }) => ({
     ...device,
     added:
@@ -110,14 +110,13 @@ export function isClaudeTaken(
   });
 }
 
+interface PlacingServices extends MachineServices {
+  isClaudeTaken: (workspaceId: string, machine: Pick<StoredMachine, 'device' | 'login'>) => boolean;
+}
+
 export async function addMachine(
   workspace: WorkspaceContext,
-  services: MachineServices & {
-    isClaudeTaken: (
-      workspaceId: string,
-      machine: Pick<StoredMachine, 'device' | 'login'>,
-    ) => boolean;
-  },
+  services: PlacingServices,
   wanted: { device: string; login: { user: string; fingerprint: string } | null },
 ): Promise<Result<Machine>> {
   const { directory } = services.machines;
@@ -168,10 +167,13 @@ export async function addMachine(
   return done(describeMachine(workspace, services, machine));
 }
 
-/** Pins the key that a machine shows now, in place of the one it had. */
+/**
+ * Pins the key that a machine shows now, in place of the one it had. Another workspace may have
+ * added the same device meanwhile, so whose Claude settings it uses is decided again.
+ */
 export async function trustMachine(
   workspace: WorkspaceContext,
-  services: MachineServices,
+  services: PlacingServices,
   id: string,
   fingerprint: string,
 ): Promise<Result<Machine>> {
@@ -179,12 +181,37 @@ export async function trustMachine(
   if (!before?.login) return noSuchMachine();
   const identity = await confirmIdentity(services.machines.directory, before, fingerprint);
   if (!identity.ok) return identity;
+  // Nothing waits from here on, so that two at once can't both get the same settings.
+  const now = workspace.machines.find(id);
+  if (!now) return noSuchMachine();
+  const { device } = now;
   const { hostKey } = identity.value;
-  const { user } = before.login;
-  return changeMachine(workspace, services, id, 'machine_trusted', {
-    login: { user, hostKey, fingerprint },
-    check: null,
-  });
+  const twin = workspace.machines
+    .list()
+    .find((other) => other.id !== id && isKnownAs(other, hostKey));
+  if (twin) {
+    return refused(
+      'conflict',
+      `${device} is the same device as ${twin.device}, which is in this workspace too. Remove one of them.`,
+    );
+  }
+  const login = { user: before.login.user, hostKey, fingerprint };
+  const mustMove = !now.ownClaude && services.isClaudeTaken(workspace.id, { device, login });
+  const running = mustMove ? countRunning(workspace, id) : 0;
+  if (running > 0) {
+    return refused(
+      'conflict',
+      `Another workspace now uses the Claude settings in ~/.claude on ${device}, so this one needs its own there. ${running === 1 ? 'An agent is' : `${running} agents are`} still listed as running with the old ones. Remove ${running === 1 ? 'it' : 'them'} under Agents, then confirm the identity again.`,
+    );
+  }
+  return changeMachine(
+    workspace,
+    services,
+    id,
+    'machine_trusted',
+    { login, ownClaude: now.ownClaude || mustMove, check: null },
+    mustMove ? `${device}, now with its own Claude settings` : device,
+  );
 }
 
 export async function checkMachine(
@@ -214,9 +241,7 @@ export function removeMachine(
 ): Result<{ done: true }> {
   const machine = workspace.machines.find(id);
   if (!machine) return noSuchMachine();
-  const running = workspace.agents
-    .list()
-    .filter(({ machineId, phase }) => machineId === id && phase !== 'stopped').length;
+  const running = countRunning(workspace, id);
   if (running > 0) {
     return refused(
       'conflict',
@@ -234,12 +259,16 @@ export function removeMachine(
   return done({ done: true });
 }
 
+const countRunning = ({ agents }: WorkspaceContext, id: string) =>
+  agents.list().filter(({ machineId, phase }) => machineId === id && phase !== 'stopped').length;
+
 function changeMachine(
   workspace: WorkspaceContext,
   services: MachineServices,
   id: string,
   action: 'machine_trusted' | 'machine_checked',
   change: Partial<StoredMachine>,
+  subject?: string,
 ): Result<Machine> {
   // It may have been removed while the hub waited for it.
   const now = workspace.machines.find(id);
@@ -247,7 +276,7 @@ function changeMachine(
   const after = { ...now, ...change };
   workspace.atomically(() => {
     workspace.machines.save(after);
-    workspace.audit.record(action, now.device);
+    workspace.audit.record(action, subject ?? now.device);
   });
   if (change.login) services.machines.executor.disconnect(now);
   return done(describeMachine(workspace, services, after));

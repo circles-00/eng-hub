@@ -94,6 +94,7 @@ export function testMachines(create: () => Promise<MachinesUnderTest>) {
       await network.wake();
       expect(await directory.answers(machine)).toBe(true);
       await network.changeIdentity();
+      expect(await directory.answers(machine)).toBe(false);
       executor.disconnect(machine);
       await Bun.sleep(200);
       expect(await executor.writeFolder(machine, 'acme/library', files)).toEqual({

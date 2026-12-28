@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { runProcess } from './run-process';
 
 const statusTimeoutMs = 4_000;
-const answerTimeoutMs = 4_000;
 /** Several commands at once ask for the same list. */
 const freshMs = 2_000;
 
@@ -50,7 +49,7 @@ export function createTailscale({ program, isOnHost }: Options) {
   }
 
   async function read(): Promise<Devices> {
-    const answer = await ask(['status', '--json'], statusTimeoutMs);
+    const answer = await readStatus();
     if (answer === 'not_installed') return { ok: false, problem: answer };
     const status = statusSchema.safeParse(answer && parseJson(answer));
     if (!status.success) return { ok: false, problem: 'not_running' };
@@ -84,11 +83,11 @@ export function createTailscale({ program, isOnHost }: Options) {
   }
 
   /** Undefined when it failed. */
-  async function ask(args: string[], timeoutMs: number): Promise<string | undefined> {
+  async function readStatus(): Promise<string | undefined> {
     try {
       const result = await runProcess(
-        { words: [program, ...args], cwd: '/', env: { PATH: process.env.PATH ?? '' } },
-        { timeoutMs, largestOutput: 20_000_000 },
+        { words: [program, 'status', '--json'], cwd: '/', env: { PATH: process.env.PATH ?? '' } },
+        { timeoutMs: statusTimeoutMs, largestOutput: 20_000_000 },
       );
       if (!result.ok || result.value.exitCode !== 0) return undefined;
       return new TextDecoder().decode(result.value.output);
@@ -100,19 +99,7 @@ export function createTailscale({ program, isOnHost }: Options) {
     }
   }
 
-  return {
-    list,
-    /** The list alone can call a sleeping device online for minutes, so this asks the device. */
-    async answers(name: string): Promise<boolean> {
-      const devices = await list();
-      const device = devices.ok && devices.value.find((candidate) => candidate.name === name);
-      if (!device) return false;
-      const seconds = `${answerTimeoutMs / 1000}s`;
-      const ping = ['ping', '--c=1', `--timeout=${seconds}`, '--until-direct=false'];
-      const answer = await ask([...ping, device.address], answerTimeoutMs + 1_000);
-      return answer !== undefined && answer !== 'not_installed';
-    },
-  };
+  return { list };
 }
 
 export type Tailscale = ReturnType<typeof createTailscale>;

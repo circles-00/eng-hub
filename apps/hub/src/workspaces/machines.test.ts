@@ -9,6 +9,7 @@ import {
   type Machine,
   trustMachineRoute,
 } from '@eng/contracts';
+import type { StoredAgent } from '@eng/core';
 import { createFakeMachines, fakeFingerprint } from '@eng/testing';
 import { createTestHub, messageFrom, readAs, type TestHub } from '../test-hub';
 
@@ -18,7 +19,7 @@ let session: string;
 let work: string;
 
 beforeEach(async () => {
-  network = createFakeMachines(['laptop', 'spare']);
+  network = createFakeMachines(['laptop', 'spare', 'laptop.local']);
   hub = await createTestHub({ machines: network.machines });
   session = await hub.setUp();
   work = await createWorkspace('Work');
@@ -191,6 +192,65 @@ test('a machine is known by its key, whatever it is called on the other network'
   const second = await readAs(addMachineRoute, await add(body, side));
   expect(second).toMatchObject({ device: 'laptop.local', system: '' });
   expect(second.claudeFolder).toBe(`${second.folder}/claude`);
+});
+
+describe('confirming a new identity', () => {
+  const trust = (id: string, workspace = work) =>
+    send('PUT', `${workspace}/machines/${id}/identity`, {
+      fingerprint: fakeFingerprint('reinstalled'),
+    });
+  const addByOtherName = async (workspace: string) => {
+    network.device('laptop').identity = 'reinstalled';
+    network.device('laptop.local').identity = 'reinstalled';
+    const login = { user: 'sam', fingerprint: fakeFingerprint('reinstalled') };
+    return readAs(addMachineRoute, await add({ device: 'laptop.local', login }, workspace));
+  };
+
+  test('gives a workspace its own Claude settings when another took them meanwhile', async () => {
+    const first = await addLaptop();
+    const side = await createWorkspace('Side');
+    expect((await addByOtherName(side)).claudeFolder).toBe('~/.claude');
+    const trusted = await readAs(trustMachineRoute, await trust(first.id));
+    expect(trusted.claudeFolder).toBe(`${first.folder}/claude`);
+    const { entries } = await readAs(listAuditRoute, await send('GET', `${work}/audit`));
+    expect(entries[0]?.subject).toBe('laptop, now with its own Claude settings');
+  });
+
+  test('lets only one of two workspaces keep them when both confirm at once', async () => {
+    const side = await createWorkspace('Side');
+    const first = await addLaptop();
+    const login = { user: 'sam', fingerprint: fakeFingerprint('laptop.local') };
+    const second = await readAs(
+      addMachineRoute,
+      await add({ device: 'laptop.local', login }, side),
+    );
+    network.device('laptop').identity = 'reinstalled';
+    network.device('laptop.local').identity = 'reinstalled';
+    const answers = await Promise.all([trust(first.id), trust(second.id, side)]);
+    const folders = await Promise.all(
+      answers.map(async (answer) => (await readAs(trustMachineRoute, answer)).claudeFolder),
+    );
+    expect(folders.filter((folder) => folder === '~/.claude')).toHaveLength(1);
+  });
+
+  test('waits for agents that still use the old ones', async () => {
+    const { id } = await addLaptop();
+    await addByOtherName(await createWorkspace('Side'));
+    const workspace = hub.storage.contexts.open(work.split('/').at(-1) ?? '');
+    workspace.agents.list = () => [{ machineId: id, phase: 'running' } as StoredAgent];
+    const refusal = await trust(id);
+    expect(refusal.status).toBe(409);
+    expect(await messageFrom(refusal)).toContain('An agent is still listed as running');
+  });
+
+  test('refuses a second machine for the same device in one workspace', async () => {
+    const { id, login } = await addLaptop();
+    await addByOtherName(work);
+    const refusal = await trust(id);
+    expect(refusal.status).toBe(409);
+    expect(await messageFrom(refusal)).toContain('laptop is the same device as laptop.local');
+    expect((await list())[0]?.login).toEqual(login);
+  });
 });
 
 test('the first check tells the system of a machine that Tailscale does not know', async () => {

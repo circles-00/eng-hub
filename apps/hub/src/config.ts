@@ -9,6 +9,9 @@ const folder = z
   .min(1, 'Expected a path')
   .transform((path) => resolve(path));
 
+/** What the hub asks one by one in a search. */
+const mostAddresses = 512;
+
 const environmentSchema = z
   .object({
     HUB_HOST: z.union([z.ipv4(), z.ipv6(), z.literal('localhost')]).default('127.0.0.1'),
@@ -31,7 +34,15 @@ const environmentSchema = z
         z
           .string()
           .transform((list) => list.split(','))
-          .pipe(z.array(z.cidrv4())),
+          .pipe(z.array(z.cidrv4('Expected auto, off, or networks such as 192.168.1.0/24')))
+          .refine(
+            (networks) =>
+              networks.reduce(
+                (total, network) => total + 2 ** (32 - Number(network.split('/')[1])),
+                0,
+              ) <= mostAddresses,
+            `Too large to search. Name networks with at most ${mostAddresses} addresses together, such as 192.168.1.0/24`,
+          ),
       ])
       .default('auto'),
     HUB_SSH_PORT: z
