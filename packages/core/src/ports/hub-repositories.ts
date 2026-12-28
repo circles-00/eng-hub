@@ -74,3 +74,15 @@ export interface LoginStore {
    */
   atomically<Value>(work: () => Value): Value;
 }
+
+/** Points to the single running timer across all workspaces. Holds no workspace data. */
+export interface RunningTimerPointer {
+  workspaceId: string;
+  entryId: string;
+}
+
+export interface RunningTimerRepository {
+  read(): RunningTimerPointer | undefined;
+  set(pointer: RunningTimerPointer): void;
+  clear(): void;
+}

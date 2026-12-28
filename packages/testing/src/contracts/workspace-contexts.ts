@@ -14,8 +14,15 @@ export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContext
     service: 'github',
     label: 'Work account',
     address: null,
+    email: null,
   };
-  const jira: StoredConnection = { id: 'a', service: 'jira', label: 'Acme Jira', address: null };
+  const jira: StoredConnection = {
+    id: 'a',
+    service: 'jira',
+    label: 'Acme Jira',
+    address: 'https://acme.atlassian.net',
+    email: 'sam@acme.com',
+  };
   const project: Project = {
     id: 'p1',
     connectionId: 'b',

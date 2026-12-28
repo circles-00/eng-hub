@@ -22,6 +22,7 @@ test('a connection is saved, replaced and removed without showing its token', ()
     service: 'github',
     label: 'Work account',
     address: null,
+    email: null,
     status: 'not_checked',
   });
   expect(listConnections(workspace)).toEqual([connection]);
@@ -71,11 +72,35 @@ test('an unknown connection is neither replaced nor removed', () => {
   expect(workspace.secrets.read('nope').ok).toBe(false);
 });
 
-test('only a self-hosted GitLab has an address', () => {
+test('only a self-hosted GitLab or Jira has an address, and Jira requires email and address', () => {
   const workspace = openWorkspace();
   const address = 'https://gitlab.example.com';
   const connect = (service: 'github' | 'gitlab') =>
     saveConnection(workspace, { service, label: 'Work', token, address });
-  expect(connect('gitlab')).toMatchObject({ value: { address } });
+  expect(connect('gitlab')).toMatchObject({ value: { address, email: null } });
   expect(connect('github')).toMatchObject({ ok: false, problem: { code: 'invalid' } });
+  expect(
+    saveConnection(workspace, { service: 'github', label: 'Work', token, email: 'sam@acme.com' }),
+  ).toMatchObject({ ok: false, problem: { code: 'invalid' } });
+
+  const jiraSite = 'https://acme.atlassian.net';
+  expect(saveConnection(workspace, { service: 'jira', label: 'Jira', token })).toMatchObject({
+    ok: false,
+    problem: { code: 'invalid' },
+  });
+  expect(
+    saveConnection(workspace, { service: 'jira', label: 'Jira', token, address: jiraSite }),
+  ).toMatchObject({ ok: false, problem: { code: 'invalid' } });
+  expect(
+    saveConnection(workspace, {
+      service: 'jira',
+      label: 'Acme Jira',
+      token,
+      address: jiraSite,
+      email: 'sam@acme.com',
+    }),
+  ).toMatchObject({
+    ok: true,
+    value: { service: 'jira', address: jiraSite, email: 'sam@acme.com', status: 'not_checked' },
+  });
 });

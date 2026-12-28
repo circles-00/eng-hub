@@ -95,6 +95,8 @@ function createFakeWorkspaceContext(id: string, clock: Clock): WorkspaceContext 
     remarks: changeRecords(),
     viewedFiles: changeRecords(),
     submissions: changeRecords(),
+    timeEntries: records(),
+    dayNotes: records(),
     atomically(work) {
       const before = {
         connections: new Map(connections),

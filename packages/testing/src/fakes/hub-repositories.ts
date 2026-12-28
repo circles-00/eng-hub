@@ -2,6 +2,8 @@ import type {
   LoginStore,
   PasskeyRepository,
   PasswordRepository,
+  RunningTimerPointer,
+  RunningTimerRepository,
   SessionRepository,
   StoredPasskey,
   StoredSession,
@@ -72,5 +74,18 @@ export function createFakeLoginStore(): LoginStore {
     sessions: createFakeSessions(),
     passkeys: createFakePasskeys(),
     atomically: (work) => work(),
+  };
+}
+
+export function createFakeRunningTimer(): RunningTimerRepository {
+  let pointer: RunningTimerPointer | undefined;
+  return {
+    read: () => (pointer ? { ...pointer } : undefined),
+    set: (next) => {
+      pointer = { ...next };
+    },
+    clear: () => {
+      pointer = undefined;
+    },
   };
 }

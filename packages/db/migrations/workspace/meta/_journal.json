@@ -22,6 +22,13 @@
       "when": 1798435348686,
       "tag": "0002_machines",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798444448664,
+      "tag": "0003_day",
+      "breakpoints": true
     }
   ]
 }

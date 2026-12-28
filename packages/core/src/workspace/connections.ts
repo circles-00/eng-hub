@@ -18,17 +18,29 @@ export function saveConnection(
     service,
     label,
     address,
-  }: Omit<StoredConnection, 'id' | 'address'> & { token: string; address?: string | undefined },
+    email,
+  }: Omit<StoredConnection, 'id' | 'address' | 'email'> & {
+    token: string;
+    address?: string | undefined;
+    email?: string | undefined;
+  },
 ): Result<Connection> {
-  if (address && service !== 'gitlab') {
-    return refused('invalid', 'Only a self-hosted GitLab has an address of its own.');
+  if (service === 'jira') {
+    if (!address) return refused('invalid', 'Enter the Jira site address.');
+    if (!email) return refused('invalid', 'Enter the email address of the Jira account.');
+  } else {
+    if (email) return refused('invalid', 'Only a Jira connection has an account email.');
+    if (address && service !== 'gitlab') {
+      return refused('invalid', 'Only a self-hosted GitLab or Jira has an address of its own.');
+    }
   }
-  if (label.includes(token)) return labelRepeatsToken();
+  if (label.includes(token) || email?.includes(token)) return labelRepeatsToken();
   const connection: StoredConnection = {
     id: newId(),
     service,
     label,
     address: address ?? null,
+    email: email ?? null,
   };
   workspace.atomically(() => {
     workspace.connections.add(connection);

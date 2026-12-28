@@ -60,12 +60,27 @@ export type {
   LoginStore,
   PasskeyRepository,
   PasswordRepository,
+  RunningTimerPointer,
+  RunningTimerRepository,
   SessionRepository,
   StoredPasskey,
   StoredSession,
   StoredWorkspace,
   WorkspaceRepository,
 } from './ports/hub-repositories';
+export type {
+  IssueTracker,
+  IssueTrackerProblem,
+  IssueTrackerResult,
+  OpenIssueTracker,
+  TrackerComment,
+  TrackerTicket,
+  TrackerTicketDetail,
+  TrackerTransition,
+  TrackerUser,
+  TrackerWorklog,
+  WorklogInput,
+} from './ports/issue-tracker';
 export type {
   Command,
   CommandResult,
@@ -84,9 +99,11 @@ export type {
 export type { PasswordHasher } from './ports/password-hasher';
 export type {
   ChangeRecords,
+  DayStores,
   Records,
   ReviewStores,
   StoredChange,
+  StoredDayNote,
   StoredDetail,
   StoredDiff,
   StoredItem,
@@ -95,7 +112,9 @@ export type {
   StoredMachine,
   StoredRemark,
   StoredSubmission,
+  StoredTimeEntry,
   StoredViewedFile,
+  StoredWorklogSync,
 } from './ports/records';
 export type {
   AuditLog,

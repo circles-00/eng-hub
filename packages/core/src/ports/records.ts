@@ -1,4 +1,11 @@
-import type { LibraryKind, MachineCheck, Project, Remark, Submission } from '@eng/contracts';
+import type {
+  DayNoteKind,
+  LibraryKind,
+  MachineCheck,
+  Project,
+  Remark,
+  Submission,
+} from '@eng/contracts';
 import type { Anchor } from '@eng/diff';
 import type {
   ForgeChange,
@@ -132,4 +139,39 @@ export interface ReviewStores {
   readonly remarks: ChangeRecords<StoredRemark>;
   readonly viewedFiles: ChangeRecords<StoredViewedFile>;
   readonly submissions: ChangeRecords<StoredSubmission>;
+}
+
+export interface StoredWorklogSync {
+  id: string;
+  connectionId: string;
+  syncedAt: string;
+  /** Fingerprint of synced fields so later edits trigger an update instead of a duplicate. */
+  fingerprint: string;
+}
+
+export interface StoredTimeEntry {
+  id: string;
+  ticketKey: string;
+  ticketSummary: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  comment: string;
+  worklog: StoredWorklogSync | null;
+}
+
+export interface StoredDayNote {
+  id: string;
+  kind: DayNoteKind;
+  text: string;
+  ticketKey: string | null;
+  person: string | null;
+  followUpDate: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+/** Everything about Day (time entries, worklog sync, blockers/risks/waiting-on) in a workspace. */
+export interface DayStores {
+  readonly timeEntries: Records<StoredTimeEntry>;
+  readonly dayNotes: Records<StoredDayNote>;
 }

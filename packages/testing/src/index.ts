@@ -2,9 +2,11 @@ export { testForge, toReview } from './contracts/forge';
 export {
   testPasskeyRepository,
   testPasswordRepository,
+  testRunningTimerRepository,
   testSessionRepository,
   testWorkspaceRepository,
 } from './contracts/hub-repositories';
+export { testIssueTracker } from './contracts/issue-tracker';
 export { type MachinesUnderTest, testMachines } from './contracts/machines';
 export { testPasswordHasher } from './contracts/password-hasher';
 export { testWorkspaceContexts } from './contracts/workspace-contexts';
@@ -30,13 +32,26 @@ export {
 } from './fakes/forge-world';
 export { serveGithub } from './fakes/http/github';
 export { serveGitlab } from './fakes/http/gitlab';
+export { serveJira } from './fakes/http/jira';
 export {
   createFakeLoginStore,
   createFakePasskeys,
   createFakePasswords,
+  createFakeRunningTimer,
   createFakeSessions,
   createFakeWorkspaces,
 } from './fakes/hub-repositories';
+export { createFakeIssueTracker } from './fakes/issue-tracker';
+export {
+  addWorldTicket,
+  createJiraWorld,
+  type JiraOutage,
+  type JiraWorld,
+  type WorldJiraComment,
+  type WorldJiraTicket,
+  type WorldJiraTransition,
+  type WorldJiraWorklog,
+} from './fakes/jira-world';
 export { createFakeMachines, type FakeDevice, fakeFingerprint } from './fakes/machines';
 export { fakePasswordHasher } from './fakes/password-hasher';
 export { createFakeWorkspaceContexts } from './fakes/workspace-contexts';

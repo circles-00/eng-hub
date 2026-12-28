@@ -1,6 +1,7 @@
 import type { AuditAction, ConnectionService, Project } from '@eng/contracts';
 import type {
   StoredChange,
+  StoredDayNote,
   StoredDetail,
   StoredDiff,
   StoredItem,
@@ -8,6 +9,7 @@ import type {
   StoredMachine,
   StoredRemark,
   StoredSubmission,
+  StoredTimeEntry,
   StoredViewedFile,
 } from '@eng/core';
 import { blob, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
@@ -19,6 +21,7 @@ export const connections = sqliteTable('connections', {
   service: text().$type<ConnectionService>().notNull(),
   label: text().notNull(),
   address: text(),
+  email: text(),
 });
 
 export const secrets = sqliteTable('secrets', {
@@ -62,3 +65,5 @@ export const submissions = sqliteTable(
   changeRecords<StoredSubmission>(),
   (table) => [index('submissions_change').on(table.changeId)],
 );
+export const timeEntries = sqliteTable('time_entries', records<StoredTimeEntry>());
+export const dayNotes = sqliteTable('day_notes', records<StoredDayNote>());

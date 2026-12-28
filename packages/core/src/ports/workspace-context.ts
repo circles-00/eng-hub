@@ -1,7 +1,7 @@
 import type { AuditAction, AuditPage, Connection } from '@eng/contracts';
-import type { Records, ReviewStores, StoredItem, StoredMachine } from './records';
+import type { DayStores, Records, ReviewStores, StoredItem, StoredMachine } from './records';
 
-export type StoredConnection = Pick<Connection, 'id' | 'service' | 'label' | 'address'>;
+export type StoredConnection = Pick<Connection, 'id' | 'service' | 'label' | 'address' | 'email'>;
 
 export interface ConnectionRepository {
   /** In the order they were added. */
@@ -29,7 +29,7 @@ export interface AuditLog {
 }
 
 /** All that code working for one workspace can reach. It holds nothing of any other workspace. */
-export interface WorkspaceContext extends ReviewStores {
+export interface WorkspaceContext extends ReviewStores, DayStores {
   readonly id: string;
   readonly connections: ConnectionRepository;
   readonly machines: Records<StoredMachine>;

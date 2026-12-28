@@ -34,6 +34,10 @@ const auditActionSchema = z.enum([
   'review_partly_posted',
   'review_not_posted',
   'review_interrupted',
+  'ticket_status_changed',
+  'worklog_sent',
+  'worklog_updated',
+  'worklog_not_sent',
 ]);
 
 export type AuditAction = z.infer<typeof auditActionSchema>;

@@ -43,3 +43,10 @@ export const passkeys = sqliteTable('passkeys', {
 
 /** Rules, skills and agent profiles for every workspace that switches them on. */
 export const sharedItems = sqliteTable('shared_items', records<StoredItem>());
+
+/** Holds at most the row with ID 1: points to the single running timer across workspaces. */
+export const runningTimer = sqliteTable('running_timer', {
+  id: integer().primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  entryId: text('entry_id').notNull(),
+});

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type {
   PasskeyRepository,
   PasswordRepository,
+  RunningTimerRepository,
   SessionRepository,
   StoredPasskey,
   StoredSession,
@@ -132,5 +133,20 @@ export function testPasskeyRepository(create: () => PasskeyRepository) {
     expect(passkeys.remove('credential-id')).toBe(true);
     expect(passkeys.remove('credential-id')).toBe(false);
     expect(passkeys.list().map(({ id }) => id)).toEqual(['another']);
+  });
+}
+
+export function testRunningTimerRepository(create: () => RunningTimerRepository) {
+  test('RunningTimerRepository keeps a single pointer until cleared or replaced', () => {
+    const timer = create();
+    expect(timer.read()).toBeUndefined();
+    timer.set({ workspaceId: 'acme', entryId: 'e1' });
+    expect(timer.read()).toEqual({ workspaceId: 'acme', entryId: 'e1' });
+    timer.set({ workspaceId: 'side', entryId: 'e2' });
+    expect(timer.read()).toEqual({ workspaceId: 'side', entryId: 'e2' });
+    timer.clear();
+    expect(timer.read()).toBeUndefined();
+    timer.clear();
+    expect(timer.read()).toBeUndefined();
   });
 }

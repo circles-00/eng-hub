@@ -132,6 +132,7 @@ test('a token is never in an answer, the audit log or the hub log', async () => 
     service: 'gitlab',
     label: 'Work account',
     address: null,
+    email: null,
     status: 'not_checked',
   });
 
