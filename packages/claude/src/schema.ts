@@ -12,7 +12,7 @@ const detailSchema = z.string().nullable().catch(null);
 
 const findingSchema = z.object({
   severity: severitySchema,
-  place: usablePlaceSchema,
+  place: usablePlaceSchema.prefault(null),
   text: z.string().trim().min(1).transform(withoutSeverity),
   explanation: detailSchema,
   evidence: detailSchema,
@@ -23,7 +23,7 @@ const findingSchema = z.object({
 const outputSchema = z.object({
   summary: z.string().trim().min(1),
   verdict: verdictSchema,
-  ticketCoverage: z.unknown(),
+  ticketCoverage: z.unknown().optional(),
   findings: z.array(z.unknown()),
 });
 

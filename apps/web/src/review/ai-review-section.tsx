@@ -186,8 +186,7 @@ export function AiReviewSection() {
               {review.finishedAt ? ` ${formatAgo(review.finishedAt)}` : ''}
             </span>
             <Badge>
-              {review.findingsAdded} {review.findingsKnown > 0 && 'new '}
-              {review.findingsAdded === 1 ? 'finding' : 'findings'}
+              {`${review.findingsAdded} ${review.findingsKnown > 0 ? 'new ' : ''}${review.findingsAdded === 1 ? 'finding' : 'findings'}`}
             </Badge>
             {review.findingsSuppressed > 0 && (
               <span>

@@ -486,6 +486,7 @@ test('keeps the good findings when others are malformed, and counts what it coul
         finding,
         { ...finding, place: { ...lines, start: 3, end: 1 }, text: 'Backwards.' },
         { ...finding, place: { kind: 'lines' }, text: 'Nowhere.' },
+        { severity: 'nit', text: 'Without a place.' },
         { ...finding, explanation: 7, text: 'Odd detail.' },
         { ...finding, text: ' ' },
         'not a finding',
@@ -499,6 +500,7 @@ test('keeps the good findings when others are malformed, and counts what it coul
     ['Good.', lines],
     ['Backwards.', { kind: 'file', path: 'src/retry.ts' }],
     ['Nowhere.', { kind: 'change' }],
+    ['Without a place.', { kind: 'change' }],
     ['Odd detail.', lines],
   ] as never);
 });
