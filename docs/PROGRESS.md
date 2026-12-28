@@ -32,8 +32,8 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | T03 | Design tokens, base components, gallery | SY-8 | T01 | building |
 | S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | building |
 | S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | waiting |
-| S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-14 | S1 | waiting |
-| S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 | S2 S3 | waiting |
+| S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 | S1 | waiting |
+| S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | waiting |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | waiting |
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | waiting |
@@ -72,3 +72,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: User reviewed the first gallery: confusing as one long page; wants separate pages, better colours, buttons and readability. DESIGN.md changed (sidebar, tinted page with panels, larger type, stronger buttons, workspace colour on main actions). T03 now also delivers clickable sample pages for the user to approve before S1 builds its screens.
 - 2026-12-28: User asked for confirmation dialogs on accept, dismiss, outside writes and deletions, with green and red actions. Added SY-10 to SPEC.md at the user's request; it applies to every slice. Forest became indigo, so no workspace colour looks like accept.
 - 2026-12-28: User chose a pending review: accept and dismiss save without a dialog, then one submit confirms everything. SY-10, RV-5 and DESIGN.md updated.
+- 2026-12-28: At the user's request, added RV-15 to RV-17: a review inbox by project including GitHub teams, going through changes one by one, and the rules of the user's own GitLab review skill. For S3: check in GitHub's docs how team requests are searched, what token scope team names need, and that a PR leaves the requested list once reviewed.

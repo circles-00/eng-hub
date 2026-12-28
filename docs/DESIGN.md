@@ -31,7 +31,7 @@ A working tool used many times a day, often for thirty seconds on a phone. It sh
 
 Workspace colours, chosen from six: cobalt, teal, indigo, plum, magenta, graphite. None is close to danger, warn or ok. Each has a strong shade for the sidebar and main button, a soft shade for selected rows, and readable text on both, checked by a test.
 
-Status colours come with a soft background when the user must act (needs you, blocker, failed) and as plain icon and text otherwise. Colour never carries meaning alone.
+Status colours come with a soft background when the user must act (needs you, critical, failed) and as plain icon and text otherwise. Colour never carries meaning alone.
 
 **Buttons.** Three clear levels: main (filled with the workspace colour, one per screen), normal (visible fill and border), quiet (text only, for minor actions). Two colours are reserved for meaning, in every workspace: **green** for accepting and approving, **red** for deleting, dismissing, stopping and anything destructive. On the page they are normal buttons with a coloured label, border and soft fill; in the confirmation dialog the final button is filled. Both have an icon, so they don't rely on colour. In dark mode they use deeper, calmer green and red fills that suit the dark panels, not bright pastel blocks, with contrast still passing. 36 px high on desktop, 48 px for the main action on phones, weight 600. Every button looks pressable without hovering.
 
@@ -77,6 +77,8 @@ Every section is its own page with its own address, reached from a labelled side
 Mobile screens are designed for the phone, not squeezed from desktop. Details open as full screens or bottom sheets. The Back gesture always does what is expected.
 
 ## Key screens
+
+**Reviews.** Opens on "To review", grouped by project with a count per project. Other tabs: Mine, All open. Each row leads into the review, and the review's header has previous and next with "3 of 11".
 
 **Review, desktop.** Files on the left with counts of findings and a viewed mark. Diff in the middle. The thread for the selected finding or lines on the right. Findings sit at their line as one compact row (severity, first sentence) and expand in place. AI and human remarks are clearly told apart by label. Keys: `j`/`k` change, `n`/`p` finding, `]`/`[` file, `v` viewed, `c` comment, `a` accept, `e` edit, `x` dismiss, `?` help.
 

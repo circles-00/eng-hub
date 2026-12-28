@@ -59,7 +59,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 - **RV-1** One list of open changes across the workspace's projects from GitHub and GitLab: mine, awaiting my review, and others, with CI state. Local branches can be opened too. **Live:** both forges.
 - **RV-2** Start an AI review of a change. It runs on a chosen machine against a clean checkout of the exact head commit, shows live progress, can be cancelled, and survives closing the browser. **Live.**
 - **RV-3** The review receives the diff, the workspace's review rules and the linked Jira ticket. It reports which ticket requirements are met, partly met, missing or not verifiable.
-- **RV-4** Findings have severity (blocker, suggestion, nit), an explanation, evidence, and optionally a suggested fix. Each is tied to a line that exists in the diff; one that can't be placed is shown at file or change level, never dropped.
+- **RV-4** Findings have severity (critical, not blocking, nit), an explanation, evidence, and optionally a suggested fix. Each is tied to a line that exists in the diff; one that can't be placed is shown at file or change level, never dropped.
 - **RV-5** Each finding can be accepted, edited, or dismissed in one action without a dialog. Decisions are saved on the hub at once as part of a pending review, survive closing the app, are the same on phone and desktop, and can be changed until submitted. Dismissed findings do not return in later reviews of the same change unless that code changed.
 - **RV-6** Ask follow-ups on any finding, or on any lines the user selects, in a thread beside the code. The answer has the review's context and streams in. **Live.**
 - **RV-7** "Fix this" on one or more findings starts an agent in a separate git worktree with a prompt the user can edit first. The finding links to that agent and to the resulting diff.
@@ -70,6 +70,14 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 - **RV-12** When new commits arrive, the app says so, shows what changed since the last look, keeps viewed marks for untouched files, and re-anchors drafts or marks them outdated.
 - **RV-13** A change with 300 files and 20,000 changed lines opens to a usable first file within 2 seconds on the hub's network, and scrolls smoothly on a mid-range phone.
 - **RV-14** The whole flow, from opening a change to submitting, works one-handed on a 390 px wide phone.
+- **RV-15** The Reviews page opens on "To review": every open PR and MR where the user is a requested reviewer, grouped by project, oldest request first. On GitHub this includes requests to any team the user belongs to, and names the team. On GitLab it includes MRs where the user is a reviewer, and those waiting on an approval group they belong to when GitLab offers that. Each row shows title, author, age, size, CI state, and whether it is new, updated since the user's review, or already reviewed and waiting on the author. Drafts are marked and can be hidden. The list refreshes by itself, and a repository that isn't a project yet can be added from it in one step. **Live:** both forges.
+- **RV-16** From that list the user can go through changes one after another: open, review with AI and by hand, submit, and continue to the next without returning to the list. An AI review can be started for one or several from the list, so results are ready when opened. Never started automatically.
+- **RV-17** AI reviews follow the user's own rules by default, taken from their existing review skill and editable per workspace:
+  - The whole change is reviewed at its head commit, and each finding is confirmed against the actual code or dropped.
+  - Findings come only from the code. Existing comments are never repeated or built on; a possible duplicate names the comment it may repeat.
+  - Each finding is one short sentence on an exact line. More detail appears only when opened.
+  - Posted text is the sentence alone for critical, and starts with `[not blocking]` or `[nit]` for the others.
+  - Before posting, the head commit and comments are read again. If the code changed, posting stops and says so. Findings someone else raised meanwhile are skipped and listed.
 
 ### Agents (AG)
 
