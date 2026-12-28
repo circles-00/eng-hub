@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Antigravity orchestrating. S4 AI review (builder, worktree s4-ai-review) and S6 Day + Jira (builder, worktree s6-day). **Last pass:** 2026-12-28.
+**Now running:** Claude orchestrating. S4 (builder, worktree s4-ai-review), S6 (fix round, worktree s6-day). **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -121,3 +121,8 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S3 verification failed on 4 blockers (GitLab interrupted verdict-only stop, skipped-finding display & retry re-post, refused per-comment reasons hidden on submit, 390 px tab clipping & 26 px checkbox). RV-8, RV-9, RV-12, RV-13, RV-16, RV-18, WS-2, SY-6, SY-8, SY-10 passed; RV-1, RV-15 passed fakes (`user-check`). Sent S3 to its one round of fixes alongside S2.
 - 2026-12-28: S2 fix round finished at `68749a6` (all 3 blockers + 5 small fixes with regression tests, verified against real `claude` 2.1.358 in throwaway home). Merged S2 into `build`; orchestrator ran `bun run check` (683 pass) and `bun run e2e` (105 pass) on `build`. Updated `ARCHITECTURE.md` for decision 0011.
 - 2026-12-28: S3 fix round finished at `c1f9d81` (all 4 blockers + 2 extras with regression tests). Merged S3 into `build` at `8772226` after resolving 4 small conflicts; orchestrator ran `bun run check` (792 pass) and `bun run e2e` (141 pass) on `build`. Started S4 (AI review) alongside S6 (Day + Jira).
+- 2026-12-28: S6 (Day + Jira) finished at `a205b7a` on `task/S6-day`, sent to independent verification alongside ongoing S4 build.
+- 2026-12-28: agy stopped at 09:34, out of quota on both models. Claude resumed at about 11:00 and reran check on build (792 pass). S4's uncommitted work was committed as wip; S6 verification had not reported, so it starts again.
+- 2026-12-28: check (792) and e2e (141) pass on what agy merged. Orchestrator replaced its readiness check, which copied the Claude login to a temporary folder: it now only sees whether a login file exists. On macOS it says it can't tell. An expired login shows up when an agent or review starts.
+- 2026-12-28: S6 verification failed at a205b7a. Passed: DY-4, DY-6, DY-8, WS-2, WS-3, SY-6; DY-1 on the fake. Blocking, in its one fix round: (1) worklogs sent twice after a lost answer, two sends at once or a killed hub; (2) edits and deletes during a send are undone; (3) an entry changed while the preview is open is sent unseen; (4) with two Jira sites an update goes to the wrong one; (5) slow Jira blanks Today; (6) Jira down blanks the ticket page; (7) a damaged workspace can lead to two running timers; (8) the same key on two sites opens the wrong ticket. The orchestrator rechecks these, 1 to 3 by attacking a running hub, then merges.
+- 2026-12-28: For the user's Jira check after the merge, on a sandbox ticket: add the connection and press Check; compare Tickets with Jira; change a status; send a 30 minute entry; edit it to 45 minutes and send again, still one worklog; clear its note and send, the comment clears.

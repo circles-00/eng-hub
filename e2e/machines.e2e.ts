@@ -52,11 +52,14 @@ test('a new machine is prepared, confirmed, added and checked', async ({ app: { 
     do: 'write',
     machine,
     path: '.local/bin/claude',
-    text: '#!/bin/sh\n[ "$1" = --version ] && echo "2.1.0 (Claude Code)"\n[ "$1" = auth ] && echo \'{"loggedIn": true}\'\n',
+    text: '#!/bin/sh\n[ "$1" = --version ] && echo "2.1.0 (Claude Code)"\n',
   });
-  await act({ do: 'write', machine, path: '.claude.json', text: '{}' });
   await page.getByRole('button', { name: 'Check again' }).click();
   await expect(claude).toContainText('Version 2.1.0');
+  await expect(claude).toContainText('Not signed in');
+
+  await act({ do: 'write', machine, path: '.claude/.credentials.json', text: '{}' });
+  await page.getByRole('button', { name: 'Check again' }).click();
   await expect(claude).toContainText('Ready');
 });
 
