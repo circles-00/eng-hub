@@ -44,6 +44,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 - **SK-3** Agents and reviews started in a workspace load that workspace's items and the shared items it switched on, and nothing from another workspace. **Live:** Claude on a real machine.
 - **SK-4** The system never edits the user's own `~/.claude` files on any machine.
 - **SK-5** Import an existing skill folder from a machine, by copy.
+- **SK-6** Rules, skills and agent profiles are set for the whole workspace, and a project can optionally differ. In a project the user can replace a workspace item with its own version, add one, or switch one off. Everything else keeps following the workspace, also when it changes later. The project shows what it changes and what it inherits, and going back to the workspace's version is one action. AI reviews, follow-ups and agents that work in a project use that project's result, and nothing from another project.
 
 ### Machines (MA)
 
@@ -76,7 +77,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
   - The whole change is reviewed at its head commit, and each finding is confirmed against the actual code or dropped.
   - Findings come only from the code. Existing comments are never repeated or built on; a possible duplicate names the comment it may repeat.
   - Each finding is one short sentence on an exact line. More detail appears only when opened.
-  - Posted text is the sentence alone for critical, and starts with `[not blocking]` or `[nit]` for the others.
+  - Posted text is the sentence alone for critical, and starts with `[not blocking]` or `[nit]` for the others, on a line of its own as in that skill.
   - Before posting, the head commit and comments are read again. If the code changed, posting stops and says so. Findings someone else raised meanwhile are skipped and listed.
 - **RV-18** The user can hide changes from the list. A "Select" button turns on selection; they pick several, a whole project, or everything older than a chosen age, then choose Hide from the actions. Hiding is private to the hub and changes nothing on GitHub or GitLab. It happens at once with Undo. Hidden changes leave the counts and notifications, stay listed under "Hidden" where they can be brought back, and return by themselves only if the user's review is requested again after hiding, marked as such.
 
