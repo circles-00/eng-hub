@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Antigravity orchestrating. S2 merged into `build`; S3 fix round (builder, worktree agent-a9f170591da40b597) running. Starting S6 (Day + Jira) next. **Last pass:** 2026-12-28.
+**Now running:** Antigravity orchestrating. S3 fix round (builder, worktree agent-a9f170591da40b597) and S6 Day + Jira (builder, worktree s6-day). **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -54,7 +54,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | building |
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | waiting |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
-| S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | waiting |
+| S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | building |
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | waiting |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
