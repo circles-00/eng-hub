@@ -33,6 +33,12 @@
   gap: var(--space-3);
   align-items: baseline;
   min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
 }
 
 .text {
@@ -41,6 +47,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.about[aria-expanded="true"] {
+  flex-direction: column;
+  gap: 0;
+}
+
+.about[aria-expanded="true"] > .text {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .state {
@@ -52,7 +69,6 @@
 .row[data-held] .about {
   display: grid;
   gap: 0;
-  padding-block: var(--space-1);
 }
 
 .row[data-held] .state {

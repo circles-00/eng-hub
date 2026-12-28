@@ -54,8 +54,10 @@ interface ToolOffer {
   name: string;
   /** What it may do. Not every tool has all of them. */
   permissions: readonly AgentPermissions[];
-  /** Its own commands, in the order they are offered. Any other can be typed. */
+  /** Its own commands, in the order they are offered. */
   commands: Readonly<Record<string, string>>;
+  /** More of its own, which can be typed. Those that take the session elsewhere are not here. */
+  otherCommands: readonly string[];
   /** Those that the page has a form of its own for. */
   settingsCommands: readonly string[];
   /** What sending now does to the work under way. */
@@ -63,6 +65,8 @@ interface ToolOffer {
   /** Another model becomes the user's default there too. */
   keepsModel: boolean;
 }
+
+const words = (text: string) => text.trim().split(/\s+/);
 
 /** How the tools differ. Pages show this, and know nothing else about a single tool. */
 export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
@@ -93,6 +97,16 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
       '/rename': 'Name this session',
       '/help': 'Show its help',
     },
+    otherCommands: words(`
+      /add-dir /advisor /artifacts /autofix-pr /auto-mode-setup /batch /branch /bug /cd /changelog
+      /chrome /claude-api /claude-approvals /claude-in-chrome /color /copy /dataviz /debug /deep-research
+      /design /design-sync /diff /docs /doctor /eval-builder /fast /feedback /fewer-permission-prompts
+      /focus /fork /goal /hooks /ide /import /insights /keybindings /letter /list-agents /loop /mobile
+      /notifications /output-style /plan /plugin /plugin-authoring /powerup /rate-limit-options /recap
+      /reload-plugins /reload-skills /remote-env /run /run-skill-generator /sandbox /schedule /ship
+      /simplify /skills /slides /statusline /steward /team-onboarding /terminal-setup /theme
+      /ultrareview /update-config /usage-credits /verify /whiteboard /workflow-authoring /workflows
+    `),
     settingsCommands: ['/model'],
     sendsNow: 'stops',
     keepsModel: false,
@@ -123,6 +137,10 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
       '/pwd': 'Show its folder',
       '/warnings': 'Show its warnings',
     },
+    otherCommands: words(`
+      /new /usage /ps /presets /daybreak /keymap /vim /experimental /approve /import /worktree /config
+      /agents /side /copy /export /raw /tui /diff /mention /cd /title /statusline /theme /pets /plugins
+    `),
     settingsCommands: ['/model', '/permissions'],
     sendsNow: 'steers',
     keepsModel: false,
@@ -153,6 +171,11 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
       '/changelog': 'Show what is new in it',
       '/help': 'Show its help',
     },
+    otherCommands: words(`
+      /new /settings /branch /switch /undo /quota /add-dir /artifact /copy /credits /feedback /hooks
+      /keybindings /plugin /projects /statusline /theme /thinking /title /goal /schedule /browser /plan
+      /grill-me /teamwork /learn /boost /agy-customizations /antigravity-guide /run-workflow /swarm
+    `),
     settingsCommands: ['/model'],
     sendsNow: 'steers',
     keepsModel: true,
@@ -174,9 +197,33 @@ const leftOut: Readonly<Record<AgentTool, Readonly<Record<string, string>>>> = {
   agy: { '/exit': ends, '/quit': ends, '/detach': ends, '/logout': changesAccount },
 };
 
+/**
+ * Text without anything a terminal would take for a key: no Escape, no Ctrl-C, no end of a paste.
+ * Only line breaks and tabs are kept of the control characters.
+ */
+export const withoutKeys = (text: string) =>
+  text.replaceAll(/\r\n?/g, '\n').replaceAll(/(?![\n\t])\p{Cc}/gu, '');
+
+/** What is typed for a prompt. Everything that looks at one looks at this. */
+export const typedText = (prompt: string) => withoutKeys(prompt).replace(/^[\p{Cc}\p{Cf}\s]+/u, '');
+
+/** The command that a prompt begins with. The path of a file is none. */
+const commandIn = (prompt: string) => /^\/[^\s/]*(?=\s|$)/.exec(typedText(prompt))?.[0];
+
 /** Why a command is not sent from a page. Undefined for all others. */
 export const whyLeftOut = (tool: AgentTool, prompt: string): string | undefined =>
-  leftOut[tool][/^\s*(\/[a-z]+)(\s|$)/i.exec(prompt)?.[1]?.toLowerCase() ?? ''];
+  leftOut[tool][commandIn(prompt)?.toLowerCase() ?? ''];
+
+/**
+ * A command that is not among the tool's own. The tools complete what they don't know to the
+ * nearest one on their list, and that may end the session.
+ */
+export function unknownCommand(tool: AgentTool, prompt: string): string | undefined {
+  const command = commandIn(prompt);
+  const { commands, otherCommands } = agentTools[tool];
+  const isKnown = !command || Object.hasOwn(commands, command) || otherCommands.includes(command);
+  return isKnown ? undefined : command;
+}
 
 /** What an agent was started for. */
 export const agentSourceSchema = z.discriminatedUnion('kind', [
@@ -245,10 +292,21 @@ const agentSchema = z.object({
 
 export type Agent = z.infer<typeof agentSchema>;
 
+/** A message that waited for a session when that ended without the hub. */
+const unsentPromptSchema = z.object({
+  id: z.string(),
+  agentId: z.string(),
+  text: z.string(),
+  /** Set when it may have arrived. */
+  problem: z.string().nullable(),
+});
+
+export type UnsentPrompt = z.infer<typeof unsentPromptSchema>;
+
 export const listAgentsRoute = {
   method: 'GET',
   path: '/api/w/:workspaceId/agents',
-  response: z.object({ agents: z.array(agentSchema) }),
+  response: z.object({ agents: z.array(agentSchema), unsent: z.array(unsentPromptSchema) }),
 } as const satisfies RouteContract;
 
 /** For the tool's command line, which one argument of 128 KB has to fit on. */

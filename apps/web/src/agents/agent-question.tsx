@@ -1,7 +1,7 @@
 import { type Agent, answerQuestionRoute, interruptAgentRoute } from '@eng/contracts';
 import { Button, ListPlaceholder, Notice } from '@eng/ui';
-import { Check, Square, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Check, ChevronDown, Square, X } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useHubMutation } from '../hub/queries';
 import styles from './agent-question.module.css';
 import { useMeantPresses } from './use-meant-presses';
@@ -46,14 +46,7 @@ export function AgentQuestion({ workspaceId, agent, asked, otherwise }: AgentQue
       {question ? (
         <>
           {question.text && (
-            <section
-              className={styles.asked}
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard has to reach it.
-              tabIndex={0}
-              aria-label={isScreen ? 'What it shows' : 'What it asks'}
-            >
-              {question.text}
-            </section>
+            <Asked label={isScreen ? 'What it shows' : 'What it asks'} text={question.text} />
           )}
           {question.leftOut.length > 0 && (
             <p className={styles.leftOut}>
@@ -125,6 +118,46 @@ export function AgentQuestion({ workspaceId, agent, asked, otherwise }: AgentQue
             </Button>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Says when there is more of it, so that nobody approves the half of a command. */
+function Asked({ label, text }: { label: string; text: string }) {
+  const box = useRef<HTMLElement>(null);
+  const [isCut, setCut] = useState(false);
+  const look = () => {
+    const { scrollHeight = 0, scrollTop = 0, clientHeight = 0 } = box.current ?? {};
+    setCut(scrollHeight - scrollTop - clientHeight > 4);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another text can have the same size.
+  useEffect(() => {
+    if (!box.current) return;
+    const observer = new ResizeObserver(look);
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <div className={styles.asked}>
+      <section
+        ref={box}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard has to reach it.
+        tabIndex={0}
+        aria-label={label}
+        onScroll={look}
+      >
+        {text}
+      </section>
+      {isCut && (
+        <span className={styles.more}>
+          <Button
+            icon={ChevronDown}
+            onClick={() => box.current?.scrollBy({ top: box.current.clientHeight / 2 })}
+          >
+            More below
+          </Button>
+        </span>
       )}
     </div>
   );

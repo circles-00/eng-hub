@@ -1,4 +1,4 @@
-import type { WaitingPrompt } from '@eng/contracts';
+import type { UnsentPrompt, WaitingPrompt } from '@eng/contracts';
 import type { AgentProblem, AgentResult } from '../ports/agent-runtime';
 import type { StoredPrompt } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
@@ -33,19 +33,25 @@ const passes = new Set<AgentProblem['kind']>([
   ...(['machine', 'not_running'] as const),
 ]);
 
+/** These hold it for the user, who sees why and decides. */
+const holds = new Set<AgentProblem['kind']>(['unsure', 'has_text']);
+
 const unsure =
   'The connection broke while this was sent, so it may have arrived. Look at the conversation before you send it again.';
 
 /**
  * Keeps what the user sends to an agent at work, and sends it when the agent waits, one after the
  * other. Each goes there once: it is marked before it is sent, and only what surely did not arrive
- * is sent again without the user.
+ * is sent again without the user. None passes an earlier one, also not one that the user has to
+ * decide about.
  */
 export function createWaitingPrompts(services: Services) {
   const { reach, stateOf, changed, onError } = services;
   /** By agent. Everything that is sent to one goes through here in turn. */
   const lanes = new Map<string, Promise<unknown>>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Those whose turn to send what waits is still to come. */
+  const tending = new Set<string>();
 
   const all = (workspace: WorkspaceContext, agentId: string) =>
     workspace.prompts.list().filter((each) => each.agentId === agentId && each.state !== 'sent');
@@ -98,22 +104,32 @@ export function createWaitingPrompts(services: Services) {
     return result;
   }
 
+  /** `failed` is the one that was not taken. Those behind it wait. */
   async function deliverNow(
     workspace: WorkspaceContext,
     prompts: readonly StoredPrompt[],
     recipient: Recipient,
-  ): Promise<AgentProblem | null> {
+  ): Promise<{ problem: AgentProblem | null; failed: string | undefined }> {
     mark(workspace, prompts, 'sending');
     const { taken, problem } = await recipient.steer(prompts.map(({ text }) => text));
     mark(workspace, prompts.slice(0, taken), 'sent');
     const [failed, ...rest] = prompts.slice(taken);
     if (failed && problem) settleFailed(workspace, failed, recipient, problem);
     mark(workspace, rest, 'waiting');
-    return problem;
+    return { problem, failed: failed?.id };
   }
 
-  const nextFor = (workspace: WorkspaceContext, agentId: string) =>
-    all(workspace, agentId).find(({ state }) => state === 'waiting');
+  const nextFor = (workspace: WorkspaceContext, agentId: string) => {
+    const [first] = all(workspace, agentId);
+    return first?.state === 'waiting' ? first : undefined;
+  };
+
+  /** One with all before it. Undefined when the user has to decide about one of those first. */
+  function upTo(workspace: WorkspaceContext, agentId: string, promptId: string) {
+    const prompts = all(workspace, agentId);
+    const until = prompts.slice(0, prompts.findIndex(({ id }) => id === promptId) + 1);
+    return until.slice(0, -1).some(({ state }) => state === 'held') ? undefined : until;
+  }
 
   /** Sends what waits, for as long as the agent takes it, and comes back while some is left. */
   function tend(workspace: WorkspaceContext, agentId: string): void {
@@ -121,15 +137,14 @@ export function createWaitingPrompts(services: Services) {
     timers.delete(agentId);
     if (!nextFor(workspace, agentId)) return;
     const state = stateOf(workspace, agentId);
-    if (state === 'gone') {
-      forget(workspace, agentId);
-      return;
-    }
+    if (state === 'gone') return;
     const timer = setTimeout(() => tend(workspace, agentId), retryMs);
     timer.unref();
     timers.set(agentId, timer);
-    if (state !== 'waiting' || lanes.has(agentId)) return;
+    if (state !== 'waiting' || tending.has(agentId)) return;
+    tending.add(agentId);
     inLane(agentId, async () => {
+      tending.delete(agentId);
       for (;;) {
         const next = nextFor(workspace, agentId);
         const recipient = reach(workspace, agentId);
@@ -140,7 +155,7 @@ export function createWaitingPrompts(services: Services) {
     }).catch(onError);
   }
 
-  /** For an agent that is gone. */
+  /** For an agent that the user removed. */
   function forget(workspace: WorkspaceContext, agentId: string): void {
     clearTimeout(timers.get(agentId));
     timers.delete(agentId);
@@ -157,6 +172,13 @@ export function createWaitingPrompts(services: Services) {
 
     tend,
     forget,
+
+    /** What was never sent to sessions that ended without the hub. */
+    unsent: (workspace: WorkspaceContext): UnsentPrompt[] =>
+      workspace.prompts
+        .list()
+        .filter(({ state, agentId }) => state !== 'sent' && stateOf(workspace, agentId) === 'gone')
+        .map(({ id, agentId, text, problem }) => ({ id, agentId, text, problem })),
 
     /** For when the hub starts. What was on its way then may have arrived. */
     settle(workspace: WorkspaceContext): void {
@@ -182,7 +204,7 @@ export function createWaitingPrompts(services: Services) {
       if (workspace.prompts.find(promptId)) return done({ isWaiting: isKept(), said: null });
       const recipient = reach(workspace, agentId);
       if (!recipient.ok) return recipient;
-      const isBehind = when === 'in_turn' && nextFor(workspace, agentId) !== undefined;
+      const isBehind = when === 'in_turn' && all(workspace, agentId).length > 0;
       const prompt: StoredPrompt = { id: promptId, agentId, text, state: 'waiting', problem: null };
       workspace.prompts.save(prompt);
       if (isBehind) {
@@ -194,17 +216,25 @@ export function createWaitingPrompts(services: Services) {
         const now = workspace.prompts.find(promptId);
         // It was taken back, or sent with the others, while this waited.
         if (now?.state !== 'waiting') return done({ isWaiting: isKept(), said: null });
+        const batch = upTo(workspace, agentId, promptId);
+        if (!batch) return done({ isWaiting: true, said: null });
         let said: string | null = null;
         let problem: AgentProblem | null;
-        if (when === 'now') problem = await deliverNow(workspace, [now], recipient.value);
-        else {
+        if (when === 'now') {
+          const sent = await deliverNow(workspace, batch, recipient.value);
+          // One before it was not taken, so this waits behind that.
+          if (sent.failed !== undefined && sent.failed !== promptId) {
+            return done({ isWaiting: true, said: null });
+          }
+          problem = sent.problem;
+        } else {
           const result = await deliver(workspace, now, recipient.value);
           problem = result.ok ? null : result.problem;
           said = result.ok ? result.value : null;
         }
         const waits =
           when === 'in_turn' && (problem?.kind === 'working' || problem?.kind === 'asking');
-        if (problem && !waits && problem.kind !== 'unsure') {
+        if (problem && !waits && !holds.has(problem.kind)) {
           workspace.prompts.remove(promptId);
           changed(workspace, agentId);
           return recipient.value.refuse(problem);
@@ -222,12 +252,18 @@ export function createWaitingPrompts(services: Services) {
       const recipient = reach(workspace, agentId);
       if (!recipient.ok) return recipient;
       return inLane(agentId, async () => {
-        const prompts = all(workspace, agentId).filter(({ id, state }) =>
-          promptId === null ? state === 'waiting' : id === promptId && state !== 'sending',
-        );
+        const prompts = all(workspace, agentId);
+        const last = promptId ?? prompts.findLast(({ state }) => state === 'waiting')?.id;
         // Otherwise it was sent or taken back by now, and pages were told.
-        if (prompts.length === 0) return done(undefined);
-        const problem = await deliverNow(workspace, prompts, recipient.value);
+        if (!last || !prompts.some(({ id }) => id === last)) return done(undefined);
+        const batch = upTo(workspace, agentId, last);
+        if (!batch) {
+          return refused(
+            'conflict',
+            'A message before this one was not sent. Send that again or take it back first.',
+          );
+        }
+        const { problem } = await deliverNow(workspace, batch, recipient.value);
         return problem ? recipient.value.refuse(problem) : done(undefined);
       }).finally(() => tend(workspace, agentId));
     },
@@ -239,6 +275,7 @@ export function createWaitingPrompts(services: Services) {
       }
       workspace.prompts.remove(promptId);
       changed(workspace, agentId);
+      tend(workspace, agentId);
       return done(undefined);
     },
 

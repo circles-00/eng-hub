@@ -86,6 +86,8 @@ export function agentProblemText(
       return 'It shows something the hub does not know. Look at its terminal and answer it there.';
     case 'in_shell':
       return 'Its terminal is set to run a shell command. Clear that there, and send this again.';
+    case 'has_text':
+      return 'There is unsent text in the box of its terminal, which this would join. Send or clear that there, and send this again.';
     case 'showing':
       return 'It shows what a command opened. Close that first, and send this after it.';
     case 'working':
@@ -94,6 +96,8 @@ export function agentProblemText(
       return 'The connection broke, so this may have arrived. Look at the conversation before you try again.';
     case 'not_changed':
       return 'It did not change that, and still works as before.';
+    case 'passes_anything':
+      return 'This was not changed. This session can work without asking at all, and would do that for a moment on the way there. Change it in its terminal with Shift+Tab.';
     case 'not_taken':
       return 'It did not take this, and nothing was sent. Try again, or type it in the terminal.';
     case 'other_question':

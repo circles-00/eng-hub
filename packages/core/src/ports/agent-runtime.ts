@@ -94,6 +94,8 @@ export type AgentProblem =
   | { kind: 'unclear' }
   /** Someone left its box set to run a shell command, which a prompt would become. */
   | { kind: 'in_shell' }
+  /** Its box holds something that the hub did not type, which a prompt would join. */
+  | { kind: 'has_text' }
   /** It shows something that a command opened, which would take a prompt for keys. */
   | { kind: 'showing' }
   /** It is at work by now, so nothing was sent. */
@@ -102,6 +104,8 @@ export type AgentProblem =
   | { kind: 'unsure' }
   /** Its mode is still what it was. */
   | { kind: 'not_changed' }
+  /** On the way to that mode it would do anything unasked for a moment. */
+  | { kind: 'passes_anything' }
   /** It did not take the prompt, and nothing of it was left there. */
   | { kind: 'not_taken' }
   /** It asks something else by now, or nothing. */

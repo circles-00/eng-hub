@@ -15,6 +15,19 @@ const claudeModes: Readonly<Record<string, Mode>> = {
   auto: 'auto',
   'bypass permissions': 'anything',
 };
+/** Each press of its key goes one further, and behind the last comes the first. */
+const claudeOrder: readonly Mode[] = ['manual', 'acceptEdits', 'plan', 'anything', 'auto'];
+
+/** Whether Claude goes on from planning, where the mode that never asks may come next. */
+export function leavesPlan(from: Mode, to: Mode): boolean {
+  let at = claudeOrder.indexOf(from);
+  while (claudeOrder[at] !== to) {
+    if (claudeOrder[at] === 'plan') return true;
+    at = (at + 1) % claudeOrder.length;
+  }
+  return false;
+}
+
 const agyModes: Readonly<Record<string, Mode>> = {
   plan: 'plan',
   'accept-edits': 'acceptEdits',

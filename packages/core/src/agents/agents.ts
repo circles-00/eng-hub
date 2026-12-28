@@ -9,6 +9,8 @@ import {
   type AgentTool,
   type AuditAction,
   agentTools,
+  typedText,
+  unknownCommand,
   whyLeftOut,
 } from '@eng/contracts';
 import { type LibraryServices, notGiven, syncLibrary } from '../library/sync';
@@ -478,6 +480,8 @@ export function createAgents(services: AgentServices) {
       const { source, machineId, permissions, prompt, tool, model } = wanted;
       if (!agentTools[tool].permissions.includes(permissions)) return notOffered(tool);
       if (isShellCommand(prompt)) return noShellCommands();
+      const reason = whyLeftOut(tool, prompt);
+      if (reason) return refused('invalid', reason);
       const project = workspace.projects.find(wanted.projectId);
       if (!project) return noSuchProject();
       const machine = workspace.machines.find(machineId);
@@ -614,20 +618,35 @@ export function createAgents(services: AgentServices) {
       id: string,
       wanted: { text: string; when: 'now' | 'in_turn'; promptId: string },
     ): Promise<Result<{ isWaiting: boolean; said: string | null }>> {
-      const { text } = wanted;
+      const text = typedText(wanted.text);
+      if (text === '') return refused('invalid', 'There is nothing to type in this prompt.');
       if (isShellCommand(text)) return noShellCommands();
       const agent = agents.read(workspace, id);
       if (!agent.ok) return agent;
-      const reason = whyLeftOut(agent.value.tool, text);
-      return reason ? refused('invalid', reason) : waiting.send(workspace, id, wanted);
+      const { tool } = agent.value;
+      const reason = whyLeftOut(tool, text);
+      if (reason) return refused('invalid', reason);
+      const command = unknownCommand(tool, text);
+      if (command) {
+        const known = await agents.commands(workspace, id);
+        if (!known.ok) return known;
+        if (!known.value.commands.some((each) => each.command === command)) {
+          return notKnown(tool, command, known.value.problem);
+        }
+      }
+      return waiting.send(workspace, id, { ...wanted, text });
     },
     async sendWaiting(workspace: WorkspaceContext, id: string, promptId: string | null) {
       const sent = await waiting.sendWaiting(workspace, id, promptId);
       return sent.ok ? done({ done: true as const }) : sent;
     },
+    unsent: waiting.unsent,
+    /** Also of a session that ended. */
     removeWaiting(workspace: WorkspaceContext, id: string, promptId: string) {
       const agent = agents.read(workspace, id);
-      if (!agent.ok) return agent;
+      if (!agent.ok && !waiting.unsent(workspace).some((each) => each.id === promptId)) {
+        return agent;
+      }
       const removed = waiting.remove(workspace, id, promptId);
       return removed.ok ? done({ done: true as const }) : removed;
     },
@@ -818,6 +837,16 @@ const noShellCommands = () =>
     'invalid',
     'A prompt can’t start with “!”, because that runs a shell command without asking you. Type shell commands in the terminal.',
   );
+
+function notKnown(tool: AgentTool, command: string, problem: string | null) {
+  const { name } = agentTools[tool];
+  return refused(
+    problem ? 'unavailable' : 'invalid',
+    problem
+      ? `The hub could not check whether ${name} knows ${command}, so nothing was sent. ${problem}`
+      : `The hub knows no command ${command}, and ${name} could run another one in its place, so nothing was sent. Check how it is written, or type it in the terminal.`,
+  );
+}
 
 function notOffered(tool: AgentTool) {
   return refused('invalid', `${agentTools[tool].name} has no such way to work.`);

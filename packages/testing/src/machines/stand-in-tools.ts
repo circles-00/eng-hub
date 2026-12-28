@@ -22,7 +22,8 @@ import { join } from 'node:path';
  *
  * As in the real ones, Enter chooses from the list that `@` opens, a key that comes when nothing is
  * asked is typed, `/clear` begins another conversation, and in Claude and Codex a `!` in front
- * makes the rest a shell command. Those are noted in `shell.txt`.
+ * makes the rest a shell command. Those are noted in `shell.txt`. The empty box of these two shows
+ * a faint hint. A folder whose settings name `bypassPermissions` gives Claude that mode too.
  *
  * Codex has the servers in `codex-servers.json` in the home folder.
  */
@@ -155,8 +156,14 @@ async function standIn() {
   const queue: string[] = [];
   let turn = 0;
   const pointer = { codex: '›', agy: '>' }[tool] ?? '❯';
+  const own = '.claude/settings.local.json';
+  const isFree = existsSync(own) && readFileSync(own, 'utf8').includes('"bypassPermissions"');
   const modes = {
-    claude: ['manual', 'accept edits', 'plan', 'auto'],
+    claude: [
+      ...['manual', 'accept edits', 'plan'],
+      ...(isFree ? ['bypass permissions'] : []),
+      'auto',
+    ],
     codex: ['Ask for approval', 'Approve for me', 'Full Access', 'Read Only'],
     agy: ['', 'accept-edits', 'auto', 'plan'],
   }[tool] ?? [''];
@@ -196,7 +203,9 @@ async function standIn() {
     };
     out(`\u001b]7501;state=${states[state]}\u001b\\`);
     const sign = isShell ? '!' : pointer;
-    const typed = `${sign} ${input.replaceAll('\n', '\r\n  ')}`;
+    const hint = { claude: 'Try "fix the tests"', codex: 'Ask Codex to do anything' }[tool];
+    const isEmpty = input === '' && !isShell && hint;
+    const typed = `${sign} ${isEmpty ? `\u001b[2m${hint}\u001b[0m` : input.replaceAll('\n', '\r\n  ')}`;
     const status = [modes[mode], `Gemini ${models[model]}`].filter(Boolean).join(' · ');
     const box =
       tool === 'codex'

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { asPaste, oneLine, screenFilter, withoutKeys } from './clean-text';
+import { withoutKeys } from '@eng/contracts';
+import { asPaste, oneLine, screenFilter, withoutFaint } from './clean-text';
 import { readOnScreen } from './question';
 
 const esc = '\u001b';
@@ -84,4 +85,11 @@ test('leaves what it does not know to the terminal', () => {
   expect(readQuestion(trust)).toBeNull();
   expect(readQuestion(' Steps:\n 1. Read it\n 2. Change it\n')).toBeNull();
   expect(readQuestion('')).toBeNull();
+});
+
+test('what a tool suggests in its empty box is told from what was typed there', () => {
+  const box = (text: string) => `${esc}[38;2;2;22;0m──${esc}[0m\r\n❯ ${text}\r\n──`;
+  expect(withoutFaint(box(`${esc}[0m${esc}[2mTry "fix it"${esc}[0m`))).toBe('──\n❯ \n──');
+  expect(withoutFaint(box(`${esc}[1;2;38;5;2mTry${esc}[22m this`))).toBe('──\n❯  this\n──');
+  expect(withoutFaint(box(`${esc}[38;2;2;2;2mmine${esc}[m`))).toBe('──\n❯ mine\n──');
 });

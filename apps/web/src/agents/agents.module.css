@@ -4,6 +4,29 @@
   gap: var(--space-4);
 }
 
+.unsent {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unsent > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-2);
+}
+
+.unsent p {
+  grid-column: 1 / -1;
+}
+
+.unsent pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .long {
   overflow-wrap: anywhere;
 }

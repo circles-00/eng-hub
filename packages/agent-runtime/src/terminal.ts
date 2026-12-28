@@ -4,6 +4,8 @@ import { asPaste, screenFilter } from './clean-text';
 import type { Connection } from './connection';
 
 const attachMs = 10_000;
+const drawnMs = 3_000;
+const quietMs = 100;
 /** Lines from before that come with a whole screen, to scroll back in. */
 const history = 2_000;
 
@@ -82,4 +84,34 @@ export async function openTerminal(
       },
     },
   };
+}
+
+/** How the screen is drawn, with its colours. Only looks, so its size stays as it is. */
+export async function readDrawnScreen(
+  connection: Connection,
+  terminal: string,
+): Promise<AgentResult<string>> {
+  const attached = await connection.ask(
+    'terminal.attach',
+    { terminal, observe: true, cols: 80, rows: 24, history: 0 },
+    attachMs,
+  );
+  if (!attached.ok) return attached;
+  const { channel } = attachedSchema.parse(attached.value);
+  const decoder = new TextDecoder();
+  const filter = screenFilter();
+  let drawn = '';
+  let heardAt: number | undefined;
+  connection.listen(channel, (part) => {
+    if ('ended' in part) return;
+    drawn += filter(decoder.decode(part.data, { stream: true }));
+    heardAt = performance.now();
+  });
+  // Nothing tells where the first screen ends.
+  const giveUpAt = performance.now() + drawnMs;
+  while (performance.now() < Math.min(giveUpAt, (heardAt ?? Infinity) + quietMs)) {
+    await Bun.sleep(quietMs / 4);
+  }
+  connection.hangUp(channel);
+  return { ok: true, value: drawn };
 }

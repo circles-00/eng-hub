@@ -57,14 +57,19 @@ function applyAgent(queryClient: QueryClient, workspaceId: string, event: AgentE
   const before = queryClient.getQueryData(queryKey)?.agents.find((agent) => agent.id === id);
   queryClient.setQueryData(queryKey, (known) => {
     if (!known) return known;
-    if (!changed) return { agents: known.agents.filter((agent) => agent.id !== id) };
+    if (!changed) return { ...known, agents: known.agents.filter((agent) => agent.id !== id) };
     return {
+      ...known,
       agents: known.agents.some((agent) => agent.id === id)
         ? known.agents.map((agent) => (agent.id === id ? changed : agent))
         : [...known.agents, changed],
     };
   });
   if (before?.state !== changed?.state) refresh(queryClient, showingAgents);
+  // The hub still has what was not sent to it.
+  if (!changed && before && before.waiting.length > 0) {
+    refresh(queryClient, [listAgentsRoute.path]);
+  }
 }
 
 function apply(queryClient: QueryClient, workspaceId: string, event: LiveEvent) {

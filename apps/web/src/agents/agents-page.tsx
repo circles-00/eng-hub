@@ -9,6 +9,7 @@ import { useWorkspacePage } from '../shell/workspace';
 import { AgentQuestion } from './agent-question';
 import { AgentStateMark, inOrder, placeOf } from './agent-words';
 import { StartAgentDialog } from './start-agent-dialog';
+import { UnsentPrompts } from './unsent-prompts';
 import { useAgents } from './use-agents';
 import { useQuestion } from './use-question';
 
@@ -27,6 +28,7 @@ export function AgentsPage() {
       <PageHeader title="Agents">
         {query.data && query.data.agents.length > 0 && startButton}
       </PageHeader>
+      <UnsentPrompts workspaceId={workspace.id} prompts={query.data?.unsent ?? []} />
       <Panel flush>
         <Loaded query={query} label="Loading agents">
           {({ agents }) =>

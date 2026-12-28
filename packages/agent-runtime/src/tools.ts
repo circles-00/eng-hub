@@ -1,6 +1,5 @@
-import type { AgentPermissions, AgentTool } from '@eng/contracts';
+import { type AgentPermissions, type AgentTool, withoutKeys } from '@eng/contracts';
 import type { AgentLaunch } from '@eng/core';
-import { withoutKeys } from './clean-text';
 
 export const programs: Record<AgentTool, string> = {
   claude: 'claude',

@@ -44,6 +44,7 @@ import { ConversationView } from './conversation-view';
 import { RemoveAgentDialog, StopAgentDialog } from './end-dialogs';
 import { KeyBar } from './key-bar';
 import { useTerminalLink } from './terminal-link';
+import { UnsentPrompts } from './unsent-prompts';
 import { useAgents } from './use-agents';
 import { useConversation } from './use-conversation';
 import { usePhone } from './use-phone';
@@ -66,10 +67,12 @@ export function AgentPage() {
   const query = useAgents(workspaceId);
   const agent = query.data?.agents.find(({ id }) => id === agentId);
   if (agent) return <OpenAgent key={agent.id} agent={agent} />;
+  const unsent = query.data?.unsent.filter((prompt) => prompt.agentId === agentId) ?? [];
   return (
     <div className={styles.page}>
       <div className={styles.top}>
         <PageHeader title="Agent" back={backToAgents(workspaceId)} />
+        <UnsentPrompts workspaceId={workspaceId} prompts={unsent} />
       </div>
       <Panel flush>
         <Loaded query={query} label="Loading the agent">

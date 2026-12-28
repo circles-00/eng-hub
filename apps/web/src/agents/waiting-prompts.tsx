@@ -30,12 +30,15 @@ export function WaitingPrompts(props: WaitingPromptsProps) {
   const waiting = agent.waiting.filter(({ id }) => id !== inBox);
   const params = { workspaceId, agentId: agent.id };
   const [isOpen, setOpen] = useState(false);
+  /** The one whose text shows in full. */
+  const [read, setRead] = useState<string>();
   const send = useHubMutation(sendWaitingRoute);
   const remove = useHubMutation(removeWaitingRoute);
   // The next one moves under the finger once one is gone.
   const { watch, isMeant } = useMeantPresses(waiting.map(({ id }) => id).join() || undefined);
   if (waiting.length === 0) return null;
   const canSend = state === 'working' || state === 'idle' || state === 'done';
+  const isHeld = waiting[0]?.state === 'held';
   const isFolded = waiting.length > shownAtOnce && !isOpen;
   // One that needs the user is not hidden.
   const shown = isFolded ? waiting.filter(({ state: each }) => each === 'held') : waiting;
@@ -67,7 +70,7 @@ export function WaitingPrompts(props: WaitingPromptsProps) {
           ) : (
             <span className={styles.text}>{waiting.length} messages wait</span>
           )}
-          {canSend && (
+          {canSend && !isHeld && (
             <Button variant="quiet" disabled={send.isPending} onClick={() => sendNow(null)}>
               Send all now
             </Button>
@@ -77,18 +80,31 @@ export function WaitingPrompts(props: WaitingPromptsProps) {
       {shown.length > 0 && (
         <ol>
           {shown.map((prompt) => {
+            const isFirst = prompt === waiting[0];
             const { id, text, state: own, problem: why } = prompt;
             const isSending =
               own === 'sending' || (send.isPending && send.variables.body.promptId === id);
             return (
               <li key={id} className={styles.row} data-held={own === 'held' || undefined}>
-                <span className={styles.about}>
+                <button
+                  type="button"
+                  className={styles.about}
+                  aria-expanded={read === id}
+                  onClick={() => setRead(read === id ? undefined : id)}
+                >
                   <span className={styles.text}>{text}</span>
                   <span className={styles.state}>
-                    {own === 'held' ? why : isSending ? 'Sending' : 'Waiting'}
+                    {own === 'held'
+                      ? why
+                      : isSending
+                        ? 'Sending'
+                        : isHeld
+                          ? 'Waits for the first one'
+                          : 'Waiting'}
                   </span>
-                </span>
-                {canSend && (
+                </button>
+                {/* None passes the one before it, so the others go with “Send all now”. */}
+                {canSend && isFirst && (
                   <Button
                     variant="quiet"
                     aria-label={`${own === 'held' ? 'Send again' : 'Send now'}: ${text}`}

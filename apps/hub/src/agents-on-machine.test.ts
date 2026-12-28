@@ -513,6 +513,20 @@ describe('Agents on a real machine', () => {
         expect(said).toBe(tool === 'claude' ? null : 'Named Fix it');
       }, 60_000);
 
+      test('gets nothing while its box holds what somebody else typed, which stays there', async () => {
+        const { runtime, host } = laptop;
+        const before = await prompts();
+        await type(...'Mine');
+        const problem = { kind: 'has_text' } as const;
+        expect(await runtime.prompt(host, agentId, 'Hello')).toMatchObject({ problem });
+        expect(await runtime.steer(host, agentId, ['Hello'])).toEqual({
+          ...{ taken: 0, problem },
+        });
+        await type('\r');
+        await until(async () => (await prompts()).length > before.length);
+        expect(await prompts()).toEqual([...before, 'Mine']);
+      }, 60_000);
+
       test('reads what is sent in the middle of its work, each once and in order', async () => {
         const { runtime, host } = laptop;
         const before = (await prompts()).length;
@@ -542,6 +556,33 @@ describe('Agents on a real machine', () => {
       }, 60_000);
     });
   }
+
+  test('Claude does not get into the mode that never asks on the way to another', async () => {
+    const { runtime, host, folder } = laptop;
+    await mkdir(join(folder, '.claude'));
+    const settings = { permissions: { defaultMode: 'bypassPermissions' } };
+    await writeFile(join(folder, '.claude/settings.local.json'), JSON.stringify(settings));
+    unwrap(await runtime.start(host, launch({ conversation: crypto.randomUUID(), prompt: 'Hi' })));
+    await sight(does('waiting'));
+    let seen = '';
+    const size = { columns: 100, rows: 40 };
+    const terminal = unwrap(
+      await runtime.openTerminal(host, 'one', size, ({ text }) => {
+        seen += text;
+      }),
+    );
+    unwrap(await runtime.permit(host, 'one', 'plan'));
+    for (const permissions of ['manual', 'auto'] as const) {
+      expect(await runtime.permit(host, 'one', permissions)).toMatchObject({
+        problem: { kind: 'passes_anything' },
+      });
+    }
+    terminal.close();
+    expect(seen).toContain('plan mode on');
+    expect(seen).not.toContain('bypass');
+    unwrap(await runtime.stop(host, 'one'));
+    await rm(join(folder, '.claude'), { recursive: true });
+  }, 60_000);
 
   test('what an earlier version of the hub started is ended by its conversation', async () => {
     const earlier = crypto.randomUUID();

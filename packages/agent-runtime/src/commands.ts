@@ -20,7 +20,8 @@ look() {
     name=\${file#"$2/commands/"}
     show "$1" "$3$(printf '%s' "\${name%.md}" | tr / :)" "$file"
   done
-  for file in "$2"/skills/*/SKILL.md; do
+  # Those of the user's account on claude.ai are one level deeper.
+  for file in "$2"/skills/*/SKILL.md "$2"/skills/synced/*/*/SKILL.md; do
     [ -f "$file" ] || continue
     name=\${file%/SKILL.md}
     show "$1" "$3\${name##*/}" "$file"

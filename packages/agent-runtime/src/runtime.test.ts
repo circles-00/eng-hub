@@ -142,6 +142,35 @@ test('a question is read from the screen of each tool, with only its own words',
   expect(questionOn('1. One\n2. Two')).toBeUndefined();
 });
 
+test('an answer that lets it do anything unasked is named, and has no key', () => {
+  // The screen of 2.1.358, started with that mode available.
+  const plan = questionOn(
+    [
+      '● Updated plan',
+      '────────────────────',
+      ' Ready to code?',
+      ' Here is Claude’s plan:',
+      ' Create hi.txt in the repo root containing the word hi.',
+      '────────────────────',
+      ' Would you like to proceed?',
+      '',
+      ' ❯ 1. Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session',
+      '   2. Yes, manually approve edits',
+      '   3. Tell Claude what to change',
+      '      shift+tab to approve with this feedback',
+      '',
+      ' ctrl+g to edit in nano · esc to cancel',
+    ].join('\n'),
+  );
+  expect(plan?.options).toMatchObject([
+    { key: '2', label: 'Yes, manually approve edits' },
+    { key: '3', label: expect.stringContaining('Tell Claude what to change') },
+  ]);
+  expect(plan?.leftOut).toEqual([
+    'Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session',
+  ]);
+});
+
 test('the same question again is another one only when something shows that it is', () => {
   const guard = createGuard();
   const shown = {

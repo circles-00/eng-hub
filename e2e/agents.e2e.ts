@@ -642,7 +642,8 @@ test('what is sent while it works waits, is sent now or taken back, and goes the
     await expect(prompt).toHaveValue('');
   };
   await expect(page.getByText('Working').first()).toBeVisible();
-  await queue('first');
+  const long = `first, ${'and then the refunds of last month, '.repeat(6)}and tell me`;
+  await queue(long);
   await expect(waiting).toContainText('first');
   await expect(waiting).toContainText('Waiting');
   await queue('second');
@@ -655,45 +656,65 @@ test('what is sent while it works waits, is sent now or taken back, and goes the
   expect(await told()).toEqual(['Go']);
   await page.waitForTimeout(700);
 
+  // A long one opens on a press. None passes the one before it, so only the first has a button.
+  const row = waiting
+    .getByRole('listitem')
+    .first()
+    .getByRole('button', { name: /^first/ });
+  const heightOf = async () => (await row.boundingBox())?.height ?? 0;
+  expect(await heightOf()).toBeLessThan(50);
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(heightOf).toBeGreaterThan(60);
+  await row.click();
+  await expect(waiting.getByRole('button', { name: /^Send now/ })).toHaveCount(1);
+
   // Taken back into the box, and another one sent now by two tabs at once.
   await waiting.getByRole('button', { name: 'Take back: third' }).click();
   await expect(prompt).toHaveValue('third');
   await prompt.fill('');
   const other = await context.newPage();
   await other.goto(page.url());
-  const now = (where: Page) => where.getByRole('button', { name: 'Send now: second' });
+  const now = (where: Page) => where.getByRole('button', { name: /^Send now: first/ });
   await expect(now(other)).toBeVisible();
   await other.waitForTimeout(800);
   const late = now(other)
     .click({ timeout: 2_000 })
     .catch(() => 'It was gone already');
   await Promise.all([now(page).click(), late]);
-  await expect.poll(told).toEqual(['Go', 'second']);
+  await expect.poll(told).toEqual(['Go', long]);
   await expect(waiting.getByRole('listitem')).toHaveCount(1);
   await other.close();
 
   // The rest goes by itself once the agent is done, and then it works on that.
   await github({ do: 'agent', id, seen: { activity: 'waiting' } });
-  await expect.poll(told).toEqual(['Go', 'second', 'first']);
+  await expect.poll(told).toEqual(['Go', long, 'second']);
   await expect(waiting).toBeHidden();
 
   // What is typed can go now too.
   await prompt.fill('right away');
   await page.getByRole('button', { name: 'Send now', exact: true }).click();
-  await expect.poll(told).toEqual(['Go', 'second', 'first', 'right away']);
+  await expect.poll(told).toEqual(['Go', long, 'second', 'right away']);
 
   // Nothing that waits answers a question, and sending now is not offered then.
   await queue('after the question');
-  const long = {
+  const asks = {
     ...question,
     text: `${'bun test src/refunds\n'.repeat(60)}Do you want to proceed?`,
   };
-  await github({ do: 'agent', id, seen: { activity: 'asking' }, question: long });
-  await expect(page.getByRole('region', { name: 'What it asks' })).toBeVisible();
-  // However long it is, all that can be pressed is in sight.
+  await github({ do: 'agent', id, seen: { activity: 'asking' }, question: asks });
+  const asked = page.getByRole('region', { name: 'What it asks' });
+  await expect(asked).toBeVisible();
+  // However long it is, all that can be pressed is in sight, and it says that there is more.
+  const more = page.getByRole('button', { name: 'More below' });
+  await expect(more).toBeInViewport({ ratio: 1 });
   for (const name of ['Yes', 'No, and tell Claude what to do differently', 'Stop']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
   }
+  await more.click();
+  await expect.poll(() => asked.evaluate(({ scrollTop }) => scrollTop)).toBeGreaterThan(20);
+  await asked.evaluate((box) => box.scrollTo({ top: box.scrollHeight }));
+  await expect(more).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Send now/ })).toHaveCount(0);
   await page.waitForTimeout(700);
   expect(await told()).toHaveLength(4);
@@ -812,6 +833,13 @@ test('a command is found by typing, and what it opens is answered in the page', 
   await expect(page.getByText('Your text is still here.')).toBeVisible();
   await expect(page.getByText('only its terminal can show')).toHaveCount(0);
   await expect(prompt).toHaveValue('/exit');
+  // So is one that is not finished, which the tool would complete to that.
+  await prompt.fill('/exi');
+  await prompt.press('Escape');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('The hub knows no command /exi');
+  await expect(prompt).toHaveValue('/exi');
+  expect(await github({ do: 'agent_told', id })).toMatchObject({ prompts: ['Go', '/theme'] });
 });
 
 test('the mode and model of a session from elsewhere are shown and changed while it runs', async ({
@@ -928,6 +956,22 @@ test('sessions started elsewhere are listed, opened and only stopped after a que
   await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
   await expect(page.getByText('Tidy the refunds')).toBeHidden();
   await expect(page.getByText('Sort my notes')).toBeVisible();
+
+  // One that ends by itself gives back what it never got.
+  await page.getByRole('link', { name: 'Sort my notes' }).click();
+  await github({ do: 'agent', id: 't2', seen: { activity: 'working' } });
+  await promptBox(page).fill('And file them');
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Waiting messages' })).toContainText('And file');
+  await github({ do: 'agent_ends', id: 't2' });
+  const unsent = page.getByText('A session ended before these messages were sent');
+  await expect(unsent).toBeVisible();
+  await expect(page.getByRole('region', { name: 'the message' })).toHaveText('And file them');
+  await expectAccessible(page);
+  await page.getByRole('link', { name: 'Back to agents' }).click();
+  await expect(unsent).toBeVisible();
+  await page.getByRole('button', { name: 'Remove: And file them' }).click();
+  await expect(unsent).toBeHidden();
 });
 
 const story: ConversationItem[] = [

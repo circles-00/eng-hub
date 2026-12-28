@@ -120,7 +120,7 @@ export function CommandsDialog({ workspaceId, agentId, onChoose, onClose }: Comm
       />
       {problem && (
         <Notice kind="warning" title={problem}>
-          Your own commands may be missing here. You can still type them.
+          Your own commands may be missing here, and can’t be sent until they can be read.
         </Notice>
       )}
       {query.isPending ? (
@@ -129,7 +129,7 @@ export function CommandsDialog({ workspaceId, agentId, onChoose, onClose }: Comm
         <CommandRows id="all-commands" commands={found} highlighted={index} onChoose={onChoose} />
       )}
       {!query.isPending && found.length === 0 && (
-        <p>No command matches. You can still type any command in the prompt box.</p>
+        <p>No command matches. Others that the tool has can be typed in the prompt box.</p>
       )}
     </Dialog>
   );

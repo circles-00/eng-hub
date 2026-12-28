@@ -34,7 +34,11 @@ export function readOnScreen(
   screen: string,
 ): OnScreen | null {
   const question = isAsking ? readQuestion(screen) : null;
-  if (question) return { shown: question, dialog: null };
+  if (question) {
+    const options = question.options.filter((option) => !isUnlimited(option));
+    const leftOut = question.options.filter(isUnlimited).map(({ label }) => label);
+    return { shown: { ...question, options, leftOut }, dialog: null };
+  }
   const dialog = tool ? readDialog(tool, screen) : null;
   if (!dialog) return null;
   const options = dialog.options.flatMap(({ opensMore, ...option }, index) =>

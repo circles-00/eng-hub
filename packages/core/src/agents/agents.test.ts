@@ -589,30 +589,79 @@ test('what is sent to one at work waits, and goes there one after the other, eac
   expect(waiting()).toEqual([]);
 });
 
-test('one or all that wait are sent right away, and one is taken back', async () => {
+test('one or all that wait are sent right away in their order, and one is taken back', async () => {
   const { id, send, waiting, prompts, agents, workspace } = await setUpWaiting();
   const [one, two, three, four] = [inTurn('one'), inTurn('two'), inTurn('three'), inTurn('four')];
   for (const each of [one, two, three, four]) await send(each);
   const now = (promptId: string | null) => agents.sendWaiting(workspace, id, promptId);
   // Twice at once, as with two tabs.
   await Promise.all([now(two.promptId), now(two.promptId)]);
-  expect(prompts()).toEqual(['two']);
+  expect(prompts()).toEqual(['one', 'two']);
   expect(agents.removeWaiting(workspace, id, three.promptId)).toMatchObject({ ok: true });
   expect(agents.removeWaiting(workspace, id, two.promptId)).toMatchObject({ ok: false });
-  await Promise.all([now(null), now(null)]);
-  expect(prompts()).toEqual(['two', 'one', 'four']);
   await send(rightNow('five'));
-  expect(prompts()).toEqual(['two', 'one', 'four', 'five']);
+  expect(prompts()).toEqual(['one', 'two', 'four', 'five']);
+  await send(inTurn('six'));
+  await Promise.all([now(null), now(null)]);
+  expect(prompts()).toEqual(['one', 'two', 'four', 'five', 'six']);
   expect(waiting()).toEqual([]);
+});
+
+test('no message passes one that is on its way', async () => {
+  const { id, send, waiting, prompts, fake } = await setUpWaiting();
+  const { prompt } = fake.runtime;
+  const isThere = Promise.withResolvers<void>();
+  fake.set(id, { activity: 'waiting' });
+  // It was at work after all, so the first goes back to waiting.
+  fake.runtime.prompt = async () => {
+    await isThere.promise;
+    fake.runtime.prompt = prompt;
+    return { ok: false, problem: { kind: 'working' } };
+  };
+  const first = send(inTurn('one'));
+  await until(() => waiting()[0] === 'one sending');
+  const others = [send(inTurn('two')), send(rightNow('three'))];
+  isThere.resolve();
+  await Promise.all([first, ...others]);
+  for (let count = 1; count < 3 && waiting().length > 0; count += 1) {
+    fake.set(id, { activity: 'waiting' });
+    await until(() => prompts().length > count || waiting().length === 0);
+  }
+  expect(prompts()).toEqual(['one', 'two', 'three']);
+});
+
+test('one is held while the box has other text, and those behind it wait for the user', async () => {
+  const { id, send, waiting, prompts, fake, agents, workspace } = await setUpWaiting();
+  const { prompt } = fake.runtime;
+  fake.set(id, { activity: 'waiting' });
+  fake.runtime.prompt = async () => ({ ok: false, problem: { kind: 'has_text' } });
+  const one = inTurn('one');
+  expect(await send(one)).toMatchObject({ value: { isWaiting: true } });
+  fake.runtime.prompt = prompt;
+  await send(inTurn('two'));
+  await send(rightNow('three'));
+  expect(await agents.sendWaiting(workspace, id, null)).toMatchObject({
+    problem: { message: expect.stringContaining('A message before this one') },
+  });
+  expect(waiting()).toEqual(['one held', 'two waiting', 'three waiting']);
+  expect(agents.read(workspace, id)).toMatchObject({
+    value: { waiting: [{ problem: expect.stringContaining('unsent text in the box') }, {}, {}] },
+  });
+  expect(prompts()).toEqual([]);
+  await agents.sendWaiting(workspace, id, one.promptId);
+  expect(prompts()).toEqual(['one']);
+  fake.set(id, { activity: 'waiting' });
+  await until(() => prompts().length === 2);
+  expect(prompts()).toEqual(['one', 'two']);
 });
 
 test('nothing answers a question by being sent, and it goes on waiting', async () => {
   const { id, send, waiting, prompts, fake, agents, workspace } = await setUpWaiting();
-  await send(inTurn('later'));
   fake.set(id, { activity: 'asking' }, question);
   expect(await send(rightNow('1'))).toMatchObject({
     problem: { message: expect.stringContaining('Answer that') },
   });
+  await send(inTurn('later'));
   expect(await agents.sendWaiting(workspace, id, null)).toMatchObject({ ok: false });
   expect(await send(inTurn('and this'))).toMatchObject({ value: { isWaiting: true } });
   expect(waiting()).toEqual(['later waiting', 'and this waiting']);
@@ -623,37 +672,63 @@ test('one that may have arrived is held for the user, also after the hub was res
   const { id, send, waiting, prompts, fake, agents, workspace, open } = await setUpWaiting();
   const { prompt } = fake.runtime;
   fake.set(id, { activity: 'waiting' });
-  fake.runtime.prompt = async () => ({ ok: false, problem: { kind: 'unsure' } });
-  expect(await send(inTurn('one'))).toMatchObject({ value: { isWaiting: true } });
-  expect(waiting()).toEqual(['one held']);
   fake.runtime.prompt = async () => ({ ok: false, problem: { kind: 'not_taken' } });
   expect(await send(inTurn('refused'))).toMatchObject({ problem: { code: 'conflict' } });
+  fake.runtime.prompt = async () => ({ ok: false, problem: { kind: 'unsure' } });
+  expect(await send(inTurn('one'))).toMatchObject({ value: { isWaiting: true } });
   fake.runtime.prompt = prompt;
   expect(waiting()).toEqual(['one held']);
 
   const [held] = workspace.prompts.list();
   if (!held) throw new Error('It is gone');
-  workspace.prompts.save({ ...held, id: 'halfway', text: 'two', state: 'sending' });
-  workspace.prompts.save({ ...held, id: 'next', text: 'three', state: 'waiting' });
+  workspace.prompts.save({ ...held, state: 'sending' });
+  workspace.prompts.save({ ...held, id: 'next', text: 'two', state: 'waiting' });
   agents.close();
   const restarted = open();
   restarted.settle(workspace);
+  await Bun.sleep(20);
+  expect(prompts()).toEqual([]);
+  expect(restarted.read(workspace, id)).toMatchObject({
+    value: {
+      waiting: [
+        { text: 'one', state: 'held' },
+        { text: 'two', state: 'waiting' },
+      ],
+    },
+  });
+  // The user looked, and it had arrived.
+  restarted.removeWaiting(workspace, id, held.id);
   await until(() => prompts().length > 0);
-  expect(prompts()).toEqual(['three']);
-  const after = restarted.read(workspace, id);
-  expect(after.ok && after.value.waiting.map(({ id: each, state }) => [each, state])).toEqual([
-    [held.id, 'held'],
-    ['halfway', 'held'],
-  ]);
+  expect(prompts()).toEqual(['two']);
   restarted.close();
 });
 
 test('commands that end the session are refused, and the others are offered with their own', async () => {
-  const { id, send, fake, agents, workspace, prompts } = await setUpWaiting();
+  const { id, send, fake, agents, workspace, prompts, start } = await setUpWaiting();
   fake.set(id, { activity: 'waiting' });
-  for (const text of ['/exit', ' /QUIT now', '/logout']) {
-    expect(await send(inTurn(text))).toMatchObject({ problem: { code: 'invalid' } });
+  const ending = [
+    '/exit',
+    ' /QUIT now',
+    '/logout',
+    '\n\t/exit\nplease',
+    '\u00a0/exit',
+    '\ufeff/exit',
+  ];
+  const hidden = [
+    '\u0001/exit',
+    '/ex\u0001it',
+    '/exit\u0085',
+    '\u200b/exit',
+    '/exit\u001b[A',
+    '/exit\r',
+  ];
+  for (const text of [...ending, ...hidden]) {
+    for (const wanted of [inTurn(text), rightNow(text)]) {
+      expect(await send(wanted)).toMatchObject({ problem: { code: 'invalid' } });
+    }
   }
+  expect(await send(inTurn('\u0001 '))).toMatchObject({ problem: { code: 'invalid' } });
+  expect(() => start({ prompt: '/log\u0001out' })).toThrow('changes the account');
   expect(prompts()).toEqual([]);
   fake.added.push(
     { command: '/release', does: 'Release it', from: 'project' },
@@ -669,6 +744,35 @@ test('commands that end the session are refused, and the others are offered with
   const without = await agents.commands(workspace, id);
   expect(without).toMatchObject({ value: { problem: expect.stringContaining('laptop') } });
   expect(without.ok && without.value.commands.length).toBeGreaterThan(5);
+});
+
+test('a command goes there only when it is one, as the tools complete all others', async () => {
+  const { id, send, fake, prompts, waiting } = await setUpWaiting();
+  fake.added.push({ command: '/release', does: 'Release it', from: 'project' });
+  for (const text of [
+    '/exi',
+    '/logou',
+    '/e',
+    '/',
+    '/releas',
+    '/STATUS',
+    '/exit\u200b',
+    '/comp act',
+  ]) {
+    expect(await send(inTurn(text))).toMatchObject({
+      problem: { code: 'invalid', message: expect.stringContaining('knows no command /') },
+    });
+  }
+  expect(waiting()).toEqual([]);
+  const fine = ['/release now', '/compact', '/hooks', '/home/sam/web is where it is', 'Not /exi'];
+  for (const [index, text] of fine.entries()) {
+    fake.set(id, { activity: 'waiting' });
+    expect(await send(inTurn(text))).toMatchObject({ ok: true });
+    expect(prompts()).toHaveLength(index + 1);
+  }
+  expect(prompts()).toEqual(fine);
+  fake.setUnreachable('laptop', 'no_answer');
+  expect(await send(inTurn('/release'))).toMatchObject({ problem: { code: 'unavailable' } });
 });
 
 test('one started elsewhere changes what it may do while it runs, and keeps what waits for it', async () => {
@@ -691,6 +795,11 @@ test('one started elsewhere changes what it may do while it runs, and keeps what
   await agents.prompt(workspace, id, inTurn('never'));
   expect(agents.read(workspace, id)).toMatchObject({ value: { waiting: [{ text: 'never' }] } });
   fake.end('t1');
-  expect(workspace.prompts.list().filter(({ state }) => state !== 'sent')).toEqual([]);
+  const [unsent] = agents.unsent(workspace);
+  expect(unsent).toMatchObject({ agentId: id, text: 'never' });
+  await Bun.sleep(5);
+  expect(agents.unsent(workspace)).toHaveLength(1);
+  expect(agents.removeWaiting(workspace, id, unsent?.id ?? '')).toMatchObject({ ok: true });
+  expect(agents.unsent(workspace)).toEqual([]);
   agents.close();
 });

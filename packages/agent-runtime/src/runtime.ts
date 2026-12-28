@@ -1,4 +1,4 @@
-import type { AgentPermissions, AgentTool } from '@eng/contracts';
+import { type AgentPermissions, type AgentTool, typedText } from '@eng/contracts';
 import type {
   AgentActivity,
   AgentHost,
@@ -11,7 +11,7 @@ import type {
   SeenAgent,
 } from '@eng/core';
 import { z } from 'zod';
-import { oneLine, withoutKeys } from './clean-text';
+import { oneLine, withoutFaint } from './clean-text';
 import { readCommands } from './commands';
 import { type Asked, type Connection, connect } from './connection';
 import { followConversation } from './conversation/follow';
@@ -20,8 +20,8 @@ import { createGuard, type Guard } from './guard';
 import { drawnSince, holds, isPending, readInput, withoutOffer } from './input';
 import { prepare, trust } from './prepare';
 import { type OnScreen, optionAt, readOnScreen } from './question';
-import { codexModes, readKeptSettings, readShownSettings } from './settings';
-import { openTerminal } from './terminal';
+import { codexModes, leavesPlan, readKeptSettings, readShownSettings } from './settings';
+import { openTerminal, readDrawnScreen } from './terminal';
 import { argumentsOf, toolNames } from './tools';
 
 /** The labels by which the hub knows its own terminals. */
@@ -266,6 +266,20 @@ export function createAgentRuntime(
     }
   }
 
+  /** What somebody typed in its box, without what the tool suggests there. */
+  async function readTyped(
+    host: AgentHost,
+    { address }: Terminal,
+    tool: AgentTool,
+  ): Promise<AgentResult<string>> {
+    const opened = await open(host);
+    if (!opened.ok) return opened;
+    const drawn = await readDrawnScreen(opened.value, address);
+    if (!drawn.ok) return drawn;
+    const input = readInput(tool, withoutFaint(drawn.value));
+    return input ? ready(input.text) : failed({ kind: 'unclear' });
+  }
+
   /** The state in which it takes a prompt, or why it does not. */
   async function readyForPrompt(host: AgentHost, agentId: string) {
     const found = await find(host, agentId);
@@ -281,6 +295,11 @@ export function createAgentRuntime(
     const input = readInput(tool, screen.value);
     if (!input) return failed({ kind: 'unclear' });
     if (input.isShell) return failed({ kind: 'in_shell' });
+    if (input.text !== '') {
+      const typed = await readTyped(host, terminal, tool);
+      if (!typed.ok) return typed;
+      if (typed.value !== '') return failed({ kind: 'has_text' });
+    }
     return ready({ terminal, activity, tool, screen: screen.value });
   }
 
@@ -345,6 +364,16 @@ export function createAgentRuntime(
     }
   }
 
+  /** Whether Claude has the mode in which it never asks, which only the way it was started tells. */
+  async function hasUnlimitedMode({ machine }: AgentHost, { foreground, cwd }: Terminal) {
+    const asked = await machines.run(machine, {
+      program: '/bin/sh',
+      args: ['-c', limitedScript, 'sh', `${foreground?.pid ?? ''}`, foreground?.cwd ?? cwd],
+      timeoutMs: keysMs,
+    });
+    return !asked.ok || asked.value.exitCode !== 0;
+  }
+
   /** Goes through the modes of a tool, one key at a time, until it shows the wanted one. */
   async function cycleModes(
     host: AgentHost,
@@ -360,8 +389,11 @@ export function createAgentRuntime(
     if (!first.ok) return first;
     if (first.value === null) return failed({ kind: 'unclear' });
     let now = first.value;
+    const comesAfterPlan = tool === 'claude' && (await hasUnlimitedMode(host, terminal));
+    if (comesAfterPlan && leavesPlan(now, wanted)) return failed({ kind: 'passes_anything' });
     async function goTo(mode: typeof now): Promise<AgentResult<boolean>> {
       for (let count = 0; count < mostModes && now !== mode; count += 1) {
+        if (comesAfterPlan && now === 'plan') return ready(false);
         const pressed = await pressKeys(host, terminal.address, ['shift+tab']);
         if (!pressed.ok) return pressed;
         const before = now;
@@ -563,7 +595,7 @@ export function createAgentRuntime(
         if (!place.ok) return place;
         const { terminal, activity, tool, screen } = place.value;
         if (activity === 'working') return failed({ kind: 'working' });
-        const typed = withoutOffer(withoutKeys(text));
+        const typed = withoutOffer(typedText(text));
         const sent = await type(host, terminal, typed, true);
         if (!sent.ok) return sent;
         if (sent.value || !tool) return ready(null);
@@ -588,7 +620,7 @@ export function createAgentRuntime(
           }
           const { terminal } = place.value;
           tool = place.value.tool;
-          const typed = withoutOffer(withoutKeys(text));
+          const typed = withoutOffer(typedText(text));
           const sent = await type(host, terminal, typed, false);
           if (!sent.ok) {
             problem = sent.problem;
@@ -798,6 +830,19 @@ export function createAgentRuntime(
       followConversation(machines, machine, place, onSighting),
   };
 }
+
+/** Ends well only when nothing lets this Claude work without asking. */
+const limitedScript = `
+pid=$1 at=$2
+words=$(ps -ww -o args= -p "$pid") && [ -n "$words" ] || exit 1
+case $words in *dangerously-skip-permissions*|*bypassPermissions*) exit 1 ;; esac
+set -- "$HOME"/.claude*/settings*.json /etc/claude-code/*.json "/Library/Application Support/ClaudeCode"/*.json
+while [ -n "$at" ] && [ "$at" != / ]; do
+  set -- "$@" "$at"/.claude/settings*.json
+  at=$(dirname "$at")
+done
+! grep -qs '"bypassPermissions"' "$@"
+`;
 
 /** The hub made up the name of the conversation, so nothing else was started with these words. */
 const endScript = `
