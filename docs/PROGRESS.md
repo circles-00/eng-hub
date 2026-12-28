@@ -2,7 +2,7 @@
 
 Kept by the orchestrator. Rules are in `BUILD.md`.
 
-**Milestone:** 0. **Now running:** T01 (fourth verifier, narrow), T02 (builder). **Last pass:** 2026-12-28.
+**Milestone:** 0. **Now running:** T02 (builder), T03 (builder). **Last pass:** 2026-12-28.
 
 ## Needs the user
 
@@ -28,10 +28,10 @@ Status: `ready`, `waiting`, `building`, `verifying`, `failed`, `parked`, `merged
 | ID | Task | Criteria | Main paths | After | Status |
 | --- | --- | --- | --- | --- | --- |
 | **M0** | **Foundation and proof** | | | | |
-| T01 | Monorepo, checks, dependency rules, test setup, empty hub and web apps | | root, all packages | | verifying |
+| T01 | Monorepo, checks, dependency rules, test setup, empty hub and web apps | | root, all packages | | merged |
 | T02 | Prove live Claude through headless herdr to a browser terminal, on this machine then over SSH; record findings in `docs/decisions/` | AG-3 | `agent-runtime`, `machines` | T01 | building |
-| T03 | Tokens and base components, with a page showing every component and state | SY-8 | `ui` | T01 | waiting |
-| T04 | Ports, contracts and fakes with shared contract tests | | `core`, `contracts`, `testing` | T01 | waiting |
+| T03 | Tokens and base components, with a page showing every component and state | SY-8 | `ui` | T01 | building |
+| T04 | Ports, contracts and fakes with shared contract tests | | `core`, `contracts`, `testing` | T01 | ready |
 | **M1** | **Workspaces and machines** | | | | |
 | T05 | Hub and workspace databases, migrations, isolation tests | WS-2 SY-5 | `db` | T04 | waiting |
 | T06 | Login, passkeys, sessions, origin checks | SY-1 | `hub/auth`, `web/auth` | T05 T03 | waiting |
@@ -89,3 +89,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: T01 rebuilt at d261708 with outcome-based checks, sent to a new verifier. A builder deleted a verifier throwaway clone in the shared scratchpad; no repository impact, rule added to BUILD.md. Accepted limits are in decision 0002. Carry forward: the first streaming route must handle its own errors (T02, T18, T22).
 - 2026-12-28: T01 at d261708: product code, boundaries, e2e rule and hub errors passed; failed on false alarms in the reference check and wrong statements in decision 0002. Remaining fixes touch only scripts/ and that record, so T02 started early from d261708. T02 merges a decision record and samples only, no product code, and does not pass AG-3.
 - 2026-12-28: T01 fixes at b6a0053, narrow verification of the reference check only.
+- 2026-12-28: T01 merged at 1ab13e1 after four verifications; check (103 tests) and e2e (12) pass on build. T03 started. T04 waits for T02 findings, since they shape the AgentRuntime port. For T04: in scripts/check-references.ts check "allowed" before "deeper" so the advice is right, and test @eng/db-like.

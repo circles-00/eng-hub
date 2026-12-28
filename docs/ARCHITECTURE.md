@@ -22,7 +22,7 @@ We install no daemon of our own on machines. The hub drives `git`, `herdr` and `
 | Language | TypeScript, strict, ESM, everywhere |
 | Monorepo | Bun workspaces |
 | Web | Vite, React, TanStack Router, Query and Virtual, Radix primitives, CSS Modules with design tokens |
-| Server | Bun, Hono, typed client from the same route types |
+| Server | Bun, Hono, client typed by route contracts in `contracts` (decision 0001) |
 | Validation | Zod at every edge: HTTP, socket, process output, forge and Jira responses |
 | Data | SQLite through Drizzle, one hub file and one file per workspace |
 | Terminal | xterm.js |
