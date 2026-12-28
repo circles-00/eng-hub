@@ -1,5 +1,6 @@
 import type { FolderFile, MachineAccess, MachineExecutor, MachineResult } from '@eng/core';
 import { findFolder, noFolderExit, script } from './shell';
+import { packTar, unpackTar } from './tar';
 
 type Run = Pick<MachineExecutor, 'run'>;
 
@@ -8,7 +9,8 @@ const linkExit = 91;
 
 /**
  * The new folder is made beside the old one and takes its place once it is complete, so nobody
- * sees half of it. `mv` and `rm` act on a link itself and never on what it leads to.
+ * sees half of it. An atomic lock directory serializes the swap so concurrent runs never move
+ * `new` inside `target`. `mv` and `rm` act on a link itself and never on what it leads to.
  */
 const replaceFolder = `
 set -eu
@@ -18,20 +20,50 @@ target=$root/$1
 count=$2
 shift 2
 parent=\${target%/*}
+name=\${target##*/}
 if [ -L "$root" ] || [ -L "$parent" ]; then exit ${linkExit}; fi
 mkdir -p "$parent"
 work=$(mktemp -d "$parent/.new.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+lock=$parent/.$name.lock
+locked=0
+cleanup() {
+  [ "$locked" -eq 1 ] && rmdir "$lock" 2>/dev/null || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
 mkdir "$work/new"
 tar -xf - -C "$work/new"
 [ "$(find "$work/new" -type f | wc -l)" -eq "$count" ]
 for file in "$@"; do chmod u+x "$work/new/$file"; done
+tries=0
+while ! mkdir "$lock" 2>/dev/null; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 400 ] || exit 1
+  sleep 0.05 2>/dev/null || sleep 1
+done
+locked=1
 if [ -e "$target" ] || [ -L "$target" ]; then mv "$target" "$work/old"; fi
 mv "$work/new" "$target" || {
   [ ! -e "$work/old" ] || mv "$work/old" "$target"
   exit 1
 }
 `;
+
+const writingFolders = new Map<string, Promise<void>>();
+
+async function serializeWrite<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const previous = writingFolders.get(key) ?? Promise.resolve();
+  const { promise: release, resolve } = Promise.withResolvers<void>();
+  const tail = previous.then(() => release);
+  writingFolders.set(key, tail);
+  await previous;
+  try {
+    return await work();
+  } finally {
+    resolve();
+    if (writingFolders.get(key) === tail) writingFolders.delete(key);
+  }
+}
 
 export async function writeFolder(
   { run }: Run,
@@ -42,20 +74,19 @@ export async function writeFolder(
   for (const path of [place, ...files.map((file) => file.path)]) {
     if (!isInside(path)) throw new Error(`Not a path inside a folder: ${path}`);
   }
-  const archive = new Bun.Archive(
-    Object.fromEntries(files.map((file) => [file.path, file.content])),
-  );
-  const programs = files.filter(({ content }) => content[0] === 0x23 && content[1] === 0x21);
-  const result = await run(machine, {
-    ...script(replaceFolder, place, String(files.length), ...programs.map(({ path }) => path)),
-    input: new Uint8Array(await archive.bytes()),
-    timeoutMs,
+  return serializeWrite(`${machine.id}\0${place}`, async () => {
+    const programs = files.filter(({ content }) => content[0] === 0x23 && content[1] === 0x21);
+    const result = await run(machine, {
+      ...script(replaceFolder, place, String(files.length), ...programs.map(({ path }) => path)),
+      input: packTar(files),
+      timeoutMs,
+    });
+    if (!result.ok) return result;
+    if (result.value.exitCode === linkExit) return { ok: false, problem: 'folder_is_link' };
+    return result.value.exitCode === 0
+      ? { ok: true, value: undefined }
+      : { ok: false, problem: 'failed' };
   });
-  if (!result.ok) return result;
-  if (result.value.exitCode === linkExit) return { ok: false, problem: 'folder_is_link' };
-  return result.value.exitCode === 0
-    ? { ok: true, value: undefined }
-    : { ok: false, problem: 'failed' };
 }
 
 function isInside(path: string): boolean {
@@ -97,30 +128,16 @@ export async function readFolder(
     largestOutput: limits.bytes + limits.files * 2_048 + 20_000,
   });
   if (!packed.ok) return packed;
-  const files = expected === 0 ? [] : await unpack(packed.value.output);
+  if (packed.value.exitCode !== 0) return { ok: false, problem: 'failed' };
+  if (expected === 0) return { ok: true, value: { files: [], leftOut } };
+  const unpacked = unpackTar(packed.value.output, limits, isInside);
+  if (!unpacked.ok) {
+    return {
+      ok: false,
+      problem: unpacked.problem === 'too_much_output' ? 'too_much_output' : 'failed',
+    };
+  }
   // A connection that broke in the middle leaves an archive that looks complete.
-  if (packed.value.exitCode !== 0 || files?.length !== expected) {
-    return { ok: false, problem: 'failed' };
-  }
-  if (files.reduce((size, { content }) => size + content.length, 0) > limits.bytes) {
-    return { ok: false, problem: 'too_much_output' };
-  }
-  return { ok: true, value: { files, leftOut } };
-}
-
-/** Undefined when it isn't an archive, or names something outside its folder. */
-async function unpack(archive: Uint8Array<ArrayBuffer>): Promise<FolderFile[] | undefined> {
-  let entries: Map<string, File>;
-  try {
-    entries = await new Bun.Archive(archive).files();
-  } catch {
-    return undefined;
-  }
-  const files = await Promise.all(
-    [...entries].map(async ([name, file]) => ({
-      path: name.replace(/^\.\//, ''),
-      content: new Uint8Array(await file.arrayBuffer()),
-    })),
-  );
-  return files.every(({ path }) => isInside(path)) ? files : undefined;
+  if (unpacked.files.length !== expected) return { ok: false, problem: 'failed' };
+  return { ok: true, value: { files: unpacked.files, leftOut } };
 }

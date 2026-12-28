@@ -225,3 +225,101 @@ test('a folder that is no skill, or too large, is refused', async () => {
   expect(await messageFrom(await bring('~/big'))).toContain('too large');
   expect((await list()).items).toEqual([]);
 });
+
+test('refuses conflicting skill file paths like SKILL.md/x or a and a/b on save and import', async () => {
+  const library = `${work}/library`;
+  const skill = await create(library, 'skill', 'review');
+  // SKILL.md/... is refused
+  expect((await save(library, skill, 'SKILL.md/x', 'nope')).status).toBe(400);
+
+  // Saving a then a/b is refused
+  const withA = await readAs(workspaceItemRoutes.saveFile, await save(library, skill, 'a', 'one'));
+  expect((await save(library, withA, 'a/b', 'two')).status).toBe(400);
+
+  // Saving dir/b then dir is refused
+  const withDirB = await readAs(
+    workspaceItemRoutes.saveFile,
+    await save(library, withA, 'dir/b', 'nested'),
+  );
+  expect((await save(library, withDirB, 'dir', 'conflict')).status).toBe(400);
+
+  // Importing a skill with conflicting paths (SKILL.md + SKILL.md/x, or a + a/b) is refused
+  const machineId = (await addLaptop()).split('/').at(-1);
+  const { files } = network.device('laptop');
+  files.set('bad-skill/SKILL.md', new TextEncoder().encode('ok'));
+  files.set('bad-skill/SKILL.md/x', new TextEncoder().encode('conflict'));
+  const imported1 = await send('POST', `${work}/library-import`, {
+    machineId,
+    folder: '~/bad-skill',
+    to: 'workspace',
+  });
+  expect(imported1.status).toBe(400);
+
+  files.set('bad-skill-2/SKILL.md', new TextEncoder().encode('ok'));
+  files.set('bad-skill-2/a', new TextEncoder().encode('file'));
+  files.set('bad-skill-2/a/b', new TextEncoder().encode('child'));
+  const imported2 = await send('POST', `${work}/library-import`, {
+    machineId,
+    folder: '~/bad-skill-2',
+    to: 'workspace',
+  });
+  expect(imported2.status).toBe(400);
+});
+
+test('serializes concurrent sync calls for the same workspace and machine', async () => {
+  const machine = await addLaptop();
+  await create(`${work}/library`, 'rule', 'style');
+
+  const originalWrite = network.machines.executor.writeFolder;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  network.machines.executor.writeFolder = async (m, place, files) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await Bun.sleep(10);
+    try {
+      return await originalWrite(m, place, files);
+    } finally {
+      inFlight -= 1;
+    }
+  };
+
+  const responses = await Promise.all(
+    Array.from({ length: 12 }, () => send('PUT', `${machine}/library`)),
+  );
+  expect(responses.every((r) => r.status === 200)).toBe(true);
+  expect(maxInFlight).toBe(1);
+});
+
+test('audits failed library syncs and failed skill imports without secrets', async () => {
+  const machine = await addLaptop();
+  const machineId = machine.split('/').at(-1);
+  network.device('laptop').awake = false;
+  expect((await send('PUT', `${machine}/library`)).status).toBe(502);
+  expect(
+    (
+      await send('POST', `${work}/library-import`, {
+        machineId,
+        folder: '~/.claude/skills/review',
+        to: 'workspace',
+      })
+    ).status,
+  ).toBe(502);
+
+  network.device('laptop').awake = true;
+  network.device('laptop').files.set('empty-skill/notes.md', new TextEncoder().encode('x'));
+  expect(
+    (
+      await send('POST', `${work}/library-import`, {
+        machineId,
+        folder: '~/empty-skill',
+        to: 'workspace',
+      })
+    ).status,
+  ).toBe(400);
+
+  const { entries } = await readAs(listAuditRoute, await send('GET', `${work}/audit`));
+  const actions: string[] = entries.map(({ action }) => action);
+  expect(actions).toContain('library_not_synced');
+  expect(actions.filter((a) => a === 'skill_not_imported')).toHaveLength(2);
+});

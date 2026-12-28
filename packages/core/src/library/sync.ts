@@ -50,29 +50,51 @@ function libraryFiles(workspace: WorkspaceContext, shared: Library): FolderFile[
   ];
 }
 
+const syncLocks = new Map<string, Promise<void>>();
+
+/** Runs one sync at a time for the same workspace and machine so replacements never collide. */
+async function oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const previous = syncLocks.get(key) ?? Promise.resolve();
+  const { promise: release, resolve } = Promise.withResolvers<void>();
+  const tail = previous.then(() => release);
+  syncLocks.set(key, tail);
+  await previous;
+  try {
+    return await work();
+  } finally {
+    resolve();
+    if (syncLocks.get(key) === tail) syncLocks.delete(key);
+  }
+}
+
 export async function syncLibrary(
   workspace: WorkspaceContext,
   services: LibraryServices,
   machineId: string,
 ): Promise<Result<Machine>> {
-  const machine = workspace.machines.find(machineId);
-  if (!machine) return noSuchMachine();
-  const files = libraryFiles(workspace, services.shared);
-  const written = await services.machines.executor.writeFolder(
-    machine,
-    `${workspace.id}/library`,
-    files,
-  );
-  if (!written.ok) return refusedByMachine(written.problem, machine);
-  const now = workspace.machines.find(machineId);
-  if (!now) return noSuchMachine();
-  const library = { at: services.clock.now().toISOString(), fingerprint: fingerprintOf(files) };
-  const after: StoredMachine = { ...now, library };
-  workspace.atomically(() => {
-    workspace.machines.save(after);
-    workspace.audit.record('library_synced', now.device);
+  return oneAtATime(`${workspace.id}\0${machineId}`, async () => {
+    const machine = workspace.machines.find(machineId);
+    if (!machine) return noSuchMachine();
+    const files = libraryFiles(workspace, services.shared);
+    const written = await services.machines.executor.writeFolder(
+      machine,
+      `${workspace.id}/library`,
+      files,
+    );
+    if (!written.ok) {
+      workspace.audit.record('library_not_synced', machine.device);
+      return refusedByMachine(written.problem, machine);
+    }
+    const now = workspace.machines.find(machineId);
+    if (!now) return noSuchMachine();
+    const library = { at: services.clock.now().toISOString(), fingerprint: fingerprintOf(files) };
+    const after: StoredMachine = { ...now, library };
+    workspace.atomically(() => {
+      workspace.machines.save(after);
+      workspace.audit.record('library_synced', now.device);
+    });
+    return done(describeMachine(workspace, services, after));
   });
-  return done(describeMachine(workspace, services, after));
 }
 
 /** Identifies what a machine would get now, to compare with what it has. */
@@ -87,25 +109,34 @@ export async function importSkill(
 ): Promise<Result<{ item: LibraryItemDetail; leftOut: number }>> {
   const machine = workspace.machines.find(machineId);
   if (!machine) return noSuchMachine();
+  const failImport = (result: Result<never>) => {
+    workspace.audit.record('skill_not_imported', `${folder} from ${machine.device}`);
+    return result;
+  };
   const read = await machines.executor.readFolder(machine, folder, itemLimits);
   if (!read.ok) {
-    return read.problem === 'too_much_output'
-      ? refused('invalid', 'This folder is too large. A skill can hold up to 100 files and 1 MB.')
-      : refusedByMachine(read.problem, machine);
+    return failImport(
+      read.problem === 'too_much_output'
+        ? refused('invalid', 'This folder is too large. A skill can hold up to 100 files and 1 MB.')
+        : refusedByMachine(read.problem, machine),
+    );
   }
   const { files, leftOut } = read.value;
   if (!files.some(({ path }) => path === 'SKILL.md')) {
-    return refused(
-      'invalid',
-      'This folder is not a skill. It has no SKILL.md, or only a link to one.',
+    return failImport(
+      refused('invalid', 'This folder is not a skill. It has no SKILL.md, or only a link to one.'),
     );
   }
   const unusable = files.find(({ path }) => itemPathSchema.safeParse(path).data !== path);
-  if (unusable)
-    return refused('invalid', `Rename this file first: ${JSON.stringify(unusable.path)}`);
+  if (unusable) {
+    return failImport(
+      refused('invalid', `Rename this file first: ${JSON.stringify(unusable.path)}`),
+    );
+  }
   const name = itemNameSchema.safeParse(nameFrom(folder));
-  if (!name.success)
-    return refused('invalid', 'Give the folder a name with letters or digits first.');
+  if (!name.success) {
+    return failImport(refused('invalid', 'Give the folder a name with letters or digits first.'));
+  }
 
   const library = to === 'shared' ? shared : workspaceLibrary(workspace);
   const added = addItem(library, clock, {
@@ -113,7 +144,7 @@ export async function importSkill(
     name: name.data,
     files: files.map(toStoredFile),
   });
-  if (!added.ok) return added;
+  if (!added.ok) return failImport(added);
   workspace.audit.record('skill_imported', `${name.data} from ${machine.device}`);
   return done({ item: added.value, leftOut });
 }

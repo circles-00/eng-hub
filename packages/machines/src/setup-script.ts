@@ -14,16 +14,28 @@ set -eu
 umask 077
 key='${publicKey}'
 file=$HOME/.ssh/authorized_keys
+old_mode=
+if [ -f "$file" ]; then
+  old_mode=$(ls -ld "$file" | awk '{print $1}')
+fi
 
-if [ -f "$file" ] && grep -qF "$key" "$file"; then
+if [ -n "$old_mode" ] && awk -v k="$key" '
+  /^[[:space:]]*#/ { next }
+  { s = " " $0 " "; gsub(/[[:space:]]/, " ", s); if (index(s, " " k " ") > 0) { found = 1; exit } }
+  END { exit !found }
+' "$file"; then
   echo "Unchanged: the hub's key is already in $file"
 else
   [ -d "$HOME/.ssh" ] || { mkdir "$HOME/.ssh"; echo "Made: $HOME/.ssh"; }
   # A last line without an end would swallow the new one.
   if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then echo >> "$file"; fi
   echo "restrict,pty,port-forwarding $key eng-system-hub" >> "$file"
-  chmod 600 "$file"
   echo "Added: the hub's key, as the last line of $file"
+  chmod 600 "$file"
+  case "$old_mode" in
+    ''|-rw-------*) ;;
+    *) echo "Changed: permissions of $file to 600" ;;
+  esac
 fi
 
 echo

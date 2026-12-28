@@ -47,23 +47,41 @@ version() {
 tell ssh '' "$(ssh -V 2>&1 | head -n 1)"
 version git git
 version "$runner" runner
-version claude claude
+probe=$(umask 077; mktemp -d)
+trap 'rm -rf "$probe"' EXIT
+look claude
+if [ -n "$found" ]; then
+  PATH=\${found%/*}:$PATH
+  tell claude "$found" "$(CLAUDE_CONFIG_DIR="$probe" "$found" --version 2>/dev/null </dev/null | head -n 1)"
+else
+  tell claude '' ''
+fi
 for manager in apt-get dnf pacman zypper apk brew; do
   command -v "$manager" >/dev/null 2>&1 && { tell manager '' "$manager"; break; }
 done
-[ -n "$found" ] || exit 0
-if [ -n "$claude_folder" ]; then
-  export CLAUDE_CONFIG_DIR="$HOME/$claude_folder"
-  settings=$CLAUDE_CONFIG_DIR/.claude.json
-else
-  settings=$HOME/.claude.json
+if [ -n "$found" ]; then
+  # Copy only what Claude reads into a private CLAUDE_CONFIG_DIR so checking sign-in can never
+  # migrate or rewrite the user's ~/.claude files or create backups there.
+  copy_if() { [ -f "$1" ] && [ -r "$1" ] && (umask 077; cat "$1" > "$2") 2>/dev/null || true; }
+  if [ -n "$claude_folder" ]; then
+    src_dir=$HOME/$claude_folder
+    src_json=$src_dir/.claude.json
+  else
+    src_dir=$HOME/.claude
+    src_json=$HOME/.claude.json
+  fi
+  if [ -e "$src_json" ] || [ -e "$src_dir/.credentials.json" ]; then
+    copy_if "$src_json" "$probe/.claude.json"
+    copy_if "$src_dir/.credentials.json" "$probe/.credentials.json"
+    copy_if "$src_dir/settings.json" "$probe/settings.json"
+    copy_if "$src_dir/settings.local.json" "$probe/settings.local.json"
+    answer=$(CLAUDE_CONFIG_DIR="$probe" "$found" auth status --json 2>/dev/null </dev/null | tr -d ' \\n' | grep -o '"loggedIn":[a-z]*')
+  else
+    answer='"loggedIn":false'
+  fi
+  tell signed_in '' "$answer"
 fi
-# Asking a Claude that was never used would make it write its first settings.
-if [ -e "$settings" ]; then
-  tell signed_in '' "$("$found" auth status --json 2>/dev/null </dev/null | tr -d ' \\n' | grep -o '"loggedIn":[a-z]*')"
-else
-  tell signed_in '' '"loggedIn":false'
-fi
+tell ok '' 1
 `;
 
 const installGit: Record<string, string> = {
@@ -127,6 +145,16 @@ export function createSurvey({ run }: Pick<MachineExecutor, 'run'>, agents: Agen
       for (const line of textOf(result.value.output)) {
         const [name = '', path = '', text = ''] = line.split('\t');
         found.set(name, { path, text });
+      }
+      if (result.value.exitCode !== 0 || found.get('ok')?.text !== '1' || !found.has('ssh')) {
+        const user = machine.login ? ` as ${machine.login.user}` : '';
+        const ssh = part('ssh', 'failed', {
+          problem: `${machine.device} let the hub sign in over SSH, but refused to run commands${user}. Check that this account has a shell and no forced command blocking it.`,
+        });
+        return [
+          ssh,
+          ...(['git', 'runner', 'claude'] as const).map((name) => part(name, 'not_checked')),
+        ];
       }
       const versionOf = (name: string) => /\d+(\.\d+)+\w*/.exec(found.get(name)?.text ?? '')?.[0];
       const isMac = /^macos$/i.test(system);

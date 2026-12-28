@@ -13,9 +13,11 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { MachineAccess, MachineResult, Machines } from '@eng/core';
+import type { MachineAccess, MachineExecutor, MachineResult, Machines } from '@eng/core';
 import { type SshNetwork, startSshNetwork, testMachines } from '@eng/testing';
+import { readFolder } from './folders';
 import { openMachines } from './index';
+import { createSurvey } from './survey';
 
 // Against real SSH servers of its own, on this computer.
 
@@ -166,6 +168,48 @@ describe('the setup script', () => {
     expect((await stat(join(home, '.ssh'))).mode & 0o777).toBe(0o700);
     expect((await stat(join(home, '.ssh/authorized_keys'))).mode & 0o777).toBe(0o600);
   });
+
+  test('reports permission changes on authorized_keys only when permissions changed', async () => {
+    const homeLoose = await mkdtemp(join(folder, 'home-'));
+    await mkdir(join(homeLoose, '.ssh'), { mode: 0o700 });
+    const looseFile = join(homeLoose, '.ssh/authorized_keys');
+    await writeFile(looseFile, 'ssh-ed25519 AAAAmine me@home\n');
+    await chmod(looseFile, 0o644);
+    const looseOut = await runSetup(homeLoose);
+    expect(looseOut).toContain('Added:');
+    expect(looseOut).toContain('permissions');
+    expect((await stat(looseFile)).mode & 0o777).toBe(0o600);
+
+    const homeTight = await mkdtemp(join(folder, 'home-'));
+    await mkdir(join(homeTight, '.ssh'), { mode: 0o700 });
+    const tightFile = join(homeTight, '.ssh/authorized_keys');
+    await writeFile(tightFile, 'ssh-ed25519 AAAAmine me@home\n');
+    await chmod(tightFile, 0o600);
+    const tightOut = await runSetup(homeTight);
+    expect(tightOut).toContain('Added:');
+    expect(tightOut).not.toContain('permissions');
+  });
+
+  test('adds the hub key when it is only present commented out', async () => {
+    const home = await mkdtemp(join(folder, 'home-'));
+    await mkdir(join(home, '.ssh'), { mode: 0o700 });
+    const keyLine = /key='([^']+)'/.exec(machines.setupScript)?.[1];
+    expect(keyLine).toBeTruthy();
+    const file = join(home, '.ssh/authorized_keys');
+    await writeFile(file, `# ${keyLine} eng-system-hub\n  # restrict,pty ${keyLine}\n`);
+    await chmod(file, 0o600);
+
+    const first = await runSetup(home);
+    expect(first).toContain('Added:');
+    expect(first).not.toContain('Unchanged:');
+    const activeLines = (await readFile(file, 'utf8'))
+      .split('\n')
+      .filter((line) => line.trim() !== '' && !line.trim().startsWith('#'));
+    expect(activeLines).toHaveLength(1);
+    expect(activeLines[0]).toContain(keyLine ?? '');
+
+    expect(await runSetup(home)).toContain('Unchanged:');
+  });
 });
 
 describe.each(['over SSH', 'on the hub itself'])('running commands %s', (where) => {
@@ -270,6 +314,43 @@ describe.each(['over SSH', 'on the hub itself'])('running commands %s', (where) 
     expect(await readdir(join(place, '..'))).toEqual(['library']);
   });
 
+  test('syncs and reads back non-ASCII and long UTF-8 file and folder names', async () => {
+    const { writeFolder, readFolder } = machines.executor;
+    const longUtf8 = `skills/über/${'é'.repeat(55)}.md`;
+    const files = [
+      { path: 'é.md', content: encode('café') },
+      { path: 'skills/über/日本語.md', content: encode('こんにちは') },
+      { path: 'skills/über/run-é.sh', content: encode('#!/bin/sh\necho ok') },
+      { path: longUtf8, content: encode('long path') },
+    ];
+    must(await writeFolder(machine(), 'utf8/library', files));
+    const place = join(home(), '.local/share/eng-system/utf8/library');
+    expect((await stat(join(place, 'skills/über/run-é.sh'))).mode & 0o777).toBe(0o700);
+    const back = must(
+      await readFolder(machine(), '~/.local/share/eng-system/utf8/library', {
+        files: 10,
+        bytes: 10_000,
+      }),
+    );
+    const sorted = (list: typeof files) => list.toSorted((a, b) => a.path.localeCompare(b.path));
+    expect(sorted(back.files)).toEqual(sorted(files));
+  });
+
+  test('handles many concurrent folder replacements with zero failures and no stray folders', async () => {
+    const { writeFolder } = machines.executor;
+    const place = join(home(), '.local/share/eng-system/race/library');
+    const results = await Promise.all(
+      Array.from({ length: 25 }, (_, index) =>
+        writeFolder(machine(), 'race/library', [
+          { path: 'rules.md', content: encode(`version ${index}`) },
+        ]),
+      ),
+    );
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(await readdir(place)).toEqual(['rules.md']);
+    expect(await readdir(join(place, '..'))).toEqual(['library']);
+  }, 30_000);
+
   test('never writes through a link that leads elsewhere', async () => {
     const { writeFolder } = machines.executor;
     const outside = join(home(), 'precious');
@@ -325,6 +406,88 @@ describe.each(['over SSH', 'on the hub itself'])('running commands %s', (where) 
     });
   });
 
+  test('rejects compressed bomb and oversized crafted archives without blowing up memory', async () => {
+    // 20 MB uncompressed tar compressed with gzip to ~25 KB (well under largestOutput).
+    const big = new Uint8Array(20 * 1024 * 1024);
+    const gzipped = Bun.gzipSync(
+      new Uint8Array(await new Bun.Archive({ 'SKILL.md': big }).bytes()),
+    );
+    expect(gzipped.length).toBeLessThan(100_000);
+
+    let call = 0;
+    const fakeRun = (payload: Uint8Array<ArrayBuffer>): Pick<MachineExecutor, 'run'> => ({
+      async run() {
+        call += 1;
+        if (call % 2 === 1)
+          return { ok: true, value: { output: encode('1\n0\n'), errors: '', exitCode: 0 } };
+        return { ok: true, value: { output: payload, errors: '', exitCode: 0 } };
+      },
+    });
+
+    const gzipResult = await readFolder(fakeRun(gzipped), machine(), '~/bomb', {
+      files: 10,
+      bytes: 1_000_000,
+    });
+    // Must reject compressed input immediately as invalid archive without decompressing it.
+    expect(gzipResult).toEqual({ ok: false, problem: 'failed' });
+
+    const smallGzip = Bun.gzipSync(
+      new Uint8Array(await new Bun.Archive({ 'SKILL.md': encode('hello') }).bytes()),
+    );
+    expect(
+      await readFolder(fakeRun(smallGzip), machine(), '~/gzipped', {
+        files: 10,
+        bytes: 1_000_000,
+      }),
+    ).toEqual({ ok: false, problem: 'failed' });
+
+    // Crafted tar header claiming a 2 GB regular file inside a 1 KB buffer.
+    const crafted = new Uint8Array(1024);
+    const enc = new TextEncoder();
+    crafted.set(enc.encode('SKILL.md'), 0);
+    crafted.set(enc.encode('0000644\0'), 100);
+    crafted.set(enc.encode('0000000\0'), 108);
+    crafted.set(enc.encode('0000000\0'), 116);
+    crafted.set(enc.encode('20000000000\0'), 124); // 2 GiB in octal
+    crafted.set(enc.encode('00000000000\0'), 136);
+    crafted.set(enc.encode('        '), 148);
+    crafted[156] = 0x30; // '0' regular file
+    crafted.set(enc.encode('ustar\0'), 257);
+    crafted.set(enc.encode('00'), 263);
+    let sum = 0;
+    for (let i = 0; i < 512; i += 1) sum += crafted[i] ?? 0;
+    crafted.set(enc.encode(`${sum.toString(8).padStart(6, '0')}\0 `), 148);
+
+    const craftedResult = await readFolder(fakeRun(crafted), machine(), '~/crafted', {
+      files: 10,
+      bytes: 1_000_000,
+    });
+    expect(craftedResult).toEqual({ ok: false, problem: 'failed' });
+
+    // Uncompressed tar whose entries exceed limits.bytes is stopped while unpacking.
+    const oversizedTar = new Uint8Array(
+      await new Bun.Archive({
+        'SKILL.md': new Uint8Array(600),
+        'a.md': new Uint8Array(600),
+      }).bytes(),
+    );
+    const oversizedResult = await readFolder(
+      {
+        async run() {
+          call += 1;
+          if (call % 2 === 1) {
+            return { ok: true, value: { output: encode('2\n0\n'), errors: '', exitCode: 0 } };
+          }
+          return { ok: true, value: { output: oversizedTar, errors: '', exitCode: 0 } };
+        },
+      },
+      machine(),
+      '~/oversized',
+      { files: 10, bytes: 1_000 },
+    );
+    expect(oversizedResult).toEqual({ ok: false, problem: 'too_much_output' });
+  });
+
   test('reaches a socket on the machine', async () => {
     const path = join(home(), 'app.sock');
     const server = Bun.listen({
@@ -370,7 +533,8 @@ describe('finding what is on a machine', () => {
       home,
       '.nvm/versions/node/v24.1.0/bin/claude',
       `if [ "$1" = auth ]; then
-        if [ -e "\${CLAUDE_CONFIG_DIR:-$HOME}/signed-in" ]; then echo '{ "loggedIn": true }'; else echo '{ "loggedIn": false }'; exit 1; fi
+        creds="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
+        if [ -e "$creds" ]; then echo '{ "loggedIn": true }'; else echo '{ "loggedIn": false }'; exit 1; fi
       else echo '2.1.358 (Claude Code)'; fi`,
     );
     await fake(home, '.local/bin/agent-runner', 'echo agent-runner 0.9.4');
@@ -386,7 +550,8 @@ describe('finding what is on a machine', () => {
     expect(before.claude).toMatchObject({ state: 'signed_out', command: 'claude' });
     await writeFile(join(home, '.claude.json'), '{}');
     expect((await check()).claude?.state).toBe('signed_out');
-    await writeFile(join(home, 'signed-in'), '');
+    await mkdir(join(home, '.claude'), { recursive: true });
+    await writeFile(join(home, '.claude/.credentials.json'), '{}');
     expect((await check()).claude).toMatchObject({
       state: 'ready',
       version: '2.1.358',
@@ -399,6 +564,131 @@ describe('finding what is on a machine', () => {
     );
     await rm(join(home, '.local/bin/agent-runner'));
     expect((await check()).runner).toMatchObject({ state: 'missing', command: 'install-runner' });
+  });
+
+  test('never modifies ~/.claude, ~/.claude.json, or workspace Claude config during readiness check', async () => {
+    const { home } = network.machine('laptop');
+    // Fake claude that mimics migration rewriting .claude.json and creating backups/ in whatever
+    // config location it is pointed at, while checking .credentials.json for auth state.
+    await fake(
+      home,
+      '.nvm/versions/node/v24.1.0/bin/claude',
+      `if [ "$1" = auth ]; then
+        if [ -n "\${CLAUDE_CONFIG_DIR:-}" ]; then
+          cfg="$CLAUDE_CONFIG_DIR/.claude.json"
+          creds="$CLAUDE_CONFIG_DIR/.credentials.json"
+          backups="$CLAUDE_CONFIG_DIR/backups"
+        else
+          cfg="$HOME/.claude.json"
+          creds="$HOME/.claude/.credentials.json"
+          backups="$HOME/.claude/backups"
+        fi
+        mkdir -p "$backups"
+        printf '{"migrationVersion":15}\\n' > "$cfg.tmp" && mv "$cfg.tmp" "$cfg"
+        printf '{}' > "$backups/backup.json"
+        if [ -f "$creds" ]; then echo '{ "loggedIn": true }'; else echo '{ "loggedIn": false }'; exit 1; fi
+      else echo '2.1.358 (Claude Code)'; fi`,
+    );
+
+    // 1. Default ~/.claude.json with pending migrationVersion 14
+    const claudeJson = join(home, '.claude.json');
+    const claudeDir = join(home, '.claude');
+    await rm(claudeDir, { recursive: true, force: true });
+    await mkdir(claudeDir, { recursive: true });
+    await writeFile(claudeJson, '{"migrationVersion":14}\n');
+    const beforeStat = await stat(claudeJson);
+    const beforeDir = (await readdir(claudeDir)).sort();
+
+    expect((await check()).claude?.state).toBe('signed_out');
+    expect(await readFile(claudeJson, 'utf8')).toBe('{"migrationVersion":14}\n');
+    const afterStat1 = await stat(claudeJson);
+    expect(afterStat1.ino).toBe(beforeStat.ino);
+    expect(afterStat1.mtimeMs).toBe(beforeStat.mtimeMs);
+    expect((await readdir(claudeDir)).sort()).toEqual(beforeDir);
+
+    // Signed in with .credentials.json present — still never modifies ~/.claude or ~/.claude.json
+    await writeFile(join(claudeDir, '.credentials.json'), '{"claudeAiOauth":{}}');
+    const beforeDir2 = (await readdir(claudeDir)).sort();
+    expect((await check()).claude?.state).toBe('ready');
+    expect(await readFile(claudeJson, 'utf8')).toBe('{"migrationVersion":14}\n');
+    const afterStat2 = await stat(claudeJson);
+    expect(afterStat2.ino).toBe(beforeStat.ino);
+    expect(afterStat2.mtimeMs).toBe(beforeStat.mtimeMs);
+    expect((await readdir(claudeDir)).sort()).toEqual(beforeDir2);
+
+    // 2. Per-workspace CLAUDE_CONFIG_DIR with pending migrationVersion 14
+    const wsRel = '.local/share/eng-system/ws-ro/claude';
+    const wsDir = join(home, wsRel);
+    await mkdir(wsDir, { recursive: true });
+    const wsJson = join(wsDir, '.claude.json');
+    await writeFile(wsJson, '{"migrationVersion":14}\n');
+    await writeFile(join(wsDir, '.credentials.json'), '{"claudeAiOauth":{}}');
+    const wsBeforeStat = await stat(wsJson);
+    const wsBeforeDir = (await readdir(wsDir)).sort();
+
+    expect((await check(wsRel)).claude?.state).toBe('ready');
+    expect(await readFile(wsJson, 'utf8')).toBe('{"migrationVersion":14}\n');
+    const wsAfterStat = await stat(wsJson);
+    expect(wsAfterStat.ino).toBe(wsBeforeStat.ino);
+    expect(wsAfterStat.mtimeMs).toBe(wsBeforeStat.mtimeMs);
+    expect((await readdir(wsDir)).sort()).toEqual(wsBeforeDir);
+  });
+
+  test('marks SSH failed and tools not_checked when account refuses commands', async () => {
+    const agents = {
+      program: 'agent-runner',
+      oldestVersion: '0.9.5',
+      install: 'install-runner',
+      update: 'update-runner',
+    };
+
+    const nologin = createSurvey(
+      {
+        async run() {
+          return {
+            ok: true,
+            value: {
+              output: encode('This account is currently not available.\n'),
+              errors: '',
+              exitCode: 1,
+            },
+          };
+        },
+      },
+      agents,
+    );
+    const nologinParts = await nologin.check(laptop, { system: 'linux', claudeFolder: null });
+    expect(nologinParts[0]).toMatchObject({ part: 'ssh', state: 'failed' });
+    expect(nologinParts[0]?.problem).toBeTruthy();
+    expect(nologinParts.slice(1).map((p) => [p.part, p.state])).toEqual([
+      ['git', 'not_checked'],
+      ['runner', 'not_checked'],
+      ['claude', 'not_checked'],
+    ]);
+
+    const forcedExitZero = createSurvey(
+      {
+        async run() {
+          return {
+            ok: true,
+            value: {
+              output: encode('Interactive shell is disabled.\n'),
+              errors: '',
+              exitCode: 0,
+            },
+          };
+        },
+      },
+      agents,
+    );
+    const forcedParts = await forcedExitZero.check(laptop, { system: 'linux', claudeFolder: null });
+    expect(forcedParts[0]).toMatchObject({ part: 'ssh', state: 'failed' });
+    expect(forcedParts[0]?.problem).toBeTruthy();
+    expect(forcedParts.slice(1).map((p) => [p.part, p.state])).toEqual([
+      ['git', 'not_checked'],
+      ['runner', 'not_checked'],
+      ['claude', 'not_checked'],
+    ]);
   });
 
   test('finds skills and repositories', async () => {

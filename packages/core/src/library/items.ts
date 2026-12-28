@@ -107,6 +107,11 @@ export function addItem(
   if (library.items.list().some((other) => isSameName(other, item))) {
     return refused('conflict', `There already is ${kindNames[item.kind]} called ${item.name}.`);
   }
+  const conflict = findPathConflict(
+    item.kind,
+    item.files.map(({ path }) => path),
+  );
+  if (conflict) return refused('invalid', conflict);
   const added: StoredItem = { ...item, id: newId(), changedAt: clock.now().toISOString() };
   library.change('item_added', item.name, () => library.items.save(added));
   return done(describeInFull(added));
@@ -140,6 +145,11 @@ export function saveItemFile(
   const files = item.files.some((file) => file.path === path)
     ? item.files.map((file) => (file.path === path ? textFile(path, text) : file))
     : [...item.files, textFile(path, text)];
+  const conflict = findPathConflict(
+    item.kind,
+    files.map((file) => file.path),
+  );
+  if (conflict) return refused('invalid', conflict);
   if (files.length > itemLimits.files || sizeOf(files) > itemLimits.bytes) {
     return refused('invalid', 'A skill can hold up to 100 files and 1 MB.');
   }
@@ -196,6 +206,28 @@ function saveFiles(library: Library, clock: Clock, item: StoredItem, files: Stor
   const changed = { ...item, files, changedAt: new Date(at).toISOString() };
   library.change('item_changed', item.name, () => library.items.save(changed));
   return done(describeInFull(changed));
+}
+
+/** A file cannot live at a path whose parent folder is another file, or under SKILL.md/. */
+function findPathConflict(kind: LibraryKind, paths: readonly string[]): string | undefined {
+  const seen = new Set<string>();
+  for (const path of paths) {
+    if (kind === 'skill' && path.startsWith('SKILL.md/')) {
+      return 'A file cannot be inside SKILL.md.';
+    }
+    if (seen.has(path)) return `There are two files called ${path}.`;
+    seen.add(path);
+  }
+  for (const path of seen) {
+    const parts = path.split('/');
+    for (let i = 1; i < parts.length; i += 1) {
+      const parent = parts.slice(0, i).join('/');
+      if (seen.has(parent)) {
+        return `${path} cannot be inside ${parent}, because ${parent} is already a file.`;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** Claude leaves out an agent profile without these, and says so nowhere. */
