@@ -1,4 +1,4 @@
-import type { TicketSummary } from '@eng/contracts';
+import type { ListedTicket } from '@eng/contracts';
 import {
   Button,
   ButtonLink,
@@ -11,17 +11,20 @@ import {
 } from '@eng/ui';
 import { Link } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Loaded } from '../hub/loaded';
 import { useWorkspacePage } from '../shell/workspace';
 import styles from './day.module.css';
 import { JiraFailure } from './jira-failure';
 import { useJiraTickets } from './jira-queries';
+import { orderStatuses, statusId } from './status-order';
+import { describeWithoutSprints, TicketFilterBar } from './ticket-filter-bar';
+import { filterTickets, noFilters, useTicketFilters } from './ticket-filters';
 import { TicketRow } from './ticket-row';
 
 export function TicketsPage() {
   const workspace = useWorkspacePage('Tickets');
   const { connections, sites, loaded, loading, failed } = useJiraTickets(workspace.id);
-  const groups = groupByStatus(loaded.flatMap(({ data }) => data.tickets));
 
   return (
     <>
@@ -76,30 +79,18 @@ export function TicketsPage() {
                     title={`Showing the ${data.tickets.length} most recently updated tickets from ${host}. There are more in Jira.`}
                   />
                 ))}
-              {groups.map(([status, items]) => (
-                <Panel key={status} title={`${status} (${items.length})`} flush>
-                  <List label={status}>
-                    {items.map((ticket) => (
-                      <TicketRow
-                        key={`${ticket.connectionId}-${ticket.key}`}
-                        workspaceId={workspace.id}
-                        ticket={ticket}
-                        showSite={sites.length > 1}
-                      />
-                    ))}
-                  </List>
-                </Panel>
-              ))}
+              <TicketGroups
+                key={workspace.id}
+                workspaceId={workspace.id}
+                loaded={loaded}
+                isLoading={loading.length > 0}
+                showSite={sites.length > 1}
+              />
               {loading.map(({ connection, host }) => (
                 <Panel key={connection.id} title={host} flush>
                   <ListPlaceholder label={`Loading tickets from ${host}`} rows={3} />
                 </Panel>
               ))}
-              {groups.length === 0 && loading.length === 0 && loaded.length > 0 && (
-                <Panel flush>
-                  <EmptyState title="No open tickets are assigned to you" />
-                </Panel>
-              )}
             </div>
           )
         }
@@ -108,12 +99,123 @@ export function TicketsPage() {
   );
 }
 
-function groupByStatus(tickets: TicketSummary[]): [string, TicketSummary[]][] {
-  const groups = new Map<string, TicketSummary[]>();
-  for (const ticket of tickets) {
-    const existing = groups.get(ticket.status);
-    if (existing) existing.push(ticket);
-    else groups.set(ticket.status, [ticket]);
+type SiteTickets = ReturnType<typeof useJiraTickets>['loaded'][number];
+
+function TicketGroups({
+  workspaceId,
+  loaded,
+  isLoading,
+  showSite,
+}: {
+  workspaceId: string;
+  loaded: readonly SiteTickets[];
+  isLoading: boolean;
+  showSite: boolean;
+}) {
+  const { filters, change } = useTicketFilters(workspaceId);
+  const tickets = loaded.flatMap(({ data }) => data.tickets);
+  const workflows = loaded.flatMap(({ data }) => data.workflows);
+  if (tickets.length === 0) {
+    return (
+      !isLoading && (
+        <Panel flush>
+          <EmptyState title="No open tickets are assigned to you" />
+        </Panel>
+      )
+    );
   }
-  return [...groups.entries()];
+
+  const unknownSprints = loaded.filter(({ data }) => !data.sprintsRead);
+  const shown = filterTickets(
+    tickets,
+    filters,
+    ({ connectionId }) => !unknownSprints.some(({ connection }) => connection.id === connectionId),
+  );
+  const order = orderStatuses(
+    workflows,
+    tickets.map(({ status, statusCategory }) => ({ name: status, category: statusCategory })),
+  );
+  const inOrder = (items: readonly ListedTicket[]) =>
+    order.flatMap((id) => {
+      const group = items.filter(({ status }) => statusId(status) === id);
+      return group[0] ? [{ id, name: group[0].status, tickets: group }] : [];
+    });
+  const projects = [
+    ...new Map(tickets.map(({ projectKey, projectName }) => [projectKey, projectName])),
+  ].sort(([a], [b]) => (a < b ? -1 : 1));
+  const withoutSprints = filters.sprint
+    ? workflows.filter(({ hasSprints }) => hasSprints === false).map(({ projectKey }) => projectKey)
+    : [];
+  const showAll = () => change(noFilters);
+
+  return (
+    <>
+      <TicketFilterBar
+        filters={filters}
+        onChange={change}
+        onClear={showAll}
+        statuses={inOrder(tickets).map(({ id, name }) => ({ value: id, label: name }))}
+        projects={projects.map(([key, name]) => ({
+          value: key,
+          label: name ? `${key}, ${name}` : key,
+        }))}
+        shown={shown.length}
+        total={tickets.length}
+        withoutSprints={shown.length > 0 ? withoutSprints : []}
+      />
+      {filters.sprint &&
+        unknownSprints.map(({ connection, host }) => (
+          <Notice
+            key={connection.id}
+            kind="info"
+            title={`Jira didn’t say which tickets on ${host} are in the current sprint, so they all show.`}
+          />
+        ))}
+      {inOrder(shown).map((group) => (
+        <Panel key={group.id} title={`${group.name} (${group.tickets.length})`} flush>
+          <List label={group.name}>
+            {group.tickets.map((ticket) => (
+              <TicketRow
+                key={`${ticket.connectionId}-${ticket.key}`}
+                workspaceId={workspaceId}
+                ticket={ticket}
+                showSite={showSite}
+              />
+            ))}
+          </List>
+        </Panel>
+      ))}
+      {shown.length === 0 && !isLoading && (
+        <Panel flush>
+          <NothingShown
+            isOutsideSprint={filters.sprint && !tickets.some((ticket) => ticket.inCurrentSprint)}
+            withoutSprints={withoutSprints}
+            action={
+              <Button variant="main" onClick={showAll}>
+                {`Show all ${tickets.length} tickets`}
+              </Button>
+            }
+          />
+        </Panel>
+      )}
+    </>
+  );
+}
+
+function NothingShown({
+  isOutsideSprint,
+  withoutSprints,
+  action,
+}: {
+  isOutsideSprint: boolean;
+  withoutSprints: readonly string[];
+  action: ReactNode;
+}) {
+  if (!isOutsideSprint)
+    return <EmptyState title="No tickets match these filters" action={action} />;
+  return (
+    <EmptyState title="None of your tickets are in a current sprint" action={action}>
+      {withoutSprints.length > 0 && `${describeWithoutSprints(withoutSprints)}.`}
+    </EmptyState>
+  );
 }

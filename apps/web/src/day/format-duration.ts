@@ -1,3 +1,6 @@
+import type { TimeEntry, TimeSpent } from '@eng/contracts';
+import { todayLocalIso } from './parse-quick-add';
+
 /** Formats a live timer elapsed time with tabular numerals: `0:42` or `1:05:12`. */
 export function formatElapsed(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
@@ -43,29 +46,22 @@ export function fromDateTimeLocal(localValue: string): string | null {
   return date.toISOString();
 }
 
-export function formatTimeRange(startedAt: string, endedAt: string | null): string {
-  const fmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
-  const dayFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-  const start = new Date(startedAt);
-  if (!endedAt) return `${dayFmt.format(start)}, ${fmt.format(start)} – running`;
-  const end = new Date(endedAt);
-  const sameDay =
-    start.getFullYear() === end.getFullYear() &&
-    start.getMonth() === end.getMonth() &&
-    start.getDate() === end.getDate();
-  return sameDay
-    ? `${dayFmt.format(start)}, ${fmt.format(start)}–${fmt.format(end)}`
-    : `${dayFmt.format(start)} ${fmt.format(start)} – ${dayFmt.format(end)} ${fmt.format(end)}`;
+/** The day, and the times when they are known: `Mon, Jan 5, 09:00–10:30`. */
+export function formatSpent(spent: TimeSpent): string {
+  if (spent.kind === 'day') return formatDay(spent.day);
+  const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+  const start = new Date(spent.startedAt);
+  const from = `${formatDay(todayLocalIso(start))}, ${time.format(start)}`;
+  if (!spent.endedAt) return `${from} – now`;
+  const end = new Date(spent.endedAt);
+  if (todayLocalIso(start) === todayLocalIso(end)) return `${from}–${time.format(end)}`;
+  return `${from} – ${formatDay(todayLocalIso(end))}, ${time.format(end)}`;
 }
 
-export function entryElapsedSeconds(
-  entry: { startedAt: string; endedAt: string | null },
-  nowMs: number,
-): number {
-  const startMs = Date.parse(entry.startedAt);
-  const endMs = entry.endedAt ? Date.parse(entry.endedAt) : nowMs;
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 0;
-  return Math.round((endMs - startMs) / 1_000);
+export function entryElapsedSeconds({ spent }: Pick<TimeEntry, 'spent'>, nowMs: number): number {
+  if (spent.kind === 'day') return spent.seconds;
+  const endMs = spent.endedAt ? Date.parse(spent.endedAt) : nowMs;
+  return Math.max(0, Math.round((endMs - Date.parse(spent.startedAt)) / 1_000));
 }
 
 /** Formats a calendar date such as `2026-01-05`. */

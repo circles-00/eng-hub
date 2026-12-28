@@ -26,10 +26,11 @@ import { hubQuery } from '../hub/queries';
 import { formatAgo } from '../shared/format-time';
 import { useWorkspacePage } from '../shell/workspace';
 import styles from './day.module.css';
-import { TimerToggleButton, useDayShell } from './day-shell-context';
+import { useDayShell } from './day-shell-context';
 import { browserTimeZone, formatElapsed } from './format-duration';
 import { JiraFailure } from './jira-failure';
 import { useJiraTickets } from './jira-queries';
+import { LogTimeButton } from './log-time-button';
 import { NoteRow } from './note-row';
 import { ticketLink } from './ticket-link';
 import { TicketRow } from './ticket-row';
@@ -116,11 +117,7 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
                         >
                           Open {next.key}
                         </ButtonLink>
-                        <TimerToggleButton
-                          ticketKey={next.key}
-                          ticketSummary={next.summary}
-                          connectionId={next.connectionId}
-                        />
+                        <LogTimeButton ticket={next} />
                       </div>
                     ) : jira.sites.length === 0 ? (
                       <ButtonLink
@@ -332,9 +329,10 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
 
 function sortTickets({ loaded }: Pick<ReturnType<typeof useJiraTickets>, 'loaded'>) {
   const tickets = loaded.flatMap(({ data }) => data.tickets);
+  const toDo = tickets.filter(({ statusCategory }) => statusCategory === 'todo');
   return {
     inProgress: tickets.filter(({ statusCategory }) => statusCategory === 'in_progress'),
-    next: tickets.find(({ statusCategory }) => statusCategory === 'todo'),
+    next: toDo.find(({ inCurrentSprint }) => inCurrentSprint) ?? toDo[0],
   };
 }
 
