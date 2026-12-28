@@ -31,7 +31,7 @@ export function PasswordPanel() {
           label="New password"
           name="password"
           type="password"
-          hint="At least 12 characters. Every other device is signed out."
+          hint="At least 8 characters. Every other device is signed out."
           error={errors.password}
           autoComplete="new-password"
         />

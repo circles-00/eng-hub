@@ -40,7 +40,7 @@ function SetupForm() {
         label="Password"
         name="password"
         type="password"
-        hint="At least 12 characters. A few unrelated words work well."
+        hint="At least 8 characters. A few unrelated words work well."
         error={errors.password}
         autoComplete="new-password"
       />
