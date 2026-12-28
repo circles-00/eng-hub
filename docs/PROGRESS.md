@@ -52,6 +52,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | waiting |
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | verifying |
 | S10 | User's request: rules, skills and profiles per project, over the workspace's; posted severity on its own line as in the user's skill | SK-6 RV-17 | S5 S9 | waiting |
+| S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | next, when S9 is verified |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -133,3 +134,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: The user changed the spec: time is never sent to Jira (DY-5), logging by hand comes before the timer (DY-3), tickets follow the workflow's order with filters, current sprint on by default (DY-1). S9 does this, starting from build.
 - 2026-12-28: Merged S4 with the user's author filter and sorting for reviews (RV-15, newest first). On the merged tree: check parts pass (946 unit tests), e2e 186 pass. One earlier e2e run failed because the hub had read its lists before a test added its changes; the tests now make it read again right before opening Reviews. The migration was tried on a copy of the user's data first, and all rows were kept.
 - 2026-12-28: The user asked for rules per workspace with optional overrides per project (SK-6, slice S10). It waits for S5, which loads the same library on machines. Compared with the user's review skill, one thing differs: it posts `[nit]` and `[not blocking]` on a line of their own, ours puts them in front of the sentence. S10 fixes that.
+- 2026-12-28: The user wants to choose the tool and model of AI reviews (RV-19, slice S11). Installed on this laptop: claude 2.1.358, codex 0.179.0, agy 1.6.4, gemini 0.71.1, opencode 2.6.6, cursor-agent 2026.11.22, pi 1.5.0. `ReviewEngine` is already a port, so each tool is an adapter; `ReviewRun.claudeFolder` and the prompt's library loading are still Claude's own. Open question for S11, to be proven with the hostile repository of S4 for every tool: whether its own limits are enough, or whether all of them run inside a sandbox of the system.
