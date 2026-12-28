@@ -21,7 +21,11 @@ const pairings: { front: string; backs: string[]; least: number }[] = [
   { front: 'warn', backs: [...panels, 'warn-soft'], least: 4.5 },
   { front: 'ok', backs: panels, least: 4.5 },
   { front: 'info', backs: panels, least: 4.5 },
-  { front: 'on-strong', backs: ['danger-strong', 'danger-strong-hover'], least: 4.5 },
+  {
+    front: 'on-strong',
+    backs: ['ok-strong', 'ok-strong-hover', 'danger-strong', 'danger-strong-hover'],
+    least: 4.5,
+  },
   { front: 'panel', backs: ['text'], least: 4.5 },
   { front: 'control', backs: panels, least: 3 },
 ];

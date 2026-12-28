@@ -1,7 +1,7 @@
 export const workspaceColours = [
   'cobalt',
   'teal',
-  'forest',
+  'indigo',
   'plum',
   'magenta',
   'graphite',

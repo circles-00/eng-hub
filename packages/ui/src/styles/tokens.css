@@ -23,8 +23,10 @@
   /* Soft is the background of a state that waits for the user. */
   --danger: light-dark(#b3261e, #f2938c);
   --danger-soft: light-dark(#fbe7e5, #45211e);
-  --danger-strong: light-dark(#b3261e, #c23b32);
-  --danger-strong-hover: light-dark(#96201a, #a93128);
+  --danger-strong: light-dark(#b3261e, #b0413a);
+  --danger-strong-hover: light-dark(#96201a, #97352f);
+  --ok-strong: light-dark(#1e6e42, #2c7a4b);
+  --ok-strong-hover: light-dark(#175735, #246840);
   --warn: light-dark(#8a5a00, #e3b45c);
   --warn-soft: light-dark(#fbefd6, #3d3017);
   --ok: light-dark(#1e6e42, #7cc79a);
@@ -110,11 +112,11 @@
   --accent-soft: light-dark(#dceeee, #183739);
 }
 
-[data-workspace-colour="forest"] {
-  --sidebar: light-dark(#2a613a, #1f4229);
-  --accent: light-dark(#2a613a, #3a8350);
-  --accent-hover: light-dark(#204c2d, #307044);
-  --accent-soft: light-dark(#e0eee3, #20392a);
+[data-workspace-colour="indigo"] {
+  --sidebar: light-dark(#403d94, #2b2a5a);
+  --accent: light-dark(#403d94, #6863c8);
+  --accent-hover: light-dark(#322f78, #5a55b5);
+  --accent-soft: light-dark(#e9e8f8, #2d2c4c);
 }
 
 [data-workspace-colour="plum"] {
