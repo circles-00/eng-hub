@@ -55,8 +55,7 @@ const ages = [
 
 const draftSetting = setting('show-draft-changes', ['yes', 'no'], 'yes');
 
-const countOf = (ids: readonly string[]) =>
-  ids.length === 1 ? '1 change' : `${ids.length} changes`;
+const countOf = (count: number) => (count === 1 ? '1 change' : `${count} changes`);
 
 export function ReviewsPage() {
   const workspace = useWorkspacePage('Reviews');
@@ -274,8 +273,8 @@ function Changes({ list }: { list: ChangeListName }) {
                   batchResult.started === 0
                     ? `Could not start AI review (${batchResult.skipped} skipped)`
                     : batchResult.skipped > 0
-                      ? `Started AI review for ${countOf(Array(batchResult.started).fill(''))}, skipped ${batchResult.skipped}`
-                      : `Started AI review for ${countOf(Array(batchResult.started).fill(''))}`
+                      ? `Started AI review for ${countOf(batchResult.started)}, skipped ${batchResult.skipped}`
+                      : `Started AI review for ${countOf(batchResult.started)}`
                 }
               >
                 <Button variant="quiet" onClick={() => setBatchResult(undefined)}>
@@ -288,8 +287,8 @@ function Changes({ list }: { list: ChangeListName }) {
                 label="What was done"
                 status={
                   moved.to === 'hidden'
-                    ? `${countOf(moved.ids)} hidden, only here`
-                    : `${countOf(moved.ids)} brought back`
+                    ? `${countOf(moved.ids.length)} hidden, only here`
+                    : `${countOf(moved.ids.length)} brought back`
                 }
               >
                 <Button
@@ -478,7 +477,7 @@ function BatchAiReviewDialog({
 
   return (
     <Dialog
-      title={`Start AI review for ${countOf(changeIds)}`}
+      title={`Start AI review for ${countOf(changeIds.length)}`}
       open
       onOpenChange={(open) => !open && onClose()}
       actions={

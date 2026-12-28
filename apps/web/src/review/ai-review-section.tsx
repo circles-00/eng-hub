@@ -12,7 +12,7 @@ import { Link } from '@tanstack/react-router';
 import { Play, RotateCcw, Square } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { hubQuery } from '../hub/queries';
-import { formatAgo } from '../shared/format-time';
+import { formatAgo, formatClock } from '../shared/format-time';
 import { useWorkspace } from '../shell/workspace';
 import styles from './ai-review-section.module.css';
 import { Markdown } from './markdown';
@@ -164,11 +164,21 @@ export function AiReviewSection() {
             {review.findingsSuppressed > 0 && (
               <span>
                 {review.findingsSuppressed === 1
-                  ? '1 previously dismissed finding kept hidden'
-                  : `${review.findingsSuppressed} previously dismissed findings kept hidden`}
+                  ? '1 left out, as you dismissed it before'
+                  : `${review.findingsSuppressed} left out, as you dismissed them before`}
               </span>
             )}
           </div>
+          {review.commit !== open.headCommit && (
+            <Notice kind="info" title="This review is about an earlier version of the code">
+              Run it again to review the newest commits.
+            </Notice>
+          )}
+          {review.unreadTicket && (
+            <Notice kind="warning" title={`${review.unreadTicket} could not be read`}>
+              The review says nothing about what this ticket asks for.
+            </Notice>
+          )}
           {review.summary && <Markdown>{review.summary}</Markdown>}
           {review.ticketCoverage && <TicketCoverageView coverage={review.ticketCoverage} />}
         </>
@@ -200,7 +210,7 @@ function RunningSteps({ review }: { review: AiReview }) {
       {recent.map((step, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: steps append monotonically.
         <li key={index}>
-          <span className={styles.stepTime}>{step.at.slice(11, 19)}</span>
+          <span className={styles.stepTime}>{formatClock(step.at)}</span>
           <span>{step.text}</span>
         </li>
       ))}

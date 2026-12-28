@@ -298,7 +298,7 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
     await page.getByRole('link', { name: 'Back to the overview' }).click();
   }
   await aiSection.getByRole('button', { name: 'Run AI review again' }).click();
-  await expect(aiSection.getByText('1 previously dismissed finding kept hidden')).toBeVisible();
+  await expect(aiSection.getByText('1 left out, as you dismissed it before')).toBeVisible();
 });
 
 test('batch AI review can be started from the Reviews list', async ({

@@ -14,6 +14,7 @@ const baseReview: AiReview = {
   summary: null,
   verdict: null,
   ticketCoverage: null,
+  unreadTicket: null,
   findingsAdded: 0,
   findingsSuppressed: 0,
   canFollowUp: false,

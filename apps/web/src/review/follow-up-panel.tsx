@@ -1,12 +1,13 @@
 import type { FollowUpThread, Place, Remark } from '@eng/contracts';
 import { Badge, Button, Dialog, Notice, StatusMark, TextArea } from '@eng/ui';
 import { ArrowLeft, RotateCcw, Send, Square } from 'lucide-react';
-import { type KeyboardEvent, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import { formatAgo } from '../shared/format-time';
 import { describePlace } from './describe-place';
 import styles from './follow-up-panel.module.css';
 import { Markdown } from './markdown';
 import { type FollowUpTarget, useReview } from './review-context';
+import { useTyping } from './typing-context';
 
 interface FollowUpPanelProps {
   target: FollowUpTarget;
@@ -44,10 +45,12 @@ export function resolveFollowUp(
 
 export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
   const { open, canEdit, ai } = useReview();
-  const [draft, setDraft] = useState('');
+  const { typed } = useTyping();
   const review = open.aiReview;
   const resolved = resolveFollowUp(target, open.followUps, open.remarks, review?.id);
   const { thread, place, remark } = resolved;
+  const draftKey = `follow-up:${remark?.id ?? JSON.stringify(place)}`;
+  const draft = typed.typed[draftKey] ?? '';
   const isAnswering = thread?.state === 'answering';
   const lastUserMessage = thread?.messages.findLast((msg) => msg.role === 'user');
   const canAsk = Boolean(canEdit && review?.canFollowUp && !isAnswering);
@@ -64,7 +67,7 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
         question: trimmed,
       },
       {
-        onSuccess: () => setDraft(''),
+        onSuccess: () => typed.clear(draftKey),
       },
     );
   }
@@ -77,7 +80,9 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
   }
 
   const placeLabel =
-    place.kind === 'change' ? 'Whole change' : `${place.path} — ${describePlace(place)}`;
+    place.kind === 'change'
+      ? 'Whole change'
+      : `${place.path}, ${describePlace(place).toLowerCase()}`;
 
   return (
     <div className={styles.panel}>
@@ -96,8 +101,8 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
       <ol className={styles.messages} aria-label="Follow-up conversation">
         {(!thread || thread.messages.length === 0) && !isAnswering && (
           <li className={styles.empty}>
-            Ask a follow-up question about {remark ? 'this finding' : 'these lines'}. The answer
-            uses the review context and reads the code without making changes.
+            Ask about {remark ? 'this finding' : 'these lines'}. The AI knows its review and can
+            read the code, but not change it.
           </li>
         )}
         {thread?.messages.map((message) => (
@@ -157,7 +162,7 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
               ? 'Ask about this code or finding...'
               : 'Finish an AI review to ask follow-up questions.'
           }
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => typed.set(draftKey, event.target.value)}
           onKeyDown={onKeyDown}
         />
         <div className={styles.composerActions}>
