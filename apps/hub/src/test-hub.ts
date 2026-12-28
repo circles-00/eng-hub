@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiErrorSchema, type RouteContract, type RouteResponse } from '@eng/contracts';
-import type { Clock, Machines, OpenForge, OpenIssueTracker } from '@eng/core';
+import type { Clock, Machines, OpenForge, OpenIssueTracker, ReviewEngine } from '@eng/core';
 import { createFakeAgentRuntime } from '@eng/testing';
 import pino from 'pino';
 import { type AppOptions, createApp } from './app';
@@ -42,6 +42,17 @@ const noMachines: Machines = {
   },
 };
 
+const noReviewEngine: ReviewEngine = {
+  review() {
+    throw new Error('This test did not expect the hub to run an AI review');
+  },
+  followUp() {
+    throw new Error('This test did not expect the hub to run a follow-up');
+  },
+  async cancel() {},
+  async cleanUp() {},
+};
+
 /** The whole hub on real files in a folder of its own, for tests. */
 export async function createTestHub(
   options: Partial<
@@ -53,6 +64,8 @@ export async function createTestHub(
       | 'openIssueTracker'
       | 'machines'
       | 'agentRuntime'
+      | 'reviewEngine'
+      | 'ticketReader'
       | 'live'
       | 'isOnline'
     >
@@ -81,8 +94,10 @@ export async function createTestHub(
       openIssueTracker: options.openIssueTracker ?? noIssueTracker,
       machines: options.machines ?? noMachines,
       agentRuntime,
-      live: options.live,
       stopping: stopping.signal,
+      reviewEngine: options.reviewEngine ?? noReviewEngine,
+      ticketReader: options.ticketReader,
+      live: options.live,
       isOnline: options.isOnline ?? (() => null),
       hubUser: 'sam',
       setupCode,

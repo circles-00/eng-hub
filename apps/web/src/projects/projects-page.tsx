@@ -1,5 +1,7 @@
 import {
+  branchSchema,
   changeProjectRoute,
+  jiraKeysSchema,
   listConnectionsRoute,
   listProjectsRoute,
   type Project,
@@ -23,6 +25,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { z } from 'zod';
 import { serviceNames } from '../connections/services';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
@@ -80,6 +83,17 @@ export function ProjectsPage() {
                         <span>
                           Changes go into <code>{project.baseBranch}</code>
                         </span>
+                        {project.jiraKeys.length > 0 && (
+                          <span>
+                            Jira:{' '}
+                            {project.jiraKeys.map((key, index) => (
+                              <span key={key}>
+                                {index > 0 ? ', ' : ''}
+                                <code>{key}</code>
+                              </span>
+                            ))}
+                          </span>
+                        )}
                         <ExternalLink href={project.url}>
                           {serviceNames[project.service]}
                         </ExternalLink>
@@ -128,6 +142,14 @@ export function ProjectsPage() {
 
 const formId = 'change-project';
 
+const editProjectFormSchema = z.object({
+  baseBranch: branchSchema,
+  jiraKeys: z
+    .string()
+    .transform((raw) => raw.split(/[\s,]+/).filter(Boolean))
+    .pipe(jiraKeysSchema),
+});
+
 interface DialogProps {
   workspaceId: string;
   project: Project;
@@ -136,7 +158,7 @@ interface DialogProps {
 
 function ChangeProjectDialog({ workspaceId, project, onClose }: DialogProps) {
   const change = useHubMutation(changeProjectRoute, onClose);
-  const { errors, onSubmit } = useForm(changeProjectRoute.body, (body) =>
+  const { errors, onSubmit } = useForm(editProjectFormSchema, (body) =>
     change.mutate({ params: { workspaceId, projectId: project.id }, body }),
   );
   return (
@@ -160,6 +182,16 @@ function ChangeProjectDialog({ workspaceId, project, onClose }: DialogProps) {
           defaultValue={project.baseBranch}
           hint="The branch that changes are merged into."
           error={errors.baseBranch}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <TextField
+          label="Jira project keys"
+          name="jiraKeys"
+          defaultValue={project.jiraKeys.join(', ')}
+          placeholder="WEB, API"
+          hint="Comma- or space-separated keys used to match linked tickets."
+          error={errors.jiraKeys}
           autoComplete="off"
           spellCheck={false}
         />

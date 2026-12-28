@@ -4,13 +4,13 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Claude orchestrating. S4 (fix round, worktree s4-ai-review). S5 (agents) starts next. **Last pass:** 2026-12-28.
+**Now running:** Claude orchestrating. S5 (builder: agents), S9 (builder: local time, tickets in workflow order, filters). **Last pass:** 2026-12-28.
 
 ## Next steps
 
 Kept current for whoever continues.
 
-1. **S4** (AI review): fix round running on `task/S4-ai-review`. Then the orchestrator rechecks it, mainly that nothing from a reviewed change can run on the machine, and merges: renumber its workspace migration to 0005, pass S6's ticket reader to the reviews, keep one copy of the lock in `one-at-a-time.ts`.
+1. **S4** (AI review) is merged. Known limits: programs named by full path in the user's own git config still run during fetch; a dismissed finding that Claude words differently can return; not tested on macOS, with older git, LFS or SHA-256 repositories. The next workspace migration is 0006.
 2. **S5** (agents, decision 0003 is required reading), then **S7**, then **S8**.
 3. The user has real data in `data/` since 2026-12-28. Before merging a migration: stop the app, copy `data/`, try the migration on the copy with a throwaway key, and only then restart.
 
@@ -46,10 +46,11 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | merged |
 | S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | merged |
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | merged |
-| S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | verifying |
+| S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | merged |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | merged |
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | waiting |
+| S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | building |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -128,3 +129,5 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: e2e (141) passes on build with the new readiness check. S4 finished at ff60260, build merged in; its builder reports check (826) and e2e (153) passing and three real Claude runs. It found and fixed that a reviewed change's own Claude hooks ran on the machine (decision 0014). Sent to its one verification. When merging after S6: renumber one workspace migration, pass S6's `TicketReader` to `createApp`. Reviews need Claude Code 2.1.259 or later.
 - 2026-12-28: S6 merged with build, after its fix round. The orchestrator attacked a running hub: 36 sends at once, 16 kills during a send, edits, deletes and an unseen change; one worklog each time and nothing lost. check (893, then affected tests after the last change) and e2e (171) pass. At the user's request: passwords need 8 characters, connection dialogs have a guide to create each token, and connections remember their last check. ARCHITECTURE.md should mention `owed_stops` in the hub database (S8).
 - 2026-12-28: `playwright test` alone tests the last build. Use `bun run e2e`, or `bun run build` first.
+- 2026-12-28: The user changed the spec: time is never sent to Jira (DY-5), logging by hand comes before the timer (DY-3), tickets follow the workflow's order with filters, current sprint on by default (DY-1). S9 does this, starting from build.
+- 2026-12-28: Merged S4 with the user's author filter and sorting for reviews (RV-15, newest first). On the merged tree: check parts pass (946 unit tests), e2e 186 pass. One earlier e2e run failed because the hub had read its lists before a test added its changes; the tests now make it read again right before opening Reviews. The migration was tried on a copy of the user's data first, and all rows were kept.

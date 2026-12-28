@@ -107,8 +107,8 @@ export interface NewFinding {
 
 /**
  * Saves the findings of an AI review of a commit. One that can't be put on its lines goes on the
- * file, or on the whole change. One on code whose finding the user dismissed is left out, and
- * returned as such.
+ * file, or on the whole change. One that the user dismissed, or that is there already, is not saved
+ * again. When it is not certain that it is the same one, it counts as new.
  */
 export function addFindings(
   workspace: WorkspaceContext,
@@ -116,27 +116,32 @@ export function addFindings(
   changeId: string,
   commit: string,
   findings: NewFinding[],
-): Result<{ added: Remark[]; leftOut: NewFinding[] }> {
+): Result<{ added: Remark[]; dismissed: number; known: number }> {
   const change = findChange(workspace, changeId);
   if (!change.ok) return change;
   const diff = findDiff(workspace, changeId, commit);
   if (!diff) return codeChanged();
-  const dismissed = new Set(
-    workspace.remarks
-      .listFor(changeId)
-      .filter(({ decision }) => decision === 'dismissed')
-      .map(({ place, anchor, text }) => subjectOf(place, anchor, text)),
-  );
-  const leftOut: NewFinding[] = [];
-  const added = findings.flatMap((finding) => {
-    const { place, anchor } = placeSomewhere(diff.files, finding.place);
-    if (dismissed.has(subjectOf(place, anchor, finding.text))) {
-      leftOut.push(finding);
-      return [];
-    }
-    const values = { ...finding, changeId, commit, place, anchor };
-    return newRemark(clock, { ...values, author: 'ai', decision: 'undecided' });
+  const earlier = workspace.remarks.listFor(changeId).flatMap((remark) => {
+    if (remark.author !== 'ai') return [];
+    // On code that changed since, it is a new finding.
+    const place = remark.commit === commit ? remark.place : movedTo(remark, diff.files)?.place;
+    return place ? [{ ...remark, place }] : [];
   });
+  const added: StoredRemark[] = [];
+  let dismissed = 0;
+  let known = 0;
+  for (const finding of findings) {
+    const { place, anchor } = placeSomewhere(diff.files, finding.place);
+    const same = [...earlier, ...added].filter((remark) =>
+      isSameFinding(remark, { place, text: finding.text }),
+    );
+    if (same.some(({ decision }) => decision === 'dismissed')) dismissed += 1;
+    else if (same.length > 0) known += 1;
+    else {
+      const values = { ...finding, changeId, commit, place, anchor };
+      added.push(newRemark(clock, { ...values, author: 'ai', decision: 'undecided' }));
+    }
+  }
   workspace.atomically(() => {
     for (const remark of added) workspace.remarks.save(remark);
     // The review may have taken a while, with new commits in between.
@@ -145,7 +150,8 @@ export function addFindings(
   });
   return done({
     added: added.map(({ id }) => toRemark(workspace.remarks.find(id) ?? never())),
-    leftOut,
+    dismissed,
+    known,
   });
 }
 
@@ -166,10 +172,20 @@ function placeSomewhere(
   };
 }
 
-/** What a finding is about: its lines of code or, where it has none, its own words. */
-function subjectOf(place: Place, anchor: Anchor | null, text: string): string {
-  const path = place.kind === 'change' ? null : place.path;
-  return JSON.stringify([path, anchor ? [anchor.side, anchor.lines] : text]);
+/** Whether it says the same, before the user edited it, about the same code. */
+function isSameFinding(
+  { place, text, originalText }: StoredRemark,
+  other: { place: Place; text: string },
+): boolean {
+  const wordsOf = (sentence: string) => sentence.trim().replaceAll(/\s+/g, ' ').replace(/\.$/, '');
+  return overlaps(place, other.place) && wordsOf(originalText ?? text) === wordsOf(other.text);
+}
+
+function overlaps(a: Place, b: Place): boolean {
+  if (a.kind === 'change' || b.kind === 'change') return a.kind === b.kind;
+  if (a.path !== b.path) return false;
+  if (a.kind === 'file' || b.kind === 'file') return a.kind === b.kind;
+  return a.side === b.side && a.start <= b.end && b.start <= a.end;
 }
 
 export function changeRemark(

@@ -6,6 +6,11 @@
   padding-block: var(--space-1);
 }
 
+.keys dt {
+  display: flex;
+  gap: var(--space-1);
+}
+
 .keys kbd {
   padding: 2px 6px;
   border: 1px solid var(--fill-line);

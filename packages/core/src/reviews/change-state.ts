@@ -1,5 +1,5 @@
-import type { Change } from '@eng/contracts';
-import type { StoredChange, StoredSubmission } from '../ports/records';
+import type { AiReview, Change, Project } from '@eng/contracts';
+import type { StoredAiReview, StoredChange, StoredSubmission } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { isForge } from './account';
@@ -26,6 +26,7 @@ export function toChange(
   const service = workspace.connections.find(change.connectionId)?.service;
   if (!service || !isForge(service)) throw new Error('A change needs a connection to its forge');
   const { reviewed: _, headCommit: __, ...listed } = change.listed;
+  const ai = latestAiReview(workspace, change.id);
   return {
     ...listed,
     id: change.id,
@@ -33,7 +34,37 @@ export function toChange(
     review: reviewStateOf(change),
     returned: change.hidden !== null && !isHidden(change),
     drafts,
+    aiReview: ai
+      ? { state: ai.state, findings: ai.findingsAdded + ai.findingsKnown, verdict: ai.verdict }
+      : null,
   };
+}
+
+export function toAiReview({ sessionId, checkoutFolder: _, ...review }: StoredAiReview): AiReview {
+  return {
+    ...review,
+    canFollowUp: sessionId !== null && review.state === 'finished',
+  };
+}
+
+export function latestAiReview(
+  { aiReviews }: WorkspaceContext,
+  changeId: string,
+): StoredAiReview | undefined {
+  return aiReviews.listFor(changeId).at(-1);
+}
+
+export function findProjectForChange(
+  { projects }: WorkspaceContext,
+  change: Pick<StoredChange, 'connectionId' | 'listed'>,
+): Project | undefined {
+  const repo = change.listed.repository.toLowerCase();
+  return projects
+    .list()
+    .find(
+      (project) =>
+        project.connectionId === change.connectionId && project.repository.toLowerCase() === repo,
+    );
 }
 
 export function countDrafts({ remarks }: WorkspaceContext, changeId: string): number {
@@ -59,8 +90,9 @@ export function hasUnsent(workspace: WorkspaceContext, changeId: string): boolea
 
 /** Forgets everything about a change. */
 export function removeChange(workspace: WorkspaceContext, id: string): void {
-  const { changes, details, diffs, remarks, submissions, viewedFiles } = workspace;
-  for (const records of [details, diffs, remarks, submissions, viewedFiles]) {
+  const { changes, details, diffs, remarks, submissions, viewedFiles, aiReviews, followUps } =
+    workspace;
+  for (const records of [details, diffs, remarks, submissions, viewedFiles, aiReviews, followUps]) {
     for (const record of records.listFor(id)) records.remove(record.id);
   }
   changes.remove(id);

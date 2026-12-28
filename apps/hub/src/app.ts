@@ -3,6 +3,8 @@ import {
   type AgentRuntime,
   createAgents,
   createAgentWork,
+  createAiReviewRunner,
+  createTicketReader,
   currentLibrary,
   type MachineServices,
   type Machines,
@@ -10,10 +12,12 @@ import {
   type OpenIssueTracker,
   openWorkspace,
   type Records,
+  type ReviewEngine,
   type RunningTimerRepository,
   refused,
   type StoredItem,
   sharedLibrary,
+  type TicketReader,
   type WorkspaceContext,
   type WorkspaceContexts,
   type WorkspaceRepository,
@@ -32,6 +36,7 @@ import { createLoginRoutes, type LoginOptions } from './login/routes';
 import { securityHeaders } from './security-headers';
 import { webApp } from './web-app';
 import { agentRoutes } from './workspaces/agent-routes';
+import { aiReviewRoutes } from './workspaces/ai-review-routes';
 import { auditRoutes } from './workspaces/audit-routes';
 import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
@@ -53,9 +58,11 @@ export interface AppOptions extends LoginOptions {
   openIssueTracker: OpenIssueTracker;
   machines: Machines;
   agentRuntime: AgentRuntime;
-  live?: Pick<LiveSockets, 'send'> | undefined;
   /** Ends what the hub keeps doing by itself. */
   stopping: AbortSignal;
+  reviewEngine: ReviewEngine;
+  ticketReader?: TicketReader | undefined;
+  live?: Pick<LiveSockets, 'send'> | undefined;
   isOnline: MachineServices['isOnline'];
   sharedItems: Records<StoredItem>;
   /** Who the hub runs as. */
@@ -109,21 +116,33 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     shared,
     currentLibrary: (workspace: WorkspaceContext) => currentLibrary(workspace, shared),
   };
-  const onError = (error: unknown) =>
+  const publish: Pick<LiveSockets, 'send'>['send'] = (workspaceId, event) =>
+    options.live?.send(workspaceId, event);
+  const onAgentError = (error: unknown) =>
     logger.error({ err: error }, 'an agent could not be followed');
   const agents = createAgents({
     ...libraryServices,
     runtime: options.agentRuntime,
-    publish: (workspaceId, event) => options.live?.send(workspaceId, event),
-    onError,
+    publish,
+    onError: onAgentError,
+  });
+  const services = { ...libraryServices, agents, listAgents: agents.list };
+  const aiReviews = createAiReviewRunner({
+    engine: options.reviewEngine,
+    library: libraryServices,
+    openForge: options.openForge,
+    ticketReader: options.ticketReader ?? createTicketReader(options.openIssueTracker),
+    publish,
+    onError: (error) => logger.error({ err: error }, 'ai review failed'),
   });
   for (const { id } of options.workspaces.list()) {
     // A damaged workspace is reported when the user opens it.
     const workspace = openWorkspace(options.contexts, id);
-    if (workspace.ok) agents.settle(workspace.value);
+    if (!workspace.ok) continue;
+    aiReviews.settle(workspace.value);
+    agents.settle(workspace.value);
   }
   options.stopping.addEventListener('abort', agents.close);
-  const services = { ...libraryServices, agents, listAgents: agents.list };
   addSharedLibraryRoutes(app, services);
   addHubDayRoutes(app, services);
   app.use(workspacePath, enterWorkspace(options));
@@ -135,12 +154,13 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...machineRoutes(services),
     ...libraryRoutes(services),
     ...reviewRoutes(options),
+    ...aiReviewRoutes(aiReviews),
     ...dayRoutes(services),
     ...agentRoutes({ ...services, work: createAgentWork(services) }),
   ]) {
     add(app);
   }
-  addSocketRoutes(app, { agents, terminals: createAgentTerminals(agents, onError) });
+  addSocketRoutes(app, { agents, terminals: createAgentTerminals(agents, onAgentError) });
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
 
   app.route('/', webApp(webRoot));

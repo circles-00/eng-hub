@@ -1,0 +1,113 @@
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.heading {
+  font-weight: var(--strong);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-left: auto;
+}
+
+.machine {
+  min-width: 160px;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--corner);
+  background: var(--bg);
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.stepTime {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.coverage {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.ticketHeader {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  font-weight: var(--strong);
+}
+
+.requirements {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.requirement {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--corner);
+  background: var(--bg);
+}
+
+.requirementRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.requirementText {
+  font-weight: var(--strong);
+  overflow-wrap: anywhere;
+}
+
+.requirementNote {
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+  overflow-wrap: anywhere;
+}
+
+.setup {
+  color: var(--text-muted);
+}

@@ -1,5 +1,7 @@
-import { Badge, EmptyState } from '@eng/ui';
+import type { FollowUpThread } from '@eng/contracts';
+import { Badge, EmptyState, StatusMark } from '@eng/ui';
 import { describePlace, nameOf } from './describe-place';
+import { InlineCode } from './markdown';
 import { DecisionMark, SeverityMark } from './notes';
 import type { Note } from './rows';
 import styles from './side-lists.module.css';
@@ -7,13 +9,21 @@ import styles from './side-lists.module.css';
 interface NotesListProps {
   /** In the order they stand in the change. */
   notes: readonly Note[];
+  followUps?: readonly FollowUpThread[];
   activeId: string | undefined;
   onOpen: (note: Note) => void;
+  onOpenFollowUp?: (thread: FollowUpThread) => void;
 }
 
 /** Everything said about the change. Each leads to its place. */
-export function NotesList({ notes, activeId, onOpen }: NotesListProps) {
-  if (notes.length === 0) {
+export function NotesList({
+  notes,
+  followUps = [],
+  activeId,
+  onOpen,
+  onOpenFollowUp,
+}: NotesListProps) {
+  if (notes.length === 0 && followUps.length === 0) {
     return (
       <EmptyState title="No comments yet">Press a line number to write the first one.</EmptyState>
     );
@@ -32,6 +42,29 @@ export function NotesList({ notes, activeId, onOpen }: NotesListProps) {
           </button>
         </li>
       ))}
+      {followUps.map((thread) => {
+        const where = thread.place.kind === 'change' ? '' : `${nameOf(thread.place.path)}, `;
+        const at = `${where}${describePlace(thread.place).toLowerCase()}`;
+        const firstQuestion = thread.messages.find((m) => m.role === 'user')?.text ?? 'Follow-up';
+        return (
+          <li key={`followup:${thread.id}`}>
+            <button type="button" className={styles.item} onClick={() => onOpenFollowUp?.(thread)}>
+              <Text text={firstQuestion} at={at} />
+              <span className={styles.facts}>
+                <Badge>Follow-up</Badge>
+                {thread.state === 'answering' && <StatusMark kind="progress">Answering</StatusMark>}
+                {thread.messages.length > 0 && (
+                  <span>
+                    {thread.messages.length === 1
+                      ? '1 message'
+                      : `${thread.messages.length} messages`}
+                  </span>
+                )}
+              </span>
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -74,7 +107,9 @@ function Entry({ note }: { note: Note }) {
 function Text({ text, at }: { text: string; at: string }) {
   return (
     <>
-      <span className={styles.text}>{text}</span>
+      <span className={styles.text}>
+        <InlineCode>{text}</InlineCode>
+      </span>
       <span className={styles.place}>{at}</span>
     </>
   );

@@ -70,7 +70,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 - **RV-12** When new commits arrive, the app says so, shows what changed since the last look, keeps viewed marks for untouched files, and re-anchors drafts or marks them outdated.
 - **RV-13** A change with 300 files and 20,000 changed lines opens to a usable first file within 2 seconds on the hub's network, and scrolls smoothly on a mid-range phone.
 - **RV-14** The whole flow, from opening a change to submitting, works one-handed on a 390 px wide phone.
-- **RV-15** The Reviews page opens on "To review": every open PR and MR where the user is a requested reviewer, grouped by project, oldest request first. On GitHub this includes requests to any team the user belongs to, and names the team. On GitLab it includes MRs where the user is a reviewer, and those waiting on an approval group they belong to when GitLab offers that. Each row shows title, author, age, size, CI state, and whether it is new, updated since the user's review, or already reviewed and waiting on the author. Drafts are marked and can be hidden. The list refreshes by itself, and a repository that isn't a project yet can be added from it in one step. **Live:** both forges.
+- **RV-15** The Reviews page opens on "To review": every open PR and MR where the user is a requested reviewer, grouped by project, newest first. The user can sort the list otherwise and narrow it to one author; both are remembered. On GitHub this includes requests to any team the user belongs to, and names the team. On GitLab it includes MRs where the user is a reviewer, and those waiting on an approval group they belong to when GitLab offers that. Each row shows title, author, age, size, CI state, and whether it is new, updated since the user's review, or already reviewed and waiting on the author. Drafts are marked and can be hidden. The list refreshes by itself, and a repository that isn't a project yet can be added from it in one step. **Live:** both forges.
 - **RV-16** From that list the user can go through changes one after another: open, review with AI and by hand, submit, and continue to the next without returning to the list. An AI review can be started for one or several from the list, so results are ready when opened. Never started automatically.
 - **RV-17** AI reviews follow the user's own rules by default, taken from their existing review skill and editable per workspace:
   - The whole change is reviewed at its head commit, and each finding is confirmed against the actual code or dropped.
@@ -93,11 +93,11 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 
 ### Day (DY)
 
-- **DY-1** Each workspace connects to its own Jira site and shows the user's assigned tickets by status. **Live.**
+- **DY-1** Each workspace connects to its own Jira site and shows the user's assigned tickets by status, in the order of the team's workflow, such as To do, In progress, Code review, Done. Filters narrow the list. "Current sprint" is one of them and is on by default. **Live.**
 - **DY-2** A ticket page shows its description, comments, linked changes, agents, tracked time, and its blockers, risks and people being waited on. Status can be changed from here.
-- **DY-3** Start and stop a timer on a ticket in one tap from anywhere it appears. At most one timer runs across all workspaces. Starting another stops the first and says so.
+- **DY-3** Log time by hand on any ticket: from its page, from the ticket list, and on the Time page by choosing the ticket from a list. This is the main way. A timer is there as an extra: at most one runs across all workspaces, and starting another stops the first and says so.
 - **DY-4** Add, edit and delete time entries, and see day and week totals by ticket and project. Entries spanning midnight and daylight saving changes total correctly.
-- **DY-5** Send chosen entries to Jira as worklogs after a preview. An entry is never sent twice, and later edits update the same worklog. **Live:** a sandbox ticket.
+- **DY-5** Tracked time stays in this system. It is never sent to Jira.
 - **DY-6** Record a blocker, a risk, or something being waited on in under 10 seconds from any screen: a line of text, plus an optional ticket, person and follow-up date.
 - **DY-7** Today shows, in order: what needs the user now (agents, follow-ups due, blockers), the running timer, tickets in progress, and changes awaiting review. Each row leads straight to its action.
 - **DY-8** An optional "all workspaces" Today view shows counts and titles only, grouped by workspace. It is read-only and off by default.

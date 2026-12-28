@@ -2,6 +2,7 @@ import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentProgram, createAgentRuntime } from '@eng/agent-runtime';
+import { createClaudeReviewEngine } from '@eng/claude';
 import { newId } from '@eng/core';
 import { openForge } from '@eng/forge';
 import { openIssueTracker } from '@eng/jira';
@@ -51,9 +52,11 @@ const machines = await openMachines({
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
 const presence = watchMachines({ machines, contexts: storage.contexts, live, logger });
 const stopping = new AbortController();
+const reviewEngine = createClaudeReviewEngine(machines.executor);
 const app = createApp({
   ...storage,
   machines,
+  reviewEngine,
   agentRuntime: createAgentRuntime(machines.executor),
   live,
   stopping: stopping.signal,

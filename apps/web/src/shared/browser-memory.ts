@@ -27,6 +27,18 @@ export function setting<Value extends string>(
   };
 }
 
+/** Any text, empty when there is none. */
+export function words(name: string) {
+  const key = `eng.${name}`;
+  return {
+    read: () => localStorage.getItem(key) ?? '',
+    remember(value: string) {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    },
+  };
+}
+
 /** A size of this browser, in pixels. */
 export function size(name: string, usual: number) {
   const key = `eng.${name}`;

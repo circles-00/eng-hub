@@ -1,4 +1,5 @@
 import {
+  changeReviewRulesRoute,
   findSkillsRoute,
   importSkillRoute,
   listLibraryRoute,
@@ -8,6 +9,7 @@ import {
   workspaceItemRoutes,
 } from '@eng/contracts';
 import {
+  changeReviewRules,
   createItem,
   done,
   importSkill,
@@ -51,6 +53,7 @@ export function libraryRoutes(services: LibraryServices) {
     workspaceRoute(switchSharedItemRoute, (workspace, { body }) =>
       switchSharedItem(workspace, shared, body),
     ),
+    workspaceRoute(changeReviewRulesRoute, (workspace) => changeReviewRules(workspace, clock)),
     workspaceRoute(findSkillsRoute, async (workspace, { params, query }) => {
       const machine = workspace.machines.find(params.machineId);
       if (!machine) return noSuchMachine();

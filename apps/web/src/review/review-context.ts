@@ -1,18 +1,26 @@
 import type { OpenChange, Place, Remark } from '@eng/contracts';
 import { createContext, use } from 'react';
+import type { AiReviewActions } from './use-ai-review';
 import type { Remarks } from './use-remarks';
+
+export type FollowUpTarget =
+  | { kind: 'thread'; threadId: string }
+  | { kind: 'finding'; remark: Remark }
+  | { kind: 'place'; place: Place };
 
 export interface Review {
   open: OpenChange;
   /** False in an archived workspace, and once the change is closed. */
   canEdit: boolean;
   remarks: Remarks;
+  ai: AiReviewActions;
   /** The note that is open. Findings show their details then. */
   activeId: string | undefined;
   setActive: (id: string | undefined) => void;
   /** Accepts or dismisses a finding, or takes that back, and goes on to the next one. */
   decide: (finding: Remark, decision: 'accepted' | 'dismissed') => void;
   startComment: (place: Place) => void;
+  openFollowUp: (target: FollowUpTarget) => void;
 }
 
 export const ReviewContext = createContext<Review | undefined>(undefined);

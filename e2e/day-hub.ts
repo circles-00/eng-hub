@@ -14,6 +14,7 @@ import { createJira } from '../packages/jira/src/index';
 import {
   addWorldTicket,
   createFakeAgentRuntime,
+  createFakeReviewEngine,
   createJiraWorld,
   type JiraOutage,
   serveJira,
@@ -94,6 +95,7 @@ const app = createApp({
   machines: noMachines,
   agentRuntime: createFakeAgentRuntime().runtime,
   stopping: new AbortController().signal,
+  reviewEngine: createFakeReviewEngine().engine,
   isOnline: () => null,
   hubUser: 'sam',
   clock,

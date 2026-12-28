@@ -1,5 +1,5 @@
 import { Button, Notice, TextArea } from '@eng/ui';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { HubError } from '../hub/call-hub';
 import layout from '../shared/layout.module.css';
 import styles from './notes.module.css';
@@ -11,9 +11,10 @@ interface CommentFormProps {
   /** Under which name the text is kept while it is typed. */
   name: string;
   save: { label: string; run: (text: string) => Promise<unknown> };
+  extra?: ReactNode;
 }
 
-export function CommentForm({ label, hint, name, save }: CommentFormProps) {
+export function CommentForm({ label, hint, name, save, extra }: CommentFormProps) {
   const { typed, focusKey, clearFocus } = useTyping();
   const text = typed.typed[name] ?? '';
   const [problem, setProblem] = useState<string>();
@@ -64,6 +65,7 @@ export function CommentForm({ label, hint, name, save }: CommentFormProps) {
         <Button disabled={text.trim() === ''} pending={isPending} onClick={submit}>
           {save.label}
         </Button>
+        {extra}
         <Button variant="quiet" onClick={() => typed.clear(name)}>
           {text === '' ? 'Cancel' : 'Discard'}
         </Button>
