@@ -25,10 +25,6 @@
   margin-left: auto;
 }
 
-.machine {
-  min-width: 160px;
-}
-
 .meta {
   display: flex;
   flex-wrap: wrap;
@@ -36,6 +32,19 @@
   align-items: center;
   color: var(--text-muted);
   font: var(--regular) var(--type-13) var(--sans);
+}
+
+.reviewer {
+  color: var(--text);
+  font-weight: var(--medium);
+  overflow-wrap: anywhere;
+}
+
+.notGivenList {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  display: grid;
+  gap: var(--space-1);
 }
 
 .steps {

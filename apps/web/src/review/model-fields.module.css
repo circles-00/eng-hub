@@ -1,0 +1,10 @@
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.status {
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}

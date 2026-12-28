@@ -7,6 +7,7 @@ import { useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
 import { useWorkspacePage } from '../shell/workspace';
+import { AiReviewSettingsPanel } from './ai-review-settings-panel';
 import { WorkspaceFields } from './workspace-fields';
 
 export function SettingsPage() {
@@ -21,6 +22,7 @@ export function SettingsPage() {
       ) : (
         <>
           <NamePanel workspace={workspace} />
+          <AiReviewSettingsPanel workspace={workspace} />
           <ArchivePanel workspace={workspace} />
         </>
       )}
