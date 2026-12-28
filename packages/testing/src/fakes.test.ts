@@ -52,7 +52,8 @@ testReviewEngine('fake review engine', async () => {
       checkoutFolder: '/home/sam/web',
       claudeFolder: null,
       libraryFolder: '.local/share/eng-system/acme/library',
-      rulesText: 'Review carefully.',
+      reviewRules: 'Review carefully.',
+      earlierFindings: [],
       headCommit: 'a'.repeat(40),
       baseBranch: 'main',
       change: {

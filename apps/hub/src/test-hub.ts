@@ -42,6 +42,7 @@ const noReviewEngine: ReviewEngine = {
     throw new Error('This test did not expect the hub to run a follow-up');
   },
   async cancel() {},
+  async cleanUp() {},
 };
 
 /** The whole hub on real files in a folder of its own, for tests. */

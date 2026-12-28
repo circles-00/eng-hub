@@ -71,7 +71,6 @@ export function testReviewEngine(name: string, create: () => Promise<ReviewEngin
         checkoutFolder: base.checkoutFolder,
         claudeFolder: base.claudeFolder,
         libraryFolder: base.libraryFolder,
-        rulesText: base.rulesText,
         headCommit: base.headCommit,
         sessionId: reviewed.value.sessionId,
         context: {

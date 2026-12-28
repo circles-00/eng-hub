@@ -108,6 +108,7 @@ export type {
   ReviewEngineResult,
   ReviewOutput,
   ReviewRequest,
+  ReviewRun,
   TicketDetail,
   TicketReader,
 } from './ports/review-engine';
@@ -146,7 +147,7 @@ export {
   type NewFinding,
   removeRemark,
 } from './reviews/remarks';
-export { composeReviewRules, defaultReviewRules } from './reviews/review-rules';
+export { changeReviewRules } from './reviews/review-rules';
 export {
   createReviewSubmitter,
   type ReviewSubmitter,

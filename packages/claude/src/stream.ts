@@ -3,19 +3,19 @@ export interface StreamOutcome {
   sessionId: string | null;
   structuredOutput: unknown;
   resultText: string | null;
-  assistantText: string;
-  isError: boolean;
-  errorText: string | null;
+  /** What Claude said went wrong. Null when nothing did. */
+  error: string | null;
 }
 
 export interface StreamCallbacks {
-  onProgress?: (step: string) => void;
-  onChunk?: (chunk: string) => void;
+  onProgress?: ((step: string) => void) | undefined;
+  onChunk?: ((chunk: string) => void) | undefined;
 }
 
-/** Reads NDJSON lines from a `claude -p --output-format stream-json --verbose` stream. */
+/** Reads what `claude -p --output-format stream-json --verbose` writes, a JSON object per line. */
 export async function readClaudeStream(
   output: ReadableStream<Uint8Array>,
+  folder: string,
   callbacks: StreamCallbacks,
 ): Promise<StreamOutcome> {
   const reader = output.getReader();
@@ -24,10 +24,8 @@ export async function readClaudeStream(
   let sessionId: string | null = null;
   let structuredOutput: unknown;
   let resultText: string | null = null;
-  let assistantText = '';
-  let sawDelta = false;
-  let isError = false;
-  let errorText: string | null = null;
+  let hasSpoken = false;
+  let error: string | null = null;
 
   const processLine = (raw: string) => {
     const line = raw.trim();
@@ -46,54 +44,38 @@ export async function readClaudeStream(
 
     const type = parsed.type;
     if (type === 'system' && parsed.subtype === 'init') {
-      callbacks.onProgress?.('Starting review');
+      callbacks.onProgress?.('Reading the change');
       return;
     }
 
     if (type === 'stream_event' && isRecord(parsed.event)) {
-      const event = parsed.event;
-      if (
-        event.type === 'content_block_delta' &&
-        isRecord(event.delta) &&
-        event.delta.type === 'text_delta' &&
-        typeof event.delta.text === 'string'
-      ) {
-        sawDelta = true;
-        assistantText += event.delta.text;
-        callbacks.onChunk?.(event.delta.text);
+      const { event } = parsed;
+      // Claude may say something before it reads a file and go on afterwards.
+      if (event.type === 'message_start' && hasSpoken) callbacks.onChunk?.('\n\n');
+      if (event.type === 'message_start') hasSpoken = false;
+      const delta = event.type === 'content_block_delta' && isRecord(event.delta) && event.delta;
+      if (delta && delta.type === 'text_delta' && typeof delta.text === 'string') {
+        hasSpoken = true;
+        callbacks.onChunk?.(delta.text);
       }
       return;
     }
 
     if (type === 'assistant' && isRecord(parsed.message) && Array.isArray(parsed.message.content)) {
       for (const block of parsed.message.content) {
-        if (!isRecord(block)) continue;
-        if (block.type === 'tool_use' && typeof block.name === 'string') {
-          const step = describeToolUse(block.name, isRecord(block.input) ? block.input : undefined);
-          if (step) callbacks.onProgress?.(step);
-        } else if (block.type === 'text' && typeof block.text === 'string' && !sawDelta) {
-          assistantText += block.text;
-          callbacks.onChunk?.(block.text);
-        }
+        if (!isRecord(block) || block.type !== 'tool_use' || typeof block.name !== 'string') continue;
+        const step = describeToolUse(block.name, isRecord(block.input) ? block.input : {}, folder);
+        if (step) callbacks.onProgress?.(step);
       }
       return;
     }
 
     if (type === 'result') {
-      if (parsed.structured_output !== undefined) structuredOutput = parsed.structured_output;
+      structuredOutput = parsed.structured_output;
       if (typeof parsed.result === 'string') resultText = parsed.result;
-      if (
-        parsed.is_error === true ||
-        (typeof parsed.subtype === 'string' && parsed.subtype.startsWith('error'))
-      ) {
-        isError = true;
-        if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
-          errorText = parsed.errors.map(String).join(' ');
-        } else if (typeof parsed.result === 'string' && parsed.result.trim() !== '') {
-          errorText = parsed.result.trim();
-        } else {
-          errorText = `Claude returned ${String(parsed.subtype ?? 'an error')}.`;
-        }
+      if (parsed.is_error === true) {
+        const errors = Array.isArray(parsed.errors) ? parsed.errors.map(String) : [];
+        error = resultText || errors.join(' ');
       }
     }
   };
@@ -113,37 +95,34 @@ export async function readClaudeStream(
     reader.releaseLock();
   }
 
-  return { sessionId, structuredOutput, resultText, assistantText, isError, errorText };
+  return { sessionId, structuredOutput, resultText, error };
 }
 
-function describeToolUse(name: string, input: Record<string, unknown> | undefined): string | null {
-  if (name === 'Read') {
-    const filePath = typeof input?.file_path === 'string' ? shortPath(input.file_path) : null;
-    return filePath ? `Reading ${filePath}` : 'Reading files';
+function describeToolUse(
+  name: string,
+  input: Record<string, unknown>,
+  folder: string,
+): string | null {
+  const textOf = (key: string) => {
+    const value = input[key];
+    return typeof value === 'string' ? value.replace(`${folder}/`, '').slice(0, 200) : '';
+  };
+  switch (name) {
+    case 'Read':
+      return `Reading ${textOf('file_path')}`;
+    case 'Grep':
+      return `Searching for ${textOf('pattern')}`;
+    case 'Glob':
+      return `Looking for ${textOf('pattern')}`;
+    case 'Skill':
+      return `Using the skill ${textOf('skill').replace(/^eng-system:/, '')}`;
+    case 'StructuredOutput':
+      return 'Writing the findings';
+    default:
+      return null;
   }
-  if (name === 'Grep') {
-    const pattern = typeof input?.pattern === 'string' ? input.pattern.slice(0, 48) : null;
-    return pattern ? `Searching for "${pattern}"` : 'Searching code';
-  }
-  if (name === 'Glob') {
-    const pattern = typeof input?.pattern === 'string' ? input.pattern.slice(0, 48) : null;
-    return pattern ? `Checking files matching ${pattern}` : 'Listing files';
-  }
-  return null;
-}
-
-function shortPath(path: string): string {
-  const parts = path.split('/').filter(Boolean);
-  return parts.length <= 3 ? path : parts.slice(-3).join('/');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Detects whether Claude rejected a `--resume` because the session is missing or expired. */
-export function isSessionUnavailable(text: string): boolean {
-  return /no conversation found|session.*not found|could not find.*session|invalid session|unknown session|expired/i.test(
-    text,
-  );
 }

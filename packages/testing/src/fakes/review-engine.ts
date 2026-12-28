@@ -21,6 +21,7 @@ export interface FakeReviewPlan {
 export interface FakeFollowUpPlan {
   chunks?: string[];
   problem?: ReviewEngineProblem;
+  /** Waits after the chunks. */
   hold?: boolean;
 }
 
@@ -28,6 +29,7 @@ export interface FakeFollowUpPlan {
 export function createFakeReviewEngine() {
   const reviewRequests: ReviewRequest[] = [];
   const followUpRequests: FollowUpRequest[] = [];
+  const cleanedUp: string[] = [];
   const cancelled = new Set<string>();
   const released = new Set<string>();
   let releaseAll = false;
@@ -93,8 +95,6 @@ export function createFakeReviewEngine() {
     async followUp(request): Promise<ReviewEngineResult<FollowUpOutput>> {
       followUpRequests.push(request);
       const plan = typeof nextFollowUp === 'function' ? nextFollowUp(request) : nextFollowUp;
-      if (plan.hold) await waitForRelease(request.turnId);
-      if (cancelled.has(request.turnId)) return { ok: false, problem: { kind: 'cancelled' } };
       if (plan.problem) return { ok: false, problem: plan.problem };
       if (!sessions.has(request.sessionId)) {
         return {
@@ -110,6 +110,8 @@ export function createFakeReviewEngine() {
         if (cancelled.has(request.turnId)) return { ok: false, problem: { kind: 'cancelled' } };
         request.onChunk(chunk);
       }
+      if (plan.hold) await waitForRelease(request.turnId);
+      if (cancelled.has(request.turnId)) return { ok: false, problem: { kind: 'cancelled' } };
       return { ok: true, value: { text: chunks.join('') } };
     },
 
@@ -117,10 +119,15 @@ export function createFakeReviewEngine() {
       cancelled.add(runId);
       pending.get(runId)?.();
     },
+
+    async cleanUp(run): Promise<void> {
+      cleanedUp.push(run.reviewId);
+    },
   };
 
   return {
     engine,
+    cleanedUp,
     reviewRequests,
     followUpRequests,
     setReview(plan: FakeReviewPlan | ((request: ReviewRequest) => FakeReviewPlan)) {

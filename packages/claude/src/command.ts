@@ -1,72 +1,64 @@
 import type { Command } from '@eng/core';
-import { reviewOutputJsonSchema } from './schema';
 
-const readOnlyTools = 'Read,Grep,Glob';
-const emptyMcpConfig = '{"mcpServers":{}}';
+/**
+ * Runs Claude for as long as our end of its input stays open, so that it also ends when the
+ * connection or the hub does. `$1` is the size of the prompt in bytes and `$2` where to keep it
+ * until Claude has it open.
+ */
+const keepWhileConnected = `
+umask 077
+exec 3<&0
+head -c "$1" <&3 >"$2" || exit 1
+exec 4<"$2"
+rm -f "$2"
+shift 2
+"$@" <&4 3<&- 4<&- &
+claude=$!
+{
+  read -r _
+  kill "$claude"
+  sleep 5
+  kill -9 "$claude"
+} <&3 >/dev/null 2>&1 4<&- &
+watcher=$!
+exec 3<&- 4<&-
+wait "$claude"
+code=$?
+kill "$watcher" 2>/dev/null
+exit "$code"
+`;
 
-export interface ClaudeCommandOptions {
+interface ClaudeRun {
   program: string;
-  worktreeDir: string;
-  pluginDir: string;
-  claudeConfigDir: string | undefined;
-  rulesText: string;
+  worktree: string;
+  promptFile: string;
+  prompt: string;
+  /** The plugin folder with the workspace's skills, agent profiles and `rules.md`. */
+  library: string;
+  claudeFolder: string | null;
+  extra: readonly string[];
 }
 
-function baseArgs({ pluginDir, rulesText }: Pick<ClaudeCommandOptions, 'pluginDir' | 'rulesText'>) {
-  const args = [
-    '-p',
-    '--output-format',
-    'stream-json',
-    '--verbose',
-    '--tools',
-    readOnlyTools,
-    '--allowedTools',
-    readOnlyTools,
-    '--permission-mode',
-    'dontAsk',
-    '--permission-prompts',
-    'none',
-    '--strict-mcp-config',
-    '--mcp-config',
-    emptyMcpConfig,
-    '--no-chrome',
-    '--plugin-dir',
-    pluginDir,
-  ];
-  if (rulesText.trim() !== '') {
-    args.push('--append-system-prompt', rulesText);
-  }
-  return args;
-}
-
-function envFor(claudeConfigDir: string | undefined): Record<string, string> {
-  return claudeConfigDir ? { CLAUDE_CONFIG_DIR: claudeConfigDir } : {};
-}
-
-/** Command for a structured, read-only AI code review. Prompt is written to stdin. */
-export function buildReviewCommand(options: ClaudeCommandOptions): Command {
+/**
+ * The code may come from a stranger. `--restricted` keeps Claude's file tools inside the worktree
+ * and the library, and ignores all settings, hooks, skills and `CLAUDE.md` files of the repository
+ * and the user.
+ */
+export function claudeCommand(run: ClaudeRun): Command {
+  const { program, worktree, promptFile, prompt, library, claudeFolder, extra } = run;
   return {
-    program: options.program,
-    folder: options.worktreeDir,
-    env: envFor(options.claudeConfigDir),
-    args: [...baseArgs(options), '--json-schema', JSON.stringify(reviewOutputJsonSchema)],
-  };
-}
-
-/** Command for a read-only follow-up forked from the review session. Prompt is written to stdin. */
-export function buildFollowUpCommand(
-  options: ClaudeCommandOptions & { sessionId: string },
-): Command {
-  return {
-    program: options.program,
-    folder: options.worktreeDir,
-    env: envFor(options.claudeConfigDir),
+    program: '/bin/sh',
+    folder: worktree,
+    env: claudeFolder ? { CLAUDE_CONFIG_DIR: claudeFolder } : {},
     args: [
-      ...baseArgs(options),
-      '--resume',
-      options.sessionId,
-      '--fork-session',
-      '--include-partial-messages',
+      ...['-c', keepWhileConnected, 'sh', String(Buffer.byteLength(prompt)), promptFile],
+      ...[program, '--restricted', '-p', '--output-format', 'stream-json', '--verbose'],
+      ...['--tools', 'Read,Grep,Glob,Skill', '--allowedTools', 'Skill'],
+      ...['--permission-mode', 'dontAsk', '--permission-prompts', 'none'],
+      ...['--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--no-chrome'],
+      ...['--plugin-dir', library, '--add-dir', library],
+      ...['--append-system-prompt-file', `${library}/rules.md`],
+      ...extra,
     ],
   };
 }

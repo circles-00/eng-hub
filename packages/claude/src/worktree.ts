@@ -1,228 +1,163 @@
-import type { MachineAccess, MachineExecutor, ReviewEngineResult } from '@eng/core';
+import type { MachineExecutor, MachineProblem, ReviewEngineResult, ReviewRun } from '@eng/core';
 
-const gitTimeoutMs = 60_000;
-const cleanupTimeoutMs = 30_000;
+const slowGitMs = 120_000;
+const cleanUpMs = 30_000;
 
-export interface WorktreeTarget {
-  machine: MachineAccess;
-  workspaceId: string;
-  reviewId: string;
-  checkoutFolder: string;
-  headCommit: string;
-}
+/** Hooks can be files of the change itself, and run when it is checked out. */
+const noHooks = ['-c', 'core.hooksPath=/dev/null'];
 
-export interface PreparedWorktree {
+export type WorktreeOf = Pick<
+  ReviewRun,
+  'reviewId' | 'workspaceId' | 'machine' | 'checkoutFolder' | 'headCommit'
+>;
+
+interface Worktree {
   home: string;
-  worktreeDir: string;
+  folder: string;
   release: () => Promise<void>;
 }
 
-const decoder = new TextDecoder();
+type Made = ReviewEngineResult<Omit<Worktree, 'release'>>;
 
 /**
- * Manages clean detached git worktrees under
- * `~/.local/share/eng-system/<workspaceId>/review-worktrees/<reviewId>`, ref-counted per worktree
- * path so concurrent follow-ups on the same review never collide and cleanup always runs.
+ * Clean checkouts of one commit, in the workspace's own folder on a machine. A review and its
+ * follow-ups share a folder, as Claude finds a conversation by the folder it was in.
  */
-export function createWorktreeManager(executor: MachineExecutor) {
-  const active = new Map<
-    string,
-    { refs: number; ready: Promise<ReviewEngineResult<PreparedWorktree>> }
-  >();
+export function createWorktrees(executor: MachineExecutor) {
+  const inUse = new Map<string, { users: number; made: Promise<Made> }>();
 
   async function acquire(
-    target: WorktreeTarget,
+    run: WorktreeOf,
     onProgress?: (step: string) => void,
-  ): Promise<ReviewEngineResult<PreparedWorktree>> {
-    validateTarget(target);
-    const key = `${target.machine.id}\0${target.workspaceId}\0${target.reviewId}`;
-    const existing = active.get(key);
-    if (existing) {
-      existing.refs += 1;
-      const result = await existing.ready;
-      if (!result.ok) {
-        existing.refs -= 1;
-        if (existing.refs === 0) active.delete(key);
-        return result;
-      }
-      return {
-        ok: true,
-        value: {
-          ...result.value,
-          release: () => releaseOne(key, target, result.value.worktreeDir),
-        },
-      };
-    }
-
-    const entry = {
-      refs: 1,
-      ready: prepare(target, key, onProgress),
+  ): Promise<ReviewEngineResult<Worktree>> {
+    checkNames(run);
+    const key = keyOf(run, run.reviewId);
+    const entry = inUse.get(key) ?? { users: 0, made: make(run, onProgress) };
+    entry.users += 1;
+    inUse.set(key, entry);
+    const release = async () => {
+      entry.users -= 1;
+      if (entry.users > 0) return;
+      inUse.delete(key);
+      await remove(run);
     };
-    active.set(key, entry);
-    const result = await entry.ready;
-    if (!result.ok) {
-      entry.refs -= 1;
-      if (entry.refs === 0) active.delete(key);
-      return result;
-    }
-    return result;
+    const made = await entry.made;
+    if (made.ok) return { ok: true, value: { ...made.value, release } };
+    entry.users -= 1;
+    if (entry.users === 0) inUse.delete(key);
+    return made;
   }
 
-  async function prepare(
-    target: WorktreeTarget,
-    key: string,
-    onProgress?: (step: string) => void,
-  ): Promise<ReviewEngineResult<PreparedWorktree>> {
-    const { machine, workspaceId, reviewId, checkoutFolder, headCommit } = target;
-    const pwd = await executor.run(machine, { program: 'pwd', timeoutMs: 15_000 });
-    if (!pwd.ok) return { ok: false, problem: { kind: 'machine', problem: pwd.problem } };
-    if (pwd.value.exitCode !== 0) {
-      return {
-        ok: false,
-        problem: { kind: 'failed', message: `Could not read home folder on ${machine.device}.` },
-      };
-    }
-    const home = decoder.decode(pwd.value.output).trim();
-    const worktreesRoot = `${home}/.local/share/eng-system/${workspaceId}/review-worktrees`;
-    const worktreeDir = `${worktreesRoot}/${reviewId}`;
+  async function make(run: WorktreeOf, onProgress?: (step: string) => void): Promise<Made> {
+    const { machine, checkoutFolder, headCommit, reviewId } = run;
+    const short = headCommit.slice(0, 7);
+    const git = (args: string[], timeoutMs?: number) =>
+      execute(machine, {
+        program: 'git',
+        args: [...noHooks, ...args],
+        env: { GIT_TERMINAL_PROMPT: '0' },
+        folder: checkoutFolder,
+        ...(timeoutMs && { timeoutMs }),
+      });
 
-    const mk = await executor.run(machine, {
-      program: 'mkdir',
-      args: ['-p', worktreesRoot],
-      timeoutMs: 15_000,
+    const where = await execute(machine, { program: 'pwd' });
+    if (!where.ok) return where;
+    const home = where.value.text;
+    const root = `${home}/${rootOf(run)}`;
+    const folder = `${root}/${reviewId}`;
+    const listed = await execute(machine, {
+      program: '/bin/sh',
+      args: ['-c', 'mkdir -p -- "$1" && ls -1A -- "$1"', 'sh', root],
     });
-    if (!mk.ok) return { ok: false, problem: { kind: 'machine', problem: mk.problem } };
-    if (mk.value.exitCode !== 0) {
-      return {
-        ok: false,
-        problem: { kind: 'failed', message: 'Could not prepare the review worktree folder.' },
-      };
+    if (!listed.ok) return listed;
+    if (listed.value.exitCode !== 0) {
+      return failed(`Could not make a folder on ${machine.device}: ${listed.value.errors}`);
+    }
+    // Left behind by a hub or a machine that stopped halfway.
+    const leftovers = listed.value.text
+      .split('\n')
+      .filter((name) => name !== '' && !inUse.has(keyOf(run, name.split('.')[0] ?? '')));
+    if (leftovers.length > 0) {
+      const paths = leftovers.map((name) => `${root}/${name}`);
+      const removed = await execute(machine, { program: 'rm', args: ['-rf', '--', ...paths] });
+      if (!removed.ok) return removed;
     }
 
-    const hasCommit = async () =>
-      executor.run(machine, {
-        program: 'git',
-        folder: checkoutFolder,
-        args: ['cat-file', '-e', `${headCommit}^{commit}`],
-        timeoutMs: 15_000,
-      });
-
-    let found = await hasCommit();
-    if (!found.ok) return { ok: false, problem: { kind: 'machine', problem: found.problem } };
-
+    const hasCommit = ['cat-file', '-e', `${headCommit}^{commit}`];
+    let found = await git(hasCommit);
+    if (!found.ok) return found;
     if (found.value.exitCode !== 0) {
-      onProgress?.(`Fetching commit ${headCommit.slice(0, 7)}`);
-      const fetchCommit = await executor.run(machine, {
-        program: 'git',
-        folder: checkoutFolder,
-        args: ['fetch', '--no-tags', 'origin', headCommit],
-        timeoutMs: gitTimeoutMs,
-      });
-      if (!fetchCommit.ok) {
-        return { ok: false, problem: { kind: 'machine', problem: fetchCommit.problem } };
+      onProgress?.(`Fetching commit ${short}`);
+      let reason = '';
+      // Some servers give out a commit by its name, others only with its branch.
+      for (const wanted of [[headCommit], []]) {
+        const fetched = await git(['fetch', '--no-tags', 'origin', ...wanted], slowGitMs);
+        if (!fetched.ok) return fetched;
+        reason = fetched.value.errors;
+        found = await git(hasCommit);
+        if (!found.ok) return found;
+        if (found.value.exitCode === 0) break;
       }
-      found = await hasCommit();
-      if (!found.ok) return { ok: false, problem: { kind: 'machine', problem: found.problem } };
       if (found.value.exitCode !== 0) {
-        const fetchAll = await executor.run(machine, {
-          program: 'git',
-          folder: checkoutFolder,
-          args: ['fetch', '--no-tags', 'origin'],
-          timeoutMs: gitTimeoutMs,
-        });
-        if (!fetchAll.ok) {
-          return { ok: false, problem: { kind: 'machine', problem: fetchAll.problem } };
-        }
-        found = await hasCommit();
-        if (!found.ok) return { ok: false, problem: { kind: 'machine', problem: found.problem } };
+        const why = reason === '' ? '' : ` Git said: ${reason}`;
+        return failed(
+          `Commit ${short} is not in ${checkoutFolder} on ${machine.device}, and could not be fetched.${why}`,
+        );
       }
     }
 
-    if (found.value.exitCode !== 0) {
-      return {
-        ok: false,
-        problem: {
-          kind: 'failed',
-          message: `Commit ${headCommit.slice(0, 7)} was not found in ${checkoutFolder} on ${machine.device}.`,
-        },
-      };
-    }
+    onProgress?.(`Checking out ${short} in a clean folder`);
+    await git(['worktree', 'prune']);
+    const added = await git(['worktree', 'add', '--detach', folder, headCommit], slowGitMs);
+    if (added.ok && added.value.exitCode === 0) return { ok: true, value: { home, folder } };
+    await remove(run);
+    return added.ok ? failed(`Could not check out ${short}: ${added.value.errors}`) : added;
+  }
 
-    // Clear any stale folder left from a previous interrupted run with the same reviewId.
-    await removeWorktree(target, worktreeDir);
-
-    onProgress?.(`Checking out ${headCommit.slice(0, 7)} in a clean worktree`);
-    const added = await executor.run(machine, {
-      program: 'git',
-      folder: checkoutFolder,
-      args: ['worktree', 'add', '--detach', worktreeDir, headCommit],
-      timeoutMs: gitTimeoutMs,
+  /** What can't be removed now goes when the next review starts on this machine. */
+  async function remove(run: WorktreeOf): Promise<void> {
+    checkNames(run);
+    await executor.run(run.machine, {
+      program: '/bin/sh',
+      args: [
+        '-c',
+        'rm -rf -- "$1" "$1".prompt-* && cd -- "$2" && git worktree prune',
+        'sh',
+        `${rootOf(run)}/${run.reviewId}`,
+        run.checkoutFolder,
+      ],
+      timeoutMs: cleanUpMs,
     });
-    if (!added.ok) return { ok: false, problem: { kind: 'machine', problem: added.problem } };
-    if (added.value.exitCode !== 0) {
-      return {
-        ok: false,
-        problem: {
-          kind: 'failed',
-          message: `Could not create a clean worktree for ${headCommit.slice(0, 7)}: ${added.value.errors.trim() || 'git worktree add failed'}.`,
-        },
-      };
-    }
-
-    return {
-      ok: true,
-      value: {
-        home,
-        worktreeDir,
-        release: () => releaseOne(key, target, worktreeDir),
-      },
-    };
   }
 
-  async function releaseOne(
-    key: string,
-    target: WorktreeTarget,
-    worktreeDir: string,
-  ): Promise<void> {
-    const entry = active.get(key);
-    if (!entry) return;
-    entry.refs -= 1;
-    if (entry.refs > 0) return;
-    active.delete(key);
-    await removeWorktree(target, worktreeDir);
+  async function execute(...[machine, command]: Parameters<MachineExecutor['run']>) {
+    const result = await executor.run(machine, command);
+    if (!result.ok) return machineFailed(result.problem);
+    const { exitCode, output, errors } = result.value;
+    const text = new TextDecoder().decode(output).trim();
+    return { ok: true, value: { exitCode, text, errors: errors.trim() } } as const;
   }
 
-  async function removeWorktree(target: WorktreeTarget, worktreeDir: string): Promise<void> {
-    await executor
-      .run(target.machine, {
-        program: 'git',
-        folder: target.checkoutFolder,
-        args: ['worktree', 'remove', '--force', worktreeDir],
-        timeoutMs: cleanupTimeoutMs,
-      })
-      .catch(() => undefined);
-    await executor
-      .run(target.machine, {
-        program: 'rm',
-        args: ['-rf', worktreeDir],
-        timeoutMs: cleanupTimeoutMs,
-      })
-      .catch(() => undefined);
-    await executor
-      .run(target.machine, {
-        program: 'git',
-        folder: target.checkoutFolder,
-        args: ['worktree', 'prune'],
-        timeoutMs: cleanupTimeoutMs,
-      })
-      .catch(() => undefined);
-  }
-
-  return { acquire };
+  return { acquire, remove };
 }
 
-function validateTarget({ workspaceId, reviewId, headCommit }: WorktreeTarget): void {
-  if (!/^[a-z0-9]+$/.test(workspaceId)) throw new Error(`Invalid workspace ID: ${workspaceId}`);
-  if (!/^[a-zA-Z0-9_-]+$/.test(reviewId)) throw new Error(`Invalid review ID: ${reviewId}`);
-  if (!/^[0-9a-f]{40,64}$/.test(headCommit)) throw new Error(`Invalid commit SHA: ${headCommit}`);
+const rootOf = ({ workspaceId }: WorktreeOf) =>
+  `.local/share/eng-system/${workspaceId}/review-worktrees`;
+
+const keyOf = ({ machine, workspaceId }: WorktreeOf, reviewId: string) =>
+  JSON.stringify([machine.id, workspaceId, reviewId]);
+
+/** They become paths and arguments. */
+function checkNames({ workspaceId, reviewId, headCommit }: WorktreeOf): void {
+  if (!/^[a-z0-9]+$/.test(workspaceId)) throw new Error(`Not a workspace ID: ${workspaceId}`);
+  if (!/^[a-zA-Z0-9_-]+$/.test(reviewId)) throw new Error(`Not a review ID: ${reviewId}`);
+  if (!/^[0-9a-f]{40,64}$/.test(headCommit)) throw new Error(`Not a commit: ${headCommit}`);
+}
+
+export function machineFailed(problem: MachineProblem) {
+  return { ok: false, problem: { kind: 'machine', problem } } as const;
+}
+
+function failed(message: string) {
+  return { ok: false, problem: { kind: 'failed', message } } as const;
 }

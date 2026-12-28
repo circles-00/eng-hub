@@ -61,6 +61,8 @@ export const aiReviewSchema = z.object({
   summary: z.string().nullable(),
   verdict: verdictSchema.nullable(),
   ticketCoverage: ticketCoverageSchema.nullable(),
+  /** The key of the linked ticket when it could not be read, so nothing is said about it. */
+  unreadTicket: z.string().nullable(),
   findingsAdded: z.number(),
   /** Findings left out because the user previously dismissed them on unchanged code. */
   findingsSuppressed: z.number(),

@@ -20,6 +20,9 @@ export const itemNameSchema = z
     'Use small letters, digits and single dashes, as in code-style.',
   );
 
+/** A rule with this name takes the place of the hub's own rules for AI reviews. */
+export const reviewRulesName = 'review';
+
 /** Inside an item, so it can lead nowhere else. */
 export const itemPathSchema = z
   .string()
@@ -154,4 +157,11 @@ export const syncLibraryRoute = {
   path: '/api/w/:workspaceId/machines/:machineId/library',
   response: machineSchema,
   slow: true,
+} as const satisfies RouteContract;
+
+/** Adds the hub's own rules for AI reviews to the workspace, to be changed there. */
+export const changeReviewRulesRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/review-rules',
+  response: itemDetailSchema,
 } as const satisfies RouteContract;

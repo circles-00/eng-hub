@@ -48,6 +48,7 @@ function createLocalExecutor(home: string): MachineExecutor {
         stdin: 'pipe',
         stdout: 'pipe',
         stderr: 'pipe',
+        detached: true,
       });
       return {
         ok: true,
@@ -64,7 +65,7 @@ function createLocalExecutor(home: string): MachineExecutor {
             ([exitCode, errors]) => ({ ok: true, value: { exitCode, errors } }),
           ),
           stop() {
-            proc.kill('SIGTERM');
+            process.kill(-proc.pid, 'SIGKILL');
           },
         },
       };
@@ -270,7 +271,8 @@ async function createRealFixture() {
     checkoutFolder: checkout,
     claudeFolder: '.local/share/eng-system/acme/claude',
     libraryFolder: '.local/share/eng-system/acme/library',
-    rulesText: '# Rule: review\nConfirm every finding against code.',
+    reviewRules: 'Confirm every finding against the code.',
+    earlierFindings: [{ place: { kind: 'change' }, text: 'The title has a typo.' }],
     headCommit,
     baseBranch: 'main',
     change: {
@@ -374,12 +376,15 @@ test('fetches exact head commit into detached worktree, passes read-only + stric
   expect(call.args).toContain('-p');
   expect(call.args).toContain('--strict-mcp-config');
   expect(call.args).toContain('{"mcpServers":{}}');
-  expect(call.args).toContain('Read,Grep,Glob');
+  expect(call.args).toContain('Read,Grep,Glob,Skill');
+  expect(call.args).toContain('--restricted');
   expect(call.args).toContain('--permission-mode');
   expect(call.args).toContain('dontAsk');
   expect(call.args).toContain('--plugin-dir');
   expect(call.args).toContain(join(fixture.home, '.local/share/eng-system/acme/library'));
-  expect(call.args).toContain('--append-system-prompt');
+  expect(call.args).toContain('--append-system-prompt-file');
+  expect(call.stdin).toContain('Confirm every finding against the code.');
+  expect(call.stdin).toMatch(/<untrusted-earlier-findings-[0-9a-f]{12}>/);
   // Untrusted data wrapped with per-run nonce tags in stdin, never in args.
   expect(call.stdin).toMatch(/<untrusted-diff-[0-9a-f]{12}>/);
   expect(call.args.join(' ')).not.toContain('sendRefund');
@@ -429,7 +434,6 @@ test('follow-up forks session in read-only mode with strict MCP config and clean
     checkoutFolder: base.checkoutFolder,
     claudeFolder: base.claudeFolder,
     libraryFolder: base.libraryFolder,
-    rulesText: base.rulesText,
     headCommit: base.headCommit,
     sessionId: reviewed.value.sessionId,
     context: {
@@ -450,7 +454,7 @@ test('follow-up forks session in read-only mode with strict MCP config and clean
   expect(followUpCall?.args).toContain(reviewed.value.sessionId);
   expect(followUpCall?.args).toContain('--fork-session');
   expect(followUpCall?.args).toContain('--strict-mcp-config');
-  expect(followUpCall?.args).toContain('Read,Grep,Glob');
+  expect(followUpCall?.args).toContain('--restricted');
 
   const worktreesRoot = join(fixture.home, '.local/share/eng-system/acme/review-worktrees');
   expect(await readdir(worktreesRoot)).toEqual([]);

@@ -1,215 +1,126 @@
 import type {
-  FollowUpOutput,
-  FollowUpRequest,
   MachineExecutor,
   ReviewEngine,
   ReviewEngineResult,
-  ReviewOutput,
-  ReviewRequest,
+  ReviewRun,
   RunningCommand,
 } from '@eng/core';
-import { buildFollowUpCommand, buildReviewCommand } from './command';
+import { claudeCommand } from './command';
+import { explainFailure } from './failure';
 import { buildFollowUpPrompt, buildReviewPrompt } from './prompt';
-import { claudeReviewOutputSchema, normaliseFindings } from './schema';
-import { isSessionUnavailable, readClaudeStream } from './stream';
-import { createWorktreeManager } from './worktree';
+import { claudeReviewOutputSchema, normaliseFindings, reviewOutputJsonSchema } from './schema';
+import { readClaudeStream, type StreamCallbacks, type StreamOutcome } from './stream';
+import { createWorktrees, machineFailed } from './worktree';
 
-export interface ClaudeEngineOptions {
-  /** Executable name or path on the machine. Defaults to `claude`. */
-  program?: string;
+interface Running {
+  cancelled: boolean;
+  process: RunningCommand | undefined;
 }
 
-/** Runs headless, strictly read-only Claude Code reviews and follow-ups over `MachineExecutor`. */
+interface Prompted extends StreamCallbacks {
+  runId: string;
+  prompt: string;
+  extra: readonly string[];
+}
+
+const wasCancelled = { ok: false, problem: { kind: 'cancelled' } } as const;
+
+/** Headless Claude Code that can only read, over SSH or on the hub's own computer. */
 export function createClaudeReviewEngine(
   executor: MachineExecutor,
-  options: ClaudeEngineOptions = {},
+  { program = 'claude' }: { program?: string } = {},
 ): ReviewEngine {
-  const program = options.program ?? 'claude';
-  const worktrees = createWorktreeManager(executor);
-  const running = new Map<string, RunningCommand>();
-  const cancelled = new Set<string>();
+  const worktrees = createWorktrees(executor);
+  const running = new Map<string, Running>();
 
-  async function review(request: ReviewRequest): Promise<ReviewEngineResult<ReviewOutput>> {
-    const { reviewId, workspaceId, machine, checkoutFolder, headCommit, onProgress } = request;
-    const prepared = await worktrees.acquire(
-      { machine, workspaceId, reviewId, checkoutFolder, headCommit },
-      onProgress,
-    );
-    if (!prepared.ok) return prepared;
-    const { home, worktreeDir, release } = prepared.value;
-
+  async function runClaude(
+    run: ReviewRun,
+    { runId, prompt, extra, onProgress, onChunk }: Prompted,
+  ): Promise<ReviewEngineResult<StreamOutcome>> {
+    const state: Running = { cancelled: false, process: undefined };
+    running.set(runId, state);
     try {
-      if (cancelled.has(reviewId)) return { ok: false, problem: { kind: 'cancelled' } };
-
-      const command = buildReviewCommand({
-        program,
-        worktreeDir,
-        pluginDir: `${home}/${request.libraryFolder}`,
-        claudeConfigDir: request.claudeFolder ? `${home}/${request.claudeFolder}` : undefined,
-        rulesText: request.rulesText,
-      });
-      const started = await executor.stream(machine, command);
-      if (!started.ok) return { ok: false, problem: { kind: 'machine', problem: started.problem } };
-      const proc = started.value;
-      running.set(reviewId, proc);
-
-      if (cancelled.has(reviewId)) {
-        proc.stop();
-        await proc.ended;
-        return { ok: false, problem: { kind: 'cancelled' } };
+      const prepared = await worktrees.acquire(run, onProgress);
+      if (!prepared.ok) return state.cancelled ? wasCancelled : prepared;
+      const { home, folder, release } = prepared.value;
+      try {
+        if (state.cancelled) return wasCancelled;
+        const { machine, libraryFolder, claudeFolder } = run;
+        const started = await executor.stream(
+          machine,
+          claudeCommand({
+            program,
+            worktree: folder,
+            promptFile: `${folder}.prompt-${runId}`,
+            prompt,
+            library: `${home}/${libraryFolder}`,
+            claudeFolder: claudeFolder && `${home}/${claudeFolder}`,
+            extra,
+          }),
+        );
+        if (!started.ok) return machineFailed(started.problem);
+        const { output, write, stop, endInput, ended } = started.value;
+        state.process = started.value;
+        if (state.cancelled) stop();
+        // When it ended before it read everything, how it ended tells more.
+        write(prompt).catch(() => {});
+        const outcome = await readClaudeStream(output, folder, { onProgress, onChunk });
+        const end = await ended;
+        endInput();
+        if (state.cancelled) return wasCancelled;
+        if (!end.ok) return machineFailed(end.problem);
+        const { exitCode, errors } = end.value;
+        if (exitCode === 0 && outcome.error === null) return { ok: true, value: outcome };
+        const problem = explainFailure(machine.device, exitCode, outcome.error || errors);
+        return { ok: false, problem };
+      } finally {
+        await release();
       }
+    } finally {
+      running.delete(runId);
+    }
+  }
 
-      const prompt = buildReviewPrompt(request);
-      const reading = readClaudeStream(proc.output, { onProgress });
-      await proc.write(prompt);
-      proc.endInput();
-
-      const [outcome, ended] = await Promise.all([reading, proc.ended]);
-      if (cancelled.has(reviewId)) return { ok: false, problem: { kind: 'cancelled' } };
-      if (!ended.ok) return { ok: false, problem: { kind: 'machine', problem: ended.problem } };
-      if (ended.value.exitCode !== 0 || outcome.isError) {
-        const message =
-          outcome.errorText ??
-          (ended.value.errors.trim() || `Claude exited with code ${ended.value.exitCode}.`);
+  return {
+    async review(request) {
+      const ran = await runClaude(request, {
+        runId: request.reviewId,
+        prompt: buildReviewPrompt(request),
+        extra: ['--json-schema', JSON.stringify(reviewOutputJsonSchema)],
+        onProgress: request.onProgress,
+      });
+      if (!ran.ok) return ran;
+      const parsed = claudeReviewOutputSchema.safeParse(ran.value.structuredOutput);
+      if (!parsed.success) {
+        const message = 'Claude returned the review in an unexpected form. Run it again.';
         return { ok: false, problem: { kind: 'failed', message } };
       }
+      const { findings, ...rest } = parsed.data;
+      const { sessionId } = ran.value;
+      return { ok: true, value: { ...rest, sessionId, findings: normaliseFindings(findings) } };
+    },
 
-      const rawOutput =
-        outcome.structuredOutput ?? parseJson(outcome.resultText ?? outcome.assistantText);
-      const parsed = claudeReviewOutputSchema.safeParse(rawOutput);
-      if (!parsed.success) {
-        return {
-          ok: false,
-          problem: {
-            kind: 'failed',
-            message:
-              'Claude returned a review in an unexpected format. Try running the review again.',
-          },
-        };
-      }
-
-      return {
-        ok: true,
-        value: {
-          sessionId: outcome.sessionId,
-          summary: parsed.data.summary,
-          verdict: parsed.data.verdict,
-          ticketCoverage: parsed.data.ticketCoverage,
-          findings: normaliseFindings(parsed.data.findings),
-        },
-      };
-    } finally {
-      running.delete(reviewId);
-      cancelled.delete(reviewId);
-      await release();
-    }
-  }
-
-  async function followUp(request: FollowUpRequest): Promise<ReviewEngineResult<FollowUpOutput>> {
-    const {
-      turnId,
-      reviewId,
-      workspaceId,
-      machine,
-      checkoutFolder,
-      headCommit,
-      sessionId,
-      onChunk,
-    } = request;
-    const prepared = await worktrees.acquire({
-      machine,
-      workspaceId,
-      reviewId,
-      checkoutFolder,
-      headCommit,
-    });
-    if (!prepared.ok) return prepared;
-    const { home, worktreeDir, release } = prepared.value;
-
-    try {
-      if (cancelled.has(turnId)) return { ok: false, problem: { kind: 'cancelled' } };
-
-      const command = buildFollowUpCommand({
-        program,
-        worktreeDir,
-        pluginDir: `${home}/${request.libraryFolder}`,
-        claudeConfigDir: request.claudeFolder ? `${home}/${request.claudeFolder}` : undefined,
-        rulesText: request.rulesText,
-        sessionId,
+    async followUp(request) {
+      const ran = await runClaude(request, {
+        runId: request.turnId,
+        prompt: buildFollowUpPrompt(request),
+        extra: ['--resume', request.sessionId, '--fork-session', '--include-partial-messages'],
+        onChunk: request.onChunk,
       });
-      const started = await executor.stream(machine, command);
-      if (!started.ok) return { ok: false, problem: { kind: 'machine', problem: started.problem } };
-      const proc = started.value;
-      running.set(turnId, proc);
+      if (!ran.ok) return ran;
+      const text = ran.value.resultText?.trim();
+      if (text) return { ok: true, value: { text } };
+      const message = 'Claude gave an empty answer. Ask again.';
+      return { ok: false, problem: { kind: 'failed', message } };
+    },
 
-      if (cancelled.has(turnId)) {
-        proc.stop();
-        await proc.ended;
-        return { ok: false, problem: { kind: 'cancelled' } };
-      }
+    async cancel(runId) {
+      const state = running.get(runId);
+      if (!state) return;
+      state.cancelled = true;
+      state.process?.stop();
+    },
 
-      const prompt = buildFollowUpPrompt(request);
-      const reading = readClaudeStream(proc.output, { onChunk });
-      await proc.write(prompt);
-      proc.endInput();
-
-      const [outcome, ended] = await Promise.all([reading, proc.ended]);
-      if (cancelled.has(turnId)) return { ok: false, problem: { kind: 'cancelled' } };
-      if (!ended.ok) return { ok: false, problem: { kind: 'machine', problem: ended.problem } };
-      if (ended.value.exitCode !== 0 || outcome.isError) {
-        const combined = [outcome.errorText, ended.value.errors.trim()].filter(Boolean).join(' ');
-        if (isSessionUnavailable(combined)) {
-          return {
-            ok: false,
-            problem: {
-              kind: 'session_unavailable',
-              message:
-                'The review conversation is no longer available on this machine. Run a new AI review to ask follow-ups.',
-            },
-          };
-        }
-        return {
-          ok: false,
-          problem: {
-            kind: 'failed',
-            message: combined || `Claude exited with code ${ended.value.exitCode}.`,
-          },
-        };
-      }
-
-      const text = (outcome.assistantText || outcome.resultText || '').trim();
-      if (text === '') {
-        return {
-          ok: false,
-          problem: {
-            kind: 'failed',
-            message: 'Claude returned an empty answer. Try asking again.',
-          },
-        };
-      }
-      return { ok: true, value: { text } };
-    } finally {
-      running.delete(turnId);
-      cancelled.delete(turnId);
-      await release();
-    }
-  }
-
-  async function cancel(runId: string): Promise<void> {
-    cancelled.add(runId);
-    const proc = running.get(runId);
-    if (proc) proc.stop();
-  }
-
-  return { review, followUp, cancel };
-}
-
-function parseJson(text: string): unknown {
-  const trimmed = text.trim();
-  if (trimmed === '') return undefined;
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    return undefined;
-  }
+    cleanUp: worktrees.remove,
+  };
 }

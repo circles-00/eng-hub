@@ -32,19 +32,22 @@ export interface ReviewCommentContext {
   url: string;
 }
 
-export interface ReviewRequest {
+/** Which review, and where on the machine it finds what it needs. */
+export interface ReviewRun {
   reviewId: string;
   workspaceId: string;
   machine: MachineAccess;
   checkoutFolder: string;
-  /** Relative to home, or null when using the machine's own Claude settings. */
+  /** Relative to the home folder. Null for the machine's own Claude settings. */
   claudeFolder: string | null;
-  /** Relative to home: `.local/share/eng-system/<workspaceId>/library`. */
+  /** The synced rules and skills, relative to the home folder. */
   libraryFolder: string;
-  /** Rules appended to Claude's system prompt. */
-  rulesText: string;
-  /** Exact head commit SHA to inspect in a clean detached worktree. */
   headCommit: string;
+}
+
+export interface ReviewRequest extends ReviewRun {
+  /** The default ones. Null when the workspace has its own, which are among its rules. */
+  reviewRules: string | null;
   baseBranch: string;
   change: {
     title: string;
@@ -55,6 +58,8 @@ export interface ReviewRequest {
   /** Unified diff of all changed files at `headCommit`. */
   diff: string;
   existingComments: ReviewCommentContext[];
+  /** What earlier AI reviews of this change found, whatever the user decided about it. */
+  earlierFindings: { place: Place; text: string }[];
   ticket: TicketDetail | null;
   onProgress: (step: string) => void;
 }
@@ -67,16 +72,8 @@ export interface ReviewOutput {
   findings: NewFinding[];
 }
 
-export interface FollowUpRequest {
+export interface FollowUpRequest extends ReviewRun {
   turnId: string;
-  reviewId: string;
-  workspaceId: string;
-  machine: MachineAccess;
-  checkoutFolder: string;
-  claudeFolder: string | null;
-  libraryFolder: string;
-  rulesText: string;
-  headCommit: string;
   sessionId: string;
   context: {
     place: Place;
@@ -103,4 +100,6 @@ export interface ReviewEngine {
   followUp(request: FollowUpRequest): Promise<ReviewEngineResult<FollowUpOutput>>;
   /** Stops a running review or follow-up by its `reviewId` or `turnId`. */
   cancel(runId: string): Promise<void>;
+  /** Removes what a review left on the machine when the hub stopped in the middle of it. */
+  cleanUp(run: ReviewRun): Promise<void>;
 }

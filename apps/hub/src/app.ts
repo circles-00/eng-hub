@@ -122,10 +122,10 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...connectionRoutes(options.openForge),
     ...auditRoutes,
     ...projectRoutes(options),
-    ...changeRoutes({ ...options, aiReviews }),
+    ...changeRoutes(options),
     ...machineRoutes(services),
     ...libraryRoutes(services),
-    ...reviewRoutes({ ...options, aiReviews }),
+    ...reviewRoutes(options),
     ...aiReviewRoutes(aiReviews),
   ]) {
     add(app);

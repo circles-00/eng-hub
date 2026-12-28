@@ -9,7 +9,6 @@ import {
   submitReviewRoute,
 } from '@eng/contracts';
 import {
-  type AiReviewRunner,
   addRemark,
   type Clock,
   changeRemark,
@@ -21,20 +20,11 @@ import {
 } from '@eng/core';
 import { workspaceRoute } from './workspace-route';
 
-export function reviewRoutes({
-  openForge,
-  clock,
-  aiReviews,
-}: {
-  openForge: OpenForge;
-  clock: Clock;
-  aiReviews: Pick<AiReviewRunner, 'settle'>;
-}) {
+export function reviewRoutes({ openForge, clock }: { openForge: OpenForge; clock: Clock }) {
   const submitter = createReviewSubmitter({ openForge, clock });
   return [
     workspaceRoute(openChangeRoute, (workspace, { params, query }) => {
       submitter.settle(workspace, params.changeId);
-      aiReviews.settle(workspace);
       const saved = query.saved !== undefined;
       return openChange(workspace, { openForge, clock }, params.changeId, { saved });
     }),

@@ -25,7 +25,7 @@ export type ClaudeReviewOutput = z.infer<typeof claudeReviewOutputSchema>;
 export function normaliseFindings(findings: ClaudeReviewOutput['findings']): NewFinding[] {
   return findings.map((finding) => ({
     ...finding,
-    text: finding.text.replace(/^\[(?:not blocking|nit)\]\s*/i, '').trim() || finding.text,
+    text: finding.text.replace(/^\[(?:critical|not blocking|nits?)\]\s*/i, '').trim() || finding.text,
   }));
 }
 

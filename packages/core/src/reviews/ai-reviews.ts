@@ -5,11 +5,18 @@ import { placeOnMachine } from '../machines/machines';
 import { machineProblemText, noSuchMachine } from '../machines/problems';
 import { newId } from '../new-id';
 import type { ForgeFile, OpenForge } from '../ports/forge';
-import type { StoredAiReview, StoredDiff, StoredFollowUpThread } from '../ports/records';
+import type {
+  StoredAiReview,
+  StoredDiff,
+  StoredFollowUpThread,
+  StoredMachine,
+} from '../ports/records';
 import type {
   FollowUpRequest,
   ReviewCommentContext,
   ReviewEngine,
+  ReviewRun,
+  TicketDetail,
   TicketReader,
 } from '../ports/review-engine';
 import type { WorkspaceContext } from '../ports/workspace-context';
@@ -17,11 +24,17 @@ import { done, type Result, refused } from '../result';
 import { findChange, findProjectForChange, latestAiReview, toAiReview } from './change-state';
 import { openChange } from './open-change';
 import { addFindings, toRemark } from './remarks';
-import { composeReviewRules } from './review-rules';
+import { defaultReviewRulesFor } from './review-rules';
 import { findTicketKey } from './ticket-key';
 import { findDiff } from './versions';
 
 const maxSteps = 40;
+/** More than this at once would slow the machine down and use up the user's allowance in a burst. */
+const atOncePerMachine = 2;
+/** How often an answer that is streaming in is saved and sent on. */
+const streamEveryMs = 100;
+/** In characters. Claude has to have room left to read files. */
+const largestDiff = 400_000;
 
 export interface AiReviewServices {
   engine: ReviewEngine;
@@ -29,7 +42,7 @@ export interface AiReviewServices {
   openForge: OpenForge;
   ticketReader?: TicketReader | undefined;
   publish?: ((workspaceId: string, event: LiveEvent) => void) | undefined;
-  onError?: ((error: unknown) => void) | undefined;
+  onError: (error: unknown) => void;
 }
 
 export interface FollowUpInput {
@@ -40,7 +53,7 @@ export interface FollowUpInput {
   question: string;
 }
 
-/** Runs durable AI reviews and follow-ups, keeping state in each workspace database. */
+/** Runs AI reviews and follow-ups. What has happened so far is always in the workspace's database. */
 export function createAiReviewRunner(services: AiReviewServices) {
   const { engine, library, openForge, ticketReader, publish, onError } = services;
   const { clock } = library;
@@ -48,7 +61,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
   const cancelledReviews = new Set<string>();
   const runningFollowUps = new Map<string, { turnId: string; promise: Promise<void> }>();
   const cancelledTurns = new Set<string>();
-  let stopped = false;
+  const queues = new Map<string, { busy: number; waiting: (() => void)[] }>();
 
   function emit(workspaceId: string, event: LiveEvent) {
     publish?.(workspaceId, event);
@@ -62,7 +75,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
     return `${change.listed.repository} ${mark}${change.listed.number} on ${machineName}`;
   }
 
-  /** Marks any in-flight jobs left over from a previous hub process as interrupted. */
+  /** For when the hub starts. What an earlier one was doing has ended with it. */
   function settle(workspace: WorkspaceContext): void {
     const now = clock.now().toISOString();
     for (const review of workspace.aiReviews.list()) {
@@ -81,9 +94,11 @@ export function createAiReviewRunner(services: AiReviewServices) {
           subjectOf(workspace, review.changeId, review.machineName),
         );
       });
+      cleanUp(workspace, review);
     }
     for (const thread of workspace.followUps.list()) {
       if (thread.state !== 'answering' || runningFollowUps.has(thread.id)) continue;
+      cleanUp(workspace, workspace.aiReviews.find(thread.reviewId));
       workspace.followUps.save({
         ...thread,
         state: 'failed',
@@ -91,6 +106,46 @@ export function createAiReviewRunner(services: AiReviewServices) {
         problem: 'The hub restarted before the answer finished. Send your question again.',
         updatedAt: now,
       });
+    }
+  }
+
+  function cleanUp(workspace: WorkspaceContext, review: StoredAiReview | undefined): void {
+    const machine = review && workspace.machines.find(review.machineId);
+    if (machine) engine.cleanUp(runOf(workspace, review, machine)).catch(onError);
+  }
+
+  function runOf(
+    workspace: WorkspaceContext,
+    review: StoredAiReview,
+    machine: StoredMachine,
+  ): ReviewRun {
+    const { folder, claudeFolder } = placeOnMachine(workspace, machine);
+    return {
+      reviewId: review.id,
+      workspaceId: workspace.id,
+      machine,
+      checkoutFolder: review.checkoutFolder,
+      claudeFolder,
+      libraryFolder: `${folder}/library`,
+      headCommit: review.commit,
+    };
+  }
+
+  /** Waits until few enough reviews run on this machine, for whichever workspace. */
+  async function inTurn(device: string, onWait: () => void, work: () => Promise<void>) {
+    const queue = queues.get(device) ?? { busy: 0, waiting: [] };
+    queues.set(device, queue);
+    if (queue.busy < atOncePerMachine) queue.busy += 1;
+    else {
+      onWait();
+      await new Promise<void>((resolve) => queue.waiting.push(resolve));
+    }
+    try {
+      await work();
+    } finally {
+      const next = queue.waiting.shift();
+      if (next) next();
+      else queue.busy -= 1;
     }
   }
 
@@ -124,7 +179,9 @@ export function createAiReviewRunner(services: AiReviewServices) {
     changeId: string,
     machineId: string,
   ): Promise<Result<AiReview>> {
-    settle(workspace);
+    const isRunning = () => latestAiReview(workspace, changeId)?.state === 'running';
+    const alreadyRunning = () =>
+      refused('conflict', 'An AI review is already running for this change.');
     const change = findChange(workspace, changeId);
     if (!change.ok) return change;
     const machine = workspace.machines.find(machineId);
@@ -143,12 +200,9 @@ export function createAiReviewRunner(services: AiReviewServices) {
         `Set where ${project.repository} is checked out on ${machine.device} in Machines first.`,
       );
     }
-    const current = latestAiReview(workspace, changeId);
-    if (current?.state === 'running') {
-      return refused('conflict', 'An AI review is already running for this change.');
-    }
+    if (isRunning()) return alreadyRunning();
 
-    // Ensure the change detail and diff at headCommit are loaded (e.g. when started from the list).
+    // From the list, a change that was never opened can be started.
     let detail = workspace.details.find(changeId);
     let diff = detail && findDiff(workspace, changeId, detail.detail.headCommit);
     if (!detail || !diff) {
@@ -161,9 +215,12 @@ export function createAiReviewRunner(services: AiReviewServices) {
       return refused('unavailable', 'Could not read the diff of this change yet. Try again.');
     }
 
+    // It may have been started twice while the forge was answering.
+    if (isRunning()) return alreadyRunning();
+
     const commit = detail.detail.headCommit;
     const startedAt = clock.now().toISOString();
-    const firstStep = `Syncing rules and skills to ${machine.device}`;
+    const firstStep = `Sending rules and skills to ${machine.device}`;
     const stored: StoredAiReview = {
       id: newId(),
       changeId,
@@ -176,6 +233,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
       summary: null,
       verdict: null,
       ticketCoverage: null,
+      unreadTicket: null,
       findingsAdded: 0,
       findingsSuppressed: 0,
       problem: null,
@@ -192,10 +250,17 @@ export function createAiReviewRunner(services: AiReviewServices) {
     const publicReview = toAiReview(stored);
     emit(workspace.id, { type: 'ai_review', changeId, review: publicReview });
 
-    const run = runReview(workspace, stored, project, detail, diff, subject)
+    const onWait = () => {
+      saveReview(
+        workspace,
+        appendStep(stored, `Waiting for other AI reviews on ${machine.device}`),
+      );
+    };
+    const run = inTurn(machine.device, onWait, () =>
+      runReview(workspace, stored.id, project, detail, diff, subject),
+    )
       .catch((error) => {
-        if (stopped) return;
-        onError?.(error);
+        onError(error);
         try {
           const latest = workspace.aiReviews.find(stored.id);
           if (latest?.state === 'running') {
@@ -226,13 +291,14 @@ export function createAiReviewRunner(services: AiReviewServices) {
 
   async function runReview(
     workspace: WorkspaceContext,
-    initial: StoredAiReview,
+    id: string,
     project: Project,
     detail: NonNullable<ReturnType<WorkspaceContext['details']['find']>>,
     diff: StoredDiff,
     subject: string,
   ): Promise<void> {
-    let review = initial;
+    let review = workspace.aiReviews.find(id);
+    if (review?.state !== 'running') return;
     const machine = workspace.machines.find(review.machineId);
     if (!machine) {
       failReview(workspace, review, 'The chosen machine is no longer in this workspace.', subject);
@@ -240,7 +306,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
     }
 
     const synced = await syncLibrary(workspace, library, machine.id);
-    if (stopped || cancelledReviews.has(review.id)) return;
+    if (cancelledReviews.has(id)) return;
     if (!synced.ok) {
       failReview(workspace, review, synced.problem.message, subject);
       return;
@@ -251,20 +317,19 @@ export function createAiReviewRunner(services: AiReviewServices) {
       sourceBranch: detail.detail.sourceBranch,
       description: detail.detail.description,
     });
-    let ticket = null;
-    if (ticketKey && ticketReader) {
-      review = saveReview(workspace, appendStep(review, `Reading linked ticket ${ticketKey}`));
-      try {
-        ticket = await ticketReader.read(workspace, ticketKey);
-      } catch (error) {
-        onError?.(error);
-        ticket = null;
+    let ticket: TicketDetail | null = null;
+    if (ticketKey) {
+      if (ticketReader) {
+        review = saveReview(workspace, appendStep(review, `Reading ticket ${ticketKey}`));
+        ticket = await ticketReader.read(workspace, ticketKey).catch((error) => {
+          onError(error);
+          return null;
+        });
+        if (cancelledReviews.has(id)) return;
       }
-      if (stopped || cancelledReviews.has(review.id)) return;
+      if (!ticket) review = saveReview(workspace, { ...review, unreadTicket: ticketKey });
     }
 
-    const place = placeOnMachine(workspace, machine);
-    const rulesText = composeReviewRules(workspace, library.shared);
     const existingComments: ReviewCommentContext[] = detail.threads.flatMap((thread) =>
       thread.comments.map((comment) => ({
         id: comment.id,
@@ -275,15 +340,11 @@ export function createAiReviewRunner(services: AiReviewServices) {
       })),
     );
 
+    const running = review;
+    let latest = running;
     const result = await engine.review({
-      reviewId: review.id,
-      workspaceId: workspace.id,
-      machine,
-      checkoutFolder: review.checkoutFolder,
-      claudeFolder: place.claudeFolder,
-      libraryFolder: `${place.folder}/library`,
-      rulesText,
-      headCommit: review.commit,
+      ...runOf(workspace, running, machine),
+      reviewRules: defaultReviewRulesFor(workspace, library.shared),
       baseBranch: project.baseBranch,
       change: {
         title: detail.detail.title,
@@ -293,16 +354,19 @@ export function createAiReviewRunner(services: AiReviewServices) {
       },
       diff: formatUnifiedDiff(diff.files),
       existingComments,
+      earlierFindings: workspace.remarks
+        .listFor(running.changeId)
+        .filter(({ author }) => author === 'ai')
+        .map(({ place, text }) => ({ place, text })),
       ticket,
       onProgress(step) {
-        if (stopped || cancelledReviews.has(review.id)) return;
-        const text = step.trim();
-        if (text === '' || text === review.progress) return;
-        review = saveReview(workspace, appendStep(review, text));
+        if (cancelledReviews.has(id) || step === latest.progress) return;
+        latest = saveReview(workspace, appendStep(latest, step));
       },
     });
+    review = latest;
 
-    if (stopped || cancelledReviews.has(review.id)) return;
+    if (cancelledReviews.has(id)) return;
     if (!result.ok) {
       if (result.problem.kind === 'cancelled') {
         const cancelled: StoredAiReview = {
@@ -330,6 +394,8 @@ export function createAiReviewRunner(services: AiReviewServices) {
       return;
     }
 
+    // New commits may have arrived meanwhile, and only the diff of the newest is kept.
+    if (!findDiff(workspace, review.changeId, review.commit)) workspace.diffs.save(diff);
     const saved = addFindings(
       workspace,
       clock,
@@ -396,7 +462,6 @@ export function createAiReviewRunner(services: AiReviewServices) {
     changeId: string,
     reviewId: string,
   ): Promise<Result<AiReview>> {
-    settle(workspace);
     const change = findChange(workspace, changeId);
     if (!change.ok) return change;
     const review = workspace.aiReviews.find(reviewId);
@@ -426,7 +491,6 @@ export function createAiReviewRunner(services: AiReviewServices) {
     changeIds: string[],
     machineId: string,
   ): Promise<Result<{ started: AiReview[]; skipped: { changeId: string; reason: string }[] }>> {
-    settle(workspace);
     if (!workspace.machines.find(machineId)) return noSuchMachine();
     const unique = [...new Set(changeIds)];
     for (const id of unique) {
@@ -449,7 +513,6 @@ export function createAiReviewRunner(services: AiReviewServices) {
     changeId: string,
     input: FollowUpInput,
   ): Promise<Result<FollowUpThread>> {
-    settle(workspace);
     const change = findChange(workspace, changeId);
     if (!change.ok) return change;
     const review = workspace.aiReviews.find(input.reviewId);
@@ -543,13 +606,16 @@ export function createAiReviewRunner(services: AiReviewServices) {
 
     const question = input.question.trim();
     const now = clock.now().toISOString();
-    const previousMessages = thread.messages.map(({ role, text }) => ({ role, text }));
+    const last = thread.messages.at(-1);
+    const isRetry = thread.state === 'failed' && last?.role === 'user' && last.text === question;
+    const before = isRetry ? thread.messages.slice(0, -1) : thread.messages;
+    const previousMessages = before.map(({ role, text }) => ({ role, text }));
     const updated: StoredFollowUpThread = {
       ...thread,
       state: 'answering',
       streaming: '',
       problem: null,
-      messages: [...thread.messages, { id: newId(), role: 'user', text: question, at: now }],
+      messages: [...before, { id: newId(), role: 'user', text: question, at: now }],
       updatedAt: now,
     };
     saveThread(workspace, updated);
@@ -557,23 +623,21 @@ export function createAiReviewRunner(services: AiReviewServices) {
     const turnId = newId();
     const diff = findDiff(workspace, changeId, review.commit);
     const codeExcerpt = diff ? excerptFor(diff.files, updated.place) : null;
-    const place = placeOnMachine(workspace, machine);
-    const rulesText = composeReviewRules(workspace, library.shared);
     const sessionId = review.sessionId;
 
     const promise = (async () => {
       let current = updated;
       let streamed = '';
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const sendOn = () => {
+        timer = undefined;
+        if (cancelledTurns.has(turnId)) return;
+        const updatedAt = clock.now().toISOString();
+        current = saveThread(workspace, { ...current, streaming: streamed, updatedAt });
+      };
       const result = await engine.followUp({
+        ...runOf(workspace, review, machine),
         turnId,
-        reviewId: review.id,
-        workspaceId: workspace.id,
-        machine,
-        checkoutFolder: review.checkoutFolder,
-        claudeFolder: place.claudeFolder,
-        libraryFolder: `${place.folder}/library`,
-        rulesText,
-        headCommit: review.commit,
         sessionId,
         context: {
           place: current.place,
@@ -583,17 +647,12 @@ export function createAiReviewRunner(services: AiReviewServices) {
         },
         question,
         onChunk(chunk) {
-          if (stopped || cancelledTurns.has(turnId) || chunk === '') return;
           streamed += chunk;
-          current = saveThread(workspace, {
-            ...current,
-            streaming: streamed,
-            updatedAt: clock.now().toISOString(),
-          });
+          timer ??= setTimeout(sendOn, streamEveryMs);
         },
-      });
+      }).finally(() => clearTimeout(timer));
 
-      if (stopped || cancelledTurns.has(turnId)) return;
+      if (cancelledTurns.has(turnId)) return;
       const doneAt = clock.now().toISOString();
       if (!result.ok) {
         if (result.problem.kind === 'cancelled') {
@@ -620,7 +679,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
         return;
       }
 
-      const answer = result.value.text.trim() || streamed.trim();
+      const answer = result.value.text;
       saveThread(workspace, {
         ...current,
         state: 'idle',
@@ -634,8 +693,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
       });
     })()
       .catch((error) => {
-        if (stopped) return;
-        onError?.(error);
+        onError(error);
         try {
           const latest = workspace.followUps.find(updated.id);
           if (latest?.state === 'answering') {
@@ -667,7 +725,6 @@ export function createAiReviewRunner(services: AiReviewServices) {
     changeId: string,
     threadId: string,
   ): Promise<Result<FollowUpThread>> {
-    settle(workspace);
     const change = findChange(workspace, changeId);
     if (!change.ok) return change;
     const thread = workspace.followUps.find(threadId);
@@ -688,7 +745,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
     return done(updated);
   }
 
-  /** Waits for in-flight reviews and follow-ups (used in tests and graceful shutdown). */
+  /** Waits for in-flight reviews and follow-ups . */
   async function whenIdle(): Promise<void> {
     while (runningReviews.size > 0 || runningFollowUps.size > 0) {
       await Promise.all([
@@ -696,11 +753,6 @@ export function createAiReviewRunner(services: AiReviewServices) {
         ...[...runningFollowUps.values()].map(({ promise }) => promise),
       ]);
     }
-  }
-
-  /** Stops accepting further updates when the hub shuts down. */
-  function stop(): void {
-    stopped = true;
   }
 
   return {
@@ -711,7 +763,6 @@ export function createAiReviewRunner(services: AiReviewServices) {
     askFollowUp,
     cancelFollowUp,
     whenIdle,
-    stop,
   };
 }
 
@@ -729,15 +780,19 @@ function toFindingContext(
   };
 }
 
+/** Files that no longer fit are named, so that Claude reads them in the checkout. */
 function formatUnifiedDiff(files: readonly ForgeFile[]): string {
+  let left = largestDiff;
   return files
-    .map((file) => {
-      const header = `diff --git a/${file.oldPath} b/${file.path}\n--- a/${file.oldPath}\n+++ b/${file.path}`;
-      if (file.omitted === 'binary') return `${header}\nBinary files differ`;
-      if (file.omitted === 'too_large')
-        return `${header}\n(Patch omitted because file is too large)`;
-      if (!file.patch) return header;
-      return `${header}\n${file.patch}`;
+    .map(({ oldPath, path, omitted, patch }) => {
+      const header = `diff --git a/${oldPath} b/${path}\n--- a/${oldPath}\n+++ b/${path}`;
+      if (omitted === 'binary') return `${header}\nBinary files differ`;
+      if (!patch && !omitted) return header;
+      if (!patch || patch.length > left) {
+        return `${header}\n(Too large to show here. Read the file itself.)`;
+      }
+      left -= patch.length;
+      return `${header}\n${patch}`;
     })
     .join('\n\n');
 }

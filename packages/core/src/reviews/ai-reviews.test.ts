@@ -15,11 +15,12 @@ import {
 import { createItem, sharedLibrary, workspaceLibrary } from '../library/items';
 import { currentLibrary } from '../library/sync';
 import { addMachine } from '../machines/machines';
+import type { WorkspaceContext } from '../ports/workspace-context';
 import { createAiReviewRunner } from './ai-reviews';
 import { openChange } from './open-change';
 import { addProject } from './projects';
 import { changeRemark } from './remarks';
-import { composeReviewRules, defaultReviewRules } from './review-rules';
+import { changeReviewRules, defaultReviewRulesFor } from './review-rules';
 import { findTicketKey } from './ticket-key';
 
 test('findTicketKey matches configured Jira keys in title, branch, or description without partial matches', () => {
@@ -40,34 +41,26 @@ test('findTicketKey matches configured Jira keys in title, branch, or descriptio
   expect(findTicketKey([], { title: 'WEB-42', sourceBranch: 'WEB-42' })).toBeNull();
 });
 
-test('composeReviewRules applies default RV-17 rules unless workspace defines a review rule', () => {
+test('the default review rules hold until the workspace has its own copy of them', () => {
   const clock = createFakeClock();
   const contexts = createFakeWorkspaceContexts(clock);
   const workspace = contexts.create('acme');
   const shared = sharedLibrary(contexts.create('shared').library);
-
-  expect(composeReviewRules(workspace, shared)).toBe(defaultReviewRules);
-
   createItem(workspaceLibrary(workspace), clock, {
     kind: 'rule',
     name: 'style',
     description: 'Prefer plain functions.',
   });
-  const combined = composeReviewRules(workspace, shared);
-  expect(combined).toContain('# Default code review rules');
-  expect(combined).toContain('# Rule: style');
+  const rules = defaultReviewRulesFor(workspace, shared);
+  expect(rules).toContain('Never repeat, rephrase or build on existing comments.');
 
-  createItem(workspaceLibrary(workspace), clock, {
-    kind: 'rule',
-    name: 'review',
-    description: 'Custom workspace review instructions.',
-  });
-  const overridden = composeReviewRules(workspace, shared);
-  expect(overridden).not.toContain('# Default code review rules');
-  expect(overridden).toContain('Custom workspace review instructions.');
+  const own = changeReviewRules(workspace, clock);
+  expect(own.ok && own.value.files[0]?.text).toBe(rules);
+  expect(defaultReviewRulesFor(workspace, shared)).toBeNull();
+  expect(changeReviewRules(workspace, clock).ok).toBe(false);
 });
 
-async function setupWorkspace() {
+async function setupWorkspace({ others = 0 } = {}) {
   const clock = createFakeClock();
   const contexts = createFakeWorkspaceContexts(clock);
   const workspace = contexts.create('acme');
@@ -141,6 +134,15 @@ async function setupWorkspace() {
     reviewedCommit: null,
   });
 
+  for (let index = 0; index < others; index += 1) {
+    const change = workspace.changes.find(changeId);
+    if (!change) throw new Error('It was just saved');
+    const number = 20 + index;
+    const { headCommit } = addWorldChange(world, { number, repository: 'acme/web' });
+    const listed = { ...change.listed, number, headCommit };
+    workspace.changes.save({ ...change, id: `other-${index}`, listed });
+  }
+
   const events: LiveEvent[] = [];
   const fakeEngine = createFakeReviewEngine();
   const fakeTickets = createFakeTicketReader([
@@ -158,6 +160,9 @@ async function setupWorkspace() {
     openForge,
     ticketReader: fakeTickets.reader,
     publish: (_ws, event) => events.push(event),
+    onError(error) {
+      throw error;
+    },
   });
 
   return {
@@ -245,12 +250,14 @@ test('marks running reviews interrupted after hub restart recovery', async () =>
       currentLibrary: () => '',
     },
     openForge: () => createFakeForge(createForgeWorld()),
+    onError() {},
   });
   restarted.settle(workspace);
 
   const stored = workspace.aiReviews.listFor(changeId).at(-1);
   expect(stored?.state).toBe('interrupted');
   expect(stored?.problem).toContain('restarted');
+  expect(fakeEngine.cleanedUp).toEqual([stored?.id ?? '']);
   expect(workspace.audit.page({ size: 5 }).entries[0]?.action).toBe('ai_review_interrupted');
 
   fakeEngine.release();
@@ -259,7 +266,7 @@ test('marks running reviews interrupted after hub restart recovery', async () =>
 
 test('streams follow-up answers and records errors when session is unavailable', async () => {
   const { workspace, machineId, changeId, fakeEngine, runner, events } = await setupWorkspace();
-  fakeEngine.setFollowUp({ chunks: ['First part, ', 'second part.'] });
+  fakeEngine.setFollowUp({ chunks: ['First part, ', 'second part.'], hold: true });
   const started = await runner.start(workspace, changeId, machineId);
   expect(started.ok).toBe(true);
   await runner.whenIdle();
@@ -271,6 +278,9 @@ test('streams follow-up answers and records errors when session is unavailable',
     question: 'Why does this matter?',
   });
   expect(asked.ok).toBe(true);
+  await Bun.sleep(200);
+  expect(workspace.followUps.listFor(changeId)[0]?.streaming).toBe('First part, second part.');
+  fakeEngine.release();
   await runner.whenIdle();
 
   const thread = workspace.followUps.listFor(changeId)[0];
@@ -279,9 +289,9 @@ test('streams follow-up answers and records errors when session is unavailable',
     ['user', 'Why does this matter?'],
     ['assistant', 'First part, second part.'],
   ]);
-  expect(events.some((e) => e.type === 'follow_up' && e.thread.streaming === 'First part, ')).toBe(
-    true,
-  );
+  expect(
+    events.some((e) => e.type === 'follow_up' && e.thread.streaming === 'First part, second part.'),
+  ).toBe(true);
 
   fakeEngine.expireSessions();
   const retry = await runner.askFollowUp(workspace, changeId, {
@@ -294,4 +304,84 @@ test('streams follow-up answers and records errors when session is unavailable',
   const failed = workspace.followUps.find(thread?.id ?? '');
   expect(failed?.state).toBe('failed');
   expect(failed?.problem).toContain('no longer available');
+
+  // Asking the same again does not repeat the question.
+  await runner.askFollowUp(workspace, changeId, {
+    reviewId,
+    threadId: thread?.id,
+    question: 'One more thing?',
+  });
+  await runner.whenIdle();
+  expect(workspace.followUps.find(thread?.id ?? '')?.messages).toHaveLength(3);
 });
+
+const states = (workspace: WorkspaceContext) =>
+  workspace.aiReviews.list().map(({ state, progress }) => [state, progress]);
+
+test('runs two reviews at a time on a machine, and one that waits can be cancelled', async () => {
+  const { workspace, machineId, fakeEngine, runner } = await setupWorkspace({ others: 4 });
+  fakeEngine.setReview({ hold: true, steps: ['Reading'] });
+  const ids = ['other-0', 'other-1', 'other-2', 'other-3'];
+  const batch = await runner.startBatch(workspace, ids, machineId);
+  expect(batch.ok && batch.value.started).toHaveLength(4);
+  await Bun.sleep(20);
+  const waits = ['running', 'Waiting for other AI reviews on laptop'];
+  expect(states(workspace)).toEqual([['running', 'Reading'], ['running', 'Reading'], waits, waits]);
+
+  const [, , third] = workspace.aiReviews.list();
+  await runner.cancel(workspace, 'other-2', third?.id ?? '');
+  fakeEngine.release();
+  await runner.whenIdle();
+  expect(states(workspace).map(([state]) => state)).toEqual([
+    'finished',
+    'finished',
+    'cancelled',
+    'finished',
+  ]);
+  expect(fakeEngine.reviewRequests.map(({ reviewId }) => reviewId)).not.toContain(third?.id);
+});
+
+test('two starts at the same moment make one review', async () => {
+  const { workspace, machineId, changeId, runner } = await setupWorkspace();
+  const both = await Promise.all([
+    runner.start(workspace, changeId, machineId),
+    runner.start(workspace, changeId, machineId),
+  ]);
+  expect(both.filter(({ ok }) => ok)).toHaveLength(1);
+  await runner.whenIdle();
+  expect(workspace.aiReviews.list()).toHaveLength(1);
+});
+
+test('findings survive when newer commits push the reviewed diff out', async () => {
+  const { workspace, machineId, changeId, fakeEngine, runner } = await setupWorkspace();
+  fakeEngine.setReview({
+    hold: true,
+    output: { findings: [{ ...aFinding, place: { kind: 'file', path: 'not/in/the/diff.ts' } }] },
+  });
+  await runner.start(workspace, changeId, machineId);
+  await Bun.sleep(20);
+  for (const { id } of workspace.diffs.listFor(changeId)) workspace.diffs.remove(id);
+  fakeEngine.release();
+  await runner.whenIdle();
+  expect(workspace.aiReviews.list()[0]?.state).toBe('finished');
+  expect(workspace.remarks.listFor(changeId).map(({ place }) => place)).toEqual([
+    { kind: 'change' },
+  ]);
+
+  // The next review hears what was already found.
+  fakeEngine.setReview({});
+  await runner.start(workspace, changeId, machineId);
+  await runner.whenIdle();
+  expect(fakeEngine.reviewRequests[1]?.earlierFindings).toEqual([
+    { place: { kind: 'change' }, text: aFinding.text },
+  ]);
+});
+
+const aFinding = {
+  severity: 'critical' as const,
+  text: 'Total can overflow.',
+  explanation: null,
+  evidence: null,
+  suggestion: null,
+  possibleDuplicateOf: null,
+};
