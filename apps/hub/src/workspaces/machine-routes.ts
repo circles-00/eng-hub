@@ -14,9 +14,11 @@ import {
   describeMachine,
   done,
   isClaudeTaken,
+  listDevices,
   type MachineServices,
   refusedByMachine,
   removeMachine,
+  type StoredMachine,
   trustMachine,
   type WorkspaceContexts,
   type WorkspaceRepository,
@@ -32,17 +34,25 @@ interface Options extends MachineServices {
 
 export function machineRoutes(options: Options) {
   const { machines, hubUser } = options;
+  const placing = {
+    ...options,
+    isClaudeTaken: (id: string, machine: Pick<StoredMachine, 'device' | 'login'>) =>
+      isClaudeTaken(options, id, machine),
+  };
   return [
-    workspaceRoute(listDevicesRoute, async () => {
-      const devices = await machines.directory.list();
-      if (!devices.ok) return refusedByMachine(devices.problem, { device: '', login: null });
-      return done({ devices: devices.value, suggestedUser: hubUser });
-    }),
-    workspaceRoute(readIdentityRoute, async (_, { query: { device } }) => {
-      const identity = await machines.directory.readIdentity(device);
+    workspaceRoute(listDevicesRoute, async (workspace, { query: { search } }) =>
+      done({
+        ...(await listDevices(workspace, machines, search === 'yes')),
+        suggestedUser: hubUser,
+      }),
+    ),
+    workspaceRoute(readIdentityRoute, async (workspace, { query: { device } }) => {
+      const saved = workspace.machines.list().find((machine) => machine.device === device);
+      const machine = saved ?? { device, login: null };
+      const identity = await machines.directory.readIdentity(machine);
       return identity.ok
-        ? done(identity.value)
-        : refusedByMachine(identity.problem, { device, login: null });
+        ? done({ fingerprint: identity.value.fingerprint })
+        : refusedByMachine(identity.problem, machine);
     }),
     workspaceRoute(machineSetupRoute, () => done({ script: machines.setupScript })),
     workspaceRoute(listMachinesRoute, (workspace) =>
@@ -52,15 +62,9 @@ export function machineRoutes(options: Options) {
           .map((machine) => describeMachine(workspace, options, machine)),
       }),
     ),
-    workspaceRoute(addMachineRoute, (workspace, { body }) =>
-      addMachine(
-        workspace,
-        { ...options, isClaudeTaken: (id, machine) => isClaudeTaken(options, id, machine) },
-        body,
-      ),
-    ),
+    workspaceRoute(addMachineRoute, (workspace, { body }) => addMachine(workspace, placing, body)),
     workspaceRoute(trustMachineRoute, (workspace, { params, body }) =>
-      trustMachine(workspace, options, params.machineId, body.fingerprint),
+      trustMachine(workspace, placing, params.machineId, body.fingerprint),
     ),
     workspaceRoute(checkMachineRoute, (workspace, { params }) =>
       checkMachine(workspace, options, params.machineId),

@@ -1,4 +1,5 @@
 import { type Agent, type AgentEvent, agentTools } from '@eng/contracts';
+import { isSameAccount } from '../machines/machines';
 import { noSuchMachine } from '../machines/problems';
 import type {
   AgentActivity,
@@ -73,7 +74,7 @@ export function createOutsideAgents(services: OutsideServices) {
     const isElsewhere = others.some((other) => {
       const [theirs] = other.machines
         .list()
-        .filter((each) => isSame(each, machine))
+        .filter((each) => isSameAccount(each, machine))
         .flatMap((each) => checkoutsIn(other, each, folder))
         .toSorted((a, b) => b.checkout.length - a.checkout.length);
       return (
@@ -253,9 +254,6 @@ export function createOutsideAgents(services: OutsideServices) {
     },
   };
 }
-
-const isSame = (one: StoredMachine, other: StoredMachine) =>
-  one.device === other.device && one.login?.user === other.login?.user;
 
 /** The projects whose checkout holds this folder, the closest first. */
 const checkoutsIn = ({ projects }: WorkspaceContext, { id }: StoredMachine, folder: string) =>

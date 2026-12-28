@@ -1,6 +1,7 @@
 import type { MachineCheck } from '@eng/contracts';
 import type {
   FolderFile,
+  FoundDevice,
   FoundRepository,
   MachineAccess,
   MachineProblem,
@@ -57,23 +58,26 @@ export function createFakeMachines(names: readonly string[] = ['laptop']) {
   const machines: Machines = {
     setupScript: 'echo the setup script',
     directory: {
-      list: async () =>
-        ok(
-          [...devices.values()].map(({ name, isHub, awake }) => ({
-            name,
-            isHub,
-            online: awake,
-            system: 'linux',
-            canRunAgents: true,
-          })),
-        ),
-      answers: async (name) => devices.get(name)?.awake ?? false,
-      async readIdentity(name) {
+      list: async ({ search = false } = {}) => ({
+        devices: [...devices.values()].map(describe),
+        tailscale: 'ready',
+        localNetwork: search ? 'searched' : 'not_searched',
+      }),
+      async answers({ device: name, login }) {
         const device = devices.get(name);
+        return device?.awake === true && (!login || login.hostKey === hostKeyOf(device));
+      },
+      async readIdentity(machine) {
+        const device = devices.get(machine.device);
         if (!device) return fail('unknown_device');
         if (!device.awake) return fail('no_answer');
         if (!device.sshOn) return fail('ssh_off');
-        return ok({ hostKey: hostKeyOf(device), fingerprint: fakeFingerprint(device.identity) });
+        if (device.isHub) return fail('this_computer');
+        return ok({
+          hostKey: hostKeyOf(device),
+          fingerprint: fakeFingerprint(device.identity),
+          device: describe(device),
+        });
       },
     },
     executor: {
@@ -110,8 +114,8 @@ export function createFakeMachines(names: readonly string[] = ['laptop']) {
     survey: {
       async check(machine) {
         const device = reach(machine);
-        if (device.ok) return device.value.parts;
-        return [
+        if (device.ok) return { system: 'linux', parts: device.value.parts };
+        const parts: MachineCheck['parts'] = [
           {
             part: 'ssh',
             state: 'failed',
@@ -121,6 +125,7 @@ export function createFakeMachines(names: readonly string[] = ['laptop']) {
             command: null,
           },
         ];
+        return { system: null, parts };
       },
       async skills(machine, folder) {
         const device = reach(machine);
@@ -182,6 +187,17 @@ function createDevice(name: string): FakeDevice {
     })),
   };
 }
+
+const describe = (device: FakeDevice): FoundDevice => ({
+  name: device.name,
+  isHub: device.isHub,
+  online: device.awake,
+  system: 'linux',
+  canRunAgents: true,
+  networks: ['tailscale'],
+  address: null,
+  hostKey: hostKeyOf(device),
+});
 
 const hostKeyOf = ({ identity }: FakeDevice) => `ssh-ed25519 ${identity}`;
 

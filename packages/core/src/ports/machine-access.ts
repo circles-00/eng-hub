@@ -1,9 +1,13 @@
 /** Why a machine did not do what it was asked. The words for the user are made in `core`. */
 export type MachineProblem =
-  /** The hub's own Tailscale is missing, stopped or signed out. */
+  /** Only Tailscale could tell where it is, and it is missing, stopped or signed out. */
   | 'no_network'
-  /** Tailscale doesn't list a device with this name. */
+  /** No network of the hub has a device with this name. */
   | 'unknown_device'
+  /** The name leads out of the user's own networks. */
+  | 'not_private'
+  /** It needs no SSH, because the hub runs there. */
+  | 'this_computer'
   /** Kept as the hub's own computer, which it no longer is. */
   | 'not_this_computer'
   | 'no_answer'
@@ -27,7 +31,10 @@ export type MachineResult<Value> =
 /** What is needed to work on a machine. */
 export interface MachineAccess {
   id: string;
-  /** Its name on the Tailscale network. */
+  /**
+   * Its name on Tailscale, or its name or address on the local network, such as `laptop.local`.
+   * With a login, only the host key decides which device it is.
+   */
   device: string;
   /** Null for the hub's own computer, where commands run directly. */
   login: { user: string; hostKey: string } | null;

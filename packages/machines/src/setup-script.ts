@@ -1,5 +1,5 @@
-/** Turns the SSH server on, for a system that Tailscale names. Null where it takes a few clicks. */
-export function sshServerCommand(system: string): string | null {
+/** Turns the SSH server on. */
+export function sshServerCommand(system: string): string {
   return /^macos$/i.test(system)
     ? 'sudo systemsetup -setremotelogin on'
     : 'sudo systemctl enable --now sshd || sudo systemctl enable --now ssh';

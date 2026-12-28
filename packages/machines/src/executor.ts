@@ -6,10 +6,10 @@ import type {
   MachineResult,
 } from '@eng/core';
 import { readFolder, writeFolder } from './folders';
+import type { Locator } from './locator';
 import { readEnd, runProcess, startProcess, stopProcess } from './run-process';
 import { toArguments } from './shell';
 import { connectionProblem, type Ssh } from './ssh';
-import type { Tailscale } from './tailscale';
 
 const defaultTimeoutMs = 15_000;
 const defaultLargestOutput = 5_000_000;
@@ -18,13 +18,15 @@ const defaultLargestOutput = 5_000_000;
 const passedOn = ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR', 'XDG_RUNTIME_DIR'];
 
 interface Options {
-  tailscale: Tailscale;
+  locator: Locator;
+  /** Whether a device is the computer the hub runs on. */
+  checkOwn: (device: string) => Promise<MachineResult<void>>;
   ssh: Ssh;
   /** The home folder of who the hub runs as. */
   home: string;
 }
 
-export function createExecutor({ tailscale, ssh, home }: Options): MachineExecutor {
+export function createExecutor({ locator, checkOwn, ssh, home }: Options): MachineExecutor {
   const environment: Record<string, string> = { HOME: home };
   for (const name of passedOn) environment[name] = process.env[name] ?? '';
   // SSH's messages are read by `connectionProblem`.
@@ -34,30 +36,45 @@ export function createExecutor({ tailscale, ssh, home }: Options): MachineExecut
   async function prepare(machine: MachineAccess, command: Command) {
     const words = toArguments(command);
     const { login } = machine;
-    const device = await tailscale.find(machine.device);
-    if (!device.ok) return device;
     if (login) {
-      const { address } = device.value;
-      const sshWords = await ssh.command({ ...machine, login }, address, words);
+      const address = await locator.locate(machine);
+      if (!address.ok) return address;
+      const sshWords = await ssh.command({ ...machine, login }, address.value, words);
       return ready({ words: sshWords, cwd: home, env: sshEnvironment });
     }
-    // After a move to another host, this name belongs to a computer that needs SSH.
-    if (!device.value.isHub) return failed('not_this_computer');
+    const own = await checkOwn(machine.device);
+    if (!own.ok) return own;
     return ready({ words, cwd: home, env: environment });
   }
 
+  /** What was wrong with the connection, if anything was. */
+  function findProblem(machine: MachineAccess, exitCode: number, errors: string) {
+    const problem = machine.login ? connectionProblem(exitCode, errors) : undefined;
+    if (problem) locator.forget(machine);
+    return problem;
+  }
+
   const executor: MachineExecutor = {
-    async run(machine, { input, timeoutMs, largestOutput, ...command }) {
-      const prepared = await prepare(machine, command);
+    async run(
+      machine,
+      { input, timeoutMs = defaultTimeoutMs, largestOutput = defaultLargestOutput, ...command },
+    ) {
+      const until = performance.now() + timeoutMs;
+      const prepared = await Promise.race([
+        prepare(machine, command),
+        Bun.sleep(timeoutMs).then(() => failed('took_too_long')),
+      ]);
       if (!prepared.ok) return prepared;
       const result = await runProcess(prepared.value, {
         input,
-        timeoutMs: timeoutMs ?? defaultTimeoutMs,
-        largestOutput: largestOutput ?? defaultLargestOutput,
+        timeoutMs: Math.max(until - performance.now(), 0),
+        largestOutput,
       });
-      if (!result.ok) return result;
-      const problem =
-        machine.login && connectionProblem(result.value.exitCode, result.value.errors);
+      if (!result.ok) {
+        if (result.problem === 'took_too_long') locator.forget(machine);
+        return result;
+      }
+      const problem = findProblem(machine, result.value.exitCode, result.value.errors);
       return problem ? failed(problem) : result;
     },
 
@@ -74,11 +91,13 @@ export function createExecutor({ tailscale, ssh, home }: Options): MachineExecut
         },
         endInput: () => void stdin.end(),
         ended: Promise.all([running.exited, readEnd(running.stderr)]).then(([exitCode, errors]) => {
-          const problem = machine.login && connectionProblem(exitCode, errors);
+          const problem = findProblem(machine, exitCode, errors);
           if (problem) return failed(problem);
           // The end of the shared connection ends it without a word.
           const isLost = machine.login && exitCode === 255 && errors === '';
-          return isLost ? failed('no_answer') : ready({ exitCode, errors });
+          if (!isLost) return ready({ exitCode, errors });
+          locator.forget(machine);
+          return failed('no_answer');
         }),
         stop: () => stopProcess(running),
       });

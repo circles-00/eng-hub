@@ -1,6 +1,7 @@
 import { type Machine, readIdentityRoute, trustMachineRoute } from '@eng/contracts';
 import { Button, ConfirmDialog, Notice, Panel } from '@eng/ui';
 import { ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
 import { useHubMutation, useHubRequest } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useWorkspace } from '../shell/workspace';
@@ -12,11 +13,18 @@ interface IdentityPanelProps {
 }
 
 /** What the hub knows this machine by, and accepting another one after a new installation. */
-export function IdentityPanel({ machine: { id, device }, login }: IdentityPanelProps) {
+export function IdentityPanel({
+  machine: { id, device, claudeFolder },
+  login,
+}: IdentityPanelProps) {
   const { id: workspaceId, archived } = useWorkspace();
   const params = { workspaceId };
   const identity = useHubRequest(readIdentityRoute);
-  const trust = useHubMutation(trustMachineRoute, () => identity.reset());
+  const [hasMoved, setHasMoved] = useState(false);
+  const trust = useHubMutation(trustMachineRoute, (after) => {
+    identity.reset();
+    setHasMoved(after.claudeFolder !== claudeFolder);
+  });
   const shown = identity.data?.fingerprint;
   const isChanged = shown !== undefined && shown !== login.fingerprint;
 
@@ -26,6 +34,13 @@ export function IdentityPanel({ machine: { id, device }, login }: IdentityPanelP
       <p className={styles.fingerprint}>
         <code>{login.fingerprint}</code>
       </p>
+      {hasMoved && (
+        <Notice kind="warning" title="Claude needs a new sign-in for this workspace">
+          Another workspace already uses the settings in <code>~/.claude</code> on {device}. This
+          one now has its own in <code>{claudeFolder}</code>, and starts without its earlier
+          conversations. Readiness shows the command to sign in.
+        </Notice>
+      )}
       {identity.error && <Notice kind="error" title={identity.error.message} />}
       {shown && !isChanged && <Notice kind="info" title={`${device} shows the same one now`} />}
       {!archived && (

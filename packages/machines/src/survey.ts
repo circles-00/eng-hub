@@ -63,6 +63,7 @@ if [ -n "$found" ]; then
   elif [ "$(uname)" = Darwin ]; then tell signed_in '' unknown
   else tell signed_in '' no; fi
 fi
+tell system '' "$(uname)"
 tell ok '' 1
 `;
 
@@ -118,10 +119,7 @@ export function createSurvey({ run }: Pick<MachineExecutor, 'run'>, agents: Agen
           problem: machineProblemText(result.problem, machine),
           command: result.problem === 'ssh_off' ? sshServerCommand(system) : null,
         });
-        return [
-          ssh,
-          ...(['git', 'runner', 'claude'] as const).map((name) => part(name, 'not_checked')),
-        ];
+        return { system: null, parts: notChecked(ssh) };
       }
       const found = new Map<string, { path: string; text: string }>();
       for (const line of textOf(result.value.output)) {
@@ -133,13 +131,11 @@ export function createSurvey({ run }: Pick<MachineExecutor, 'run'>, agents: Agen
         const ssh = part('ssh', 'failed', {
           problem: `${machine.device} let the hub sign in over SSH, but refused to run commands${user}. Check that this account has a shell and no forced command blocking it.`,
         });
-        return [
-          ssh,
-          ...(['git', 'runner', 'claude'] as const).map((name) => part(name, 'not_checked')),
-        ];
+        return { system: null, parts: notChecked(ssh) };
       }
       const versionOf = (name: string) => /\d+(\.\d+)+\w*/.exec(found.get(name)?.text ?? '')?.[0];
-      const isMac = /^macos$/i.test(system);
+      const uname = found.get('system')?.text;
+      const isMac = uname === 'Darwin';
 
       const git = tool('git', 'Git is not installed.', {
         command: isMac
@@ -152,7 +148,7 @@ export function createSurvey({ run }: Pick<MachineExecutor, 'run'>, agents: Agen
       const claude = tool('claude', 'Claude Code is not installed.', {
         command: 'curl -fsSL https://claude.ai/install.sh | bash',
       });
-      return [
+      const parts: MachinePart[] = [
         part('ssh', 'ready', { version: versionOf('ssh') ?? null }),
         git,
         runner.version && isOlder(runner.version, agents.oldestVersion)
@@ -165,6 +161,7 @@ export function createSurvey({ run }: Pick<MachineExecutor, 'run'>, agents: Agen
           : runner,
         claude.state === 'ready' ? signedIn(claude) : claude,
       ];
+      return { system: isMac ? 'macOS' : uname === 'Linux' ? 'linux' : null, parts };
 
       function tool(
         name: MachinePart['part'],
@@ -223,6 +220,11 @@ export function createSurvey({ run }: Pick<MachineExecutor, 'run'>, agents: Agen
   };
   return survey;
 }
+
+const notChecked = (ssh: MachinePart): MachinePart[] => [
+  ssh,
+  ...(['git', 'runner', 'claude'] as const).map((name) => part(name, 'not_checked')),
+];
 
 function part(
   name: MachinePart['part'],

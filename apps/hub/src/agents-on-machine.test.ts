@@ -23,6 +23,8 @@ async function createLaptop() {
       folder: network.folder,
       home: network.home,
       tailscale: network.tailscale,
+      localNetworks: 'off',
+      nameLookup: network.nameLookup,
       sshPort: network.port,
       isOnHost: true,
       agents: agentProgram,
@@ -34,7 +36,7 @@ async function createLaptop() {
   await symlink(program ?? '', join(home, '.local/bin', agentProgram.program));
   const folder = join(home, "a folder's $(touch no)");
   await mkdir(folder);
-  const identity = await machines.directory.readIdentity('laptop');
+  const identity = await machines.directory.readIdentity({ device: 'laptop', login: null });
   if (!identity.ok) throw new Error(identity.problem);
   const machine = { id: 'laptop', device: 'laptop', login: { user, ...identity.value } };
   for (const place of ['work', 'side']) {

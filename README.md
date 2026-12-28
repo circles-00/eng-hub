@@ -37,6 +37,7 @@ Environment variables. A wrong value stops the hub at start and names the settin
 | `HUB_DATA_DIR` | `data` in this repository | The folder for databases and backups |
 | `HUB_KEY_FILE` | `~/.config/eng-system/hub.key` | The key that encrypts saved tokens. Made on the first start. Must be outside the data folder |
 | `HUB_TAILSCALE` | `tailscale` | The Tailscale program that lists your devices |
+| `HUB_LOCAL_NETWORK` | `auto` | Where to look for devices without Tailscale: `auto` (the private networks its network cards are on), `off`, or networks such as `192.168.1.0/24,10.0.5.0/24`, with at most 512 addresses together |
 | `HUB_SSH_PORT` | `22` | Where SSH listens on every machine |
 | `HUB_IN_CONTAINER` | `no` | `yes` makes the hub use SSH for its own computer too |
 | `LOG_LEVEL` | `info` | `debug` (adds every request), `info`, `warn`, `error` |
@@ -47,7 +48,9 @@ Copying the data folder does not copy the key. Without the key everything else s
 
 ## Machines
 
-The hub needs Tailscale and OpenSSH on its own computer. Under Machines, Add machine shows a command to run on the new machine, then asks you to compare its fingerprint.
+The hub needs OpenSSH on its own computer. It finds your devices on Tailscale and on its local network, and uses Tailscale when both work. Under Machines, Add machine shows a command to run on the new machine, then asks you to compare its fingerprint. A device that isn't listed can be added by address.
+
+While that page is open, or when you ask, the hub looks for SSH on up to 254 addresses of its own network. It never signs in to a device you didn't add. Names on the local network need Avahi on a Linux hub. Without it, and on macOS, devices show their address.
 
 Workspaces on one machine have separate folders and Claude settings, but run as the same user. An agent of one could read the files of another. Use separate machines or users where that matters.
 

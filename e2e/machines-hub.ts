@@ -4,21 +4,28 @@ import { dirname, join } from 'node:path';
 import { createLogger } from '../apps/hub/src/logger';
 import { startSshNetwork } from '../packages/testing/src/index';
 
-// The real hub on a Tailscale network that only exists in this process, with real SSH servers.
+// The real hub on networks that only exist in this process, with real SSH servers.
 // Tests act on the machines through a second port.
 
 export type Command =
   | { do: 'run' | 'write'; machine: string; path?: string; text: string }
   | { do: 'read'; machine: string; path: string }
+  | { do: 'tailscale'; state: 'Running' | 'Stopped' | 'missing' }
+  | { do: 'move'; machine: string; address: string }
   | { do: 'sleep' | 'wake' | 'reinstall' | 'fingerprint'; machine: string }
   /** Puts a project in a workspace without asking a forge. */
   | { do: 'project'; workspaceId: string; repository: string };
 
-const network = await startSshNetwork(['work-laptop', 'home-server']);
+const network = await startSshNetwork(['work-laptop', 'home-server', 'spare'], {
+  onTailscale: ['work-laptop', 'home-server'],
+});
 const environment = {
   ...process.env,
   HOME: network.home,
   HUB_TAILSCALE: network.tailscale,
+  HUB_LOCAL_NETWORK: network.localNetworks.join(),
+  // Where the stand-in for `avahi-resolve` is.
+  PATH: `${network.folder}:${process.env.PATH}`,
   HUB_SSH_PORT: String(network.port),
 };
 const hub = Bun.spawn(['bun', new URL('../apps/hub/src/main.ts', import.meta.url).pathname], {
@@ -28,6 +35,7 @@ const hub = Bun.spawn(['bun', new URL('../apps/hub/src/main.ts', import.meta.url
 
 async function run(command: Command): Promise<unknown> {
   if (command.do === 'project') return addProject(command.workspaceId, command.repository);
+  if (command.do === 'tailscale') return network.setTailscale(command.state);
   const machine = network.machine(command.machine);
   switch (command.do) {
     case 'run': {
@@ -49,6 +57,8 @@ async function run(command: Command): Promise<unknown> {
       const key = join(machine.home, '../host-key.pub');
       return Bun.spawnSync(['ssh-keygen', '-lf', key]).stdout.toString().split(' ')[1];
     }
+    case 'move':
+      return machine.moveTo(command.address);
     case 'sleep':
       return machine.sleep();
     case 'wake':
