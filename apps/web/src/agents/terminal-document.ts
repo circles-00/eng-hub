@@ -15,14 +15,23 @@ export function documentForTerminal(): Document {
   });
 }
 
-/** xterm 6.0 makes the styles of its scrollbar with the page's own document all the same. */
+/**
+ * xterm 6.0 makes the styles of its scrollbar with the page's own document all the same, and later
+ * each piece of text. So the page's own spans stay as those here, which does them no harm.
+ */
 export function openInPage(terminal: Terminal, box: HTMLElement): void {
   Object.defineProperty(document, 'createElement', { value: createElement, configurable: true });
   try {
     terminal.open(box);
   } finally {
-    Reflect.deleteProperty(document, 'createElement');
+    Object.defineProperty(document, 'createElement', { value: createOwn, configurable: true });
   }
+}
+
+function createOwn(tag: string, options?: ElementCreationOptions): HTMLElement {
+  return tag === 'span'
+    ? createElement(tag)
+    : Document.prototype.createElement.call(document, tag, options);
 }
 
 function createElement(tag: string): HTMLElement {

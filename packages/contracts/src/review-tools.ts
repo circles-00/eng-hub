@@ -25,7 +25,7 @@ export const reviewToolNames: Readonly<Record<ReviewTool, string>> = {
 };
 
 /** Becomes an argument of the tool, so it never starts with a dash. */
-const modelSchema = z
+export const modelSchema = z
   .string()
   .trim()
   .max(200, 'This is too long to be a model.')

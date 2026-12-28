@@ -1,15 +1,29 @@
-import { createHash } from 'node:crypto';
 import type { AgentQuestion } from '@eng/contracts';
+import { withoutOwnFolder } from './clean-text';
 
-const option = /^\s*(?:❯\s*)?([1-9])\.\s+(\S.*)$/;
+/** Each tool points at the chosen answer with a sign of its own. */
+const option = /^\s*(?:│\s*)?(?:[❯›>]\s*)?([1-9])\.\s+(\S.*?)\s*│?$/;
+const chosen = /^\s*(?:│\s*)?[❯›>]\s*[1-9]\./;
 const line = /^[\s─━╌╍-]*[─━╌╍]{8}[\s─━╌╍]*$/;
+/** How the tools begin each entry of what came before. */
+const entry = /^\s{0,4}[•●›❯>▸✔✘✗]\s/;
+/** The key that does the same in the terminal. */
+const keyBehind = / \((?:[a-z]|esc|shift\+tab)\)$/;
+/** Codex notes each answer above the next question, and nothing else tells the two apart. */
+const answered = /^\s*[✔✗✘] You /;
 const longestText = 4_000;
+
+/** A question as it is on a screen. */
+export interface ShownQuestion extends Omit<AgentQuestion, 'id'> {
+  /** The answers above it. */
+  answered: string[];
+}
 
 /**
  * Reads a question with numbered answers from the end of a screen. Null when there is none, so
- * that the user answers it in the terminal. `turn` tells two equal questions in a row apart.
+ * that the user answers it in the terminal.
  */
-export function readQuestion(screen: string, turn: number): AgentQuestion | null {
+export function readQuestion(screen: string): ShownQuestion | null {
   const lines = screen.split('\n').map((text) => text.trimEnd());
   // The last list that counts up from 1. Text above it may hold others.
   const first = lines.findLastIndex((text) => option.exec(text)?.[1] === '1');
@@ -23,19 +37,21 @@ export function readQuestion(screen: string, turn: number): AgentQuestion | null
     // A long answer goes on in the next line.
     else if (last) last.label += ` ${text.trim()}`;
   }
-  if (options.length < 2 || !lines.slice(first).some((text) => text.includes('❯'))) return null;
+  for (const each of options) each.label = each.label.replace(keyBehind, '');
+  if (options.length < 2 || !lines.slice(first).some((text) => chosen.test(text))) return null;
 
   const above = lines.slice(0, first);
-  const start = above.findLastIndex((text) => /^\s*─{8,}\s*$/.test(text));
-  const text = above
-    .slice(start + 1)
-    .filter((each) => !line.test(each))
-    .join('\n')
+  const rule = above.findLastIndex((text) => /^\s*─{8,}\s*$/.test(text));
+  // Codex draws no line above its question.
+  const start = rule < 0 ? above.findLastIndex((text) => entry.test(text)) : rule;
+  const text = withoutOwnFolder(
+    above
+      .slice(start + 1)
+      .filter((each) => !line.test(each))
+      .join('\n'),
+  )
     .replaceAll(/\n{3,}/g, '\n\n')
     .trim()
     .slice(-longestText);
-  const id = createHash('sha256')
-    .update(JSON.stringify([turn, text, options]))
-    .digest('hex');
-  return { id, text, options };
+  return { text, options, answered: above.filter((each) => answered.test(each)) };
 }

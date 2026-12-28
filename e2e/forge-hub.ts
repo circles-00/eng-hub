@@ -6,6 +6,7 @@ import { openStorage } from '../apps/hub/src/open-storage';
 import { serve } from '../apps/hub/src/serve';
 import type {
   AgentQuestion,
+  ConversationItem,
   FoundTool,
   Place,
   ReviewModel,
@@ -220,9 +221,20 @@ export type Command = { service: Service } & (
       id: string;
       seen?: Partial<SeenAgent>;
       question?: AgentQuestion;
+      /** Asked right after it, in the same turn. */
+      later?: AgentQuestion[];
       lines?: string[];
     }
   | { do: 'agent_told'; id: string }
+  | { do: 'agent_says'; id: string; items: ConversationItem[] }
+  | { do: 'agent_unreadable'; id: string }
+  | {
+      do: 'agent_outside';
+      workspaceId: string;
+      terminal: string;
+      seen: Partial<SeenAgent>;
+      items?: ConversationItem[];
+    }
   | { do: 'agent_ends'; id: string }
   | { do: 'agent_files'; folder: string; work: Partial<FakeWork> }
   | { do: 'laptop_sleeps'; asleep: boolean }
@@ -302,10 +314,25 @@ function run(command: Command): unknown {
       return void fakeTickets.set(command.ticket);
     case 'agent':
       if (command.lines) fakeAgents.write(command.id, ...command.lines);
-      return command.seen && fakeAgents.set(command.id, command.seen, command.question ?? null);
+      if (!command.seen) return undefined;
+      return fakeAgents.set(
+        command.id,
+        command.seen,
+        command.question ?? null,
+        ...(command.later ?? []),
+      );
     case 'agent_told': {
-      const { prompts, typed, launch, terminal } = fakeAgents.agent(command.id);
-      return { prompts, typed, permissions: launch.permissions, size: terminal?.size };
+      const { prompts, typed, launch, size } = fakeAgents.agent(command.id);
+      return { prompts, typed, size, launch };
+    }
+    case 'agent_says':
+      return void fakeAgents.say(command.id, ...command.items);
+    case 'agent_unreadable':
+      return void fakeAgents.hideConversation(command.id);
+    case 'agent_outside': {
+      const [machine] = storage.contexts.open(command.workspaceId).machines.list();
+      if (!machine) throw new Error('This workspace has no machine');
+      return void fakeAgents.addOutside(machine, command.terminal, command.seen, command.items);
     }
     case 'agent_ends':
       return void fakeAgents.end(command.id);

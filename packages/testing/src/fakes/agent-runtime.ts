@@ -1,4 +1,4 @@
-import type { AgentQuestion } from '@eng/contracts';
+import type { AgentQuestion, ConversationItem } from '@eng/contracts';
 import type {
   AgentHost,
   AgentLaunch,
@@ -6,6 +6,8 @@ import type {
   AgentResult,
   AgentRuntime,
   AgentSighting,
+  ConversationSighting,
+  MachineAccess,
   MachineProblem,
   SeenAgent,
   TerminalScreen,
@@ -14,15 +16,20 @@ import type {
 
 interface FakeAgent {
   host: AgentHost;
-  launch: AgentLaunch;
+  /** Undefined for one that was started elsewhere. */
+  launch: AgentLaunch | undefined;
   seen: SeenAgent;
   question: AgentQuestion | null;
+  /** What it asks right after that, in the same turn. */
+  later: AgentQuestion[];
   /** What it was told, in order. */
   prompts: string[];
   /** Everything that was typed in its terminal. */
   typed: string;
   lines: string[];
-  terminal: { size: TerminalSize; draw: () => void; close: () => void } | undefined;
+  terminals: Set<{ draw: () => void; close: () => void }>;
+  /** The last one that was asked for. */
+  size: TerminalSize | undefined;
 }
 
 interface Watcher {
@@ -30,11 +37,26 @@ interface Watcher {
   tell: (sighting: AgentSighting) => void;
 }
 
+interface Conversation {
+  items: ConversationItem[];
+  /** The tool keeps it in a way that is not known. */
+  isUnreadable: boolean;
+}
+
+interface Reader {
+  id: string;
+  device: string;
+  tell: (sighting: ConversationSighting) => void;
+}
+
 /** Agents in memory. A new one waits, works when it is told something, and stops when a test says. */
 export function createFakeAgentRuntime() {
   const agents = new Map<string, FakeAgent>();
-  /** Conversations that were begun, which outlive the agent. */
-  const conversations = new Set<string>();
+  /** They outlive the agent. */
+  const conversations = new Map<string, Conversation>();
+  const readers = new Set<Reader>();
+  /** Those of an earlier version of the hub that were ended. */
+  const endedEarlier: string[] = [];
   const watchers = new Set<Watcher>();
   const unreachable = new Map<string, MachineProblem>();
   let turn = 0;
@@ -50,9 +72,40 @@ export function createFakeAgentRuntime() {
     return { ok: true, agents: new Map(here.map(([id, { seen }]) => [id, { ...seen }])) };
   }
 
+  function read({ id, device, tell }: Reader) {
+    const problem = unreachable.get(device);
+    const { items, isUnreadable } = conversations.get(id) ?? { items: [], isUnreadable: false };
+    if (problem) tell({ ok: false, problem: { kind: 'machine', problem } });
+    else if (isUnreadable) tell({ ok: false, problem: { kind: 'unreadable' } });
+    else tell({ ok: true, items: [...items] });
+  }
+
   function tellAll() {
     for (const { host, tell } of [...watchers]) tell(sight(host));
+    for (const reader of [...readers]) read(reader);
   }
+
+  /** A conversation gets an item, or another state of one that it has. */
+  function say({ seen }: FakeAgent, ...items: ConversationItem[]) {
+    const conversation = conversations.get(seen.conversation?.id ?? '');
+    for (const item of items) {
+      const at = conversation?.items.findIndex(({ id }) => id === item.id) ?? -1;
+      if (at < 0) conversation?.items.push(item);
+      else conversation?.items.splice(at, 1, item);
+    }
+  }
+
+  const promptOf = (text: string): ConversationItem => ({
+    id: crypto.randomUUID(),
+    kind: 'prompt',
+    text,
+  });
+  const draw = ({ terminals }: FakeAgent) => {
+    for (const terminal of terminals) terminal.draw();
+  };
+  const hangUp = ({ terminals }: FakeAgent) => {
+    for (const terminal of terminals) terminal.close();
+  };
 
   function reach(host: AgentHost, agentId: string): AgentResult<FakeAgent> {
     const problem = unreachable.get(host.machine.device);
@@ -69,17 +122,24 @@ export function createFakeAgentRuntime() {
     return agent;
   }
 
-  function set(agentId: string, seen: Partial<SeenAgent>, question: AgentQuestion | null = null) {
+  function set(
+    agentId: string,
+    seen: Partial<SeenAgent>,
+    question: AgentQuestion | null = null,
+    ...later: AgentQuestion[]
+  ) {
     const agent = find(agentId);
     turn += 1;
     agent.seen = { ...agent.seen, ...seen, turn };
     agent.question = question;
-    agent.terminal?.draw();
+    agent.later = later;
+    draw(agent);
     tellAll();
   }
 
   function end(agentId: string) {
-    agents.get(agentId)?.terminal?.close();
+    const agent = agents.get(agentId);
+    if (agent) hangUp(agent);
     agents.delete(agentId);
     tellAll();
   }
@@ -91,22 +151,36 @@ export function createFakeAgentRuntime() {
       if (startProblem) return failed(startProblem);
       if (agents.has(launch.agentId)) return done;
       turn += 1;
-      const isKnown = conversations.has(launch.conversation);
-      conversations.add(launch.conversation);
-      agents.set(launch.agentId, {
+      const { tool, folder, prompt, agentId, claudeFolder } = launch;
+      const id = launch.conversation ?? crypto.randomUUID();
+      const isKnown = conversations.has(id);
+      if (!isKnown) conversations.set(id, { items: [promptOf(prompt)], isUnreadable: false });
+      agents.set(agentId, {
         host,
         launch,
-        seen: { activity: isKnown ? 'waiting' : 'working', turn, doing: null },
+        seen: {
+          activity: isKnown ? 'waiting' : 'working',
+          turn,
+          doing: null,
+          tool,
+          folder,
+          startedAt: new Date().toISOString(),
+          conversation: { id, claudeFolder },
+        },
         question: null,
-        prompts: isKnown ? [] : [launch.prompt],
+        later: [],
+        prompts: isKnown ? [] : [prompt],
         typed: '',
-        lines: isKnown ? ['It goes on.'] : launch.prompt.split('\n').map((line) => `> ${line}`),
-        terminal: undefined,
+        lines: isKnown ? ['It goes on.'] : prompt.split('\n').map((line) => `> ${line}`),
+        terminals: new Set(),
+        size: undefined,
       });
       tellAll();
       return done;
     },
     async stop(host, agentId) {
+      // It is still seen while it ends.
+      tellAll();
       const agent = reach(host, agentId);
       if (!agent.ok) return agent.problem.kind === 'not_running' ? done : agent;
       end(agentId);
@@ -120,8 +194,20 @@ export function createFakeAgentRuntime() {
       if (activity === 'unclear') return failed({ kind: 'unclear' });
       agent.value.prompts.push(text);
       agent.value.lines.push(...text.split('\n').map((line) => `> ${line}`));
+      say(agent.value, promptOf(text));
       set(agentId, { activity: 'working' });
       return done;
+    },
+    async interrupt(host, agentId) {
+      const agent = reach(host, agentId);
+      if (!agent.ok) return agent;
+      say(agent.value, { id: crypto.randomUUID(), kind: 'note', text: 'You stopped it here.' });
+      set(agentId, { activity: 'waiting' });
+      return done;
+    },
+    async attach(host, agentId, { name }) {
+      const agent = reach(host, agentId);
+      return agent.ok ? { ok: true, value: `/files/${name}` } : agent;
     },
     async question(host, agentId) {
       const agent = reach(host, agentId);
@@ -134,7 +220,11 @@ export function createFakeAgentRuntime() {
       const chosen = question?.options.find((option) => option.key === key);
       if (question?.id !== questionId || !chosen) return failed({ kind: 'other_question' });
       agent.value.lines.push(`Answered: ${chosen.label}`);
-      set(agentId, { activity: 'working' });
+      const next = agent.value.later.shift();
+      if (next) {
+        agent.value.question = next;
+        draw(agent.value);
+      } else set(agentId, { activity: 'working' });
       return { ok: true, value: chosen.label };
     },
     watch(host, tell) {
@@ -148,37 +238,49 @@ export function createFakeAgentRuntime() {
       if (!agent.ok) return agent;
       const found = agent.value;
       const closed = Promise.withResolvers<void>();
-      found.terminal?.close();
-      let back = 0;
-      const draw = () => onScreen(screenOf(found, terminal.size, back));
-      const terminal = { size: wanted, draw, close: closed.resolve };
-      found.terminal = terminal;
-      draw();
+      const drawHere = () => onScreen(screenOf(found, found.size ?? wanted));
+      const terminal = {
+        draw: drawHere,
+        close() {
+          found.terminals.delete(terminal);
+          closed.resolve();
+        },
+      };
+      found.terminals.add(terminal);
+      const resize = (size: TerminalSize) => {
+        found.size = size;
+        draw(found);
+      };
+      resize(wanted);
       const type = (text: string) => {
         found.typed += text;
         const last = found.lines.at(-1) ?? '';
         if (text === '\r') found.lines.push('');
         else found.lines[found.lines.length - 1] = last + text;
-        back = 0;
-        draw();
+        draw(found);
       };
       return {
         ok: true,
         value: {
-          resize(size) {
-            terminal.size = size;
-            draw();
-          },
+          resize,
           press: type,
           paste: type,
-          scroll(lines) {
-            back = Math.max(0, back + lines);
-            draw();
-          },
           closed: closed.promise,
-          close: closed.resolve,
+          close: terminal.close,
         },
       };
+    },
+    async endEarlier({ device }, conversation) {
+      const problem = unreachable.get(device);
+      if (problem) return failed({ kind: 'machine', problem });
+      endedEarlier.push(conversation);
+      return done;
+    },
+    follow({ device }, { id }, tell) {
+      const reader = { id, device, tell };
+      readers.add(reader);
+      queueMicrotask(() => readers.has(reader) && read(reader));
+      return { agentIs: () => {}, stop: () => void readers.delete(reader) };
     },
   };
 
@@ -192,8 +294,53 @@ export function createFakeAgentRuntime() {
     write(agentId: string, ...lines: string[]) {
       const agent = find(agentId);
       agent.lines.push(...lines);
-      agent.terminal?.draw();
+      draw(agent);
     },
+    /** Adds to its conversation, or changes what is there by its ID. */
+    say(agentId: string, ...items: ConversationItem[]) {
+      say(find(agentId), ...items);
+      tellAll();
+    },
+    /** Its tool starts to keep conversations in another way. */
+    hideConversation(agentId: string) {
+      const id = find(agentId).seen.conversation?.id ?? '';
+      conversations.set(id, { items: [], isUnreadable: true });
+      tellAll();
+    },
+    /** One that somebody started on the machine without the hub. */
+    addOutside(
+      machine: MachineAccess,
+      terminal: string,
+      seen: Partial<SeenAgent>,
+      items: ConversationItem[] = [],
+    ) {
+      const id = crypto.randomUUID();
+      conversations.set(id, { items, isUnreadable: false });
+      turn += 1;
+      agents.set(terminal, {
+        host: { machine, session: null },
+        launch: undefined,
+        seen: {
+          activity: 'waiting',
+          turn,
+          doing: null,
+          tool: 'claude',
+          folder: '/',
+          startedAt: new Date().toISOString(),
+          conversation: { id, claudeFolder: null },
+          ...seen,
+        },
+        question: null,
+        later: [],
+        prompts: [],
+        typed: '',
+        lines: ['Started elsewhere.'],
+        terminals: new Set(),
+        size: undefined,
+      });
+      tellAll();
+    },
+    endedEarlier,
     /** It exits by itself. */
     end,
     /** Undefined makes the machine answer again. */
@@ -201,8 +348,8 @@ export function createFakeAgentRuntime() {
       if (problem) unreachable.set(device, problem);
       else unreachable.delete(device);
       if (problem)
-        for (const { host, terminal } of agents.values()) {
-          if (host.machine.device === device) terminal?.close();
+        for (const agent of agents.values()) {
+          if (agent.host.machine.device === device) hangUp(agent);
         }
       tellAll();
     },
@@ -214,14 +361,9 @@ export function createFakeAgentRuntime() {
 
 export type FakeAgentRuntime = ReturnType<typeof createFakeAgentRuntime>;
 
-function screenOf(
-  { lines }: FakeAgent,
-  { columns, rows }: TerminalSize,
-  back: number,
-): TerminalScreen {
-  const end = Math.max(Math.min(rows, lines.length), lines.length - back);
-  const shown = lines.slice(Math.max(0, end - rows), end).map((line) => line.slice(0, columns));
-  return { full: true, columns, rows, text: `\u001b[2J\u001b[H${shown.join('\r\n')}` };
+function screenOf({ lines }: FakeAgent, { columns, rows }: TerminalSize): TerminalScreen {
+  const text = `\u001b[2J\u001b[H${lines.map((line) => line.slice(0, columns)).join('\r\n')}`;
+  return { full: true, columns, rows, text };
 }
 
 const done = { ok: true, value: undefined } as const;

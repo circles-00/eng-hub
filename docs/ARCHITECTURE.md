@@ -8,12 +8,12 @@ Phone / desktop browser
         ▼
 Hub: Bun server + built web app + SQLite files
         │ OpenSSH over Tailscale, device names only
-        ├──► Laptop A: herdr (headless), Claude Code, git
+        ├──► Laptop A: herdr-core, Claude Code, Codex, Antigravity, git
         ├──► Laptop B: same
         └──► any added machine
 ```
 
-We install no daemon of our own on machines. The hub drives `git`, `herdr` and `claude` over SSH.
+We install no daemon of our own on machines. The hub drives `git`, `herdr-core` and the tools (`claude`, `codex`, `agy`) over SSH.
 
 ## Decisions
 
@@ -42,7 +42,7 @@ packages/
   core/           Domain rules, use cases, and the ports below. No I/O.
   db/             Drizzle schemas, migrations, repositories.
   machines/       Tailscale discovery, SSH and local execution, readiness.
-  agent-runtime/  AgentRuntime implemented with headless herdr.
+  agent-runtime/  AgentRuntime implemented with herdr-core, and a reader for each tool's conversations.
   claude/         Headless Claude runs for reviews and follow-ups.
   forge/          GitHub and GitLab behind one interface.
   jira/           Jira Cloud.
@@ -62,7 +62,7 @@ packages/
 
 ### Ports in `core`
 
-`MachineDirectory` (discover), `MachineExecutor` (run, stream, forward a socket), `AgentRuntime` (start, resume, list, prompt, send keys, open terminal, watch, stop), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `SecretStore`, `Notifier`, `Clock`, and repositories.
+`MachineDirectory` (discover), `MachineExecutor` (run, stream), `AgentRuntime` (start, stop, prompt, interrupt, attach a file, read and answer a question, watch, follow a conversation, open terminal), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `SecretStore`, `Notifier`, `Clock`, and repositories.
 
 Each port has one contract test suite, run against both its fake and its real adapter. A fake that drifts from reality therefore fails.
 
@@ -88,14 +88,18 @@ data/
 - **Discovery:** `tailscale status --json`, parsed with Zod. Use DNS names; IPs never leave the adapter. In Docker the host's Tailscale socket is mounted.
 - **Connection:** system OpenSSH with connection sharing, a dedicated hub key, strict host key checking and pinned keys in the hub's own known-hosts file. In Docker the hub's own laptop is reached over SSH like any other; running natively it may use local execution.
 - **Running commands:** the executor takes a program and an argument array and does the shell quoting in one tested place. No other code builds shell strings.
-- **Per workspace on a machine:** herdr session `eng-<workspace>`, own folder under `~/.local/share/eng-system/<workspace>/`, and own `CLAUDE_CONFIG_DIR` when the machine serves more than one workspace.
+- **Per workspace on a machine:** herdr-core session `eng-<workspace>`, own folder under `~/.local/share/eng-system/<workspace>/`, and own `CLAUDE_CONFIG_DIR` when the machine serves more than one workspace.
 - **Rules and skills:** synced there as a plugin folder and passed with `--plugin-dir` and an appended system prompt. `~/.claude` is not touched.
 
 ## Agents
 
-herdr runs headless with our own config, because its defaults resume Claude without our safety flags. Decision 0003 proves this works, gives the exact messages, and lists what the adapter must do. Read it before touching `agent-runtime`.
+Each agent is the tool's own terminal program, kept by `herdr-core` on its machine. The hub is never its parent, so agents outlive the page and the hub. Decision 0018 says why, and lists what the adapter must do. Read it before touching `agent-runtime`.
 
-Terminal data goes herdr → SSH → hub → socket → xterm.js. The hub holds one stream per open agent and shares it between browsers; the active viewer sets the size and others scale. Reconnecting gives a new full frame, so missed chunks are never replayed. Slow clients are slowed or resynced, never allowed to grow memory without limit.
+The conversation is read from beside the session: Claude's file, `codex app-server` or `agy acp`. One reader per tool turns it into `ConversationItem`s, and nothing after that knows which tool it was. What differs between tools (names, modes, commands) is data in `agentTools` in `contracts`. When a conversation can't be read, the page says so and offers the terminal.
+
+Sessions started without the hub run in the default session. They are listed by machine and matched to a project by folder, longest checkout first. One that belongs to another workspace is never listed or named. Nothing about them is stored, and the hub never offers to remove their folder.
+
+Terminal data goes herdr-core → SSH → hub → socket → xterm.js. The hub holds one stream per open agent and shares it between browsers; the active viewer sets the size and others scale. Reconnecting gives a new full screen, so missed chunks are never replayed. Slow clients are slowed or resynced, never allowed to grow memory without limit.
 
 Only `agent-runtime` knows herdr exists. The word does not appear in `core`, `contracts` or `web`.
 

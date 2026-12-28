@@ -1,6 +1,9 @@
 import {
   answerQuestionRoute,
+  attachFileRoute,
+  configureAgentRoute,
   continueAgentRoute,
+  interruptAgentRoute,
   listAgentsRoute,
   proposeAgentRoute,
   readAgentChangesRoute,
@@ -24,7 +27,9 @@ interface Options extends ProposalServices {
 
 export function agentRoutes({ agents, work, ...services }: Options) {
   return [
-    workspaceRoute(listAgentsRoute, (workspace) => done({ agents: agents.list(workspace) })),
+    workspaceRoute(listAgentsRoute, async (workspace) =>
+      done({ agents: await agents.listAll(workspace) }),
+    ),
     workspaceRoute(proposeAgentRoute, (workspace, { body }) =>
       proposeAgent(workspace, services, body.source),
     ),
@@ -40,6 +45,15 @@ export function agentRoutes({ agents, work, ...services }: Options) {
     ),
     workspaceRoute(sendPromptRoute, (workspace, { params, body }) =>
       agents.prompt(workspace, params.agentId, body.text),
+    ),
+    workspaceRoute(interruptAgentRoute, (workspace, { params }) =>
+      agents.interrupt(workspace, params.agentId),
+    ),
+    workspaceRoute(configureAgentRoute, (workspace, { params, body }) =>
+      agents.configure(workspace, params.agentId, body),
+    ),
+    workspaceRoute(attachFileRoute, (workspace, { params, body: { name, content } }) =>
+      agents.attach(workspace, params.agentId, { name, content: Buffer.from(content, 'base64') }),
     ),
     workspaceRoute(readQuestionRoute, async (workspace, { params }) => {
       const question = await agents.question(workspace, params.agentId);

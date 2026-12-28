@@ -1,10 +1,14 @@
 import { expect, type Page } from '@playwright/test';
+import type { ConversationItem } from '../packages/contracts/src/index';
 import { worldFile } from '../packages/testing/src/fakes/forge-world';
 import { expectAccessible, openSection } from './app';
 import { daysAgo, type Forge, openReviews, setupProjectAndMachine, test } from './forges';
 
 const isNarrow = (page: Page) => (page.viewportSize()?.width ?? 0) < 1024;
 const terminal = (page: Page) => page.locator('.xterm-rows');
+const said = (page: Page) => page.getByRole('region', { name: 'Conversation' });
+const switchTerminal = (page: Page) =>
+  page.getByRole('button', { name: /^(Terminal|Conversation)$/ }).click();
 const agentIn = (page: Page) => new URL(page.url()).pathname.split('/').at(-1) ?? '';
 const agentPage = /\/agents\/[^/?]+$/;
 
@@ -41,7 +45,7 @@ async function startAgent(page: Page, prompt: string) {
   await dialog.getByLabel('Prompt').fill(prompt);
   await dialog.getByRole('button', { name: 'Start agent' }).click();
   await expect(page).toHaveURL(agentPage);
-  await expect(terminal(page)).toContainText(prompt.slice(0, 20));
+  await expect(said(page)).toContainText(prompt.slice(0, 20));
   return agentIn(page);
 }
 
@@ -69,42 +73,41 @@ test('an agent is started, answered, told more, looked at and removed', async ({
   await expect(starting.getByLabel('Prompt')).toHaveValue('Retry refunds that time out');
   await starting.getByRole('button', { name: 'Start agent' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Retry refunds that time out');
-  await expect(terminal(page)).toContainText('> Retry refunds that time out');
-  await expect(page.getByText('Working')).toBeVisible();
+  await expect(said(page)).toContainText('Retry refunds that time out');
+  await expect(page.getByText('Working').first()).toBeVisible();
   const id = agentIn(page);
 
   // It asks, and one press answers.
   await github({ do: 'agent', id, seen: { activity: 'asking' }, question });
   await expect(page.getByRole('region', { name: 'What it asks' })).toContainText('bun test');
   await expectAccessible(page);
+  // A press that comes sooner was not meant for it.
+  await page.waitForTimeout(700);
   await page.getByRole('button', { name: 'Yes', exact: true }).click();
+  await expect(page.getByText('Working').first()).toBeVisible();
+  await switchTerminal(page);
   await expect(terminal(page)).toContainText('Answered: Yes');
-  await expect(page.getByText('Working')).toBeVisible();
 
-  // On a phone there are a box and keys, and elsewhere the terminal itself takes them.
+  // Every key that a terminal needs has a button.
+  for (const key of ['Esc', 'Up', 'Ctrl C', 'Enter']) {
+    await page.getByRole('button', { name: key, exact: true }).click();
+  }
+  await expect
+    .poll(() => github({ do: 'agent_told', id }))
+    .toMatchObject({ typed: '\u001b\u001b[A\u0003\r' });
+  await expectAccessible(page);
+  await switchTerminal(page);
+  await expect(terminal(page)).toBeHidden();
+
   await github({ do: 'agent', id, seen: { activity: 'waiting' } });
   const prompt = page.getByRole('textbox', { name: 'Prompt' });
-  if (await prompt.isVisible()) {
-    await prompt.fill('Cap it at five');
-    await page.getByRole('button', { name: 'Send' }).click();
-    await expect(prompt).toHaveValue('');
-    expect(await github({ do: 'agent_told', id })).toMatchObject({
-      prompts: ['Retry refunds that time out', 'Cap it at five'],
-    });
-    for (const key of ['Esc', 'Up', 'Ctrl C', 'Enter']) {
-      await page.getByRole('button', { name: key, exact: true }).click();
-    }
-    await expect
-      .poll(() => github({ do: 'agent_told', id }))
-      .toMatchObject({ typed: '\u001b\u001b[A\u0003\r' });
-  } else {
-    await page.locator('.xterm-screen').click();
-    await page.keyboard.type('Cap it at five');
-    await page.keyboard.press('Enter');
-    await expect
-      .poll(() => github({ do: 'agent_told', id }))
-      .toMatchObject({ typed: 'Cap it at five\r' });
-  }
+  await prompt.fill('Cap it at five');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(prompt).toHaveValue('');
+  await expect(said(page)).toContainText('Cap it at five');
+  expect(await github({ do: 'agent_told', id })).toMatchObject({
+    prompts: ['Retry refunds that time out', 'Cap it at five'],
+  });
 
   // Its changes open in the viewer for reviews, and comments go back as one prompt.
   const { folder } = await call('GET', `/api/w/${connected.workspaceId}/agents/${id}`);
@@ -160,6 +163,116 @@ test('an agent is started, answered, told more, looked at and removed', async ({
   await expect(page.getByText('Removed an agent')).toBeVisible();
 });
 
+test('no press meant for one question answers the next, in one tab or two', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+  context,
+  isMobile,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Make some folders');
+  // The same words each time, as for the same command twice.
+  const later = [2, 3, 4, 5].map((number) => ({ ...question, id: `question-${number}` }));
+  const answers = async () => {
+    const audit = await call('GET', `/api/w/${connected.workspaceId}/audit`);
+    return JSON.stringify(audit).split('"agent_answered"').length - 1;
+  };
+  await github({ do: 'agent', id, seen: { activity: 'asking' }, question, later });
+  const yes = page.getByRole('button', { name: 'Yes', exact: true });
+  await expect(yes).toBeVisible();
+  // Longer than a double click takes, as a person needs to read it.
+  const read = () => page.waitForTimeout(800);
+  await read();
+  if (isMobile) {
+    await yes.tap();
+    await page.waitForTimeout(300);
+    await yes.tap();
+  } else await yes.click({ clickCount: 2, delay: 90 });
+  await read();
+  expect(await answers()).toBe(1);
+
+  // A slower one, whose second press begins when the next question is already there.
+  await yes.click();
+  await page.waitForTimeout(400);
+  await yes.click();
+  await read();
+  expect(await answers()).toBe(2);
+
+  // A key that is held down.
+  await yes.focus();
+  for (let count = 0; count < 12; count += 1) {
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(100);
+  }
+  await page.keyboard.up('Enter');
+  await read();
+  expect(await answers()).toBe(3);
+
+  // Another tab shows the next question by itself, and both at once answer one.
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const otherYes = other.getByRole('button', { name: 'Yes', exact: true });
+  await expect(otherYes).toBeVisible();
+  await other.waitForTimeout(800);
+  await Promise.all([yes.click(), otherYes.click()]);
+  await expect.poll(answers).toBe(4);
+  await other.waitForTimeout(2_500);
+  await otherYes.click();
+  await expect.poll(answers).toBe(5);
+  await expect(yes).toBeHidden();
+});
+
+test('a prompt that would run in the shell is refused, and its text is kept', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Look at the refunds');
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  await prompt.fill('  !touch file');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Type shell commands in the terminal')).toBeVisible();
+  await expect(prompt).toHaveValue('  !touch file');
+  await expectAccessible(page);
+  expect(await github({ do: 'agent_told', id })).toMatchObject({
+    prompts: ['Look at the refunds'],
+  });
+});
+
+test('the terminal shows every colour, under the content policy of the hub', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Paint');
+  await switchTerminal(page);
+  const lines = [
+    '',
+    '\u001b[38;2;255;100;0mTRUETEXT\u001b[0m',
+    '\u001b[48;2;0;90;200mTRUEBACK\u001b[0m',
+  ];
+  await github({ do: 'agent', id, lines });
+  const styleOf = (text: string) =>
+    terminal(page)
+      .getByText(text)
+      .evaluate((element) => {
+        const { color, backgroundColor } = getComputedStyle(element);
+        return { color, backgroundColor };
+      });
+  expect(await styleOf('TRUETEXT')).toMatchObject({ color: 'rgb(255, 100, 0)' });
+  expect(await styleOf('TRUEBACK')).toMatchObject({ backgroundColor: 'rgb(0, 90, 200)' });
+});
+
 test('the terminal comes back whole, and is as large as whoever uses it wants', async ({
   app: { page },
   github,
@@ -170,6 +283,7 @@ test('the terminal comes back whole, and is as large as whoever uses it wants', 
   await addChange(github);
   await setupProjectAndMachine({ github, call, connected });
   const id = await startAgent(page, 'Look at the refunds');
+  await switchTerminal(page);
   await github({ do: 'agent', id, lines: ['one', 'two', 'three'] });
   await expect(terminal(page)).toContainText('three');
 
@@ -189,6 +303,7 @@ test('the terminal comes back whole, and is as large as whoever uses it wants', 
   const other = await context.newPage();
   await other.setViewportSize({ width: 360, height: 640 });
   await other.goto(page.url());
+  await switchTerminal(other);
   await expect(terminal(other)).toContainText('said while away');
   await expect.poll(sizeNow).toBeLessThan(own);
   await expect(terminal(page)).toContainText('said while away');
@@ -216,6 +331,7 @@ test('the terminal comes back whole, and is as large as whoever uses it wants', 
   await github({ do: 'agent_ends', id });
   await expect(page.getByText('Stopped').first()).toBeVisible();
   await page.getByRole('button', { name: 'Continue agent' }).click();
+  await expect(terminal(page)).toBeVisible();
   await expect(terminal(page)).toContainText('It goes on.');
 });
 
@@ -243,7 +359,7 @@ test('a finding starts an agent in a worktree of its own', async ({
   await expectAccessible(page);
   await dialog.getByRole('button', { name: 'Start agent' }).click();
   await expect(page).toHaveURL(agentPage);
-  await expect(terminal(page)).toContainText('A retry can refund twice');
+  await expect(said(page)).toContainText('A retry can refund twice');
   await page.getByRole('link', { name: 'Its review' }).click();
   await finding.click();
   await expect(page.getByRole('link', { name: 'Open its agent' }).first()).toBeVisible();
@@ -299,7 +415,7 @@ test('multiple findings start one agent in a worktree and link to both agent and
   await dialog.getByRole('button', { name: 'Start agent' }).click();
   await expect(page).toHaveURL(agentPage);
   const id = agentIn(page);
-  await expect(terminal(page)).toContainText('Fix 2 review findings');
+  await expect(said(page)).toContainText('Fix 2 review findings');
   expect(await github({ do: 'agent_told', id })).toMatchObject({
     prompts: [expect.stringContaining('Add a unit test for the cap.')],
   });
@@ -345,6 +461,186 @@ test('multiple findings start one agent in a worktree and link to both agent and
   const changes = page.getByRole('region', { name: 'Changes of the agent' });
   await expect(changes).toContainText('maxDelayMs: 30_000');
 });
+
+test('messages, steps, changes and a plan show the same for every tool, and everything has a button', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  await openSection(page, 'Agents');
+  await page.getByRole('button', { name: 'Start agent' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Start an agent' });
+  await dialog.getByLabel('Prompt').fill('Retry refunds');
+  await dialog.getByLabel('Tool').selectOption({ label: 'Codex' });
+  await expect(dialog.getByLabel('What it may do').getByRole('option')).toHaveCount(3);
+  await dialog.getByRole('button', { name: 'Start agent' }).click();
+  await expect(page).toHaveURL(agentPage);
+  await expect(page.getByText('Codex in northwind/storefront on laptop')).toBeVisible();
+  const id = agentIn(page);
+  await github({ do: 'agent_says', id, items: story });
+  const view = said(page);
+  await expect(view.getByRole('region', { name: 'The agent' }).last()).toContainText('It works.');
+  await expect(view.getByRole('region', { name: 'Plan' })).toContainText('Plan, 1 of 3 done');
+  await view.getByText('Edit src/refunds/retry.ts').click();
+  await expect(view.getByRole('region', { name: /^Changes in/ })).toContainText('cap(attempts)');
+  await view.getByText('bun test src/refunds').click();
+  await expect(view.getByRole('region', { name: 'Result' })).toContainText('12 pass');
+  await expectAccessible(page);
+
+  // Stop, then another mode, which starts it again with the same conversation.
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(view).toContainText('You stopped it here.');
+  await page.getByRole('button', { name: 'Ask first' }).click();
+  const settings = page.getByRole('dialog', { name: 'Mode and model' });
+  await settings.getByLabel('What it may do').selectOption('acceptEdits');
+  await expectAccessible(page);
+  await settings.getByRole('button', { name: 'Use these' }).click();
+  await expect(settings).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit files freely' })).toBeVisible();
+  await expect(view).toContainText('It works.');
+  expect(await github({ do: 'agent_told', id })).toMatchObject({
+    launch: { permissions: 'acceptEdits', tool: 'codex' },
+    prompts: [],
+  });
+
+  // A file goes with the next prompt, and a command is only sent when the user sends it.
+  await page.getByLabel('Files to attach').setInputFiles({
+    name: 'refund log.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('refunded twice'),
+  });
+  await expect(page.getByRole('list', { name: 'Attached files' })).toContainText('refund log.txt');
+  await page.getByRole('textbox', { name: 'Prompt' }).fill('Read this');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('list', { name: 'Attached files' })).toBeHidden();
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  await page.getByRole('button', { name: 'Commands' }).click();
+  await page.getByRole('menuitem', { name: /^\/status/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Prompt' })).toHaveValue('/status ');
+  await page.getByRole('button', { name: 'Send' }).click();
+  // Only the terminal shows what this one says.
+  await expect(terminal(page)).toContainText('/status');
+  expect(await github({ do: 'agent_told', id })).toMatchObject({
+    prompts: ['Read this\n\nAttached:\n/files/refund log.txt', '/status'],
+  });
+
+  // A conversation that can't be read says so and leads to the terminal.
+  await switchTerminal(page);
+  await github({ do: 'agent_unreadable', id });
+  await expect(view).toContainText("This conversation can't be shown here");
+  await view.getByRole('button', { name: 'Show terminal' }).click();
+  await expect(terminal(page)).toBeVisible();
+});
+
+test('a long conversation opens at its end, and what came before is there on request', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Go through all of it');
+  const items = Array.from({ length: 140 }, (_, at) => ({
+    ...{ id: `a${at}`, kind: 'answer' as const },
+    text: `Message number ${at}`,
+  }));
+  await github({ do: 'agent_says', id, items });
+  await page.reload();
+  await expect(page.getByText('Message number 139')).toBeInViewport();
+  await expect(page.getByText('Message number 79')).toHaveCount(0);
+  const older = page.getByRole('button', { name: 'Show earlier messages' });
+  await older.click();
+  await expect(page.getByText('Message number 79')).toBeAttached();
+  // What was being read stays where it was.
+  await expect(page.getByText('Message number 80')).toBeInViewport();
+  await expect(page.getByText('Message number 25')).not.toBeInViewport();
+  // Something new does not pull the reader away.
+  await github({
+    do: 'agent_says',
+    id,
+    items: [{ id: 'new', kind: 'answer', text: 'The newest' }],
+  });
+  await expect(page.getByText('The newest')).toBeAttached();
+  await expect(page.getByText('The newest')).not.toBeInViewport();
+  await page.getByRole('button', { name: 'Latest' }).click();
+  await expect(page.getByText('The newest')).toBeInViewport();
+});
+
+test('sessions started elsewhere are listed, opened and only stopped after a question', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const { workspaceId } = connected;
+  await github({
+    ...{ do: 'agent_outside', workspaceId, terminal: 't1', items: story },
+    seen: { folder: '/home/sam/storefront/src', doing: 'Tidy the refunds', tool: 'agy' },
+  });
+  await github({
+    ...{ do: 'agent_outside', workspaceId, terminal: 't2' },
+    seen: { folder: '/home/sam/notes', doing: 'Sort my notes' },
+  });
+  await openSection(page, 'Agents');
+  await expect(page.getByRole('list', { name: 'In your projects' })).toContainText(
+    'Antigravity in northwind/storefront on laptop. Started elsewhere',
+  );
+  await expect(page.getByRole('list', { name: 'Other on laptop' })).toContainText('Sort my notes');
+  await expectAccessible(page);
+  await page.getByRole('link', { name: 'Tidy the refunds' }).click();
+  await expect(said(page)).toContainText('It works.');
+  await page.getByRole('textbox', { name: 'Prompt' }).fill('Go on');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(said(page)).toContainText('Go on');
+  expect(await github({ do: 'agent_told', id: 't1' })).toMatchObject({ prompts: ['Go on'] });
+
+  await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+  await expect(said(page)).toContainText('You stopped it here.');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Remove agent' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Stop agent' }).click();
+  const stopping = page.getByRole('dialog', { name: 'Stop this agent?' });
+  await expect(stopping).toContainText('The hub did not start it');
+  await stopping.getByRole('button', { name: 'Stop agent' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
+  await expect(page.getByText('Tidy the refunds')).toBeHidden();
+  await expect(page.getByText('Sort my notes')).toBeVisible();
+});
+
+const story: ConversationItem[] = [
+  {
+    id: 'plan',
+    kind: 'plan',
+    steps: [
+      { text: 'Read how refunds are sent', state: 'done' },
+      { text: 'Cap the number of retries', state: 'now' },
+      { text: 'Run the tests', state: 'open' },
+    ],
+  },
+  { id: 's0', kind: 'answer', text: 'Refunds are sent once, and a timeout loses them.' },
+  {
+    ...{ id: 's1', kind: 'step', title: 'Edit src/refunds/retry.ts', state: 'done' },
+    ...{ input: null, output: null, cut: false },
+    changes: [
+      {
+        ...{ path: 'src/refunds/retry.ts', status: 'modified' },
+        patch:
+          '@@ -8,3 +8,3 @@\n export async function refund(id: string) {\n-  await sendRefund(id);\n+  await retry(() => sendRefund(id), cap(attempts));\n }',
+      },
+    ],
+  },
+  {
+    ...{ id: 's2', kind: 'step', title: 'bun test src/refunds', state: 'done', changes: [] },
+    ...{ input: 'bun test src/refunds', output: '12 pass\n0 fail', cut: false },
+  },
+  { id: 's3', kind: 'answer', text: 'It works. A refund is now tried **five times** at most.' },
+];
 
 const diffOf = (path: string, before: string, after: string) =>
   `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,3 @@\n export async function refund(id: string) {\n-  ${before}\n+  ${after}\n }\n`;

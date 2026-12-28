@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { livePath, terminalPath } from '@eng/contracts';
+import { conversationPath, livePath, terminalPath } from '@eng/contracts';
 import { newId, type OpenForge, type OpenIssueTracker } from '@eng/core';
 import {
   addWorldChange,
@@ -167,10 +167,12 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     projectId,
     machineId,
     worktree: false,
-    permissions: 'manual',
+    ...{ tool: 'claude', model: null, permissions: 'manual' },
     prompt: mark,
   }),
   [`POST ${agent}/prompt`]: () => ({ text: 'Sent by the test' }),
+  [`POST ${agent}/settings`]: () => ({ model: 'haiku', permissions: 'manual' }),
+  [`POST ${agent}/files`]: () => ({ name: 'notes.txt', content: 'aGVsbG8=' }),
   [`POST ${agent}/answer`]: () => ({ questionId: 'question', key: '1' }),
   [`POST ${agent}/remove`]: ({ lossId }) => ({ lossId }),
 };
@@ -292,7 +294,7 @@ async function createFull(mark: string) {
       projectId: project.id,
       machineId: machine.id,
       worktree: true,
-      permissions: 'manual',
+      ...{ tool: 'claude', model: null, permissions: 'manual' },
       prompt: mark,
     });
     while (!fakeAgents.isRunning(started.id)) await Bun.sleep(1);
@@ -303,6 +305,7 @@ async function createFull(mark: string) {
   fakeAgents.set(agentId, { activity: 'asking' }, { id: 'question', text: mark, options });
   // One that asks nothing, for telling it something.
   const talkingId = await startAgent();
+  fakeAgents.set(talkingId, { activity: 'waiting' });
   const { folder } = await make('GET', `/agents/${agentId}`);
   Object.assign(copies.work(folder), {
     diff: `diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+${mark}\n`,
@@ -372,7 +375,8 @@ function contentsOf({ ids }: { ids: Ids }) {
 function suited({ mark, ids }: { mark: string; ids: Ids }, name: string) {
   const { talkingId = '', unusedMachineId = '' } = ids;
   if (name.endsWith('/continue')) fakeAgents.end(talkingId);
-  if (/\/(prompt|continue)$/.test(name)) return { mark, ids: { ...ids, agentId: talkingId } };
+  if (/\/(prompt|continue|settings)$/.test(name))
+    return { mark, ids: { ...ids, agentId: talkingId } };
   if (name === 'DELETE /api/w/:workspaceId/machines/:machineId') {
     return { mark, ids: { ...ids, machineId: unusedMachineId } };
   }
@@ -389,10 +393,11 @@ test('there are routes to try', () => {
   expect(outside.map(({ path }) => path)).toEqual(['/api/workspaces/:workspaceId']);
 });
 
-const isSocket = ({ path }: { path: string }) => path === livePath || path === terminalPath;
+const sockets: string[] = [livePath, terminalPath, conversationPath];
+const isSocket = ({ path }: { path: string }) => sockets.includes(path);
 
 test('the sockets are the only routes that this file does not try', () => {
-  expect(routes.filter(isSocket)).toHaveLength(2);
+  expect(routes.filter(isSocket)).toHaveLength(sockets.length);
 });
 
 test.each(routes.filter((route) => !isSocket(route)))(

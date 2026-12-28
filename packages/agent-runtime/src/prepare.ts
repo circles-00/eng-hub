@@ -1,0 +1,117 @@
+import type { AgentHost, AgentLaunch, AgentProblem, AgentResult, MachineExecutor } from '@eng/core';
+import { z } from 'zod';
+import { parseJson } from './connection';
+import { ownPath } from './own-path';
+import { type Prepared, programs } from './tools';
+
+const prepareMs = 40_000;
+const listMs = 20_000;
+
+const exits = { noFolder: 90, noTool: 92 };
+
+const emptyMcp = '{"mcpServers":{}}\n';
+
+/**
+ * Makes sure that the workspace's empty MCP config exists, and prints the home folder, where the
+ * tool is, the path that programs are looked for on, whether Claude has the conversation, and what
+ * the library says.
+ */
+const script = `
+workspace_folder=$HOME/$1 mcp=$2 folder=$3 tool=$4 claude_folder=$5 conversation=$6 library=$HOME/$7
+[ -d "$folder" ] || exit ${exits.noFolder}
+(
+  umask 077
+  mkdir -p "$workspace_folder"
+  tmp=$(mktemp "$workspace_folder/empty-mcp.XXXXXX")
+  printf '%s' "$mcp" >"$tmp"
+  mv -f "$tmp" "$workspace_folder/empty-mcp.json"
+) || exit 1
+
+${ownPath}
+program=$(command -v "$tool") || exit ${exits.noTool}
+
+has=no
+for file in "$HOME/$claude_folder"/projects/*/"$conversation.jsonl"; do [ -s "$file" ] && has=yes; done
+printf '%s\\n' "$HOME" "$program" "$PATH" "$has"
+cat "$library/AGENTS.md" 2>/dev/null
+exit 0
+`;
+
+const serversSchema = z.array(
+  z.object({
+    name: z.string(),
+    enabled: z.boolean(),
+    transport: z.looseObject({ type: z.string() }),
+  }),
+);
+
+/** Looks at what an agent needs on its machine, before it is started. */
+export async function prepare(
+  { run }: Pick<MachineExecutor, 'run'>,
+  { machine }: AgentHost,
+  launch: AgentLaunch,
+): Promise<AgentResult<Prepared>> {
+  const { tool, folder, workspaceFolder, library } = launch;
+  const looked = await run(machine, {
+    program: '/bin/sh',
+    args: [
+      ...['-c', script, 'sh', workspaceFolder, emptyMcp, folder, programs[tool]],
+      ...[launch.claudeFolder ?? '.claude', launch.conversation ?? '-', library],
+    ],
+    timeoutMs: prepareMs,
+  });
+  if (!looked.ok) return failed({ kind: 'machine', problem: looked.problem });
+  const { exitCode, output } = looked.value;
+  if (exitCode === exits.noFolder) return failed({ kind: 'machine', problem: 'no_such_folder' });
+  if (exitCode === exits.noTool) return failed({ kind: 'no_tool', tool });
+  if (exitCode !== 0) return failed({ kind: 'machine', problem: 'failed' });
+  const [home = '', program = '', path = '', has, ...rest] = new TextDecoder()
+    .decode(output)
+    .split('\n');
+  const prepared: Prepared = {
+    program,
+    path,
+    home,
+    hasConversation: tool === 'claude' ? has === 'yes' : launch.conversation !== null,
+    library: `${home}/${library}`,
+    emptyMcp: `${home}/${workspaceFolder}/empty-mcp.json`,
+    claudeFolder: launch.claudeFolder && `${home}/${launch.claudeFolder}`,
+    instructions: rest.join('\n').trim(),
+    codexServers: '{}',
+  };
+  if (tool !== 'codex') return { ok: true, value: prepared };
+
+  /** SY-10. Codex has no switch for all of them, so each one that it knows here is switched off. */
+  async function listServers(more: string[]) {
+    const listed = await run(machine, {
+      program: '/bin/sh',
+      args: [
+        ...['-c', 'cd "$1" && PATH=$2 && export PATH && shift 2 && exec "$@"', 'sh', folder, path],
+        ...[program, '-c', trust(folder), ...more, 'mcp', 'list', '--json'],
+      ],
+      timeoutMs: listMs,
+    });
+    if (!listed.ok || listed.value.exitCode !== 0) return undefined;
+    const answer = parseJson(new TextDecoder().decode(listed.value.output));
+    return serversSchema.safeParse(answer).data;
+  }
+  const servers = await listServers([]);
+  if (!servers) return failed({ kind: 'not_isolated', tool });
+  // It checks a server that is off as well, so each stays of its own kind.
+  const off = servers.map(({ name, transport }) => {
+    const target = transport.type === 'stdio' ? 'command="false"' : 'url="http://127.0.0.1:9"';
+    return `${JSON.stringify(name)}={${target},enabled=false}`;
+  });
+  const codexServers = `{${off.join(',')}}`;
+  const left = await listServers(['-c', `mcp_servers=${codexServers}`]);
+  if (!left || left.some(({ enabled }) => enabled)) return failed({ kind: 'not_isolated', tool });
+  return { ok: true, value: { ...prepared, codexServers } };
+}
+
+/** Codex asks about a folder before anything else. The user chose this one in the hub. */
+export const trust = (folder: string) =>
+  `projects={${JSON.stringify(folder)}={trust_level="trusted"}}`;
+
+function failed(problem: AgentProblem): { ok: false; problem: AgentProblem } {
+  return { ok: false, problem };
+}

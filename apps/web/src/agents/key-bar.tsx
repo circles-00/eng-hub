@@ -20,7 +20,7 @@ const keys: { name: string; text: string; show: string | LucideIcon }[] = [
   { name: 'Enter', text: '\r', show: CornerDownLeft },
 ];
 
-/** The keys that a phone's keyboard lacks, in one row. */
+/** The keys that a terminal needs, in one row, so that no keyboard has to have them. */
 export function KeyBar({ link, disabled }: { link: TerminalLink; disabled: boolean }) {
   return (
     <div className={styles.keys} role="toolbar" aria-label="Keys for the terminal">

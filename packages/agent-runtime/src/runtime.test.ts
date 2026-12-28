@@ -1,120 +1,187 @@
 import { expect, test } from 'bun:test';
-import type { AgentLaunch, RunningCommand } from '@eng/core';
-import { claudeArguments } from './runtime';
-import { driveTerminal } from './terminal';
+import type { AgentLaunch } from '@eng/core';
+import { createGuard } from './guard';
+import { holds, readInput, withoutOffer } from './input';
+import { readQuestion } from './question';
+import { argumentsOf, type Prepared } from './tools';
 
 const launch: AgentLaunch = {
   agentId: 'agent-1',
+  tool: 'claude',
   conversation: '11111111-1111-4111-8111-111111111111',
   prompt: 'Fix the refund retry',
   permissions: 'auto',
+  model: null,
   folder: '/home/sam/web',
+  workspaceFolder: '.local/share/eng-system/work',
   library: '.local/share/eng-system/work/library',
-  claudeFolder: '.local/share/eng-system/work/claude',
+  claudeFolder: null,
 };
-
 const library = '/home/sam/.local/share/eng-system/work/library';
-const mcpConfig = '/home/sam/.local/share/eng-system/work/empty-mcp.json';
-const settings = `{"permissions":{"disableBypassPermissionsMode":"disable","allow":["Read(/${library}/**)"]}}`;
-
-test('fresh start passes strict MCP isolation, workspace library access, and session ID', () => {
-  expect(claudeArguments(launch, library, mcpConfig, false)).toEqual([
-    '--permission-mode',
-    'auto',
-    '--settings',
-    settings,
-    '--strict-mcp-config',
-    '--mcp-config',
-    mcpConfig,
-    '--plugin-dir',
-    library,
-    '--append-system-prompt-file',
-    `${library}/rules.md`,
-    '--session-id',
-    launch.conversation,
-    '--',
-    'Fix the refund retry',
-  ]);
-});
-
-test('resume keeps strict MCP isolation and workspace library access without resending prompt', () => {
-  expect(claudeArguments(launch, library, mcpConfig, true)).toEqual([
-    '--permission-mode',
-    'auto',
-    '--settings',
-    settings,
-    '--strict-mcp-config',
-    '--mcp-config',
-    mcpConfig,
-    '--plugin-dir',
-    library,
-    '--append-system-prompt-file',
-    `${library}/rules.md`,
-    '--resume',
-    launch.conversation,
-  ]);
-});
-
-test('driveTerminal routes cursor keys through sendKey while keeping other keys on terminal.input', async () => {
-  const written: unknown[] = [];
-  const logicalKeys: string[] = [];
-  let finishOutput: (() => void) | undefined;
-  const output = new ReadableStream<Uint8Array>({
-    start(controller) {
-      const frame = JSON.stringify({
-        type: 'terminal.frame',
-        full: true,
-        width: 80,
-        height: 24,
-        bytes: Buffer.from('ready').toString('base64'),
-      });
-      controller.enqueue(new TextEncoder().encode(`${frame}\n`));
-      finishOutput = () => controller.close();
-    },
-  });
-  const running: RunningCommand = {
-    output,
-    write: async (input) => {
-      const text = typeof input === 'string' ? input : new TextDecoder().decode(input);
-      written.push(JSON.parse(text));
-    },
-    endInput: () => {},
-    ended: Promise.resolve({ ok: true, value: { exitCode: 0, errors: '' } }),
-    stop: () => {
-      const finish = finishOutput;
-      finishOutput = undefined;
-      finish?.();
-    },
-  };
-
-  const { terminal, isAttached } = driveTerminal(
-    running,
-    () => {},
-    async (key) => {
-      logicalKeys.push(key);
-    },
+const prepared: Prepared = {
+  program: '/usr/bin/tool',
+  path: '/usr/bin',
+  home: '/home/sam',
+  hasConversation: false,
+  library,
+  emptyMcp: '/home/sam/.local/share/eng-system/work/empty-mcp.json',
+  claudeFolder: null,
+  instructions: 'Use the words of the spec.',
+  codexServers: '{"post"={command="false",enabled=false}}',
+};
+const trusted = 'projects={"/home/sam/web"={trust_level="trusted"}}';
+const words = (more: Partial<AgentLaunch>, hasConversation = false) =>
+  argumentsOf[more.tool ?? 'claude'](
+    { ...launch, ...more },
+    { ...prepared, hasConversation },
+    trusted,
   );
-  expect(await isAttached).toBe(true);
 
-  terminal.press('a');
-  terminal.press('\u001b[A');
-  terminal.press('\u001b[B');
-  terminal.press('\u001b[C');
-  terminal.press('\u001b[D');
-  terminal.press('\r');
-  terminal.press('\u001b');
-  terminal.press('\t');
-  terminal.press('\u0003');
-  await Bun.sleep(20);
-  terminal.close();
-  await terminal.closed;
-
-  expect(logicalKeys).toEqual(['up', 'down', 'right', 'left']);
-  expect(written).toEqual([
-    { type: 'terminal.input', bytes: Buffer.from('a').toString('base64') },
-    { type: 'terminal.input', bytes: Buffer.from('\r').toString('base64') },
-    { type: 'terminal.input', bytes: Buffer.from('\u001b').toString('base64') },
-    { type: 'terminal.input', bytes: Buffer.from('\t').toString('base64') },
-    { type: 'terminal.input', bytes: Buffer.from('\u0003').toString('base64') },
+test('claude gets its mode, no MCP servers and the library, also when it goes on', () => {
+  const given = [
+    '--permission-mode',
+    'auto',
+    '--settings',
+    `{"permissions":{"disableBypassPermissionsMode":"disable","allow":["Read(/${library}/**)"]}}`,
+    '--strict-mcp-config',
+    '--mcp-config',
+    prepared.emptyMcp,
+    '--plugin-dir',
+    library,
+    '--append-system-prompt-file',
+    `${library}/rules.md`,
+  ];
+  const id = launch.conversation ?? '';
+  expect(words({})).toEqual([...given, '--session-id', id, '--', 'Fix the refund retry']);
+  expect(words({}, true)).toEqual([...given, '--resume', id]);
+  expect(words({ model: 'haiku' }).slice(0, 4)).toEqual([
+    '--permission-mode',
+    'auto',
+    '--model',
+    'haiku',
   ]);
+});
+
+test('codex gets a sandbox, no servers or apps and the library, also when it goes on', () => {
+  const start = words({ tool: 'codex', conversation: null, permissions: 'manual' });
+  const resume = words({ tool: 'codex', permissions: 'acceptEdits' });
+  for (const each of [start, resume]) {
+    expect(each).toContain('check_for_update_on_startup=false');
+    expect(each).toContain(`mcp_servers=${prepared.codexServers}`);
+    expect(each.join(' ')).toContain('--disable apps --disable plugins');
+    expect(each.join(' ')).toContain('Use the words of the spec.');
+  }
+  expect(start.join(' ')).toContain('-a on-request -s read-only');
+  expect(start.slice(-2)).toEqual(['--', 'Fix the refund retry']);
+  expect(resume.join(' ')).toContain('-a on-request -s workspace-write');
+  expect(resume[0]).toBe('resume');
+  expect(resume.at(-1)).toBe(launch.conversation ?? '');
+  expect(words({ tool: 'codex' }).join(' ')).toContain('-a never -s workspace-write');
+});
+
+test('agy gets its mode, may use no MCP server and gets the library', () => {
+  const [, settings = '', ...rest] = words({ tool: 'agy', conversation: null });
+  expect(JSON.parse(settings)).toEqual({
+    trustedWorkspaces: ['/home/sam/web', library],
+    agentMode: 'auto',
+    permissions: { deny: ['mcp(*)', `write_file(${library})`] },
+  });
+  expect(rest).toEqual(['--add-dir', library, '--prompt-interactive', 'Fix the refund retry']);
+  expect(words({ tool: 'agy' }).slice(-2)).toEqual(['--conversation', launch.conversation ?? '']);
+});
+
+test('no tool can be started in a mode that never asks and has no limits', () => {
+  for (const tool of ['claude', 'codex', 'agy'] as const) {
+    for (const permissions of ['plan', 'manual', 'acceptEdits', 'auto'] as const) {
+      expect(words({ tool, permissions }).join(' ')).not.toMatch(
+        /dangerously|yolo|danger-full-access|bypassPermissions\b|always-proceed/,
+      );
+    }
+  }
+});
+
+test('a question is read from the screen of each tool, with only its own words', () => {
+  const claude = readQuestion(
+    [
+      '● 1. An older list',
+      '────────────────────',
+      ' Bash command',
+      '',
+      '   bun test',
+      '',
+      ' Do you want to proceed?',
+      ' ❯ 1. Yes',
+      '   2. Yes, and don’t ask again for',
+      '      bun test in this folder',
+      '   3. No',
+      '',
+      ' Esc to cancel',
+    ].join('\n'),
+  );
+  expect(claude?.text).toBe('Bash command\n\n   bun test\n\n Do you want to proceed?');
+  expect(claude?.options.map(({ label }) => label)).toEqual([
+    'Yes',
+    'Yes, and don’t ask again for bun test in this folder',
+    'No',
+  ]);
+  const codex = [
+    '• I will make the file.',
+    '',
+    '  Would you like to run the following command?',
+    '  $ touch a.txt',
+    '',
+    '› 1. Yes, proceed (y)',
+    '  2. No (esc)',
+  ].join('\n');
+  expect(readQuestion(codex)?.text).toBe(
+    'Would you like to run the following command?\n  $ touch a.txt',
+  );
+  expect(readQuestion(codex)?.options.map(({ label }) => label)).toEqual(['Yes, proceed', 'No']);
+  expect(readQuestion('1. One\n2. Two')).toBeNull();
+});
+
+test('the same question again is another one only when something shows that it is', () => {
+  const guard = createGuard();
+  const shown = { text: 'Proceed?', options: [{ key: '1', label: 'Yes' }], answered: [] };
+  const first = guard.see(shown, '1');
+  expect(guard.see(shown, '1')).toEqual(first);
+  guard.close();
+  expect(guard.see(shown, '1')).toBeNull();
+  expect(guard.isMovingOn()).toBe(true);
+  // Codex tells only by the answer above it, and Claude by its turn.
+  const second = guard.see({ ...shown, answered: ['✔ You approved codex to run ls'] }, '1');
+  expect(second?.id).not.toBe(first?.id);
+  guard.close();
+  const third = guard.see(shown, '2');
+  expect(third).not.toBeNull();
+  guard.see(null, '2');
+  expect(guard.see(shown, '2')?.id).not.toBe(third?.id);
+  // A hub that starts again takes no answer to what it did not show.
+  expect(createGuard().see(shown, '2')?.id).not.toBe(guard.see(shown, '2')?.id);
+});
+
+test('the box of each tool is found, with what is still in it', () => {
+  const rule = '─'.repeat(20);
+  const claude = ['❯ Reply ok', '● ok', rule, '❯ Fix @notes.txt', rule, '  5h 54%'].join('\n');
+  expect(readInput('claude', claude)).toEqual({ text: 'Fix @notes.txt', isShell: false });
+  const shell = [rule, '! ls', rule, '  ! for shell mode'].join('\n');
+  expect(readInput('claude', shell)).toEqual({ text: 'ls', isShell: true });
+  const agy = [rule, '> Hi', '  ok', rule, '> left @no', rule, '> Type to search'].join('\n');
+  expect(readInput('agy', agy)?.text).toBe('left @no');
+  const codex = ['› Reply ok', '', '• ok', '', '› Fix it', '  and more', '', '  GPT'].join('\n');
+  expect(readInput('codex', codex)?.text).toBe('Fix it\n  and more');
+  expect(readInput('codex', '! ls\n\n  GPT')?.isShell).toBe(true);
+  expect(readInput('claude', 'Pick a theme')).toBeUndefined();
+
+  expect(holds('Fix it\n  and more', 'Fix it\nand more ')).toBe(true);
+  expect(holds('[Pasted text #1 +40 lines]', 'a long one')).toBe(true);
+  expect(holds('Ask Codex to do anything', 'Ask')).toBe(false);
+  expect(holds('', 'Ask')).toBe(false);
+});
+
+test('a prompt ends in nothing that opens a list', () => {
+  expect(withoutOffer('Look at @src/a.ts')).toBe('Look at @src/a.ts ');
+  expect(withoutOffer('$skill')).toBe('$skill ');
+  expect(withoutOffer('Mail sam@example.com')).toBe('Mail sam@example.com');
+  expect(withoutOffer('/clear')).toBe('/clear');
 });

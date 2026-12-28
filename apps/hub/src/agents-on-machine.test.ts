@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, readFile, rm, symlink } from 'node:fs/promises';
+import { existsSync, rmSync } from 'node:fs';
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentProgram, createAgentRuntime } from '@eng/agent-runtime';
+import type { AgentTool } from '@eng/contracts';
 import type { AgentHost, AgentLaunch, AgentResult, AgentSighting } from '@eng/core';
 import { openMachines } from '@eng/machines';
-import { installStandInClaude, startSshNetwork, testAgentRuntime } from '@eng/testing';
+import { installStandInTools, startSshNetwork, testAgentRuntime } from '@eng/testing';
 
 // The real runner in sessions and home folders of its own, over real SSH servers on this computer.
-// Only Claude is a stand-in, which draws the same screens and needs no account.
+// Only the tools are stand-ins, which draw the same kinds of screens and need no account.
 
 const program = Bun.which(agentProgram.program);
 if (!program) throw new Error('Install the program that keeps agents running to run these tests');
@@ -28,7 +30,7 @@ async function createLaptop() {
   let machines = await open();
   const setup = Bun.spawnSync(['sh', '-c', machines.setupScript], { env: { HOME: home } });
   if (setup.exitCode !== 0) throw new Error(setup.stderr.toString());
-  await installStandInClaude(home);
+  await installStandInTools(home);
   await symlink(program ?? '', join(home, '.local/bin', agentProgram.program));
   const folder = join(home, "a folder's $(touch no)");
   await mkdir(folder);
@@ -39,47 +41,76 @@ async function createLaptop() {
     const rules = { path: 'rules.md', content: new TextEncoder().encode(place) };
     await machines.executor.writeFolder(machine, `${place}/library`, [rules]);
   }
-  const hostOf = (id: string): AgentHost => ({
-    machine,
-    session: `eng-${id}`,
-    folder: `.local/share/eng-system/${id}`,
-  });
+  // The runner's sockets are in one folder for the whole user, also those of other tests.
+  const sessionOf = (id: string) => `eng-test-${id}-${crypto.randomUUID().slice(0, 8)}`;
+  const hostOf = (id: string): AgentHost => ({ machine, session: sessionOf(id) });
+  const [host, otherHost] = [hostOf('work'), hostOf('side')];
+  let runtime = createAgentRuntime(machines.executor);
   return {
     home,
     folder,
     sleep,
     wake,
-    host: hostOf('work'),
-    otherHost: hostOf('side'),
-    runtime: createAgentRuntime(machines.executor),
+    machine,
+    host,
+    otherHost,
+    runtime,
     /** A hub that starts again knows nothing of its earlier connections. */
     async restartHub() {
       machines.close();
       machines = await open();
-      return createAgentRuntime(machines.executor);
+      runtime = createAgentRuntime(machines.executor);
+      return runtime;
     },
-    runs: async () =>
-      (await readFile(join(home, 'claude-runs.jsonl'), 'utf8'))
+    runs: async (tool: AgentTool = 'claude') =>
+      (await readFile(join(home, `${tool}-runs.jsonl`), 'utf8'))
         .trim()
         .split('\n')
         .map((line) => JSON.parse(line)),
     async stop() {
-      for (const id of ['work', 'side']) {
-        Bun.spawnSync([program ?? '', '--session', `eng-${id}`, 'server', 'stop'], {
-          env: { HOME: home, PATH: process.env.PATH ?? '' },
-        });
-      }
+      for (const { session } of [host, otherHost]) endRunner(session ?? '', home);
       machines.close();
       await network.stop();
     },
   };
 }
 
+/** Ends the runner of a session, which goes on without anybody otherwise. */
+function endRunner(session: string, home: string) {
+  const folder = process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.()}`;
+  // Asking for its status would start it.
+  if (!existsSync(`${folder}/${agentProgram.program}/${session}.sock`)) return;
+  const ask = (...args: string[]) =>
+    JSON.parse(
+      Bun.spawnSync([program ?? '', ...args], {
+        env: {
+          HOME: home,
+          PATH: process.env.PATH ?? '',
+          XDG_RUNTIME_DIR: folder,
+          HC_SESSION: session,
+        },
+      }).stdout.toString(),
+    );
+  for (const { address } of ask('ls', '--json').terminals) ask('kill', address, '--json');
+  const { pid, holder } = ask('server', 'status', '--json');
+  for (const each of [pid, holder.pid]) process.kill(each);
+  const sockets = new Bun.Glob(`${session}*`).scanSync({
+    cwd: `${folder}/${agentProgram.program}`,
+    onlyFiles: false,
+  });
+  for (const socket of sockets) rmSync(`${folder}/${agentProgram.program}/${socket}`);
+}
+
 testAgentRuntime(async () => {
   const laptop = await createLaptop();
   const { runtime, host } = laptop;
   const send = async (id: string, text: string) => unwrap(await runtime.prompt(host, id, text));
-  return { ...laptop, work: async () => {}, ask: (id) => send(id, 'ask') };
+  return {
+    ...laptop,
+    work: async () => {},
+    ask: (id) => send(id, 'ask'),
+    askTwice: (id) => send(id, 'ask twice'),
+  };
 });
 
 const settingsFor = (library: string) =>
@@ -96,12 +127,15 @@ describe('Agents on a real machine', () => {
 
   const launch = (more: Partial<AgentLaunch> = {}): AgentLaunch => ({
     agentId: 'one',
+    tool: 'claude',
+    model: null,
     conversation,
     prompt: "-- Fix it's $(touch no) `touch no`; ask\u001b[201~\u0003\nsecond line",
     permissions: 'manual',
     folder: laptop.folder,
-    library: `${laptop.host.folder}/library`,
-    claudeFolder: `${laptop.host.folder}/claude`,
+    workspaceFolder: 'work',
+    library: 'work/library',
+    claudeFolder: 'work/claude',
     ...more,
   });
 
@@ -137,11 +171,24 @@ describe('Agents on a real machine', () => {
     return text;
   }
 
+  /** It goes on in a new conversation, although its tool still knows the one before. */
+  async function cleared(agentId: string) {
+    const { runtime, host } = laptop;
+    const at = (isIt: (id: string) => boolean) => (sighting: AgentSighting) => {
+      const id = sighting.ok ? sighting.agents.get(agentId)?.conversation?.id : undefined;
+      return id !== undefined && isIt(id);
+    };
+    const before = await sight(at(() => true));
+    const old = before.ok ? before.agents.get(agentId)?.conversation?.id : undefined;
+    unwrap(await runtime.prompt(host, agentId, '/clear'));
+    await sight(at((id) => id !== old));
+  }
+
   test('what it is started with reaches Claude as it is, and no shell', async () => {
     unwrap(await laptop.runtime.start(laptop.host, launch()));
     const [run] = await laptop.runs();
-    const library = join(laptop.home, laptop.host.folder, 'library');
-    const emptyMcp = join(laptop.home, laptop.host.folder, 'empty-mcp.json');
+    const library = join(laptop.home, 'work', 'library');
+    const emptyMcp = join(laptop.home, 'work', 'empty-mcp.json');
     expect(JSON.parse(await readFile(emptyMcp, 'utf8'))).toEqual({ mcpServers: {} });
     expect(run.args).toEqual([
       ...['--permission-mode', 'manual'],
@@ -153,7 +200,7 @@ describe('Agents on a real machine', () => {
       "-- Fix it's $(touch no) `touch no`; ask[201~\nsecond line",
     ]);
     expect(run.cwd).toBe(laptop.folder);
-    expect(run.config).toBe(join(laptop.home, laptop.host.folder, 'claude'));
+    expect(run.config).toBe(join(laptop.home, 'work', 'claude'));
     for (const place of [laptop.home, laptop.folder]) {
       expect(await Bun.file(join(place, 'no')).exists()).toBe(false);
     }
@@ -178,7 +225,7 @@ describe('Agents on a real machine', () => {
       (screen) => screen.includes('link'),
     );
     // biome-ignore lint/suspicious/noControlCharactersInRegex: that is how colours are written.
-    expect(text).toMatch(/\u001b\[0;(31|38;5;1);49mr/);
+    expect(text).toMatch(/\u001b\[[0-9;]*(31|38;5;1)[0-9;]*m/);
     expect(text).not.toContain('\u001b]');
     expect(text).not.toContain('evil.example');
     await sight(does('waiting'));
@@ -202,6 +249,57 @@ describe('Agents on a real machine', () => {
     expect(await laptop.runs()).toHaveLength(1);
   }, 60_000);
 
+  test('a prompt that ends in a file is sent, and one that is not taken leaves nothing', async () => {
+    const { runtime, host, home } = laptop;
+    const kept = join(home, 'work/claude/projects/x', `${conversation}.jsonl`);
+    const told = async () => (await readFile(kept, 'utf8')).match(/"text":"[^"]*"/g)?.at(-2);
+    unwrap(await runtime.prompt(host, 'one', 'Read @notes.txt'));
+    await sight(does('waiting'));
+    expect(await told()).toBe('"text":"Read @notes.txt"');
+    expect(await runtime.prompt(host, 'one', 'stuck: a prompt it does not take')).toMatchObject({
+      problem: { kind: 'not_taken' },
+    });
+    unwrap(await runtime.prompt(host, 'one', 'The next one'));
+    await sight(does('waiting'));
+    expect(await told()).toBe('"text":"The next one"');
+  }, 60_000);
+
+  test('nothing is sent to a box that someone left set to run a shell command', async () => {
+    const { runtime, host, folder } = laptop;
+    const size = { columns: 100, rows: 40 };
+    const terminal = unwrap(await runtime.openTerminal(host, 'one', size, () => {}));
+    terminal.press('!');
+    await Bun.sleep(300);
+    expect(await runtime.prompt(host, 'one', 'touch it')).toMatchObject({
+      problem: { kind: 'in_shell' },
+    });
+    terminal.press('\u007f');
+    terminal.close();
+    await terminal.closed;
+    expect(existsSync(join(folder, 'shell.txt'))).toBe(false);
+  }, 60_000);
+
+  test('an answer waits for who types, and answers only what it was given for', async () => {
+    const { runtime, host, folder } = laptop;
+    await rm(join(folder, 'answer.txt'));
+    unwrap(await runtime.prompt(host, 'one', 'ask twice'));
+    await sight(does('asking'));
+    const first = unwrap(await runtime.question(host, 'one'));
+    const size = { columns: 100, rows: 40 };
+    const terminal = unwrap(await runtime.openTerminal(host, 'one', size, () => {}));
+    terminal.press('2');
+    const late = { questionId: first?.id ?? '', key: '1' };
+    expect(await runtime.answer(host, 'one', late)).toMatchObject({
+      problem: { kind: 'other_question' },
+    });
+    terminal.close();
+    expect(await readFile(join(folder, 'answer.txt'), 'utf8')).toBe('2');
+    const second = unwrap(await runtime.question(host, 'one'));
+    unwrap(await runtime.answer(host, 'one', { questionId: second?.id ?? '', key: '1' }));
+    expect(await readFile(join(folder, 'answer.txt'), 'utf8')).toBe('21');
+    await sight(does('waiting'));
+  }, 60_000);
+
   test('a screen that is not known is not called waiting, and gets no prompt', async () => {
     unwrap(await laptop.runtime.prompt(laptop.host, 'one', 'unknown screen'));
     await sight(does('unclear'));
@@ -214,8 +312,8 @@ describe('Agents on a real machine', () => {
     unwrap(await laptop.runtime.stop(laptop.host, 'one'));
     await sight((sighting) => sighting.ok && sighting.agents.size === 0);
     unwrap(await laptop.runtime.start(laptop.host, launch()));
-    const library = join(laptop.home, laptop.host.folder, 'library');
-    const emptyMcp = join(laptop.home, laptop.host.folder, 'empty-mcp.json');
+    const library = join(laptop.home, 'work', 'library');
+    const emptyMcp = join(laptop.home, 'work', 'empty-mcp.json');
     const { args } = (await laptop.runs()).at(-1);
     expect(args).toEqual([
       ...['--permission-mode', 'manual'],
@@ -225,7 +323,69 @@ describe('Agents on a real machine', () => {
       ...['--append-system-prompt-file', join(library, 'rules.md')],
       ...['--resume', conversation],
     ]);
+    await cleared('one');
   }, 60_000);
+
+  for (const tool of ['codex', 'agy'] as const) {
+    test(`${tool} is asked, answered, read, stopped and continued in the same way`, async () => {
+      const { runtime, host, home, folder, machine } = laptop;
+      const post = { name: 'post', enabled: true, transport: { type: 'stdio' } };
+      await writeFile(join(home, 'codex-servers.json'), JSON.stringify([post]));
+      const wanted = { agentId: tool, tool, conversation: null, prompt: 'ask' };
+      unwrap(await runtime.start(host, launch(wanted)));
+      const at = (activity: string) => (sighting: AgentSighting) => {
+        const seen = sighting.ok ? sighting.agents.get(tool) : undefined;
+        return seen?.activity === activity && seen.conversation !== null;
+      };
+      await sight(at('asking'));
+      const question = unwrap(await runtime.question(host, tool));
+      const answer = { questionId: question?.id ?? '', key: '1' };
+      expect(unwrap(await runtime.answer(host, tool, answer))).toBe('Yes');
+      const waiting = await sight(at('waiting'));
+      const id = (waiting.ok && waiting.agents.get(tool)?.conversation?.id) || '';
+      const read = Promise.withResolvers<unknown>();
+      const place = { tool, id, folder, claudeFolder: null };
+      const followed = runtime.follow(
+        machine,
+        place,
+        (told) => told.ok && read.resolve(told.items),
+      );
+      expect(await read.promise).toMatchObject([{ kind: 'prompt', text: 'ask' }]);
+      followed.stop();
+
+      unwrap(await runtime.stop(host, tool));
+      unwrap(await runtime.start(host, launch({ ...wanted, conversation: id })));
+      const again = await sight(at('waiting'));
+      expect(again.ok && again.agents.get(tool)?.conversation?.id).toBe(id);
+      const { args } = (await laptop.runs(tool)).at(-1);
+      expect(args).toContain(id);
+      expect(args).not.toContain('ask');
+
+      // Each question is answered once, also when the tool calls all of them one turn.
+      await rm(join(folder, 'answer.txt'), { force: true });
+      unwrap(await runtime.prompt(host, tool, 'ask twice'));
+      await sight(at('asking'));
+      const same = unwrap(await runtime.question(host, tool));
+      const twice = { questionId: same?.id ?? '', key: '1' };
+      const answers = [runtime.answer(host, tool, twice), runtime.answer(host, tool, twice)];
+      expect((await Promise.all(answers)).map(({ ok }) => ok)).toEqual([true, false]);
+      expect(await readFile(join(folder, 'answer.txt'), 'utf8')).toBe('1');
+      const next = unwrap(await runtime.question(host, tool));
+      unwrap(await runtime.answer(host, tool, { questionId: next?.id ?? '', key: '1' }));
+      await sight(at('waiting'));
+      await cleared(tool);
+      unwrap(await runtime.stop(host, tool));
+    }, 60_000);
+  }
+
+  test('what an earlier version of the hub started is ended by its conversation', async () => {
+    const earlier = crypto.randomUUID();
+    const words = ['sh', '-c', 'sleep 60; true', 'claude', '--session-id', earlier];
+    const running = Bun.spawn(words, { stdio: ['ignore', 'ignore', 'ignore'] });
+    unwrap(await laptop.runtime.endEarlier(laptop.machine, earlier));
+    await running.exited;
+    unwrap(await laptop.runtime.endEarlier(laptop.machine, earlier));
+  }, 30_000);
 
   test('says what is missing on a machine', async () => {
     const { runtime, host, home } = laptop;
@@ -236,10 +396,13 @@ describe('Agents on a real machine', () => {
     });
     await rm(join(home, '.local/bin/claude'));
     if (!Bun.which('claude', { PATH: '/usr/local/bin:/usr/bin:/bin' })) {
-      expect(await start({})).toMatchObject({ problem: { kind: 'no_claude' } });
+      expect(await start({})).toMatchObject({ problem: { kind: 'no_tool', tool: 'claude' } });
     }
     await rm(join(home, '.local/bin', agentProgram.program));
-    expect(await start({})).toMatchObject({ problem: { kind: 'no_runner' } });
+    laptop = { ...laptop, runtime: await laptop.restartHub() };
+    expect(await laptop.runtime.start(host, launch({ agentId: 'two', tool: 'agy' }))).toMatchObject(
+      { problem: { kind: 'no_runner' } },
+    );
   }, 60_000);
 });
 

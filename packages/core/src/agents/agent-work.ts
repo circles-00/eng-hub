@@ -31,14 +31,20 @@ interface Services {
 export function createAgentWork({ machines, clock, agents }: Services) {
   const kept = new Map<string, ForgeFile[]>();
 
-  function findWork(workspace: WorkspaceContext, id: string) {
-    const agent = findAgent(workspace, id);
-    if (!agent.ok) return agent;
-    const machine = workspace.machines.find(agent.value.machineId);
+  async function findWork(workspace: WorkspaceContext, id: string) {
+    const described = agents.read(workspace, id);
+    if (!described.ok) return described;
+    const { machineId, outside, folder } = described.value;
+    const machine = workspace.machines.find(machineId);
     if (!machine) return noSuchMachine();
-    const { work } = agent.value;
-    if (!work) return refused('conflict', 'This agent has no files yet.');
-    return done({ agent: agent.value, machine, work });
+    if (!outside) {
+      const work = workspace.agents.find(id)?.work;
+      return work ? done({ machine, work }) : refused('conflict', 'This agent has no files yet.');
+    }
+    // Nobody knows where it started from, so what is not committed is what it changed.
+    const head = await machines.workingCopies.head(machine, folder ?? '');
+    if (!head.ok) return refusedByGit(head.problem, machine);
+    return done({ machine, work: { folder: folder ?? '', base: head.value } });
   }
 
   /** The files at a version that a page has. */
@@ -61,7 +67,7 @@ export function createAgentWork({ machines, clock, agents }: Services) {
 
   return {
     async changes(workspace: WorkspaceContext, id: string): Promise<Result<AgentChanges>> {
-      const found = findWork(workspace, id);
+      const found = await findWork(workspace, id);
       if (!found.ok) return found;
       const { machine, work } = found.value;
       const state = await machines.workingCopies.state(machine, work.folder, work.base);
@@ -89,7 +95,7 @@ export function createAgentWork({ machines, clock, agents }: Services) {
       id: string,
       { version, from }: { version: string; from: number },
     ) {
-      const agent = findAgent(workspace, id);
+      const agent = agents.read(workspace, id);
       if (!agent.ok) return agent;
       const files = findKept(id, version);
       if (!files.ok) return files;
@@ -109,7 +115,7 @@ export function createAgentWork({ machines, clock, agents }: Services) {
       id: string,
       { version, path, start, end }: { version: string; path: string; start: number; end: number },
     ): Promise<Result<{ lines: string[]; total: number }>> {
-      const found = findWork(workspace, id);
+      const found = await findWork(workspace, id);
       if (!found.ok) return found;
       const files = findKept(id, version);
       if (!files.ok) return files;

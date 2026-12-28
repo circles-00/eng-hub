@@ -45,15 +45,15 @@ export function createSsh({ keyFile, folder, socketFolder, port }: Options) {
    * Nothing comes from the user's own SSH settings, keys or agent. Each machine has a file with
    * its one pinned key, so a changed key is refused, and an added one is never learned.
    */
-  async function connect(machine: SshAccess, address: string, shared: boolean): Promise<string[]> {
+  async function connect(machine: SshAccess, address: string): Promise<string[]> {
     const file = join(folder, 'known-hosts', machine.id);
     await pin(file, `${machine.id} ${machine.login.hostKey}\n`);
     const settings = {
       BatchMode: 'yes',
-      ClearAllForwardings: shared ? 'yes' : 'no',
+      ClearAllForwardings: 'yes',
       ConnectTimeout: connectSeconds,
-      ControlMaster: shared ? 'auto' : 'no',
-      ControlPath: shared ? asPath(socketOf(machine.id)) : 'none',
+      ControlMaster: 'auto',
+      ControlPath: asPath(socketOf(machine.id)),
       ControlPersist: keepSeconds,
       ForwardAgent: 'no',
       GlobalKnownHostsFile: '/dev/null',
@@ -77,13 +77,7 @@ export function createSsh({ keyFile, folder, socketFolder, port }: Options) {
 
   return {
     async command(machine: SshAccess, address: string, words: readonly string[]) {
-      return [...(await connect(machine, address, true)), toShellCommand(words)];
-    },
-    /** On a connection of its own, so that its end is the end of the forwarding. */
-    async forward(machine: SshAccess, address: string, local: string, remote: string) {
-      const [ssh = '', ...rest] = await connect(machine, address, false);
-      const sockets = `${local}:${remote.replaceAll('%', '%%')}`;
-      return [ssh, '-N', '-o', 'ExitOnForwardFailure=yes', '-L', sockets, ...rest];
+      return [...(await connect(machine, address)), toShellCommand(words)];
     },
     /** Ends the shared connection. Without one it fails, which is just as good. */
     end({ id }: MachineAccess): void {

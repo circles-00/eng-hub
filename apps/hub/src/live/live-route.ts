@@ -1,6 +1,7 @@
-import { livePath, terminalPath } from '@eng/contracts';
+import { conversationPath, livePath, terminalPath } from '@eng/contracts';
 import { type Agents, refused } from '@eng/core';
 import type { Context, Hono } from 'hono';
+import type { AgentConversations } from '../agents/agent-conversations';
 import type { AgentTerminals } from '../agents/agent-terminals';
 import { refuse } from '../http/add-route';
 import type { HubEnv } from '../http/hub-env';
@@ -12,14 +13,23 @@ import type { SocketUse } from './live-sockets';
  */
 export function addSocketRoutes(
   app: Hono<HubEnv>,
-  { agents, terminals }: { agents: Agents; terminals: AgentTerminals },
+  {
+    agents,
+    terminals,
+    conversations,
+  }: { agents: Agents; terminals: AgentTerminals; conversations: AgentConversations },
 ): void {
   app.get(livePath, (c) => open(c));
-  app.get(terminalPath, (c) => {
-    const workspace = c.get('workspace');
-    const agent = agents.read(workspace, c.req.param('agentId'));
-    return agent.ok ? open(c, terminals.use(workspace, agent.value.id)) : refuse(c, agent.problem);
-  });
+  for (const [path, { use }] of [
+    [terminalPath, terminals],
+    [conversationPath, conversations],
+  ] as const) {
+    app.get(path, (c) => {
+      const workspace = c.get('workspace');
+      const agent = agents.read(workspace, c.req.param('agentId'));
+      return agent.ok ? open(c, use(workspace, agent.value.id)) : refuse(c, agent.problem);
+    });
+  }
 }
 
 function open(c: Context<HubEnv>, use?: SocketUse): Response {

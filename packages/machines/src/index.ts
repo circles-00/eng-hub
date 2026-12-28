@@ -39,7 +39,7 @@ export async function openMachines(options: Options): Promise<Machines & { close
     socketFolder,
     port: options.sshPort,
   });
-  const executor = createExecutor({ tailscale, ssh, socketFolder, home: options.home });
+  const executor = createExecutor({ tailscale, ssh, home: options.home });
   return {
     directory: createDirectory(tailscale, options.sshPort),
     executor,

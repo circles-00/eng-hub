@@ -1,4 +1,4 @@
-import { type Health, healthRoute } from '@eng/contracts';
+import { attachFileRoute, type Health, healthRoute, largestAttachment } from '@eng/contracts';
 import {
   type AgentRuntime,
   createAgents,
@@ -25,6 +25,7 @@ import {
 } from '@eng/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { createAgentConversations } from './agents/agent-conversations';
 import { createAgentTerminals } from './agents/agent-terminals';
 import { refuse } from './http/add-route';
 import { checkOrigin } from './http/check-origin';
@@ -51,6 +52,8 @@ import { reviewToolRoutes } from './workspaces/review-tool-routes';
 import { enterWorkspace, workspacePath } from './workspaces/workspace-route';
 
 const largestBody = 256 * 1024;
+/** For a file, which is a third larger as text. */
+const largestFileBody = Math.ceil(largestAttachment / 3) * 4 + 1_024;
 
 export interface AppOptions extends LoginOptions {
   workspaces: WorkspaceRepository;
@@ -97,13 +100,14 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     c.header('Cache-Control', 'no-store');
   });
   app.use('/api/*', checkOrigin(publicOrigin));
-  app.use(
-    '/api/*',
+  const limitTo = (maxSize: number) =>
     bodyLimit({
-      maxSize: largestBody,
+      maxSize,
       onError: (c) => refuse(c, refused('invalid', 'This is too much data at once.').problem),
-    }),
-  );
+    });
+  const filePath = new RegExp(`^${attachFileRoute.path.replaceAll(/:\w+/g, '[^/]+')}$`);
+  const [limit, fileLimit] = [limitTo(largestBody), limitTo(largestFileBody)];
+  app.use('/api/*', (c, next) => (filePath.test(c.req.path) ? fileLimit : limit)(c, next));
 
   const loginRoutes = createLoginRoutes(options);
   app.get(healthRoute.path, (c) => c.json<Health>({ status: 'ok' }));
@@ -126,6 +130,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   const agents = createAgents({
     ...libraryServices,
     runtime: options.agentRuntime,
+    otherWorkspaces: (workspaceId) => othersThan(options, workspaceId),
     publish,
     onError: onAgentError,
   });
@@ -164,7 +169,11 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   ]) {
     add(app);
   }
-  addSocketRoutes(app, { agents, terminals: createAgentTerminals(agents, onAgentError) });
+  addSocketRoutes(app, {
+    agents,
+    terminals: createAgentTerminals(agents, onAgentError),
+    conversations: createAgentConversations(agents),
+  });
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
 
   app.route('/', webApp(webRoot));
@@ -175,4 +184,19 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   });
 
   return app;
+}
+
+/** Null when one of them can't be read. */
+function othersThan(
+  { workspaces, contexts }: Pick<AppOptions, 'workspaces' | 'contexts'>,
+  workspaceId: string,
+): WorkspaceContext[] | null {
+  const others: WorkspaceContext[] = [];
+  for (const { id } of workspaces.list()) {
+    if (id === workspaceId) continue;
+    const opened = openWorkspace(contexts, id);
+    if (!opened.ok) return null;
+    others.push(opened.value);
+  }
+  return others;
 }

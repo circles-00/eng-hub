@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { asPaste, oneLine, onlyScreen, withoutKeys } from './clean-text';
+import { asPaste, oneLine, screenFilter, withoutKeys } from './clean-text';
 import { readQuestion } from './question';
 
 const esc = '\u001b';
@@ -19,9 +19,10 @@ test('a screen reaches nothing but itself', () => {
     `${esc}P+q544e${esc}\\`,
     `${esc}_Gpayload${esc}\\`,
     '\u009d52;c;eA==\u009c',
+    `${esc}[c${esc}[>0c${esc}[6n${esc}[?u${esc}[?2026$p`,
   ];
   for (const sequence of harmful) {
-    const shown = onlyScreen(`${colours}${sequence}after`);
+    const shown = screenFilter()(`${colours}${sequence}after`);
     expect(shown).toStartWith(colours);
     expect(shown).toEndWith('after');
     expect(shown).not.toContain(`${esc}]`);
@@ -29,8 +30,16 @@ test('a screen reaches nothing but itself', () => {
     expect(shown).not.toContain(`${esc}_`);
     expect(shown).not.toMatch(/[\u0080-\u009f]/);
   }
-  // One that is cut off must not wait for its end in the next piece.
-  expect(onlyScreen(`a${esc}]52;c;eA`)).toBe('a');
+});
+
+test('a sequence that comes in pieces is left out too, and nothing after it is lost', () => {
+  const whole = `one${esc}]52;c;cm0gLXJm${esc}\\two${esc}[31mthree${esc}]0;title\u0007four`;
+  for (let size = 1; size < 12; size += 1) {
+    const filter = screenFilter();
+    let shown = '';
+    for (let at = 0; at < whole.length; at += size) shown += filter(whole.slice(at, at + size));
+    expect(shown).toBe(`onetwo${esc}[31mthreefour`);
+  }
 });
 
 test('a title becomes one short line', () => {
@@ -57,7 +66,7 @@ const permission = `
 `;
 
 test('reads what Claude asks, and answers that take two lines', () => {
-  const question = readQuestion(permission, 1);
+  const question = readQuestion(permission);
   expect(question?.text).toBe(
     'Bash command\n\n   bun test src/refunds\n\n Do you want to proceed?',
   );
@@ -66,13 +75,12 @@ test('reads what Claude asks, and answers that take two lines', () => {
     { key: '2', label: "Yes, and don't ask again for bun test commands in /home/sam/web" },
     { key: '3', label: 'No' },
   ]);
-  expect(readQuestion(permission, 2)?.id).not.toBe(question?.id);
 });
 
 test('leaves what it does not know to the terminal', () => {
   const trust =
     ' Do you trust the files in this folder?\n\n ❯ No, exit\n   Yes, I trust this folder\n';
-  expect(readQuestion(trust, 1)).toBeNull();
-  expect(readQuestion(' Steps:\n 1. Read it\n 2. Change it\n', 1)).toBeNull();
-  expect(readQuestion('', 1)).toBeNull();
+  expect(readQuestion(trust)).toBeNull();
+  expect(readQuestion(' Steps:\n 1. Read it\n 2. Change it\n')).toBeNull();
+  expect(readQuestion('')).toBeNull();
 });

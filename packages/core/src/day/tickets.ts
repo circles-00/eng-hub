@@ -99,7 +99,7 @@ export function readTicketRecord(
     linkedChanges: findLinkedChanges(workspace, ticketKey),
     linkedAgents: services
       .listAgents(workspace)
-      .filter(({ source }) => source.kind === 'ticket' && source.ticketKey === ticketKey)
+      .filter(({ source }) => source?.kind === 'ticket' && source.ticketKey === ticketKey)
       .map(({ id, title, state }) => ({ id, title, state })),
     timeEntries: entries.map((entry) => toTimeEntry(workspace, entry)),
     notes: listDayNotes(workspace, { includeResolved: true }).filter(

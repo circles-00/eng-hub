@@ -88,7 +88,7 @@ Mobile screens are designed for the phone, not squeezed from desktop. Details op
 
 **Submit.** This screen is the confirmation for a review, so no second dialog follows. A plain list of exactly what will be posted, grouped by file, each editable or removable, then the verdict and one submit button.
 
-**Agent.** Desktop: terminal beside its changes. Mobile: terminal on top, prompt box fixed above the keyboard, key buttons above that. A "needs you" state shows the last output and the likely keys at once.
+**Agent.** The conversation first: messages, steps as one line that opens, changes in the diff viewer, and the plan. One button shows the terminal of the same session, with key buttons. Desktop: beside its changes. Mobile: on top, with the prompt box fixed above the keyboard. Stop, mode, model, attach and commands are buttons under the prompt box, and nothing needs a key combination. A "needs you" state shows the last output and the likely keys at once.
 
 **Today.** One ordered list, not a grid of cards. Each row: what it is, why it is here, one action. When empty, it says you are clear and offers the next ticket.
 

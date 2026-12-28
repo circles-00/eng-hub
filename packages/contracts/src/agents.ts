@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { changedFileSchema, readLinesRoute, readPatchesRoute } from './changes';
 import { doneSchema } from './done';
+import { modelSchema, reviewToolNames, reviewToolSchema } from './review-tools';
 import type { RouteContract } from './route';
 import { ticketKeySchema } from './tickets';
 
 /**
- * - `starting`: its folder is being prepared, or Claude has not shown anything yet.
+ * - `starting`: its folder is being prepared, or its tool has not shown anything yet.
  * - `needs_you`: it asked something and waits.
  * - `done`: it finished, and the user has not looked at it since.
  * - `idle`: it waits for the next prompt.
@@ -26,13 +27,61 @@ export const agentStateSchema = z.enum([
 
 export type AgentState = z.infer<typeof agentStateSchema>;
 
+/** The tools that an agent can be. They all look and work the same. */
+export const agentToolSchema = reviewToolSchema.extract(['claude', 'codex', 'agy']);
+
+export type AgentTool = z.infer<typeof agentToolSchema>;
+
 /**
- * What an agent may do without asking, from least to most, in the words of Claude Code. The mode
- * that never asks is not one of them.
+ * What an agent may do without asking, from least to most. The modes in which a tool does anything
+ * at all without asking are not among them.
  */
 export const agentPermissionsSchema = z.enum(['plan', 'manual', 'acceptEdits', 'auto']);
 
 export type AgentPermissions = z.infer<typeof agentPermissionsSchema>;
+
+interface ToolOffer {
+  name: string;
+  /** What it may do. Not every tool has all of them. */
+  permissions: readonly AgentPermissions[];
+  /** Its own commands that are worth a button. Any other can be typed. */
+  commands: readonly { command: string; does: string; needsTerminal: boolean }[];
+}
+
+/** How the tools differ. Pages show this, and know nothing else about a single tool. */
+export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
+  claude: {
+    name: reviewToolNames.claude,
+    permissions: ['plan', 'manual', 'acceptEdits', 'auto'],
+    commands: [
+      { command: '/compact', does: 'Shorten the conversation', needsTerminal: false },
+      { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
+      { command: '/init', does: 'Write project instructions', needsTerminal: false },
+      { command: '/context', does: 'Show what fills its memory', needsTerminal: true },
+      { command: '/usage', does: 'Show what is left of the plan', needsTerminal: true },
+    ],
+  },
+  codex: {
+    name: reviewToolNames.codex,
+    permissions: ['manual', 'acceptEdits', 'auto'],
+    commands: [
+      { command: '/compact', does: 'Shorten the conversation', needsTerminal: false },
+      { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
+      { command: '/init', does: 'Write project instructions', needsTerminal: false },
+      { command: '/status', does: 'Show its settings and usage', needsTerminal: true },
+      { command: '/review', does: 'Review the changes', needsTerminal: true },
+    ],
+  },
+  agy: {
+    name: reviewToolNames.agy,
+    permissions: ['plan', 'manual', 'acceptEdits', 'auto'],
+    commands: [
+      { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
+      { command: '/rewind', does: 'Go back to an earlier point', needsTerminal: true },
+      { command: '/skills', does: 'Show its skills', needsTerminal: true },
+    ],
+  },
+};
 
 /** What an agent was started for. */
 export const agentSourceSchema = z.discriminatedUnion('kind', [
@@ -64,9 +113,16 @@ const agentSchema = z.object({
   turn: z.number(),
   machineId: z.string(),
   device: z.string(),
-  repository: z.string(),
-  source: agentSourceSchema,
-  permissions: agentPermissionsSchema,
+  tool: agentToolSchema,
+  /** Null leaves it to the tool. */
+  model: modelSchema.nullable(),
+  /** It was started elsewhere. The hub shows it, and did not choose what it may do. */
+  outside: z.boolean(),
+  /** Null when it was started outside of all projects of the workspace. */
+  repository: z.string().nullable(),
+  /** Null when it was started elsewhere, as is `permissions`. */
+  source: agentSourceSchema.nullable(),
+  permissions: agentPermissionsSchema.nullable(),
   /** Its full path. Null until it is known. */
   folder: z.string().nullable(),
   /** The branch of the worktree that was made for it. Null when it works in the user's checkout. */
@@ -84,7 +140,7 @@ export const listAgentsRoute = {
   response: z.object({ agents: z.array(agentSchema) }),
 } as const satisfies RouteContract;
 
-/** For Claude's command line, which one argument of 128 KB has to fit on. */
+/** For the tool's command line, which one argument of 128 KB has to fit on. */
 export const longestPrompt = 30_000;
 
 const promptSchema = z
@@ -123,6 +179,8 @@ export const startAgentRoute = {
     projectId: z.string(),
     machineId: z.string(),
     worktree: z.boolean(),
+    tool: agentToolSchema,
+    model: modelSchema.nullable(),
     permissions: agentPermissionsSchema,
     prompt: promptSchema,
   }),
@@ -155,6 +213,37 @@ export const sendPromptRoute = {
   path: '/api/w/:workspaceId/agents/:agentId/prompt',
   body: z.object({ text: promptSchema }),
   response: doneSchema,
+  slow: true,
+} as const satisfies RouteContract;
+
+/** Ends what it does now. It then waits for the next prompt. */
+export const interruptAgentRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/agents/:agentId/interrupt',
+  response: doneSchema,
+  slow: true,
+} as const satisfies RouteContract;
+
+/** One that runs starts again with these, and goes on with its conversation. */
+export const configureAgentRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/agents/:agentId/settings',
+  body: z.object({ model: modelSchema.nullable(), permissions: agentPermissionsSchema }),
+  response: agentSchema,
+  slow: true,
+} as const satisfies RouteContract;
+
+export const largestAttachment = 5_000_000;
+
+/** Puts a file where the agent can read it. A prompt then names it by its path. */
+export const attachFileRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/agents/:agentId/files',
+  body: z.object({
+    name: z.string().trim().min(1).max(200),
+    content: z.base64().max(Math.ceil(largestAttachment / 3) * 4, 'This file is larger than 5 MB.'),
+  }),
+  response: z.object({ path: z.string() }),
   slow: true,
 } as const satisfies RouteContract;
 
@@ -278,8 +367,6 @@ export const terminalInputSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('keys'), text: z.string().min(1).max(4_096) }),
   /** Text that must not press keys, whatever is in it. */
   z.object({ type: z.literal('paste'), text: z.string().min(1).max(longestPrompt) }),
-  /** Lines to go back, or forward when below zero. */
-  z.object({ type: z.literal('scroll'), lines: z.int().min(-200).max(200) }),
 ]);
 
 export type TerminalInput = z.infer<typeof terminalInputSchema>;
@@ -301,6 +388,72 @@ export const terminalOutputSchema = z.discriminatedUnion('type', [
 ]);
 
 export type TerminalOutput = z.infer<typeof terminalOutputSchema>;
+
+const itemBase = {
+  /** The same for as long as the conversation has it. */
+  id: z.string(),
+};
+
+/** One thing in a conversation, whichever tool it is with. Everything in it is untrusted. */
+export const conversationItemSchema = z.discriminatedUnion('kind', [
+  z.object({ ...itemBase, kind: z.literal('prompt'), text: z.string() }),
+  z.object({ ...itemBase, kind: z.literal('answer'), text: z.string() }),
+  /** A step of its work, such as a command. */
+  z.object({
+    ...itemBase,
+    kind: z.literal('step'),
+    title: z.string(),
+    state: z.enum(['running', 'done', 'failed']),
+    input: z.string().nullable(),
+    output: z.string().nullable(),
+    /** What it changed in files. The patch is null when only the path is known. */
+    changes: z.array(
+      z.object({
+        path: z.string(),
+        status: z.enum(['added', 'modified', 'removed']),
+        patch: z.string().nullable(),
+      }),
+    ),
+    /** Something of it is too long to show here. */
+    cut: z.boolean(),
+  }),
+  z.object({
+    ...itemBase,
+    kind: z.literal('plan'),
+    steps: z.array(z.object({ text: z.string(), state: z.enum(['open', 'now', 'done']) })),
+  }),
+  /** Something about the conversation itself, such as that it was shortened. */
+  z.object({ ...itemBase, kind: z.literal('note'), text: z.string() }),
+]);
+
+export type ConversationItem = z.infer<typeof conversationItemSchema>;
+
+/** The conversation of an agent, over a WebSocket of its own. */
+export const conversationPath = '/api/w/:workspaceId/agents/:agentId/conversation';
+
+/** A page asks for what came before the first item it has. */
+export const conversationInputSchema = z.object({ type: z.literal('older') });
+
+export const conversationOutputSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('items'),
+    /** Where the first of these is in the whole conversation. */
+    start: z.int().min(0),
+    items: z.array(conversationItemSchema),
+    /**
+     * - `all`: forget what was there.
+     * - `end`: everything from `start` on is this now.
+     * - `older`: these come before what is there.
+     */
+    replaces: z.enum(['all', 'end', 'older']),
+  }),
+  /** There is none yet, or its machine does not answer. */
+  z.object({ type: z.literal('waiting') }),
+  /** It can't be read. The terminal still shows it. */
+  z.object({ type: z.literal('unreadable'), message: z.string() }),
+]);
+
+export type ConversationOutput = z.infer<typeof conversationOutputSchema>;
 
 const agentEventSchema = z.object({
   type: z.literal('agent'),

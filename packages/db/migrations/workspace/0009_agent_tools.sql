@@ -1,0 +1,3 @@
+-- Until now every agent was Claude, in a runner that this version no longer talks to. One that still runs there is shown as stopped, and ended before it goes on.
+UPDATE `agents` SET `item` = json_set(`item`, '$.tool', 'claude', '$.model', NULL, '$.startedEarlier', json('false'));--> statement-breakpoint
+UPDATE `agents` SET `item` = json_set(`item`, '$.startedEarlier', json('true'), '$.phase', 'stopped', '$.step', NULL, '$.seen', NULL, '$.unread', json('false'), '$.problem', 'An earlier version of the hub started this agent, and this one can not show it. It may still be at work on its machine. Continue it to end that and go on with the same conversation here.') WHERE json_extract(`item`, '$.phase') <> 'stopped';

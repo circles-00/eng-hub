@@ -35,6 +35,8 @@ interface ModelFieldsProps {
   disabled?: boolean;
   /** Whether to tell the user why models cannot be loaded from the machine. */
   showMachineHints?: boolean;
+  /** Whether how hard it thinks can be chosen too. */
+  hasEffort?: boolean;
 }
 
 /** Picks a tool's model (from the machine's list or typed) and effort (when the model has one). */
@@ -46,6 +48,7 @@ export function ModelFields({
   onChange,
   disabled = false,
   showMachineHints = true,
+  hasEffort = true,
 }: ModelFieldsProps) {
   const found = machine ? findToolOnMachine(machine, tool) : undefined;
   const knownMissing = found?.path === null;
@@ -208,7 +211,7 @@ export function ModelFields({
         />
       )}
 
-      {effortChoices.length > 0 && (
+      {hasEffort && effortChoices.length > 0 && (
         <Select
           label="Effort"
           value={value.effort ?? ''}

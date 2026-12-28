@@ -156,6 +156,7 @@ test('a machine gets a plugin folder, and shows when it is behind', async () => 
   expect((await sync(machine)).library?.current).toBe(true);
   expect(Object.keys(onLaptop()).sort()).toEqual([
     '.claude-plugin/plugin.json',
+    'AGENTS.md',
     'agents/tester.md',
     'rules.md',
     'skills/review/SKILL.md',

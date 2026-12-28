@@ -199,32 +199,39 @@ test('a database from a newer hub is refused and left alone', async () => {
   expect(() => openNotes(v1)).toThrow('newer version of the hub');
 });
 
-test('0008_review_tools migrates older Claude reviews without losing them', async () => {
+/** A workspace as a hub before this migration left it. */
+async function openBefore(tag: string) {
   const realMigrations = join(import.meta.dir, '../migrations/workspace');
   const journal = JSON.parse(await Bun.file(join(realMigrations, 'meta/_journal.json')).text()) as {
     version: string;
     dialect: string;
     entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[];
   };
-  const preS11Dir = join(folder, 'pre-s11-migrations');
-  const beforeEntries = journal.entries.filter(({ tag }) => tag !== '0008_review_tools');
+  const earlier = join(folder, `before-${tag}`);
+  const beforeEntries = journal.entries.slice(
+    0,
+    journal.entries.findIndex((entry) => entry.tag === tag),
+  );
   await Bun.write(
-    join(preS11Dir, 'meta/_journal.json'),
+    join(earlier, 'meta/_journal.json'),
     JSON.stringify({ ...journal, entries: beforeEntries }),
   );
-  for (const { tag } of beforeEntries) {
-    await cp(join(realMigrations, `${tag}.sql`), join(preS11Dir, `${tag}.sql`));
+  for (const each of beforeEntries) {
+    await cp(join(realMigrations, `${each.tag}.sql`), join(earlier, `${each.tag}.sql`));
   }
 
-  const wsFile = join(folder, 'workspaces/acme/workspace.sqlite');
-  const oldDb = openDatabase({
-    file: wsFile,
+  return openDatabase({
+    file: join(folder, 'workspaces/acme/workspace.sqlite'),
     create: true,
-    migrationsFolder: preS11Dir,
+    migrationsFolder: earlier,
     backupsFolder: backupsFolder(),
     name: 'workspace-acme',
     clock,
   });
+}
+
+test('0008_review_tools migrates older Claude reviews without losing them', async () => {
+  const oldDb = await openBefore('0008_review_tools');
   const legacyReview = {
     id: 'old-rev',
     changeId: 'ch-1',
@@ -268,4 +275,31 @@ test('0008_review_tools migrates older Claude reviews without losing them', asyn
   });
   migrated.reviewSettings.save({ id: 'settings', tool: 'codex', choices: {} });
   expect(migrated.reviewSettings.find('settings')?.tool).toBe('codex');
+});
+
+test('0009_agent_tools keeps every agent, and says which may still run out of sight', async () => {
+  const oldDb = await openBefore('0009_agent_tools');
+  const seen = { activity: 'working', turn: 4, doing: 'Fixing' };
+  for (const [id, phase] of [
+    ['running', 'running'],
+    ['stopped', 'stopped'],
+  ] as const) {
+    const agent = { id, title: 'Fix it', conversation: `c-${id}`, phase, step: null, seen };
+    oldDb.$client.run('INSERT INTO agents (id, item) VALUES (?, ?)', [
+      id,
+      JSON.stringify({ ...agent, problem: null, unread: true }),
+    ]);
+  }
+  oldDb.$client.close();
+
+  const { agents } = openWorkspaces().open('acme');
+  expect(agents.find('stopped')).toMatchObject({
+    ...{ title: 'Fix it', tool: 'claude', model: null, conversation: 'c-stopped' },
+    ...{ phase: 'stopped', startedEarlier: false, problem: null, unread: true },
+  });
+  expect(agents.find('running')).toMatchObject({
+    ...{ title: 'Fix it', tool: 'claude', model: null, conversation: 'c-running' },
+    ...{ phase: 'stopped', startedEarlier: true, seen: null, unread: false },
+    problem: expect.stringContaining('may still be at work'),
+  });
 });

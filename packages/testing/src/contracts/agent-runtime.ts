@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type {
   AgentHost,
   AgentLaunch,
-  AgentProblem,
   AgentResult,
   AgentRuntime,
   AgentSighting,
+  ConversationSighting,
   SeenAgent,
 } from '@eng/core';
 
@@ -20,6 +20,8 @@ export interface AgentRuntimeUnderTest {
   work(agentId: string): Promise<unknown>;
   /** Makes an agent that waits ask for permission. */
   ask(agentId: string): Promise<unknown>;
+  /** The same, and the same question once more right after its answer. */
+  askTwice(agentId: string): Promise<unknown>;
   sleep(): Promise<unknown>;
   wake(): Promise<unknown>;
   stop(): Promise<unknown>;
@@ -41,11 +43,14 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
 
     const launch = (agentId: string): AgentLaunch => ({
       agentId,
+      tool: 'claude',
       conversation: crypto.randomUUID(),
       prompt: 'Say hello',
       permissions: 'manual',
+      model: null,
       folder: under.folder,
-      library: `${under.host.folder}/library`,
+      workspaceFolder: 'work',
+      library: 'work/library',
       claudeFolder: null,
     });
     const seen = (agentId: string): SeenAgent | undefined => {
@@ -102,6 +107,26 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
       );
     }, 60_000);
 
+    test('answers that cross each other answer one question, also when the next looks the same', async () => {
+      const { runtime, host } = under;
+      await under.work('one');
+      await until(() => seen('one')?.activity === 'waiting');
+      await under.askTwice('one');
+      await until(() => seen('one')?.activity === 'asking');
+      const first = unwrap(await runtime.question(host, 'one'));
+      const answer = { questionId: first?.id ?? '', key: '1' };
+      const answers = await Promise.all([1, 2, 3].map(() => runtime.answer(host, 'one', answer)));
+      expect(answers.map(({ ok }) => ok)).toEqual([true, false, false]);
+      expect(answers[1]).toEqual(problem('other_question'));
+      const second = unwrap(await runtime.question(host, 'one'));
+      expect(second?.text).toBe(first?.text ?? '');
+      expect(second?.id).not.toBe(first?.id);
+      unwrap(await runtime.answer(host, 'one', { questionId: second?.id ?? '', key: '1' }));
+      expect(unwrap(await runtime.question(host, 'one'))).toBeNull();
+      await under.work('one');
+      await until(() => seen('one')?.activity === 'waiting');
+    }, 60_000);
+
     test('a terminal starts with a whole screen, and sends one after each new size', async () => {
       const { runtime, host } = under;
       const screens: { full: boolean; columns: number; rows: number }[] = [];
@@ -123,14 +148,64 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
       await terminal.closed;
     }, 60_000);
 
-    test('opening a terminal again ends the one from before', async () => {
+    test('two terminals of one agent stay open, and closing one leaves the other', async () => {
       const { runtime, host } = under;
       const size = { columns: 90, rows: 30 };
       const first = unwrap(await runtime.openTerminal(host, 'one', size, () => {}));
-      const second = unwrap(await runtime.openTerminal(host, 'one', size, () => {}));
+      const texts: string[] = [];
+      const second = unwrap(
+        await runtime.openTerminal(host, 'one', size, ({ text }) => texts.push(text)),
+      );
+      first.close();
       await first.closed;
+      const count = texts.length;
+      second.press('x');
+      await until(() => texts.length > count);
+      second.press('\u007f');
       second.close();
       await second.closed;
+    }, 60_000);
+
+    test('its conversation is told, and again when something is added', async () => {
+      const { runtime, host, folder } = under;
+      await until(() => seen('one')?.conversation);
+      const { id = '', claudeFolder = null } = seen('one')?.conversation ?? {};
+      const told: ConversationSighting[] = [];
+      const place = { tool: 'claude' as const, id, claudeFolder, folder };
+      const followed = runtime.follow(host.machine, place, (sighting) => told.push(sighting));
+      const prompts = () => {
+        const last = told.at(-1);
+        return last?.ok
+          ? last.items.flatMap((item) => (item.kind === 'prompt' ? item.text : []))
+          : [];
+      };
+      await until(() => prompts().includes('Say hello'));
+      const before = seen('one')?.turn;
+      unwrap(await runtime.prompt(host, 'one', 'Tell me more'));
+      followed.agentIs('working');
+      await until(() => prompts().at(-1) === 'Tell me more');
+      expect(prompts()).toEqual(['Say hello', 'Go on\nwith two lines', ...prompts().slice(2)]);
+      followed.stop();
+      await until(() => seen('one')?.turn !== before);
+      await under.work('one');
+      await until(() => seen('one')?.activity === 'waiting');
+    }, 60_000);
+
+    test('a file is put where the agent can read it', async () => {
+      const file = { name: '../two words.txt', content: new TextEncoder().encode('hello') };
+      const path = unwrap(await under.runtime.attach(under.host, 'one', file));
+      expect(path).toStartWith('/');
+      expect(await under.runtime.attach(under.otherHost, 'one', file)).toEqual(
+        problem('not_running'),
+      );
+    }, 60_000);
+
+    test('what it does can be ended without ending it', async () => {
+      const { runtime, host } = under;
+      unwrap(await runtime.prompt(host, 'one', 'Be slow'));
+      await until(() => seen('one')?.activity === 'working');
+      unwrap(await runtime.interrupt(host, 'one'));
+      await until(() => seen('one')?.activity === 'waiting');
     }, 60_000);
 
     test('another workspace neither sees nor reaches it', async () => {
@@ -172,7 +247,9 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
   });
 }
 
-const problem = (kind: Exclude<AgentProblem['kind'], 'machine'>): AgentResult<never> => ({
+const problem = (
+  kind: 'not_running' | 'asking' | 'unclear' | 'other_question',
+): AgentResult<never> => ({
   ok: false,
   problem: { kind },
 });
