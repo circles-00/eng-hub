@@ -1,0 +1,110 @@
+# Spec
+
+What the system must do. How it is built is in `ARCHITECTURE.md`, how it looks and behaves is in `DESIGN.md`, how agents build it is in `BUILD.md`.
+
+Only the user changes this file. An agent that finds a criterion wrong or impossible records it under "Needs the user" in `PROGRESS.md` and works on something else.
+
+## Product
+
+A private web dashboard for one engineer who works in several separate contexts, such as a job and side projects. From a phone or a desktop they can see their day, review code with AI and by hand, and run Claude agents on any of their machines.
+
+### Words
+
+| Word | Meaning |
+| --- | --- |
+| Hub | The hosted web app and its server. Runs on an always-on laptop, movable to a VPS. |
+| Workspace | A separate context holding many projects, plus its own data, credentials, rules, skills and machines. |
+| Project | One git repository, on GitHub or GitLab, checked out on one or more machines. |
+| Machine | A computer on the user's Tailscale network that the hub can reach over SSH. |
+| Agent | An interactive Claude session kept alive on a machine by headless herdr. |
+| Change | A GitHub PR, a GitLab MR, or a local branch compared with its base. |
+| Finding | One review remark tied to a line, file or whole change, from AI or the user. |
+
+### Not in scope
+
+Multiple users, public internet access, native mobile apps, harnesses other than Claude Code, email or calendar, merging changes, and any herdr UI. The user never sees or needs herdr's own interface.
+
+## Acceptance criteria
+
+Each has an ID. **Live** means it only passes when shown against the real thing named, not a fake.
+
+### Workspaces (WS)
+
+- **WS-1** Create, rename, recolour, archive and switch workspaces under one login. Switching takes one action on desktop and at most two taps on mobile.
+- **WS-2** Each workspace has its own database file. No API request scoped to one workspace can read or change another's data. Automated tests try this for every workspace-scoped route.
+- **WS-3** Credentials belong to one workspace, are encrypted at rest, and are never returned by the API after saving, only a label and connection status.
+- **WS-4** The screen always makes the current workspace obvious, and every link carries its workspace, so opening a link or notification lands in the right one.
+- **WS-5** Add, edit and remove projects: repository, forge, base branch, Jira project keys, and checkout path per machine. The hub can suggest repositories it finds under a folder the user names on a machine.
+- **WS-6** Export a workspace to one file without credentials, and import it on a fresh hub.
+
+### Rules and skills (SK)
+
+- **SK-1** View and edit a workspace's rules, skills and agent profiles in the dashboard.
+- **SK-2** A shared library exists. Its items reach a workspace only when switched on there.
+- **SK-3** Agents and reviews started in a workspace load that workspace's items and the shared items it switched on, and nothing from another workspace. **Live:** Claude on a real machine.
+- **SK-4** The system never edits the user's own `~/.claude` files on any machine.
+- **SK-5** Import an existing skill folder from a machine, by copy.
+
+### Machines (MA)
+
+- **MA-1** List every device on the Tailscale network by name with online status. The user never types or sees an IP address. **Live:** the user's tailnet.
+- **MA-2** Add a listed device to a workspace in the dashboard. The hub shows its SSH host key fingerprint for confirmation and pins it.
+- **MA-3** A readiness check reports SSH, git, herdr and Claude (installed, version, logged in), each with the exact fix when it fails.
+- **MA-4** One setup command, copied from the dashboard and run on a new machine, prepares it. Safe to run twice, and it prints what it changes.
+- **MA-5** A workspace can have several machines and a machine can serve several workspaces, with separate herdr sessions, Claude config folders and working folders for each.
+- **MA-6** A machine going to sleep and returning shows as offline then online within 30 seconds, without reloading, and nothing else in the app breaks. **Live:** two machines.
+
+### Review (RV)
+
+- **RV-1** One list of open changes across the workspace's projects from GitHub and GitLab: mine, awaiting my review, and others, with CI state. Local branches can be opened too. **Live:** both forges.
+- **RV-2** Start an AI review of a change. It runs on a chosen machine against a clean checkout of the exact head commit, shows live progress, can be cancelled, and survives closing the browser. **Live.**
+- **RV-3** The review receives the diff, the workspace's review rules and the linked Jira ticket. It reports which ticket requirements are met, partly met, missing or not verifiable.
+- **RV-4** Findings have severity (blocker, suggestion, nit), an explanation, evidence, and optionally a suggested fix. Each is tied to a line that exists in the diff; one that can't be placed is shown at file or change level, never dropped.
+- **RV-5** Each finding can be accepted, edited, or dismissed. Dismissed findings do not return in later reviews of the same change unless that code changed.
+- **RV-6** Ask follow-ups on any finding, or on any lines the user selects, in a thread beside the code. The answer has the review's context and streams in. **Live.**
+- **RV-7** "Fix this" on one or more findings starts an agent in a separate git worktree with a prompt the user can edit first. The finding links to that agent and to the resulting diff.
+- **RV-8** Review by hand: unified and side-by-side diffs, syntax highlighting, expandable context, word-level changes, line and range comments, a viewed mark per file, and jumping between files, changes and findings by keyboard.
+- **RV-9** Existing comments on the PR/MR appear in place. The AI is told about them and does not repeat them.
+- **RV-10** Nothing reaches GitHub or GitLab until the user presses submit on a screen listing exactly what will be posted. Then accepted findings and the user's comments go up as one review on the right lines, optionally with approval or a request for changes. **Live:** sandbox repositories on both forges.
+- **RV-11** If posting partly fails, the app shows what was posted and retries only the rest, with no duplicates.
+- **RV-12** When new commits arrive, the app says so, shows what changed since the last look, keeps viewed marks for untouched files, and re-anchors drafts or marks them outdated.
+- **RV-13** A change with 300 files and 20,000 changed lines opens to a usable first file within 2 seconds on the hub's network, and scrolls smoothly on a mid-range phone.
+- **RV-14** The whole flow, from opening a change to submitting, works one-handed on a 390 px wide phone.
+
+### Agents (AG)
+
+- **AG-1** Start a Claude agent from a project, a Jira ticket or a finding, choosing machine and optionally a new git worktree. **Live.**
+- **AG-2** See every agent in the workspace across machines with its state: working, needs you, idle, done or offline. State changes appear within 2 seconds.
+- **AG-3** Open an agent's live terminal with colours, scrollback and correct resizing, and type into it, on desktop and mobile. **Live.**
+- **AG-4** On mobile, a proper text box for prompts, plus buttons for the keys a phone lacks (Esc, Tab, arrows, Ctrl-C, Enter), so approvals need no keyboard.
+- **AG-5** Agents survive closing the browser, restarting the hub and dropped connections. The view reconnects by itself without losing or repeating output.
+- **AG-6** View an agent's uncommitted and committed changes in the review screen, and send comments back to it as one prompt.
+- **AG-7** Notify on phone and desktop when an agent needs the user or finishes, and when a review finishes. The notification opens the right place. Off by default per workspace, with quiet hours.
+- **AG-8** Stop an agent, and remove its worktree. Removing a worktree with uncommitted or unpushed work requires confirming what would be lost.
+
+### Day (DY)
+
+- **DY-1** Each workspace connects to its own Jira site and shows the user's assigned tickets by status. **Live.**
+- **DY-2** A ticket page shows its description, comments, linked changes, agents, tracked time, and its blockers, risks and people being waited on. Status can be changed from here.
+- **DY-3** Start and stop a timer on a ticket in one tap from anywhere it appears. At most one timer runs across all workspaces. Starting another stops the first and says so.
+- **DY-4** Add, edit and delete time entries, and see day and week totals by ticket and project. Entries spanning midnight and daylight saving changes total correctly.
+- **DY-5** Send chosen entries to Jira as worklogs after a preview. An entry is never sent twice, and later edits update the same worklog. **Live:** a sandbox ticket.
+- **DY-6** Record a blocker, a risk, or something being waited on in under 10 seconds from any screen: a line of text, plus an optional ticket, person and follow-up date.
+- **DY-7** Today shows, in order: what needs the user now (agents, follow-ups due, blockers), the running timer, tickets in progress, and changes awaiting review. Each row leads straight to its action.
+- **DY-8** An optional "all workspaces" Today view shows counts and titles only, grouped by workspace. It is read-only and off by default.
+
+### Whole system (SY)
+
+- **SY-1** Single-user login with a strong password, passkey support, rate-limited attempts, and a list of sessions that can be revoked. Every route and socket except login and health requires a session.
+- **SY-2** The hub listens only on loopback or the Tailscale interface. It is served over HTTPS inside the tailnet and is never exposed publicly.
+- **SY-3** Installable as an app on phone and desktop.
+- **SY-4** The hub runs from one Docker Compose file with data in one folder. Moving that folder to another host moves the hub.
+- **SY-5** Daily backups with a tested restore. Database changes migrate forward automatically after taking a backup.
+- **SY-6** An audit log per workspace records everything the hub did on a machine or an outside service, without secrets.
+- **SY-7** One failing machine, forge or Jira site affects only its own parts of the screen, which say what is wrong and offer a retry.
+- **SY-8** Every main flow meets WCAG 2.2 AA, works by keyboard, and works in light and dark.
+- **SY-9** Setup, daily use, moving hosts and recovery are documented, and the setup guide has been followed from scratch on a clean container.
+
+## Done
+
+The spec is satisfied when every criterion is marked passed in `PROGRESS.md` with evidence, and the final audit in `BUILD.md` finds nothing. Fakes, mock data, "good enough" and TODOs do not count.

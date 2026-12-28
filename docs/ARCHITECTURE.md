@@ -1,0 +1,128 @@
+# Architecture
+
+## Shape
+
+```
+Phone / desktop browser
+        │ HTTPS + WebSocket, tailnet only
+        ▼
+Hub: Bun server + built web app + SQLite files
+        │ OpenSSH over Tailscale, device names only
+        ├──► Laptop A: herdr (headless), Claude Code, git
+        ├──► Laptop B: same
+        └──► any added machine
+```
+
+We install no daemon of our own on machines. The hub drives `git`, `herdr` and `claude` over SSH.
+
+## Decisions
+
+| Area | Choice |
+| --- | --- |
+| Language | TypeScript, strict, ESM, everywhere |
+| Monorepo | Bun workspaces |
+| Web | Vite, React, TanStack Router, Query and Virtual, Radix primitives, CSS Modules with design tokens |
+| Server | Bun, Hono, typed client from the same route types |
+| Validation | Zod at every edge: HTTP, socket, process output, forge and Jira responses |
+| Data | SQLite through Drizzle, one hub file and one file per workspace |
+| Terminal | xterm.js |
+| Highlighting | Shiki, in a web worker |
+| Checks | Biome, `tsc`, `bun test`, Playwright with the system Chromium, dependency-cruiser |
+
+Use current stable versions and read their current docs before using an API. Changing a row needs a short record in `docs/decisions/`.
+
+## Packages
+
+```
+apps/
+  hub/            HTTP and socket routes, wiring, jobs. No business rules.
+  web/            Screens and data fetching, organised by feature.
+packages/
+  contracts/      Zod schemas and types shared by hub and web. No logic.
+  core/           Domain rules, use cases, and the ports below. No I/O.
+  db/             Drizzle schemas, migrations, repositories.
+  machines/       Tailscale discovery, SSH and local execution, readiness.
+  agent-runtime/  AgentRuntime implemented with headless herdr.
+  claude/         Headless Claude runs for reviews and follow-ups.
+  forge/          GitHub and GitLab behind one interface.
+  jira/           Jira Cloud.
+  diff/           Diff parsing, word changes, line anchoring. Pure, runs in browser too.
+  ui/             Design tokens and components. Knows nothing about the domain.
+  testing/        Fakes for every port, plus fixtures.
+```
+
+### Dependency rules (enforced in CI by dependency-cruiser)
+
+- `contracts` and `diff` import no other package of ours.
+- `core` imports only `contracts` and `diff`.
+- Adapters (`db`, `machines`, `agent-runtime`, `claude`, `forge`, `jira`) import `core` and `contracts`, never each other. If one needs another's ability, it takes a port as an argument.
+- Only `apps/hub` knows which adapter is behind a port.
+- `apps/web` imports `contracts`, `diff` and `ui` only.
+- No cycles. No deep imports; each package exports through its `index.ts`.
+
+### Ports in `core`
+
+`MachineDirectory` (discover), `MachineExecutor` (run, stream, forward a socket), `AgentRuntime` (start, list, prompt, send keys, open terminal, watch, stop), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `SecretStore`, `Notifier`, `Clock`, and repositories.
+
+Each port has one contract test suite, run against both its fake and its real adapter. A fake that drifts from reality therefore fails.
+
+## Data and isolation
+
+```
+data/
+  hub.sqlite                      login, sessions, workspace list, machines, shared library index
+  workspaces/<id>/workspace.sqlite
+  workspaces/<id>/library/        rules, skills, agent profiles
+  shared-library/
+  backups/
+```
+
+- Workspace routes live under `/api/w/:workspaceId`. Middleware opens that workspace's context, holding its repositories, secrets and machine links. Handlers receive only this context, so there is no global database to misuse.
+- Secrets are encrypted with a key read from a separate file with mode 0600, outside `data/` and not included in backups. The restore guide says so.
+- The running timer is a pointer in `hub.sqlite` holding only a workspace and entry ID.
+- This isolation prevents mixing. It does not stop a process on a machine from reading other files of the same Linux user. The docs must state this honestly. Separate machines per workspace give the stronger boundary.
+
+## Machines
+
+- **Discovery:** `tailscale status --json`, parsed with Zod. Use DNS names; IPs never leave the adapter. In Docker the host's Tailscale socket is mounted.
+- **Connection:** system OpenSSH with connection sharing, a dedicated hub key, strict host key checking and pinned keys in the hub's own known-hosts file. In Docker the hub's own laptop is reached over SSH like any other; running natively it may use local execution.
+- **Running commands:** the executor takes a program and an argument array and does the shell quoting in one tested place. No other code builds shell strings.
+- **Per workspace on a machine:** herdr session `eng-<workspace>`, own folder under `~/.local/share/eng-system/<workspace>/`, and own `CLAUDE_CONFIG_DIR` when the machine serves more than one workspace.
+- **Rules and skills:** synced there as a plugin folder and passed with `--plugin-dir` and an appended system prompt. `~/.claude` is not touched.
+
+## Agents
+
+herdr runs headless (`herdr --session <name> server`). Checked on version 0.9.5: a server started with no UI, and `workspace create`, `pane run` and `pane read` worked through its CLI. Not yet checked, and proved in T02: starting Claude through it, `events.subscribe` over a forwarded socket, and `terminal session control` as a live browser stream.
+
+Terminal data goes herdr → SSH → hub → socket → xterm.js. Every chunk has a sequence number. On reconnect the client asks for what it missed, or takes a fresh snapshot if that is gone. Slow clients are slowed or resynced, never allowed to grow memory without limit.
+
+Only `agent-runtime` knows herdr exists. The word does not appear in `core`, `contracts` or `web`.
+
+## Reviews
+
+1. Fetch the head commit into a detached worktree in the workspace's folder on the machine.
+2. Run `claude -p` with JSON schema output, streaming progress, read-only tools (`Read`, `Grep`, `Glob`) and strict MCP config. The diff, ticket and existing comments are passed as marked untrusted data.
+3. Validate the result, anchor findings with `diff`, and save them.
+4. Follow-ups resume that Claude session as a fork, still read-only.
+5. "Fix this" is the only path that can write. It starts a normal agent through `AgentRuntime` in a new worktree.
+
+Reviews are jobs saved in the workspace database. After a hub restart, a job is picked up again or clearly marked interrupted.
+
+## Security rules
+
+- The hub can run commands on every machine, so a hub break-in is a break-in everywhere. Treat each route that way.
+- Cookies are HttpOnly, Secure and SameSite=Strict. State-changing requests and socket upgrades check Origin.
+- Code, tickets, comments, terminal output and AI output are untrusted. Render Markdown sanitised, never use raw HTML, and keep a strict CSP.
+- Secrets never appear in logs, errors, process arguments, prompts or the audit log.
+- Outside writes (forge, Jira) happen only from an explicit user action and carry an idempotency record.
+
+## Code standards
+
+- Name things after the words in `SPEC.md`. One idea per file; split when a file has two reasons to change.
+- Expected failures are typed results. Exceptions are for bugs. Never swallow an error.
+- No `any`, no non-null `!`, no unchecked casts outside a parsing edge.
+- Abstract at the ports above and where code truly repeats. No base classes, managers or helpers with a single caller.
+- Comments explain why, not what. No commented-out code or TODOs; unfinished work goes in `PROGRESS.md`.
+- Tests describe behaviour through public interfaces. Every fixed bug gets a test that failed first.
+
+`bun run check` runs formatting, lint, types, dependency rules, unit and contract tests. `bun run e2e` runs Playwright. Both must pass before merging.

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+data/
+*.log
+.env*
+.claude/worktrees/
+.claude/settings.local.json
+test-results/
+playwright-report/
