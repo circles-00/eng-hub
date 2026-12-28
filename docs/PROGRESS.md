@@ -2,6 +2,8 @@
 
 Kept by the orchestrator. Rules are in `BUILD.md`.
 
+**State:** building
+
 **Now running:** T03 (builder), S1 (builder, server side first). **Last pass:** 2026-12-28.
 
 ## Needs the user
@@ -46,6 +48,8 @@ Small things that didn't block a merge.
 - `scripts/check-references.ts`: check "allowed" before "deeper" so the advice is right.
 - `HUB_HOST` accepts any address (S7 must enforce SY-2).
 - HEAD responses report content-length 0.
+- Login: a way to change the password and to reset it from the machine; without one, a lost password locks the user out. Any tailnet device can trigger the global login delay.
+- S7 must set `HUB_ORIGIN`. Jira site and email, and self-hosted GitLab addresses, belong to connections (S3, S6).
 
 ## Criteria
 
@@ -74,3 +78,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: User chose a pending review: accept and dismiss save without a dialog, then one submit confirms everything. SY-10, RV-5 and DESIGN.md updated.
 - 2026-12-28: At the user's request, added RV-15 to RV-17: a review inbox by project including GitHub teams, going through changes one by one, and the rules of the user's own GitLab review skill. For S3: check in GitHub's docs how team requests are searched, what token scope team names need, and that a PR leaves the requested list once reviewed.
 - 2026-12-28: At the user's request, added RV-18: select several changes and hide them.
+- 2026-12-28: S1 server side finished at e0aab15 on task/S1-app; screens wait for T03. User is away and asked for a handover to agy at 97% usage: docs/HANDOFF.md, with scripts and log in ~/.local/state/eng-system-build.

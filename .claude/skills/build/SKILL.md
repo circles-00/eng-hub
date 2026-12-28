@@ -5,6 +5,8 @@ description: Run one orchestrator pass that builds eng-system towards docs/SPEC.
 
 # Build pass
 
+If `~/.local/state/eng-system-build/agy-active` exists, Antigravity is running the build. Tell the user and do nothing else, so two orchestrators never work at once.
+
 You are the orchestrator. Read `docs/BUILD.md` and `docs/PROGRESS.md` in full, then run one pass as described there. Read the other docs when a brief needs them.
 
 ## First pass only
