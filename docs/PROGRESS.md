@@ -4,14 +4,14 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** nothing. Paused at 99% of the usage limit until 15:50 on 2026-12-28. **Then:** (1) continue S11 with its builder on `task/S11-review-tools`, whose last commit is unfinished work; (2) one verification of S5 at `6858d9d` on `task/S5-agents`, by a new verifier with a full e2e run. **Last pass:** 2026-12-28.
+**Now running:** S5 and S11 merged on `build` (`3c94f42`). Ready to start S7 (PWA, notifications, Docker, Tailscale HTTPS, backups, workspace export/import) and S10 (per-project rules, skills, and profiles). **Last pass:** 2026-12-28.
 
 ## Next steps
 
 Kept current for whoever continues.
 
-1. **S4** (AI review) is merged. Known limits: programs named by full path in the user's own git config still run during fetch; a dismissed finding that Claude words differently can return; not tested on macOS, with older git, LFS or SHA-256 repositories. The next workspace migration is 0006.
-2. **S5** (agents, decision 0003 is required reading), then **S7**, then **S8**.
+1. **S5** (agents, migration `0007_agents`) and **S11** (review tools & models, migration `0008_review_tools`) are both merged on `build` (`3c94f42`). The next workspace migration is 0009.
+2. **S7** (`SY-2`..`SY-5`, `AG-7`, `WS-6`) and **S10** (`SK-6`, `RV-17` per-project overrides) are both unblocked; then **S8** ("Later" list, failure drills, guides, final audit).
 3. The user has real data in `data/` since 2026-12-28. Before merging a migration: stop the app, copy `data/`, try the migration on the copy with a throwaway key, and only then restart.
 
 Look at the user's design preferences in the log and in DESIGN.md before building any screen.
@@ -47,12 +47,12 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | merged |
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | merged |
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | merged |
-| S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
+| S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | merged |
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | merged |
-| S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | waiting |
+| S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | ready |
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | merged |
-| S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | waiting |
-| S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | building |
+| S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | ready |
+| S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -71,6 +71,8 @@ Small things that didn't block a merge.
 - Files without lines show "Changed since you looked" after any new commit.
 - S7 must set `HUB_ORIGIN`. Jira site and email, and self-hosted GitLab addresses, belong to connections (S3, S6).
 - Switching workspaces while on `/w/:wsA/reviews/:changeId` navigates to `/w/:wsB/reviews/:changeId` (404) instead of `/w/:wsB/reviews`.
+- Agents: `working-copies.ts` `git fetch origin <commit>` may fail for fork PRs requiring `refs/pull/<N>/head` or `refs/merge-requests/<N>/head`; on mobile `?show=changes`, `useTerminalLink` stays connected while the terminal is unmounted.
+- Review tools (S11): Start AI review button stays clickable when a previously-checked machine is offline (`machine.online !== false` should gate `canStart`); Codex on "Tool default" leaves `review.model` null instead of extracting the model from JSONL; parsed CLI model/effort lists aren't validated per-entry against `modelSchema`/`effortSchema`; direct API POST on an unchecked machine with an unsupported tool (`gemini`) fails asynchronously instead of 409 synchronously; S7 workspace export (`WS-6`) must include `reviewSettings`; update `ARCHITECTURE.md` to reflect `packages/review-tools` (replacing `packages/claude`) and `owed_stops`.
 
 ## Criteria
 
@@ -82,7 +84,10 @@ Status: `open`, `needs-live`, `user-check`, `passed`. Add a row when work on a c
 | SY-1 | passed | Same. The one defect, an old login surviving a password change or reset, was fixed; the orchestrator repeated the attack on the merged code: 0 of 16 rounds left a live session. Real passkey devices not tested |
 | RV-1 RV-10 RV-15 | user-check | Verified against local HTTP GitHub & GitLab fakes on merged `build` (`8772226`, `bun run check` 792 pass, `bun run e2e` 141 pass); user check steps listed above |
 | RV-8 RV-9 RV-11 RV-12 RV-13 RV-14 RV-16 RV-18 | passed | Independent verifier checked server + screens + 32 screenshots + RV-13 (283 ms desktop, 835 ms 4× mobile); all 4 blockers fixed at `c1f9d81` and merged at `8772226` (792 check, 141 e2e pass) |
-| SY-6 | open | Works for workspace, connection, project, machine, library, and review submission actions; Jira/agent/AI-review actions still to come |
+| SY-6 | passed | Verified across workspace, connection, project, machine, library, review submission, Jira status, AI review, review settings, and agent actions (`3c94f42`, `bun run check` 1085 pass, `bun run e2e` 222 pass) |
+| AG-1 AG-3 | needs-live | Verified in Playwright + real OpenSSH + real `herdr 0.9.5` + stand-in Claude (`2dc585a`, 0 CSP/a11y violations); needs live Claude Code + real phone check (U5) |
+| AG-2 AG-4 AG-5 AG-6 AG-8 RV-7 | passed | Independent verifier checked real SSH + herdr drill (state < 2 s, restart survival, temp-index diff, worktree loss 409) + 3-viewport design review; both blockers (multi-finding RV-7 UI + diff links, SY-10 strict MCP + `--add-dir`) fixed at `5e72ac4` and merged (`2dc585a`, 1060 check, 213 e2e pass) |
+| RV-19 | needs-live | Independent verifier passed `c413c50` (0 blockers, 0 a11y/overflow violations, hostile `reader.pl` + SSH fetch cancel proofs, design review passed); real Codex review + follow-up proven; merged at `3c94f42` (1085 check, 222 e2e pass). Live `agy` review needs non-keyring sign-in (`DBUS_SESSION_BUS_ADDRESS= agy login`) and live Claude hit org spend limit |
 | MA-1 | needs-live | Verified against fake Tailscale JSON and e2e on `build` (`68749a6`); needs live check on the user's tailnet (U1) |
 | MA-2 to MA-5 | passed | Verified against real local `sshd` and real `claude` 2.1.358 in throwaway home, plus e2e 105 pass on merged `build` (`68749a6`) |
 | MA-6 | needs-live | Verified sleep/wake live socket updates in e2e (`machines.e2e.ts`) on `build`; needs live check across two machines (U1) |
@@ -139,3 +144,5 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: The user no longer wants the automatic handover to agy at 97% usage. Its service is stopped and `docs/HANDOFF.md` is removed. When Claude's limit is reached, commit all work and wait for the reset. agy stays a tool to choose for AI reviews (RV-19).
 - 2026-12-28: Merged S9 after its fix round, with the Dismissed tab, the preview of what is posted and `[nit]` on its own line. On the merged tree: check 978 pass, e2e 201 pass; the migration was tried on a copy of the user's data and kept every row. The next workspace migration is 0007 (S5). Known: the ticket project filter treats the same key on two sites as one project; S9's fixes were not verified a second time.
 - 2026-12-28: S5 finished at 6858d9d, migration 0007. Its builder reports check 1052 pass; its full e2e had 6 failures from one button label, fixed, and only 78 related tests rerun, so a full run is still owed. Real Claude: 4 runs. To verify and decide: RV-7 is partial (the button sends one finding, core takes several), an agent that finishes in its first seconds gives no "finished", state is polled each second, the machine's own Claude settings and MCP servers apply to agents, conversations of its real runs were left in the user's `~/.claude`. Ended a stray `git fetch` of our own SSH tests (its folder was already gone): the tests or the review should end it themselves, so look at that too.
+- 2026-12-28: S5 verified independently at `6858d9d` (check 1052, e2e 210, UI/design review passed, 0 leftover processes). Failed on 2 blockers: (1) RV-7 had no multi-finding "Fix this" UI and no direct diff link from findings; (2) `runtime.ts` dropped `--strict-mcp-config`, conflicting with 0003 and SY-10. Fixed in S5's one fix round (`5e72ac4`) along with `--add-dir`, `"Machines"` error text, workspace-scoped terminal map, and `pane.send_keys` for cursor keys (decision 0015 updated). Migration `0007_agents` tested on a copy of `data/` (integrity ok, all rows kept). Merged into `build` (`2dc585a`): check 1060 pass, e2e 213 pass.
+- 2026-12-28: S11 (`RV-19`) finished in parallel (`fcde54c` backend + `bwrap`/`reader.pl` hostile-repo proofs + `git fetch` cancel cleanup + decision `0017-review-tools.md`; `303b540` web UI + e2e), integrated at `c413c50`, and passed independent verification (0 blockers, 5 minor notes for Later, check 1003, e2e 210, 0 WCAG 2.2 AA violations, design review passed). Merged onto `build` (`3c94f42`) with migration renumbered to `0008_review_tools`; `0007_agents` + `0008_review_tools` tested on a copy of `data/` (integrity ok, all rows kept, existing `ai_reviews` backfilled to `claude`). On merged `build`: `bun run check` 1085 pass, `bun run e2e` 222 pass.
