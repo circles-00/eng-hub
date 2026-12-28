@@ -3,6 +3,7 @@ export * from './ai-reviews';
 export { type ApiError, apiErrorSchema } from './api-error';
 export * from './audit';
 export * from './changes';
+export * from './conflicts';
 export * from './connections';
 export * from './day';
 export * from './forges';

@@ -112,6 +112,8 @@ export function serveGitlab(world: ForgeWorld, token: string, { isPaid = true } 
       sourceBranch: change.sourceBranch,
       targetBranch: change.targetBranch,
       diffHeadSha: change.headCommit,
+      sourceProjectId: change.fromFork ? 2 : 1,
+      targetProjectId: 1,
       diffRefs: {
         baseSha: change.baseCommit,
         startSha: change.baseCommit,

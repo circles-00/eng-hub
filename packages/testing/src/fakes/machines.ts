@@ -145,6 +145,7 @@ export function createFakeMachines(names: readonly string[] = ['laptop']) {
       },
     },
     workingCopies: copies.workingCopies,
+    branches: copies.branches,
   };
 
   return {

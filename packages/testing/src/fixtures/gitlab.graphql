@@ -133,8 +133,10 @@ type MergeRequest {
   project: Project!
   reviewers: MergeRequestReviewerConnection
   sourceBranch: String!
+  sourceProjectId: Int
   state: MergeRequestState!
   targetBranch: String!
+  targetProjectId: Int!
   title: String!
   updatedAt: Time!
   webUrl: String

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { CommitLine, GitResult, WorkingCopies } from '@eng/core';
+import { createFakeBranches } from './branches';
 
 export interface FakeWork {
   /** What `git diff` says about it since it was made. */
@@ -40,14 +41,19 @@ export function createFakeWorkingCopies() {
       : { ok: true, value: read() };
   }
 
+  function makeWorktree(place: string, branch: string): string {
+    const folder = `/home/sam/.local/share/eng-system/${place}`;
+    workIn(folder, branch);
+    return folder;
+  }
+
   const versionOf = (folder: string) =>
     createHash('sha1').update(workIn(folder).diff).digest('hex');
 
   const workingCopies: WorkingCopies = {
     add: async (_, { place, branch, from }) =>
       answer(() => {
-        const folder = `/home/sam/.local/share/eng-system/${place}`;
-        workIn(folder, branch);
+        const folder = makeWorktree(place, branch);
         return { folder, commit: from.commit ?? base, stale: false };
       }),
     head: async () => answer(() => base),
@@ -80,6 +86,7 @@ export function createFakeWorkingCopies() {
 
   return {
     workingCopies,
+    ...createFakeBranches(answer, makeWorktree),
     work: workIn,
     has: (folder: string) => works.has(folder),
     /** Makes Git refuse everything, until it is called without a message. */

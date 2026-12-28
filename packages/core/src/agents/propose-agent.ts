@@ -3,14 +3,18 @@ import { longestPrompt } from '@eng/contracts';
 import { readTicket, readTicketRecord } from '../day/tickets';
 import { projectForTicket } from '../day/time-math';
 import type { TodayServices } from '../day/today';
+import type { OpenForge } from '../ports/forge';
 import type { OpenIssueTracker } from '../ports/issue-tracker';
 import type { StoredRemark } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { findChange } from '../reviews/change-state';
 import { noSuchProject } from '../reviews/projects';
+import { proposeConflictFix } from './propose-conflict-fix';
+import { oneLine, quoted } from './quote';
 
 export interface ProposalServices extends TodayServices {
+  openForge: OpenForge;
   openIssueTracker: OpenIssueTracker;
 }
 
@@ -30,6 +34,8 @@ export async function proposeAgent(
       return proposeForTicket(workspace, services, source);
     case 'findings':
       return proposeFix(workspace, source);
+    case 'conflicts':
+      return proposeConflictFix(workspace, services, source.changeId);
   }
 }
 
@@ -137,14 +143,6 @@ function describePlace(place: Place): string {
   const lines = start === end ? `line ${start}` : `lines ${start} to ${end}`;
   return `${path}, ${lines}${side === 'old' ? ' before the change' : ''}`;
 }
-
-const oneLine = (text: string) => text.trim().replaceAll(/\s+/g, ' ');
-
-/**
- * Claude Code reads the file that `@path` names without asking. In words of others that must not
- * happen, so an invisible character that joins words goes in front.
- */
-const quoted = (text: string) => text.replaceAll(/(?<![!-~])@/gu, '\u2060@');
 
 function fitted(prompt: string): Pick<AgentProposal, 'prompt' | 'note'> {
   if (prompt.length <= longestPrompt) return { prompt, note: null };

@@ -45,6 +45,8 @@ export interface ForgeChange extends ChangeRef {
   sourceBranch: string;
   targetBranch: string;
   headCommit: string;
+  /** The source branch is in another repository. */
+  fromFork: boolean;
   /** Null when the forge has not counted them. */
   size: { files: number; additions: number; deletions: number } | null;
   /** `unknown` when the token may not read them. */

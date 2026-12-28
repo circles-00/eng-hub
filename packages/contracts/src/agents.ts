@@ -96,6 +96,7 @@ export const agentSourceSchema = z.discriminatedUnion('kind', [
     changeId: z.string(),
     remarkIds: z.array(z.string()).min(1).max(100),
   }),
+  z.object({ kind: z.literal('conflicts'), changeId: z.string() }),
 ]);
 
 export type AgentSource = z.infer<typeof agentSourceSchema>;
@@ -170,7 +171,10 @@ export const proposeAgentRoute = {
   slow: true,
 } as const satisfies RouteContract;
 
-/** Answers at once. The agent then goes through its steps of starting. */
+/**
+ * Answers at once, except for conflicts, whose branch is looked at first. The agent then goes
+ * through its steps of starting.
+ */
 export const startAgentRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/agents',
@@ -185,6 +189,7 @@ export const startAgentRoute = {
     prompt: promptSchema,
   }),
   response: agentSchema,
+  slow: true,
 } as const satisfies RouteContract;
 
 export const readAgentRoute = {
@@ -282,6 +287,8 @@ const agentLossSchema = z.object({
     .object({
       folder: z.string(),
       branch: z.string(),
+      /** The branch is that of a change, and stays. */
+      keepsBranch: z.boolean(),
       /** Files with changes that are in no commit. */
       uncommitted: z.array(z.string()),
       /** Files that git ignores, such as builds and local settings. */
@@ -305,7 +312,7 @@ export const readAgentLossRoute = {
   slow: true,
 } as const satisfies RouteContract;
 
-/** Stops it, and removes the worktree and branch that were made for it. */
+/** Stops it, and removes the worktree and the branch, if they were made for it. */
 export const removeAgentRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/agents/:agentId/remove',

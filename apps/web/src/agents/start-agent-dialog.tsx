@@ -23,6 +23,7 @@ import { useSetting } from '../shared/use-setting';
 import { useWorkspace } from '../shell/workspace';
 import { modelChoice, PermissionsField } from './agent-settings-dialog';
 import styles from './agents.module.css';
+import { ConflictPlace, ConflictRules, useConflictPlace } from './conflict-place';
 
 const lastTool = setting('agent.tool', agentToolSchema.options, 'claude');
 
@@ -50,7 +51,7 @@ export function StartAgentDialog({ source, onClose }: StartAgentDialogProps) {
   if (known) return <StartForm source={source} proposal={known} onClose={onClose} />;
   return (
     <Dialog
-      title="Start an agent"
+      title={titleFor(source)}
       open
       onOpenChange={onClose}
       actions={
@@ -72,6 +73,9 @@ export function StartAgentDialog({ source, onClose }: StartAgentDialogProps) {
     </Dialog>
   );
 }
+
+const titleFor = (source: AgentSource | undefined) =>
+  source?.kind === 'conflicts' ? 'Fix conflicts with an agent' : 'Start an agent';
 
 interface StartFormProps {
   source: AgentSource | undefined;
@@ -108,10 +112,12 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
   const allProjects = projects.data?.projects ?? [];
   const project =
     allProjects.find(({ id }) => id === chosenProject) ??
-    (allProjects.length === 1 ? allProjects[0] : undefined);
+    (allProjects.length === 1 && source?.kind !== 'conflicts' ? allProjects[0] : undefined);
   const allMachines = (machines.data?.machines ?? []).filter(({ id }) => project?.checkouts[id]);
   const usable = allMachines.filter(({ online }) => online !== false);
   const machine = usable.find(({ id }) => id === chosenMachine) ?? usable[0];
+  const conflicts = source?.kind === 'conflicts' ? source : undefined;
+  const place = useConflictPlace(conflicts?.changeId, machine?.id);
   const worktree = proposal.needsWorktree || wantsWorktree;
   const isLoaded = projects.data !== undefined && machines.data !== undefined;
   const problem = start.error ?? projects.error ?? machines.error;
@@ -135,7 +141,7 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
 
   return (
     <Dialog
-      title="Start an agent"
+      title={titleFor(source)}
       open
       onOpenChange={onClose}
       actions={
@@ -145,7 +151,11 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
             variant="main"
             icon={Bot}
             disabled={
-              !project || !machine || draft.text.trim() === '' || model.modelError !== undefined
+              !project ||
+              !machine ||
+              draft.text.trim() === '' ||
+              model.modelError !== undefined ||
+              (conflicts && !place.data)
             }
             pending={start.isPending}
             onClick={submit}
@@ -172,7 +182,15 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
             </Link>
           </p>
         )}
-        {allProjects.length > 0 && source?.kind !== 'project' && (
+        {conflicts && allProjects.length > 0 && !project && (
+          <p>
+            Its repository is not one of your projects yet.{' '}
+            <Link to="/w/$workspaceId/projects" params={params}>
+              Add it as a project first
+            </Link>
+          </p>
+        )}
+        {allProjects.length > 0 && !conflicts && source?.kind !== 'project' && (
           <Select
             label="Project"
             options={[
@@ -206,17 +224,21 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
             onChange={setMachine}
           />
         )}
-        <Checkbox
-          label="Work in a new worktree"
-          hint={
-            proposal.needsWorktree
-              ? "It starts from the change's own branch, so your checkout stays as it is."
-              : 'Its own folder and branch, apart from yours. Otherwise it works in your checkout.'
-          }
-          checked={worktree}
-          disabled={proposal.needsWorktree}
-          onChange={(event) => setWorktree(event.target.checked)}
-        />
+        {conflicts ? (
+          machine && <ConflictPlace place={place} device={machine.device} />
+        ) : (
+          <Checkbox
+            label="Work in a new worktree"
+            hint={
+              proposal.needsWorktree
+                ? "It starts from the change's own branch, so your checkout stays as it is."
+                : 'Its own folder and branch, apart from yours. Otherwise it works in your checkout.'
+            }
+            checked={worktree}
+            disabled={proposal.needsWorktree}
+            onChange={(event) => setWorktree(event.target.checked)}
+          />
+        )}
         <Select
           label="Tool"
           options={agentToolSchema.options.map((value) => {
@@ -240,6 +262,7 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
           showMachineHints={false}
         />
         <PermissionsField tool={tool} value={permissions} onChange={setPermissions} />
+        {conflicts && <ConflictRules />}
         {problem && <Notice kind="error" title={problem.message} />}
       </div>
     </Dialog>

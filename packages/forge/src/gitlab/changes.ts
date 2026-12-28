@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 export const changeFields = `fragment ChangeFields on MergeRequest {
   iid title webUrl createdAt updatedAt draft sourceBranch targetBranch diffHeadSha
+  sourceProjectId targetProjectId
   author { username }
   project { fullPath }
   diffStatsSummary { additions deletions fileCount }
@@ -20,6 +21,9 @@ export const changeSchema = z.object({
   draft: z.boolean(),
   sourceBranch: z.string(),
   targetBranch: z.string(),
+  // Null when the fork was deleted.
+  sourceProjectId: z.number().nullable(),
+  targetProjectId: z.number(),
   // These are null while GitLab still prepares a new merge request.
   diffHeadSha: z.string().nullable(),
   diffStatsSummary: z
@@ -69,6 +73,7 @@ export function toForgeChange(change: z.infer<typeof changeSchema>, me: string):
     sourceBranch: change.sourceBranch,
     targetBranch: change.targetBranch,
     headCommit: change.diffHeadSha ?? '',
+    fromFork: change.sourceProjectId !== change.targetProjectId,
     size: change.diffStatsSummary && {
       files: change.diffStatsSummary.fileCount,
       additions: change.diffStatsSummary.additions,

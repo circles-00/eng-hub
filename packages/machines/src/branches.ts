@@ -1,6 +1,6 @@
 import type {
-  BranchProblem,
   Branches,
+  BranchProblem,
   FoundBranch,
   MachineAccess,
   MachineExecutor,
