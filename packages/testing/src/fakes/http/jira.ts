@@ -93,7 +93,6 @@ export function serveJira(world: JiraWorld, credentials: { email: string; token:
       }
 
       if (pathname.startsWith('/rest/agile/1.0/board')) {
-        await Bun.sleep(world.boardDelayMs);
         return answerBoards(world, url);
       }
 

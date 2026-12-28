@@ -62,8 +62,6 @@ export interface JiraWorld {
   boardAccess: 'allowed' | 'forbidden' | 'down';
   /** False on a site without Jira Software. */
   hasSprintField: boolean;
-  /** How long only the answers about boards take. */
-  boardDelayMs: number;
   outage: JiraOutage | undefined;
   /** How long every answer takes. Only over HTTP. */
   delayMs: number;
@@ -108,7 +106,6 @@ export function createJiraWorld(
     boards: [],
     boardAccess: 'allowed',
     hasSprintField: true,
-    boardDelayMs: 0,
     outage: undefined,
     delayMs: 0,
     requests: 0,

@@ -1,6 +1,7 @@
 import type { ListedTicket } from '@eng/contracts';
 import { useState } from 'react';
 import { z } from 'zod';
+import { words } from '../shared/browser-memory';
 import { statusId } from './status-order';
 
 const filtersSchema = z.object({
@@ -16,7 +17,7 @@ export type TicketFilters = z.infer<typeof filtersSchema>;
 const usual: TicketFilters = { sprint: true, status: null, project: null, text: '' };
 export const noFilters: TicketFilters = { ...usual, sprint: false };
 
-const storageKey = (workspaceId: string) => `eng.ticket-filters.${workspaceId}`;
+const saved = (workspaceId: string) => words(`ticket-filters.${workspaceId}`);
 
 /** Kept in this browser for each workspace. */
 export function useTicketFilters(workspaceId: string) {
@@ -25,7 +26,7 @@ export function useTicketFilters(workspaceId: string) {
     filters,
     change(next: Partial<TicketFilters>) {
       const changed = { ...filters, ...next };
-      localStorage.setItem(storageKey(workspaceId), JSON.stringify(changed));
+      saved(workspaceId).remember(JSON.stringify(changed));
       setFilters(changed);
     },
   };
@@ -33,7 +34,7 @@ export function useTicketFilters(workspaceId: string) {
 
 function read(workspaceId: string): TicketFilters {
   try {
-    return filtersSchema.parse(JSON.parse(localStorage.getItem(storageKey(workspaceId)) ?? ''));
+    return filtersSchema.parse(JSON.parse(saved(workspaceId).read()));
   } catch {
     return usual;
   }
