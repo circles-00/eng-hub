@@ -11,6 +11,7 @@ import {
   createFakeIssueTracker,
   createFakeMachines,
   createFakeReviewEngine,
+  createFakeReviewTools,
   createForgeWorld,
   createJiraWorld,
   fakeFingerprint,
@@ -33,11 +34,13 @@ device('laptop').repositories.push({
   branch: 'main',
 });
 const fakeEngine = createFakeReviewEngine();
+const fakeReviewTools = createFakeReviewTools();
 let sharedItemId: string;
 const hub = await createTestHub({
   machines,
   agentRuntime: fakeAgents.runtime,
   reviewEngine: fakeEngine.engine,
+  reviewTools: fakeReviewTools.reviewTools,
   openForge({ token }) {
     const forge = forges.get(token);
     if (!forge) throw new Error('No forge for this token');
@@ -115,10 +118,22 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     summary: mark,
     comments: [{ remarkId, place, body: mark }],
   }),
-  [`POST ${change}/ai-reviews`]: ({ machineId }) => ({ machineId }),
+  [`POST ${change}/ai-reviews`]: ({ machineId }) => ({
+    machineId,
+    tool: 'claude',
+    model: null,
+    effort: null,
+  }),
   'POST /api/w/:workspaceId/ai-reviews/batch': ({ changeId, machineId }) => ({
     changeIds: [changeId],
     machineId,
+    tool: 'claude',
+    model: null,
+    effort: null,
+  }),
+  'PUT /api/w/:workspaceId/review-settings': () => ({
+    tool: 'codex',
+    choices: { codex: { model: 'gpt-5.6-luna', effort: 'low' } },
   }),
   [`POST ${change}/follow-ups`]: ({ reviewId }, mark) => ({
     reviewId,
@@ -233,6 +248,9 @@ async function createFull(mark: string) {
   await make('PUT', `/projects/${project.id}/checkouts/${machine.id}`, { folder: '~/web' });
   const aiReview = await make('POST', `/changes/${changeId}/ai-reviews`, {
     machineId: machine.id,
+    tool: 'claude',
+    model: null,
+    effort: null,
   });
   // Wait for the fake AI review to finish so follow-ups and subsequent starts can run cleanly.
   for (let i = 0; i < 40; i += 1) {
@@ -318,6 +336,7 @@ async function createFull(mark: string) {
     reviewId: aiReview.id,
     threadId: thread.id,
     ticketKey,
+    tool: 'claude',
     entryId: timeEntry.id,
     noteId: dayNote.id,
   };
@@ -402,7 +421,9 @@ test.each(routes.filter((route) => !isSocket(route)))(
     }
     // One thing of theirs inside one of ours, such as their comment on our change.
     const last = [...path.matchAll(/:(\w+)/g)].at(-1)?.[1] ?? '';
-    const nested = { ...mine.ids, [last]: theirs.ids[last] ?? '' };
+    // `:tool` names a fixed coding tool, not a record of a workspace; verify unknown ones are 404.
+    const nestedValue = last === 'tool' ? 'not-a-tool' : (theirs.ids[last] ?? '');
+    const nested = { ...mine.ids, [last]: nestedValue };
     if (namesOneThing) {
       expect((await send(method, addressOf(path, nested) + search, body)).status).toBe(404);
     }

@@ -3,10 +3,11 @@ import {
   listMachinesRoute,
   listProjectsRoute,
   type RequirementStatus,
+  reviewToolNames,
   type TicketCoverage,
   type Verdict,
 } from '@eng/contracts';
-import { Badge, Button, ButtonLink, ConfirmDialog, Notice, Select, StatusMark } from '@eng/ui';
+import { Badge, Button, ButtonLink, ConfirmDialog, Notice, StatusMark } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Play, RotateCcw, Square } from 'lucide-react';
@@ -17,6 +18,8 @@ import { useWorkspace } from '../shell/workspace';
 import styles from './ai-review-section.module.css';
 import { Markdown } from './markdown';
 import { useReview } from './review-context';
+import { formatEffort } from './review-tools';
+import { StartAiReviewDialog } from './start-ai-review-dialog';
 
 const verdictLabels: Record<Verdict, ReactNode> = {
   approve: <StatusMark kind="success">Approve</StatusMark>,
@@ -46,18 +49,9 @@ export function AiReviewSection() {
     (machine) => project !== undefined && machine.id in project.checkouts,
   );
 
-  const [pickedMachineId, setPickedMachineId] = useState<string>();
-  const machineId =
-    (pickedMachineId && availableMachines.some((m) => m.id === pickedMachineId)
-      ? pickedMachineId
-      : undefined) ??
-    (open.aiReview?.machineId && availableMachines.some((m) => m.id === open.aiReview?.machineId)
-      ? open.aiReview.machineId
-      : undefined) ??
-    availableMachines[0]?.id;
-
   const review = open.aiReview;
   const isRunning = review?.state === 'running';
+  const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState<AiReview>();
 
   return (
@@ -78,37 +72,33 @@ export function AiReviewSection() {
               >
                 Stop review
               </Button>
-            ) : availableMachines.length > 0 && machineId ? (
-              <>
-                {availableMachines.length > 1 && (
-                  <div className={styles.machine}>
-                    <Select
-                      label="Machine for AI review"
-                      hideLabel
-                      value={machineId}
-                      onChange={setPickedMachineId}
-                      options={availableMachines.map((machine) => ({
-                        value: machine.id,
-                        label:
-                          machine.online === false ? `${machine.device} (offline)` : machine.device,
-                      }))}
-                    />
-                  </div>
-                )}
-                <Button
-                  icon={review ? RotateCcw : Play}
-                  pending={ai.start.isPending}
-                  onClick={() => ai.start.mutate(machineId)}
-                >
-                  {review ? 'Run AI review again' : 'Start AI review'}
-                </Button>
-              </>
+            ) : availableMachines.length > 0 ? (
+              <Button
+                icon={review ? RotateCcw : Play}
+                onClick={() => {
+                  ai.start.reset();
+                  setStarting(true);
+                }}
+              >
+                {review ? 'Run AI review again' : 'Start AI review'}
+              </Button>
             ) : null}
           </div>
         )}
       </div>
 
-      {ai.start.error && <Notice kind="error" title={ai.start.error.message} />}
+      {starting && (
+        <StartAiReviewDialog
+          workspaceId={workspaceId}
+          title={review ? 'Run AI review again' : 'Start AI review'}
+          machines={availableMachines}
+          initialMachineId={review?.machineId}
+          pending={ai.start.isPending}
+          error={ai.start.error?.message}
+          onClose={() => setStarting(false)}
+          onStart={(choice) => ai.start.mutate(choice, { onSuccess: () => setStarting(false) })}
+        />
+      )}
 
       {stopping && (
         <ConfirmDialog
@@ -128,9 +118,9 @@ export function AiReviewSection() {
           }
         >
           <p>
-            Claude stops reviewing <code>{open.change.repository}</code> #{open.change.number} on{' '}
-            <code>{stopping.machineName}</code>. What it found so far is not kept. You can start a
-            new review afterwards.
+            {reviewToolNames[stopping.tool]} stops reviewing <code>{open.change.repository}</code> #
+            {open.change.number} on <code>{stopping.machineName}</code>. What it found so far is not
+            kept. You can start a new review afterwards.
           </p>
         </ConfirmDialog>
       )}
@@ -166,6 +156,15 @@ export function AiReviewSection() {
           </p>
         )}
 
+      {review && review.state !== 'finished' && (
+        <div className={styles.meta}>
+          <ReviewerMeta review={review} />
+          <span>
+            on <code>{review.machineName}</code>
+          </span>
+        </div>
+      )}
+
       {review && isRunning && <RunningSteps review={review} />}
 
       {review && (review.state === 'failed' || review.state === 'interrupted') && (
@@ -181,8 +180,9 @@ export function AiReviewSection() {
         <>
           <div className={styles.meta}>
             {review.verdict && verdictLabels[review.verdict]}
+            <ReviewerMeta review={review} />
             <span>
-              Ran on <code>{review.machineName}</code>
+              on <code>{review.machineName}</code>
               {review.finishedAt ? ` ${formatAgo(review.finishedAt)}` : ''}
             </span>
             <Badge>
@@ -208,6 +208,28 @@ export function AiReviewSection() {
               Run it again to review the newest commits.
             </Notice>
           )}
+          {review.notGiven.length > 0 && (
+            <Notice
+              kind="warning"
+              title={
+                review.notGiven.length === 1
+                  ? `1 rule or skill file could not be given to ${reviewToolNames[review.tool]}`
+                  : `${review.notGiven.length} rule or skill files could not be given to ${reviewToolNames[review.tool]}`
+              }
+            >
+              <p>
+                {reviewToolNames[review.tool]} can't open these files from your workspace's rules
+                and skills:
+              </p>
+              <ul className={styles.notGivenList}>
+                {review.notGiven.map((path) => (
+                  <li key={path}>
+                    <code>{path}</code>
+                  </li>
+                ))}
+              </ul>
+            </Notice>
+          )}
           {review.unreadable > 0 && (
             <Notice
               kind="warning"
@@ -230,6 +252,21 @@ export function AiReviewSection() {
         </>
       )}
     </section>
+  );
+}
+
+function ReviewerMeta({ review }: { review: Pick<AiReview, 'tool' | 'model' | 'effort'> }) {
+  return (
+    <span className={styles.reviewer}>
+      <span>{reviewToolNames[review.tool]}</span>
+      {review.model && (
+        <>
+          {' · '}
+          <code>{review.model}</code>
+        </>
+      )}
+      {review.effort && ` · ${formatEffort(review.effort).toLowerCase()} effort`}
+    </span>
   );
 }
 

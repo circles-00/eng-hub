@@ -6,8 +6,10 @@ import type {
   FollowUpThread,
   LibraryKind,
   MachineCheck,
+  MachineTools,
   Project,
   Remark,
+  ReviewSettings,
   Submission,
 } from '@eng/contracts';
 import type { Anchor } from '@eng/diff';
@@ -104,7 +106,7 @@ export interface StoredSubmission extends Submission {
 }
 
 export interface StoredAiReview extends Omit<AiReview, 'canFollowUp'> {
-  /** Claude session ID used to fork follow-up threads. Never exposed to the browser. */
+  /** The tool's name for the conversation that follow-ups go on with. The browser never sees it. */
   sessionId: string | null;
   /** Checkout path on the machine where the review ran. */
   checkoutFolder: string;
@@ -124,6 +126,8 @@ export interface StoredMachine {
   /** Claude has a sign-in and settings of its own for this workspace there. */
   ownClaude: boolean;
   check: MachineCheck | null;
+  /** The coding tools that were last found there. */
+  tools?: MachineTools | undefined;
   /** Identifies the rules and skills that were last sent there. */
   library: { at: string; fingerprint: string } | null;
 }
@@ -143,6 +147,11 @@ export interface StoredItem {
   changedAt: string;
 }
 
+/** There is one, under the ID `settings`, once the user has saved it. */
+export interface StoredReviewSettings extends ReviewSettings {
+  id: string;
+}
+
 /** Everything about projects and reviews that a workspace keeps. */
 export interface ReviewStores {
   readonly projects: Records<Project>;
@@ -155,6 +164,7 @@ export interface ReviewStores {
   readonly submissions: ChangeRecords<StoredSubmission>;
   readonly aiReviews: ChangeRecords<StoredAiReview>;
   readonly followUps: ChangeRecords<StoredFollowUpThread>;
+  readonly reviewSettings: Records<StoredReviewSettings>;
 }
 
 /** Between two moments, in UTC. */

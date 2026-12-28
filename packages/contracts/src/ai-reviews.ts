@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { verdictSchema } from './forges';
 import { placeSchema } from './places';
+import { reviewerSchema } from './review-tools';
 import type { RouteContract } from './route';
 
 export const requirementStatusSchema = z.enum(['met', 'partly_met', 'missing', 'not_verifiable']);
@@ -48,7 +49,7 @@ export const aiReviewSummarySchema = z.object({
 
 export type AiReviewSummary = z.infer<typeof aiReviewSummarySchema>;
 
-export const aiReviewSchema = z.object({
+export const aiReviewSchema = reviewerSchema.extend({
   id: z.string(),
   changeId: z.string(),
   commit: z.string(),
@@ -68,7 +69,9 @@ export const aiReviewSchema = z.object({
   findingsSuppressed: z.number(),
   /** Findings of an earlier review that this one made again. */
   findingsKnown: z.number(),
-  /** Parts of Claude's answer that could not be read. */
+  /** Files of the workspace's rules and skills that this tool can't open. */
+  notGiven: z.array(z.string()),
+  /** Parts of the answer that could not be read. */
   unreadable: z.number(),
   /** Whether follow-up questions can be asked against this review. */
   canFollowUp: z.boolean(),
@@ -106,10 +109,16 @@ export const followUpThreadSchema = z.object({
 
 export type FollowUpThread = z.infer<typeof followUpThreadSchema>;
 
+const startAiReviewSchema = reviewerSchema.extend({
+  machineId: z.string().min(1, 'Choose a machine first.'),
+});
+
+export type StartAiReview = z.infer<typeof startAiReviewSchema>;
+
 export const startAiReviewRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/changes/:changeId/ai-reviews',
-  body: z.object({ machineId: z.string().min(1, 'Choose a machine first.') }),
+  body: startAiReviewSchema,
   response: aiReviewSchema,
 } as const satisfies RouteContract;
 
@@ -122,9 +131,8 @@ export const cancelAiReviewRoute = {
 export const startBatchAiReviewsRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/ai-reviews/batch',
-  body: z.object({
+  body: startAiReviewSchema.extend({
     changeIds: z.array(z.string().min(1)).min(1).max(100),
-    machineId: z.string().min(1, 'Choose a machine first.'),
   }),
   response: z.object({
     started: z.array(aiReviewSchema),

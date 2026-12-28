@@ -12,7 +12,7 @@ export interface ReviewEngineUnderTest {
   stop(): Promise<unknown>;
 }
 
-/** Shared contract suite run against both the fake and the real Claude adapter. */
+/** Shared contract suite run against the fake and every real tool. */
 export function testReviewEngine(name: string, create: () => Promise<ReviewEngineUnderTest>) {
   describe(`ReviewEngine: ${name}`, () => {
     let fixture: ReviewEngineUnderTest;
@@ -64,14 +64,8 @@ export function testReviewEngine(name: string, create: () => Promise<ReviewEngin
       const base = fixture.makeReviewRequest();
       const chunks: string[] = [];
       const followUpReq: FollowUpRequest = {
+        ...base,
         turnId: 'turn-1',
-        reviewId: base.reviewId,
-        workspaceId: base.workspaceId,
-        machine: base.machine,
-        checkoutFolder: base.checkoutFolder,
-        claudeFolder: base.claudeFolder,
-        libraryFolder: base.libraryFolder,
-        headCommit: base.headCommit,
         sessionId: reviewed.value.sessionId,
         context: {
           place: { kind: 'change' },

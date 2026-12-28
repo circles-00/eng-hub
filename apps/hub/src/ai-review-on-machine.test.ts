@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createClaudeReviewEngine } from '@eng/claude';
 import type { MachineAccess, Machines, ReviewEngine, ReviewRequest } from '@eng/core';
 import { openMachines } from '@eng/machines';
+import { createReviewEngine } from '@eng/review-tools';
 import { type SshNetwork, startSshNetwork } from '@eng/testing';
 
 // Reviews over real SSH, with a small script in the place of Claude.
@@ -45,7 +46,7 @@ beforeAll(async () => {
   if (!identity.ok) throw new Error(identity.problem);
   const { hostKey } = identity.value;
   laptop = { id: 'laptop', device: 'laptop', login: { user: machine.user, hostKey } };
-  engine = createClaudeReviewEngine(machines.executor);
+  engine = createReviewEngine(machines.executor);
 
   const checkout = join(home, 'web');
   git(home, 'init', '-q', checkout);
@@ -78,7 +79,8 @@ const request = (reviewId: string, onProgress = (_: string) => {}): ReviewReques
   machine: laptop,
   checkoutFolder: join(home, 'web'),
   claudeFolder: null,
-  libraryFolder: library,
+  ...{ tool: 'claude', model: null, effort: null },
+  library: { folder: library, rules: '', skills: [] },
   reviewRules: null,
   headCommit,
   baseBranch: 'main',
@@ -110,9 +112,15 @@ async function until(isTrue: () => boolean | Promise<boolean>) {
 
 function isAlive(pid: number): boolean {
   try {
-    return process.kill(pid, 0);
+    process.kill(pid, 0);
   } catch {
     return false;
+  }
+  try {
+    // A dead child reparented to a sandbox init that does not reap stays a zombie in /proc.
+    return !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  } catch {
+    return true;
   }
 }
 
@@ -142,6 +150,37 @@ test('cancelling ends Claude on the machine', async () => {
   expect(await readdir(worktrees)).toEqual([]);
 });
 
+test('cancelling during a slow git fetch ends git fetch on the machine and cleans up', async () => {
+  const checkout = join(home, 'slow-fetch');
+  git(home, 'init', '-q', checkout);
+  await writeFile(join(checkout, 'a.ts'), 'export const a = 1;\n');
+  git(checkout, 'add', '.');
+  git(checkout, 'commit', '-qm', 'Start');
+  const pidFile = join(home, 'fetch.pid');
+  const hangingSsh = join(home, 'login/hang-ssh');
+  await putProgram(
+    hangingSsh,
+    `echo $$ >'${pidFile}.new'; mv '${pidFile}.new' '${pidFile}'; exec sleep 300`,
+  );
+  git(checkout, 'remote', 'add', 'origin', 'ssh://forge/repo.git');
+  git(checkout, 'config', 'core.sshCommand', hangingSsh);
+
+  const missingCommit = 'b'.repeat(40);
+  const running = engine.review({
+    ...request('cancel-fetch'),
+    checkoutFolder: checkout,
+    headCommit: missingCommit,
+  });
+  await until(() => Bun.file(pidFile).exists());
+  const pid = Number(await Bun.file(pidFile).text());
+  expect(isAlive(pid)).toBe(true);
+
+  await engine.cancel('cancel-fetch');
+  expect(await running).toEqual({ ok: false, problem: { kind: 'cancelled' } });
+  await until(() => !isAlive(pid));
+  expect(await readdir(worktrees)).toEqual([]);
+});
+
 test('a machine that goes to sleep fails the review, and is tidied up by the next one', async () => {
   const { result, pid } = await startEndless('asleep');
   await network.machine('laptop').sleep();
@@ -158,7 +197,7 @@ test('a machine that goes to sleep fails the review, and is tidied up by the nex
     ok: false,
     problem: {
       kind: 'failed',
-      message: 'Claude is not signed in on laptop. Run claude there, sign in, and try again.',
+      message: 'Claude Code is not signed in on laptop. Run claude there, sign in, and try again.',
     },
   });
   expect(await readdir(worktrees)).toEqual([]);
@@ -170,7 +209,7 @@ test('Claude ends with the hub, and a new hub removes what it left', async () =>
   const ssh = Bun.spawnSync(['pgrep', '-f', `^ssh .*${network.folder}`]);
   for (const id of ssh.stdout.toString().trim().split('\n')) process.kill(Number(id), 'SIGKILL');
   await until(() => !isAlive(pid));
-  const fresh = createClaudeReviewEngine(machines.executor);
+  const fresh = createReviewEngine(machines.executor);
   await fresh.cleanUp(request('orphan'));
   expect(await readdir(worktrees)).toEqual([]);
   expect(git(join(home, 'web'), 'worktree', 'list').split('\n')).toHaveLength(1);
@@ -186,12 +225,14 @@ test('says what the user can do when Claude can not run', async () => {
   const said = JSON.stringify({ type: 'result', is_error: true, result: limit });
   await writeFile(join(home, 'said'), said);
   expect(await messageOf(`cat '${home}/said'; exit 1`)).toBe(
-    `Claude has no allowance left on laptop. It said: ${limit}`,
+    `Claude Code has no allowance left on laptop. It said: ${limit}`,
   );
   expect(await messageOf(`echo "error: unknown option '--restricted'" >&2; exit 1`)).toBe(
-    'Claude Code on laptop is too old for reviews. Run claude update there and try again.',
+    "The version of Claude Code on laptop can't be used for reviews. Run claude update there and try again. It said: error: unknown option '--restricted'",
   );
-  const missing = createClaudeReviewEngine(machines.executor, { program: 'no-such-claude' });
+  const missing = createReviewEngine(machines.executor, {
+    programs: { claude: 'no-such-claude' },
+  });
   expect(await missing.review(request('missing'))).toMatchObject({
     problem: { message: 'Claude Code was not found on laptop. Install it there and try again.' },
   });

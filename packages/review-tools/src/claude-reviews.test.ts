@@ -2,98 +2,10 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { chmod, exists, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Command, MachineAccess, MachineExecutor, ReviewRequest } from '@eng/core';
+import type { MachineAccess, MachineExecutor, ReviewRequest } from '@eng/core';
 import { testReviewEngine } from '@eng/testing';
-import { createClaudeReviewEngine } from './engine';
-
-/** Minimal local MachineExecutor for testing the Claude review adapter in isolation. */
-function createLocalExecutor(home: string): MachineExecutor {
-  const resolveFolder = (folder: string | undefined) => {
-    if (!folder || folder === '.') return home;
-    return folder.startsWith('/') ? folder : join(home, folder);
-  };
-  const envOf = (command: Command): Record<string, string> => ({
-    PATH: process.env.PATH ?? '',
-    HOME: home,
-    ...command.env,
-  });
-
-  return {
-    async run(_machine, command) {
-      const proc = Bun.spawn([command.program, ...(command.args ?? [])], {
-        cwd: resolveFolder(command.folder),
-        env: envOf(command),
-        stdin: command.input ? new Response(command.input) : 'ignore',
-        stdout: 'pipe',
-        stderr: 'pipe',
-      });
-      const [exitCode, stdoutBuf, stderrText] = await Promise.all([
-        proc.exited,
-        new Response(proc.stdout).arrayBuffer(),
-        new Response(proc.stderr).text(),
-      ]);
-      return {
-        ok: true,
-        value: {
-          exitCode,
-          output: new Uint8Array(stdoutBuf),
-          errors: stderrText,
-        },
-      };
-    },
-    async stream(_machine, command) {
-      const proc = Bun.spawn([command.program, ...(command.args ?? [])], {
-        cwd: resolveFolder(command.folder),
-        env: envOf(command),
-        stdin: 'pipe',
-        stdout: 'pipe',
-        stderr: 'pipe',
-        detached: true,
-      });
-      return {
-        ok: true,
-        value: {
-          output: proc.stdout,
-          async write(input) {
-            proc.stdin.write(input);
-            await proc.stdin.flush();
-          },
-          endInput() {
-            void proc.stdin.end();
-          },
-          ended: Promise.all([proc.exited, new Response(proc.stderr).text()]).then(
-            ([exitCode, errors]) => ({ ok: true, value: { exitCode, errors } }),
-          ),
-          stop() {
-            process.kill(-proc.pid, 'SIGKILL');
-          },
-        },
-      };
-    },
-    writeFolder: async () => ({ ok: true, value: undefined }),
-    readFolder: async () => ({ ok: true, value: { files: [], leftOut: 0 } }),
-    forwardSocket: async () => ({ ok: false, problem: 'failed' }),
-    disconnect() {},
-  };
-}
-
-function git(cwd: string, args: string[], home: string): string {
-  const result = Bun.spawnSync(['git', ...args], {
-    cwd,
-    env: {
-      PATH: process.env.PATH ?? '',
-      HOME: home,
-      GIT_AUTHOR_NAME: 'Sam',
-      GIT_AUTHOR_EMAIL: 'sam@example.com',
-      GIT_COMMITTER_NAME: 'Sam',
-      GIT_COMMITTER_EMAIL: 'sam@example.com',
-    },
-  });
-  if (result.exitCode !== 0) {
-    throw new Error(`git ${args.join(' ')} failed: ${result.stderr.toString()}`);
-  }
-  return result.stdout.toString().trim();
-}
+import { createReviewEngine } from './engine';
+import { createLocalExecutor, git } from './local-machine';
 
 /** Executable fake `claude` script recording invocations and emitting realistic stream-json. */
 const fakeClaudeScript = `#!/usr/bin/env bun
@@ -263,9 +175,9 @@ async function createRealFixture() {
   };
 
   const machine: MachineAccess = { id: 'm1', device: 'hub', login: null };
-  const engine = createClaudeReviewEngine(executor, { program: fakeClaude });
-  const hurried = createClaudeReviewEngine(executor, {
-    program: fakeClaude,
+  const engine = createReviewEngine(executor, { programs: { claude: fakeClaude } });
+  const hurried = createReviewEngine(executor, {
+    programs: { claude: fakeClaude },
     limits: { reviewMs: 1_000, followUpMs: 1_000 },
   });
 
@@ -275,7 +187,8 @@ async function createRealFixture() {
     machine,
     checkoutFolder: checkout,
     claudeFolder: '.local/share/eng-system/acme/claude',
-    libraryFolder: '.local/share/eng-system/acme/library',
+    ...{ tool: 'claude', model: 'haiku', effort: 'low' },
+    library: { folder: '.local/share/eng-system/acme/library', rules: '', skills: [] },
     reviewRules: 'Confirm every finding against the code.',
     earlierFindings: [{ place: { kind: 'change' }, text: 'The title has a typo.' }],
     headCommit,
@@ -335,8 +248,8 @@ async function createRealFixture() {
   };
 }
 
-// Run the shared ReviewEngine contract suite against the real @eng/claude adapter!
-testReviewEngine('@eng/claude adapter', async () => {
+// Run the shared ReviewEngine contract suite against Claude's adapter.
+testReviewEngine('Claude Code', async () => {
   const fixture = await createRealFixture();
   return {
     engine: fixture.engine,
@@ -395,6 +308,7 @@ test('fetches exact head commit into detached worktree, passes read-only + stric
   expect(call.args).toContain('--plugin-dir');
   expect(call.args).toContain(join(fixture.home, '.local/share/eng-system/acme/library'));
   expect(call.args).toContain('--append-system-prompt-file');
+  expect(call.args.join(' ')).toContain('--model haiku --effort low');
   // Git, which Claude runs by itself, gets no settings.
   expect(call.git).toEqual([
     ['GIT_CONFIG_GLOBAL', '/dev/null'],
@@ -444,14 +358,8 @@ test('follow-up forks session in read-only mode with strict MCP config and clean
   const chunks: string[] = [];
   const base = fixture.makeReviewRequest({ reviewId: 'job-fu' });
   const answer = await fixture.engine.followUp({
+    ...base,
     turnId: 'turn-1',
-    reviewId: 'job-fu',
-    workspaceId: base.workspaceId,
-    machine: base.machine,
-    checkoutFolder: base.checkoutFolder,
-    claudeFolder: base.claudeFolder,
-    libraryFolder: base.libraryFolder,
-    headCommit: base.headCommit,
     sessionId: reviewed.value.sessionId,
     context: {
       place: { kind: 'lines', path: 'src/retry.ts', side: 'new', start: 2, end: 2 },
@@ -562,7 +470,7 @@ test('a Claude that hangs is stopped after a while, and says so', async () => {
     ok: false,
     problem: {
       kind: 'failed',
-      message: 'Claude was still busy on hub after 1 second, so it was stopped. Try again.',
+      message: 'Claude Code was still busy on hub after 1 second, so it was stopped. Try again.',
     },
   });
 });

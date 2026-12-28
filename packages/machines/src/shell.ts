@@ -8,7 +8,7 @@ export function quoteForShell(word: string): string {
 }
 
 /** SSH starts no login shell, so programs in the user's own folders are not in its path. */
-export const programFolders = `"$HOME/.local/bin" "$HOME/bin" "$HOME/.claude/local" "$HOME/.bun/bin" \\
+export const programFolders = `"$HOME/.local/bin" "$HOME/bin" "$HOME/.claude/local" "$HOME/.opencode/bin" "$HOME/.bun/bin" \\
   "$HOME/.volta/bin" "$HOME/.npm-global/bin" "$HOME/.local/share/mise/shims" "$HOME/.asdf/shims" \\
   "$HOME/.nix-profile/bin" /opt/homebrew/bin /usr/local/bin /home/linuxbrew/.linuxbrew/bin \\
   "$HOME"/.nvm/versions/node/*/bin "$HOME"/.local/share/fnm/node-versions/*/installation/bin`;

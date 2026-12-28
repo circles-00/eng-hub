@@ -61,6 +61,7 @@ export { createFakeMachines, type FakeDevice, fakeFingerprint } from './fakes/ma
 export { fakePasswordHasher } from './fakes/password-hasher';
 export {
   createFakeReviewEngine,
+  createFakeReviewTools,
   createFakeTicketReader,
   type FakeFollowUpPlan,
   type FakeReviewPlan,

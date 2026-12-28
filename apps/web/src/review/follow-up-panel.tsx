@@ -1,4 +1,4 @@
-import type { FollowUpThread, Place, Remark } from '@eng/contracts';
+import { type FollowUpThread, type Place, type Remark, reviewToolNames } from '@eng/contracts';
 import { Badge, Button, ConfirmDialog, Dialog, Notice, StatusMark, TextArea } from '@eng/ui';
 import { ArrowLeft, RotateCcw, Send, Square } from 'lucide-react';
 import { type KeyboardEvent, useState } from 'react';
@@ -109,8 +109,9 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
       <ol className={styles.messages} aria-label="Follow-up conversation">
         {(!thread || thread.messages.length === 0) && !isAnswering && (
           <li className={styles.empty}>
-            Ask about {remark ? 'this finding' : 'these lines'}. The AI knows its review and can
-            read the code, but not change it.
+            Ask about {remark ? 'this finding' : 'these lines'}.{' '}
+            {review ? reviewToolNames[review.tool] : 'The AI'} knows its review and can read the
+            code, but not change it.
           </li>
         )}
         {thread?.messages.map((message) => (
@@ -211,7 +212,7 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
           }
         >
           <p>
-            Claude stops answering
+            {review ? reviewToolNames[review.tool] : 'The AI'} stops answering
             {review && (
               <>
                 {' '}

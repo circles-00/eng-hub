@@ -17,7 +17,6 @@
       "name": "@eng/hub",
       "dependencies": {
         "@eng/agent-runtime": "workspace:*",
-        "@eng/claude": "workspace:*",
         "@eng/contracts": "workspace:*",
         "@eng/core": "workspace:*",
         "@eng/db": "workspace:*",
@@ -25,6 +24,7 @@
         "@eng/forge": "workspace:*",
         "@eng/jira": "workspace:*",
         "@eng/machines": "workspace:*",
+        "@eng/review-tools": "workspace:*",
         "@simplewebauthn/server": "^14.2.1",
         "hono": "^5.0.6",
         "pino": "^10.4.0",
@@ -64,17 +64,6 @@
     },
     "packages/agent-runtime": {
       "name": "@eng/agent-runtime",
-      "dependencies": {
-        "@eng/contracts": "workspace:*",
-        "@eng/core": "workspace:*",
-        "zod": "^4.6.7",
-      },
-      "devDependencies": {
-        "@eng/testing": "workspace:*",
-      },
-    },
-    "packages/claude": {
-      "name": "@eng/claude",
       "dependencies": {
         "@eng/contracts": "workspace:*",
         "@eng/core": "workspace:*",
@@ -148,6 +137,17 @@
         "@eng/testing": "workspace:*",
       },
     },
+    "packages/review-tools": {
+      "name": "@eng/review-tools",
+      "dependencies": {
+        "@eng/contracts": "workspace:*",
+        "@eng/core": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@eng/testing": "workspace:*",
+      },
+    },
     "packages/testing": {
       "name": "@eng/testing",
       "dependencies": {
@@ -205,8 +205,6 @@
 
     "@eng/agent-runtime": ["@eng/agent-runtime@workspace:packages/agent-runtime"],
 
-    "@eng/claude": ["@eng/claude@workspace:packages/claude"],
-
     "@eng/contracts": ["@eng/contracts@workspace:packages/contracts"],
 
     "@eng/core": ["@eng/core@workspace:packages/core"],
@@ -222,6 +220,8 @@
     "@eng/jira": ["@eng/jira@workspace:packages/jira"],
 
     "@eng/machines": ["@eng/machines@workspace:packages/machines"],
+
+    "@eng/review-tools": ["@eng/review-tools@workspace:packages/review-tools"],
 
     "@eng/testing": ["@eng/testing@workspace:packages/testing"],
 

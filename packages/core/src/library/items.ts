@@ -238,7 +238,7 @@ function findProblem(item: StoredItem, path: string, text: string): string | und
     : 'An agent profile starts with its name and description, between two lines of three dashes.';
 }
 
-function describeItem(item: StoredItem): LibraryItem {
+export function describeItem(item: StoredItem): LibraryItem {
   const { id, kind, name, changedAt } = item;
   const text = item.files.find(({ path }) => path === mainPath(item))?.content ?? '';
   const description =

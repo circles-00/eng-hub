@@ -6,6 +6,7 @@ import {
   createFakeForge,
   createFakeMachines,
   createFakeReviewEngine,
+  createFakeReviewTools,
   createFakeTicketReader,
   createFakeWorkspaceContexts,
   createForgeWorld,
@@ -22,6 +23,13 @@ import { openChange } from './open-change';
 import { addProject } from './projects';
 import { changeRemark } from './remarks';
 import { changeReviewRules, defaultReviewRulesFor } from './review-rules';
+import {
+  findReviewTools,
+  listReviewModels,
+  readReviewSettings,
+  saveReviewSettings,
+  whyNotHere,
+} from './review-tools';
 import { findTicketKey } from './ticket-key';
 
 test('findTicketKey matches configured Jira keys in title, branch, or description without partial matches', () => {
@@ -186,6 +194,9 @@ async function setupWorkspace({ others = 0 } = {}) {
   };
 }
 
+const withClaude = (machineId: string) =>
+  ({ machineId, tool: 'claude', model: null, effort: null }) as const;
+
 test('runs an AI review, syncs library, passes linked ticket, saves findings, and suppresses dismissed findings on re-review', async () => {
   const { workspace, machineId, changeId, device, events, fakeEngine, runner, openForge, clock } =
     await setupWorkspace();
@@ -208,7 +219,7 @@ test('runs an AI review, syncs library, passes linked ticket, saves findings, an
     },
   });
 
-  const started = await runner.start(workspace, changeId, machineId);
+  const started = await runner.start(workspace, changeId, withClaude(machineId));
   expect(started.ok).toBe(true);
   await runner.whenIdle();
 
@@ -232,7 +243,7 @@ test('runs an AI review, syncs library, passes linked ticket, saves findings, an
   if (!finding) return;
   changeRemark(workspace, changeId, finding.id, { decision: 'dismissed' });
 
-  const second = await runner.start(workspace, changeId, machineId);
+  const second = await runner.start(workspace, changeId, withClaude(machineId));
   expect(second.ok).toBe(true);
   await runner.whenIdle();
   const after = workspace.aiReviews.listFor(changeId).at(-1);
@@ -244,7 +255,7 @@ test('runs an AI review, syncs library, passes linked ticket, saves findings, an
 test('marks running reviews interrupted after hub restart recovery', async () => {
   const { workspace, machineId, changeId, fakeEngine, runner } = await setupWorkspace();
   fakeEngine.setReview({ hold: true });
-  const started = await runner.start(workspace, changeId, machineId);
+  const started = await runner.start(workspace, changeId, withClaude(machineId));
   expect(started.ok).toBe(true);
 
   // Simulate a fresh runner instance after hub restart (no in-memory active runs).
@@ -275,7 +286,7 @@ test('marks running reviews interrupted after hub restart recovery', async () =>
 test('streams follow-up answers and records errors when session is unavailable', async () => {
   const { workspace, machineId, changeId, fakeEngine, runner, events } = await setupWorkspace();
   fakeEngine.setFollowUp({ chunks: ['First part, ', 'second part.'], hold: true });
-  const started = await runner.start(workspace, changeId, machineId);
+  const started = await runner.start(workspace, changeId, withClaude(machineId));
   expect(started.ok).toBe(true);
   await runner.whenIdle();
   const reviewId = started.ok ? started.value.id : '';
@@ -340,7 +351,7 @@ test('runs two reviews at a time on a machine, and one that waits can be cancell
   const { workspace, machineId, fakeEngine, runner } = await setupWorkspace({ others: 4 });
   fakeEngine.setReview({ hold: true, steps: ['Reading'] });
   const ids = ['other-0', 'other-1', 'other-2', 'other-3'];
-  const batch = await runner.startBatch(workspace, ids, machineId);
+  const batch = await runner.startBatch(workspace, ids, withClaude(machineId));
   expect(batch.ok && batch.value.started).toHaveLength(4);
   await Bun.sleep(20);
   const waits = ['running', 'Waiting for other AI reviews on laptop'];
@@ -362,8 +373,8 @@ test('runs two reviews at a time on a machine, and one that waits can be cancell
 test('two starts at the same moment make one review', async () => {
   const { workspace, machineId, changeId, runner } = await setupWorkspace();
   const both = await Promise.all([
-    runner.start(workspace, changeId, machineId),
-    runner.start(workspace, changeId, machineId),
+    runner.start(workspace, changeId, withClaude(machineId)),
+    runner.start(workspace, changeId, withClaude(machineId)),
   ]);
   expect(both.filter(({ ok }) => ok)).toHaveLength(1);
   await runner.whenIdle();
@@ -376,7 +387,7 @@ test('findings survive when newer commits push the reviewed diff out', async () 
     hold: true,
     output: { findings: [{ ...aFinding, place: { kind: 'file', path: 'not/in/the/diff.ts' } }] },
   });
-  await runner.start(workspace, changeId, machineId);
+  await runner.start(workspace, changeId, withClaude(machineId));
   await Bun.sleep(20);
   for (const { id } of workspace.diffs.listFor(changeId)) workspace.diffs.remove(id);
   fakeEngine.release();
@@ -388,7 +399,7 @@ test('findings survive when newer commits push the reviewed diff out', async () 
 
   // The next review hears what was already found.
   fakeEngine.setReview({});
-  await runner.start(workspace, changeId, machineId);
+  await runner.start(workspace, changeId, withClaude(machineId));
   await runner.whenIdle();
   expect(fakeEngine.reviewRequests[1]?.earlierFindings).toEqual([
     { place: { kind: 'change' }, text: aFinding.text },
@@ -404,7 +415,7 @@ test('only the same finding stays away, and one that is still there is not saved
   });
   const review = async (...findings: ReturnType<typeof onLine>[]) => {
     fakeEngine.setReview({ output: { findings } });
-    await runner.start(workspace, changeId, machineId);
+    await runner.start(workspace, changeId, withClaude(machineId));
     await runner.whenIdle();
     return workspace.aiReviews.listFor(changeId).at(-1);
   };
@@ -432,7 +443,7 @@ test('only the same finding stays away, and one that is still there is not saved
 test('a follow-up on a finding goes on after a new review, and is in the audit log', async () => {
   const { workspace, machineId, changeId, fakeEngine, runner } = await setupWorkspace();
   fakeEngine.setReview({ output: { findings: [{ ...aFinding, place: { kind: 'change' } }] } });
-  await runner.start(workspace, changeId, machineId);
+  await runner.start(workspace, changeId, withClaude(machineId));
   await runner.whenIdle();
   const remarkId = workspace.remarks.listFor(changeId)[0]?.id ?? '';
   const ask = (question: string) =>
@@ -443,7 +454,7 @@ test('a follow-up on a finding goes on after a new review, and is in the audit l
     });
   await ask('Is it certain?');
   await runner.whenIdle();
-  await runner.start(workspace, changeId, machineId);
+  await runner.start(workspace, changeId, withClaude(machineId));
   await runner.whenIdle();
   fakeEngine.setFollowUp({ hold: true });
   const asked = await ask('And now?');
@@ -471,12 +482,12 @@ test('a follow-up on a finding goes on after a new review, and is in the audit l
 test('a dismissed finding on code that changed since is not kept from the next review', async () => {
   const { workspace, machineId, changeId, fakeEngine, runner } = await setupWorkspace();
   fakeEngine.setReview({ output: { findings: [{ ...aFinding, place: { kind: 'change' } }] } });
-  await runner.start(workspace, changeId, machineId);
+  await runner.start(workspace, changeId, withClaude(machineId));
   await runner.whenIdle();
   const [remark] = workspace.remarks.listFor(changeId);
   if (!remark) throw new Error('The finding was not saved');
   workspace.remarks.save({ ...remark, decision: 'dismissed', outdated: true });
-  await runner.start(workspace, changeId, machineId);
+  await runner.start(workspace, changeId, withClaude(machineId));
   await runner.whenIdle();
   expect(fakeEngine.reviewRequests[1]?.earlierFindings).toEqual([]);
 });
@@ -489,3 +500,127 @@ const aFinding = {
   suggestion: null,
   possibleDuplicateOf: null,
 };
+
+test('saves review settings, audits changes, discovers tools and models, and enforces tool availability', async () => {
+  const { workspace, machineId, changeId, clock, fakeEngine, runner } = await setupWorkspace();
+  expect(readReviewSettings(workspace)).toEqual({ tool: 'claude', choices: {} });
+
+  const next = {
+    tool: 'codex' as const,
+    choices: { codex: { model: 'gpt-5.6-luna', effort: 'low' } },
+  };
+  expect(saveReviewSettings(workspace, next)).toEqual({ ok: true, value: next });
+  expect(readReviewSettings(workspace)).toEqual(next);
+  expect(workspace.audit.page({ size: 5 }).entries[0]).toMatchObject({
+    action: 'review_settings_changed',
+    subject: 'Codex',
+  });
+
+  const fakeTools = createFakeReviewTools();
+  fakeTools.setFound([
+    {
+      tool: 'claude',
+      path: '/usr/local/bin/claude',
+      version: '2.1.358',
+      signedIn: true,
+      canReview: true,
+      problem: null,
+    },
+    {
+      tool: 'codex',
+      path: '/usr/local/bin/codex',
+      version: '0.179.0',
+      signedIn: true,
+      canReview: false,
+      problem: 'Codex needs Bubblewrap on laptop.',
+    },
+  ]);
+  const found = await findReviewTools(
+    workspace,
+    { reviewTools: fakeTools.reviewTools, clock },
+    machineId,
+  );
+  expect(found.ok).toBe(true);
+  const machine = workspace.machines.find(machineId);
+  expect(machine && whyNotHere(machine, { tool: 'claude' })).toBeNull();
+  expect(machine && whyNotHere(machine, { tool: 'codex' })).toBe(
+    'Codex needs Bubblewrap on laptop.',
+  );
+  expect(machine && whyNotHere(machine, { tool: 'agy' })).toBe(
+    'Antigravity is not installed on laptop.',
+  );
+
+  // Starting with an unavailable tool is refused rather than silently picking another.
+  const refusedStart = await runner.start(workspace, changeId, {
+    machineId,
+    tool: 'codex',
+    model: 'gpt-5.6-luna',
+    effort: 'low',
+  });
+  expect(refusedStart).toEqual({
+    ok: false,
+    problem: { code: 'conflict', message: 'Codex needs Bubblewrap on laptop.' },
+  });
+
+  // Model listing surfaces models and maps failures cleanly.
+  const listed = await listReviewModels(
+    workspace,
+    { reviewTools: fakeTools.reviewTools, clock },
+    machineId,
+    'codex',
+  );
+  expect(listed.ok && listed.value.models[0]?.id).toBe('gpt-5.6-luna');
+  fakeTools.failModels({ kind: 'failed', message: 'Not signed in.' });
+  const failedList = await listReviewModels(
+    workspace,
+    { reviewTools: fakeTools.reviewTools, clock },
+    machineId,
+    'codex',
+  );
+  expect(failedList).toEqual({
+    ok: false,
+    problem: { code: 'unavailable', message: 'Not signed in.' },
+  });
+
+  // Review persists tool/model/effort/notGiven and passes them to follow-ups.
+  fakeTools.setFound([
+    {
+      tool: 'codex',
+      path: '/usr/local/bin/codex',
+      version: '0.179.0',
+      signedIn: true,
+      canReview: true,
+      problem: null,
+    },
+  ]);
+  await findReviewTools(workspace, { reviewTools: fakeTools.reviewTools, clock }, machineId);
+  fakeEngine.setReview({
+    output: { model: 'gpt-5.6-luna', notGiven: ['skills/check/chart.png'] },
+  });
+  const started = await runner.start(workspace, changeId, {
+    machineId,
+    tool: 'codex',
+    model: 'gpt-5.6-luna',
+    effort: 'low',
+  });
+  expect(started.ok).toBe(true);
+  await runner.whenIdle();
+  const stored = workspace.aiReviews.listFor(changeId).at(-1);
+  expect(stored).toMatchObject({
+    tool: 'codex',
+    model: 'gpt-5.6-luna',
+    effort: 'low',
+    notGiven: ['skills/check/chart.png'],
+  });
+  await runner.askFollowUp(workspace, changeId, {
+    reviewId: stored?.id ?? '',
+    place: { kind: 'change' },
+    question: 'Check again?',
+  });
+  await runner.whenIdle();
+  expect(fakeEngine.followUpRequests[0]).toMatchObject({
+    tool: 'codex',
+    model: 'gpt-5.6-luna',
+    effort: 'low',
+  });
+});

@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { worldFile } from '../packages/testing/src/fakes/forge-world';
+import { fakeFingerprint } from '../packages/testing/src/fakes/machines';
 import { expectAccessible, openSection } from './app';
 import { daysAgo, openReviews, setupProjectAndMachine, test } from './forges';
 
@@ -107,10 +108,16 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
     page.getByRole('heading', { level: 1, name: 'WEB-42 Retry failed refunds' }),
   ).toBeVisible();
 
-  // Start a held AI review: shows live progress, survives reload, and cancels cleanly.
+  // Start a held AI review via the pre-filled start dialog: one more press starts it.
   await github({ do: 'ai_plan', review: { hold: true, steps: ['Reading src/refunds/retry.ts'] } });
   const aiSection = page.getByRole('region', { name: 'AI review' });
   await aiSection.getByRole('button', { name: 'Start AI review' }).click();
+  const startDialog = page.getByRole('dialog', { name: 'Start AI review' });
+  await expect(startDialog.getByLabel('Coding tool')).toHaveValue('claude');
+  await expectAccessible(page);
+  await startDialog.getByRole('button', { name: 'Start AI review' }).click();
+  await expect(startDialog).toBeHidden();
+
   await expect(aiSection.getByText('Reading src/refunds/retry.ts').first()).toBeVisible();
   await expect(aiSection.getByRole('button', { name: 'Stop review' })).toBeVisible();
 
@@ -136,6 +143,7 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
     review: {
       steps: ['Reading src/refunds/retry.ts', 'Checking WEB-42'],
       output: {
+        model: 'claude-sonnet-4-6',
         summary: 'Retry loop needs an idempotency key before shipping.',
         verdict: 'request_changes',
         ticketCoverage: {
@@ -189,9 +197,14 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
   });
 
   await aiSection.getByRole('button', { name: 'Run AI review again' }).click();
+  const rerunDialog = page.getByRole('dialog', { name: 'Run AI review again' });
+  await rerunDialog.getByRole('button', { name: 'Start AI review' }).click();
+  await expect(rerunDialog).toBeHidden();
   await expect(
     aiSection.getByText('Retry loop needs an idempotency key before shipping.'),
   ).toBeVisible();
+  await expect(aiSection).toContainText('Claude Code');
+  await expect(aiSection).toContainText('claude-sonnet-4-6');
   const coverage = page.getByRole('region', { name: 'Ticket coverage for WEB-42' });
   await expect(coverage).toContainText('Met');
   await expect(coverage).toContainText('Partly met');
@@ -276,6 +289,10 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
     await page.getByRole('link', { name: 'Back to the overview' }).click();
   }
   await aiSection.getByRole('button', { name: 'Run AI review again' }).click();
+  await page
+    .getByRole('dialog', { name: 'Run AI review again' })
+    .getByRole('button', { name: 'Start AI review' })
+    .click();
   await expect(aiSection.getByText('1 left out, as you dismissed it before')).toBeVisible();
   await expect(aiSection.getByText('0 new findings')).toBeVisible();
   await expect(aiSection.getByText('1 found again, and already listed')).toBeVisible();
@@ -314,7 +331,7 @@ test('the default review rules become a rule of the workspace once they are chan
   await expect(page.getByText('Default review rules')).toBeHidden();
 });
 
-test('batch AI review can be started from the Reviews list', async ({
+test('batch AI review pre-fills from workspace settings and starts with chosen tool and model', async ({
   app: { page },
   github,
   connected,
@@ -351,6 +368,10 @@ test('batch AI review can be started from the Reviews list', async ({
     request: { at: daysAgo(3) },
   });
   await setupProjectAndMachine({ github, call, connected });
+  await call('PUT', `/api/w/${connected.workspaceId}/review-settings`, {
+    tool: 'codex',
+    choices: { codex: { model: 'gpt-5.3-codex', effort: 'high' } },
+  });
   await github({
     do: 'ai_plan',
     review: {
@@ -383,10 +404,266 @@ test('batch AI review can be started from the Reviews list', async ({
 
   const dialog = page.getByRole('dialog', { name: 'Start AI review for 3 changes' });
   await expect(dialog.getByText('1 selected change has no checkout on this machine')).toBeVisible();
+  await expect(dialog.getByLabel('Coding tool')).toHaveValue('codex');
+  await expect(dialog.getByLabel('Model')).toHaveValue('gpt-5.3-codex');
+  await expect(dialog.getByLabel('Effort')).toHaveValue('high');
   await expectAccessible(page);
   await dialog.getByRole('button', { name: 'Start AI review (2)' }).click();
   await expect(dialog).toBeHidden();
 
   await expect(page.getByText('Started AI review for 2 changes, skipped 1')).toBeVisible();
   await expect(page.getByText('AI: 1 finding')).toHaveCount(2);
+
+  const requests = (await github({ do: 'review_requests' })) as {
+    tool: string;
+    model: string | null;
+    effort: string | null;
+  }[];
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toMatchObject({ tool: 'codex', model: 'gpt-5.3-codex', effort: 'high' });
+});
+
+test('machine page scans coding tools, shows versions, honest sign-in states, and exact problems', async ({
+  app: { page },
+  github,
+  connected,
+  call,
+}) => {
+  await call('POST', `/api/w/${connected.workspaceId}/machines`, {
+    device: 'laptop',
+    login: { user: 'sam', fingerprint: fakeFingerprint('laptop') },
+  });
+
+  await openSection(page, 'Machines');
+  await page.getByRole('link', { name: 'laptop' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'laptop' })).toBeVisible();
+
+  // Never checked yet -> shows empty state and error recovery.
+  const toolsPanel = page.locator('section').filter({
+    has: page.getByRole('heading', { level: 2, name: 'Coding tools' }),
+  });
+  await expect(toolsPanel.getByText('Not checked yet')).toBeVisible();
+
+  await github({ do: 'review_tools', machine: 'laptop', fail: true });
+  await toolsPanel.getByRole('button', { name: 'Check tools' }).click();
+  await expect(toolsPanel.getByRole('alert')).toBeVisible();
+
+  await github({ do: 'review_tools', machine: 'laptop', fail: false });
+  await toolsPanel.getByRole('button', { name: 'Check tools' }).click();
+  const list = toolsPanel.getByRole('list', { name: 'Coding tools for AI reviews' });
+  await expect(list.getByRole('listitem').filter({ hasText: 'Claude Code' })).toContainText(
+    'Version 2.1.0 · Signed in',
+  );
+  await expect(list.getByRole('listitem').filter({ hasText: 'Antigravity' })).toContainText(
+    'Version 1.6.4 · Sign-in unknown',
+  );
+  const gemini = list.getByRole('listitem').filter({ hasText: 'Gemini CLI' });
+  await expect(gemini).toContainText("Can't review");
+  await expect(gemini).toContainText('cannot yet be held to a review’s read-only limits');
+  await expect(list.getByRole('listitem').filter({ hasText: 'Cursor' })).toContainText(
+    'Not installed',
+  );
+  await expectAccessible(page);
+});
+
+test('Settings AI reviews configures per-tool models, efforts, custom model validation, and persists across reload', async ({
+  app: { page },
+  github,
+  connected,
+  call,
+}) => {
+  // Works even with no machines connected yet.
+  await openSection(page, 'Settings');
+  const aiPanel = page.locator('section').filter({
+    has: page.getByRole('heading', { level: 2, name: 'AI reviews' }),
+  });
+  await expect(aiPanel.getByText('No machine is connected yet')).toBeVisible();
+
+  // Connect and scan a machine so models load from the machine's tools.
+  const inside = `/api/w/${connected.workspaceId}`;
+  const machine = await call('POST', `${inside}/machines`, {
+    device: 'laptop',
+    login: { user: 'sam', fingerprint: fakeFingerprint('laptop') },
+  });
+  await call('POST', `${inside}/machines/${machine.id}/review-tools`);
+  await page.reload();
+  await expect(aiPanel.getByLabel('Model')).toBeVisible();
+
+  // Choose Codex as the default tool, pick a listed model and effort.
+  await aiPanel.getByLabel('Default coding tool').selectOption('codex');
+  await expect(aiPanel.getByLabel('Tool to configure')).toHaveValue('codex');
+  await aiPanel.getByLabel('Model').selectOption('gpt-5.3-codex');
+  await aiPanel.getByLabel('Effort').selectOption('high');
+
+  // Also configure Claude Code with a custom model name and test validation.
+  await aiPanel.getByLabel('Tool to configure').selectOption('claude');
+  await aiPanel.getByLabel('Model').selectOption('__custom__');
+  await aiPanel.getByLabel('Custom model name').fill('--bad-model');
+  await expect(aiPanel.getByText('This is not the name of a model.')).toBeVisible();
+  await aiPanel.getByLabel('Custom model name').fill('claude-sonnet-4-6');
+  await aiPanel.getByLabel('Effort').selectOption('max');
+
+  // Antigravity models have no efforts -> Effort selector is hidden.
+  await aiPanel.getByLabel('Tool to configure').selectOption('agy');
+  await aiPanel.getByLabel('Model').selectOption('gemini-3-pro');
+  await expect(aiPanel.getByLabel('Effort')).toBeHidden();
+
+  await aiPanel.getByRole('button', { name: 'Save AI review settings' }).click();
+  await expect(aiPanel.getByText('AI review settings saved')).toBeVisible();
+  await expectAccessible(page);
+
+  // Reload and confirm everything persisted.
+  await page.reload();
+  await expect(aiPanel.getByLabel('Default coding tool')).toHaveValue('codex');
+  await expect(aiPanel.getByLabel('Model')).toHaveValue('gpt-5.3-codex');
+  await expect(aiPanel.getByLabel('Effort')).toHaveValue('high');
+  await aiPanel.getByLabel('Tool to configure').selectOption('claude');
+  await expect(aiPanel.getByLabel('Custom model name')).toHaveValue('claude-sonnet-4-6');
+  await expect(aiPanel.getByLabel('Effort')).toHaveValue('max');
+  await aiPanel.getByLabel('Tool to configure').selectOption('agy');
+  await expect(aiPanel.getByLabel('Model')).toHaveValue('gemini-3-pro');
+
+  // Offline machine shows a clear notice and still lets the user type a model.
+  await github({ do: 'machine_online', machine: 'laptop', online: false });
+  await page.reload();
+  await expect(aiPanel.getByText('laptop is offline')).toBeVisible();
+  await github({ do: 'machine_online', machine: 'laptop', online: true });
+});
+
+test('Start AI review refuses when machine is unchecked or lacks default tool, switches tool defaults without changing settings, and shows tool/model and notGiven warning on review', async ({
+  app: { page },
+  github,
+  connected,
+  call,
+}) => {
+  await github({
+    do: 'add',
+    change: {
+      number: 505,
+      repository: 'northwind/storefront',
+      title: 'Switch payment retry backoff',
+      files,
+    },
+    request: { at: daysAgo(1) },
+  });
+
+  // Set up two machines: laptop (has Claude & Codex) and build-box (only Claude, lacks Codex).
+  const { projectId } = await setupProjectAndMachine({
+    github,
+    call,
+    connected,
+    deviceName: 'laptop',
+    checkTools: false,
+  });
+  await github({
+    do: 'repo_on_machine',
+    machine: 'build-box',
+    path: '/home/sam/storefront',
+    remote: null,
+  });
+  await github({
+    do: 'review_tools',
+    machine: 'build-box',
+    found: [
+      {
+        tool: 'claude',
+        path: '/usr/local/bin/claude',
+        version: '2.1.0',
+        signedIn: true,
+        canReview: true,
+        problem: null,
+      },
+      {
+        tool: 'codex',
+        path: null,
+        version: null,
+        signedIn: null,
+        canReview: false,
+        problem: null,
+      },
+    ],
+  });
+  const inside = `/api/w/${connected.workspaceId}`;
+  const buildBox = await call('POST', `${inside}/machines`, {
+    device: 'build-box',
+    login: { user: 'sam', fingerprint: fakeFingerprint('build-box') },
+  });
+  await call('PUT', `${inside}/projects/${projectId}/checkouts/${buildBox.id}`, {
+    folder: '~/storefront',
+  });
+  await call('POST', `${inside}/machines/${buildBox.id}/review-tools`);
+
+  // Workspace defaults: Codex with gpt-5.3-codex / high, Claude with opus / max.
+  await call('PUT', `${inside}/review-settings`, {
+    tool: 'codex',
+    choices: {
+      codex: { model: 'gpt-5.3-codex', effort: 'high' },
+      claude: { model: 'opus', effort: 'max' },
+    },
+  });
+
+  await openReviews(page);
+  await page.getByRole('link', { name: 'Switch payment retry backoff' }).click();
+  const aiSection = page.getByRole('region', { name: 'AI review' });
+  await aiSection.getByRole('button', { name: 'Start AI review' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Start AI review' });
+  // laptop has not been checked yet -> refuses to start and offers Check tools right in place.
+  await expect(dialog.getByText('laptop has not been checked for coding tools yet')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Start AI review' })).toBeDisabled();
+
+  // Switch to build-box (checked, lacks Codex) -> refuses and NEVER silently switches to Claude!
+  await dialog.getByLabel('Machine').selectOption({ label: 'build-box' });
+  await expect(dialog.getByText('Codex is not installed on build-box.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Start AI review' })).toBeDisabled();
+  await expectAccessible(page);
+
+  // Switch back to laptop and check tools inside the dialog.
+  await dialog.getByLabel('Machine').selectOption({ label: 'laptop' });
+  await dialog.getByRole('button', { name: 'Check tools' }).click();
+  await expect(dialog.getByLabel('Coding tool')).toHaveValue('codex');
+  await expect(dialog.getByLabel('Model')).toHaveValue('gpt-5.3-codex');
+  await expect(dialog.getByLabel('Effort')).toHaveValue('high');
+  await expect(dialog.getByRole('button', { name: 'Start AI review' })).toBeEnabled();
+
+  // Switch tool to Claude Code for this run only -> fills Claude's own defaults (opus / max).
+  await dialog.getByLabel('Coding tool').selectOption('claude');
+  await expect(dialog.getByLabel('Model')).toHaveValue('opus');
+  await expect(dialog.getByLabel('Effort')).toHaveValue('max');
+
+  await github({
+    do: 'ai_plan',
+    review: {
+      output: {
+        summary: 'Checked retry timing.',
+        verdict: 'comment',
+        notGiven: ['skills/review/diagram.png', 'skills/review/spec.pdf'],
+      },
+    },
+  });
+  await dialog.getByRole('button', { name: 'Start AI review' }).click();
+  await expect(dialog).toBeHidden();
+
+  // Review shows tool, model, effort, and the notGiven warning listing exact files.
+  await expect(aiSection).toContainText('Claude Code');
+  await expect(aiSection).toContainText('opus');
+  await expect(aiSection).toContainText('max effort');
+  await expect(
+    aiSection.getByText('2 rule or skill files could not be given to Claude Code'),
+  ).toBeVisible();
+  await expect(aiSection).toContainText('skills/review/diagram.png');
+  await expect(aiSection).toContainText('skills/review/spec.pdf');
+  await expectAccessible(page);
+
+  // Engine received the overridden tool/model/effort, while workspace settings stayed on Codex!
+  const requests = (await github({ do: 'review_requests' })) as {
+    tool: string;
+    model: string | null;
+    effort: string | null;
+  }[];
+  expect(requests.at(-1)).toMatchObject({ tool: 'claude', model: 'opus', effort: 'max' });
+
+  const settings = await call('GET', `${inside}/review-settings`);
+  expect(settings.tool).toBe('codex');
+  expect(settings.choices.codex).toEqual({ model: 'gpt-5.3-codex', effort: 'high' });
 });

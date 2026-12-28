@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { doneSchema } from './done';
+import { machineToolsSchema } from './review-tools';
 import type { RouteContract } from './route';
 
 export const deviceNameSchema = z
@@ -76,6 +77,8 @@ export const machineSchema = z.object({
   /** Where Claude keeps its sign-in and settings for this workspace. */
   claudeFolder: z.string(),
   check: machineCheckSchema.nullable(),
+  /** The coding tools that were last found there. Null until someone looked. */
+  tools: machineToolsSchema.nullable(),
   /** When its copy of the rules and skills was made, and whether that is still what they are. */
   library: z.object({ at: z.iso.datetime(), current: z.boolean() }).nullable(),
 });

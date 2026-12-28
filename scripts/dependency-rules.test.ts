@@ -16,11 +16,21 @@ const allowedImports: Record<string, string[]> = {
   db: ['contracts', 'core'],
   machines: ['contracts', 'core'],
   'agent-runtime': ['contracts', 'core'],
-  claude: ['contracts', 'core'],
+  'review-tools': ['contracts', 'core'],
   forge: ['contracts', 'core'],
   jira: ['contracts', 'core'],
   testing: ['contracts', 'core', 'diff'],
-  hub: ['contracts', 'core', 'diff', 'db', 'machines', 'agent-runtime', 'claude', 'forge', 'jira'],
+  hub: [
+    'contracts',
+    'core',
+    'diff',
+    'db',
+    'machines',
+    'agent-runtime',
+    'review-tools',
+    'forge',
+    'jira',
+  ],
   web: ['contracts', 'diff', 'ui'],
 };
 const names = Object.keys(allowedImports);

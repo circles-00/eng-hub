@@ -2,10 +2,15 @@ import { afterEach, expect, test } from 'bun:test';
 import {
   askFollowUpRoute,
   cancelAiReviewRoute,
+  findReviewToolsRoute,
   type LiveEvent,
   listAuditRoute,
   listChangesRoute,
+  listMachinesRoute,
+  listReviewModelsRoute,
   openChangeRoute,
+  readReviewSettingsRoute,
+  saveReviewSettingsRoute,
   startAiReviewRoute,
   startBatchAiReviewsRoute,
 } from '@eng/contracts';
@@ -14,12 +19,13 @@ import {
   createFakeForge,
   createFakeMachines,
   createFakeReviewEngine,
+  createFakeReviewTools,
   createFakeTicketReader,
   createForgeWorld,
   fakeFingerprint,
   requestReview,
 } from '@eng/testing';
-import { createTestHub, readAs, type TestHub } from '../test-hub';
+import { createTestHub, messageFrom, readAs, type TestHub } from '../test-hub';
 
 const hubs: TestHub[] = [];
 
@@ -51,6 +57,7 @@ async function setupHub() {
     branch: 'main',
   });
   const fakeEngine = createFakeReviewEngine();
+  const fakeReviewTools = createFakeReviewTools();
   const tickets = createFakeTicketReader([
     {
       key: 'WEB-42',
@@ -65,6 +72,7 @@ async function setupHub() {
     machines,
     openForge: () => createFakeForge(world),
     reviewEngine: fakeEngine.engine,
+    reviewTools: fakeReviewTools.reviewTools,
     ticketReader: tickets.reader,
     live: {
       send: (workspaceId, event) => liveEvents.push({ workspaceId, event }),
@@ -121,10 +129,18 @@ async function setupHub() {
     changeIds,
     req,
     fakeEngine,
+    fakeReviewTools,
     liveEvents,
     waitUntil,
   };
 }
+
+const withClaude = (machineId: string) => ({
+  machineId,
+  tool: 'claude' as const,
+  model: null,
+  effort: null,
+});
 
 test('runs AI review with ticket coverage, persists findings, broadcasts live events, and audits', async () => {
   const { inside, machineId, changeIds, req, fakeEngine, liveEvents, waitUntil } = await setupHub();
@@ -150,7 +166,7 @@ test('runs AI review with ticket coverage, persists findings, broadcasts live ev
 
   const started = await readAs(
     startAiReviewRoute,
-    await req('POST', `${inside}/changes/${changeId}/ai-reviews`, { machineId }),
+    await req('POST', `${inside}/changes/${changeId}/ai-reviews`, withClaude(machineId)),
   );
   expect(started.state).toBe('running');
 
@@ -187,7 +203,7 @@ test('cancels a running AI review and marks running reviews interrupted after hu
   fakeEngine.setReview({ hold: true });
   const started = await readAs(
     startAiReviewRoute,
-    await req('POST', `${inside}/changes/${firstId}/ai-reviews`, { machineId }),
+    await req('POST', `${inside}/changes/${firstId}/ai-reviews`, withClaude(machineId)),
   );
   const cancelled = await readAs(
     cancelAiReviewRoute,
@@ -198,7 +214,7 @@ test('cancels a running AI review and marks running reviews interrupted after hu
   // Restart recovery test: start a held review on secondId, then restart the hub.
   await readAs(
     startAiReviewRoute,
-    await req('POST', `${inside}/changes/${secondId}/ai-reviews`, { machineId }),
+    await req('POST', `${inside}/changes/${secondId}/ai-reviews`, withClaude(machineId)),
   );
   await hub.restart(async () => {
     fakeEngine.release();
@@ -214,7 +230,7 @@ test('cancels a running AI review and marks running reviews interrupted after hu
   fakeEngine.setReview({ output: { summary: 'Batch done.' } });
   const batch = await readAs(
     startBatchAiReviewsRoute,
-    await req('POST', `${inside}/ai-reviews/batch`, { changeIds, machineId }),
+    await req('POST', `${inside}/ai-reviews/batch`, { changeIds, ...withClaude(machineId) }),
   );
   expect(batch.started).toHaveLength(2);
   expect(batch.skipped).toEqual([]);
@@ -229,7 +245,7 @@ test('streams follow-up answers on findings and selected lines', async () => {
   const changeId = changeIds[0] ?? '';
   fakeEngine.setFollowUp({ chunks: ['Because timeouts ', 'do not cancel the charge.'] });
 
-  await req('POST', `${inside}/changes/${changeId}/ai-reviews`, { machineId });
+  await req('POST', `${inside}/changes/${changeId}/ai-reviews`, withClaude(machineId));
   await waitUntil(async () => {
     const opened = await readAs(
       openChangeRoute,
@@ -269,4 +285,125 @@ test('streams follow-up answers on findings and selected lines', async () => {
     'Because timeouts do not cancel the charge.',
   );
   expect(liveEvents.some((e) => e.event.type === 'follow_up')).toBe(true);
+});
+
+test('reads and saves review settings, audits changes, discovers machine tools and models, and refuses unusable tools', async () => {
+  const { inside, machineId, changeIds, req, fakeEngine, fakeReviewTools, waitUntil } =
+    await setupHub();
+  const changeId = changeIds[0] ?? '';
+
+  // Default review settings.
+  const initial = await readAs(
+    readReviewSettingsRoute,
+    await req('GET', `${inside}/review-settings`),
+  );
+  expect(initial).toEqual({ tool: 'claude', choices: {} });
+
+  // Save review settings and verify audit entry.
+  const nextSettings = {
+    tool: 'codex' as const,
+    choices: {
+      codex: { model: 'gpt-5.6-luna', effort: 'low' },
+      agy: { model: 'gemini-4-neon-low', effort: null },
+    },
+  };
+  const saved = await readAs(
+    saveReviewSettingsRoute,
+    await req('PUT', `${inside}/review-settings`, nextSettings),
+  );
+  expect(saved).toEqual(nextSettings);
+  expect(
+    await readAs(readReviewSettingsRoute, await req('GET', `${inside}/review-settings`)),
+  ).toEqual(nextSettings);
+
+  const audit = await readAs(listAuditRoute, await req('GET', `${inside}/audit`));
+  expect(
+    audit.entries.some((e) => e.action === 'review_settings_changed' && e.subject === 'Codex'),
+  ).toBe(true);
+
+  // Discover tools on machine (codex usable, agy blocked by missing bwrap).
+  fakeReviewTools.setFound([
+    {
+      tool: 'codex',
+      path: '/usr/local/bin/codex',
+      version: '0.179.0',
+      signedIn: true,
+      canReview: true,
+      problem: null,
+    },
+    {
+      tool: 'agy',
+      path: '/usr/local/bin/agy',
+      version: '1.6.4',
+      signedIn: true,
+      canReview: false,
+      problem: 'Antigravity needs Bubblewrap on laptop.',
+    },
+  ]);
+  const found = await readAs(
+    findReviewToolsRoute,
+    await req('POST', `${inside}/machines/${machineId}/review-tools`),
+  );
+  expect(found.found.map(({ tool, canReview }) => [tool, canReview])).toEqual([
+    ['codex', true],
+    ['agy', false],
+  ]);
+
+  const listedMachines = await readAs(listMachinesRoute, await req('GET', `${inside}/machines`));
+  expect(listedMachines.machines[0]?.tools?.found).toHaveLength(2);
+
+  // List models for codex and reject unknown tools.
+  const models = await readAs(
+    listReviewModelsRoute,
+    await req('GET', `${inside}/machines/${machineId}/review-tools/codex/models`),
+  );
+  expect(models.models[0]?.id).toBe('gpt-5.6-luna');
+  const unknownTool = await req('GET', `${inside}/machines/${machineId}/review-tools/nope/models`);
+  expect(unknownTool.status).toBe(404);
+
+  // Refuses starting with a tool the machine cannot run (never silently picks another).
+  const blocked = await req('POST', `${inside}/changes/${changeId}/ai-reviews`, {
+    machineId,
+    tool: 'agy',
+    model: 'gemini-4-neon-low',
+    effort: null,
+  });
+  expect(blocked.status).toBe(409);
+  expect(await messageFrom(blocked)).toBe('Antigravity needs Bubblewrap on laptop.');
+
+  // Starts with codex, records tool/model/effort and notGiven files.
+  fakeEngine.setReview({
+    output: {
+      summary: 'Checked with Codex.',
+      notGiven: ['skills/design/diagram.png'],
+    },
+  });
+  const started = await readAs(
+    startAiReviewRoute,
+    await req('POST', `${inside}/changes/${changeId}/ai-reviews`, {
+      machineId,
+      tool: 'codex',
+      model: 'gpt-5.6-luna',
+      effort: 'low',
+    }),
+  );
+  expect(started.tool).toBe('codex');
+  expect(started.model).toBe('gpt-5.6-luna');
+  expect(started.effort).toBe('low');
+
+  await waitUntil(async () => {
+    const opened = await readAs(
+      openChangeRoute,
+      await req('GET', `${inside}/changes/${changeId}?saved=yes`),
+    );
+    return opened.aiReview?.state === 'finished';
+  });
+  const opened = await readAs(
+    openChangeRoute,
+    await req('GET', `${inside}/changes/${changeId}?saved=yes`),
+  );
+  expect(opened.aiReview?.tool).toBe('codex');
+  expect(opened.aiReview?.model).toBe('gpt-5.6-luna');
+  expect(opened.aiReview?.effort).toBe('low');
+  expect(opened.aiReview?.notGiven).toEqual(['skills/design/diagram.png']);
 });

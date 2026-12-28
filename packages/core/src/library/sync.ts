@@ -8,10 +8,20 @@ import {
 import { describeMachine, type MachineServices } from '../machines/machines';
 import { noSuchMachine, refusedByMachine } from '../machines/problems';
 import type { FolderFile } from '../ports/machines';
-import type { StoredItemFile, StoredMachine } from '../ports/records';
+import type { StoredItem, StoredItemFile, StoredMachine } from '../ports/records';
+import type { ReviewLibrary } from '../ports/review-engine';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
-import { addItem, bytesOf, itemLimits, itemsInUse, type Library, workspaceLibrary } from './items';
+import {
+  addItem,
+  bytesOf,
+  describeItem,
+  itemLimits,
+  itemsInUse,
+  type Library,
+  mainPath,
+  workspaceLibrary,
+} from './items';
 
 export interface LibraryServices extends MachineServices {
   shared: Library;
@@ -30,24 +40,53 @@ function libraryFiles(workspace: WorkspaceContext, shared: Library): FolderFile[
     description: 'Skills and agent profiles of one workspace. Written by the hub.',
     author: { name: 'eng-system' },
   };
-  const rules = items
-    .filter(({ kind }) => kind === 'rule')
-    .map(({ name, files: [file] }) => `# Rule: ${name}\n\n${file?.content.trim() ?? ''}\n`);
   return [
     {
       path: '.claude-plugin/plugin.json',
       content: encode(`${JSON.stringify(manifest, null, 2)}\n`),
     },
-    { path: 'rules.md', content: encode(rules.join('\n')) },
+    { path: 'rules.md', content: encode(rulesOf(items)) },
     ...items.flatMap(({ kind, name, files }) =>
       kind === 'rule'
         ? []
         : files.map((file) => ({
-            path: kind === 'skill' ? `skills/${name}/${file.path}` : `agents/${file.path}`,
+            path: kind === 'skill' ? skillPath(name, file.path) : `agents/${file.path}`,
             content: bytesOf(file),
           })),
     ),
   ];
+}
+
+/** The same rules and skills in words, for the tools that don't load such a folder. */
+export function reviewLibrary(
+  workspace: WorkspaceContext,
+  shared: Library,
+  folder: string,
+): ReviewLibrary {
+  const items = itemsInUse(workspace, shared);
+  return {
+    folder,
+    rules: rulesOf(items),
+    skills: items
+      .filter(({ kind }) => kind === 'skill')
+      .map((item) => ({
+        name: item.name,
+        description: describeItem(item).description,
+        path: skillPath(item.name, mainPath(item)),
+        otherFiles: item.files
+          .filter(({ encoding }) => encoding !== 'utf8')
+          .map(({ path }) => skillPath(item.name, path)),
+      })),
+  };
+}
+
+const skillPath = (name: string, path: string) => `skills/${name}/${path}`;
+
+function rulesOf(items: readonly StoredItem[]): string {
+  return items
+    .filter(({ kind }) => kind === 'rule')
+    .map(({ name, files: [file] }) => `# Rule: ${name}\n\n${file?.content.trim() ?? ''}\n`)
+    .join('\n');
 }
 
 const syncLocks = new Map<string, Promise<void>>();

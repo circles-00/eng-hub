@@ -198,3 +198,74 @@ test('a database from a newer hub is refused and left alone', async () => {
   openNotes(await writeMigrations('v2', [create, 'ALTER TABLE notes ADD COLUMN pinned integer']));
   expect(() => openNotes(v1)).toThrow('newer version of the hub');
 });
+
+test('0008_review_tools migrates older Claude reviews without losing them', async () => {
+  const realMigrations = join(import.meta.dir, '../migrations/workspace');
+  const journal = JSON.parse(await Bun.file(join(realMigrations, 'meta/_journal.json')).text()) as {
+    version: string;
+    dialect: string;
+    entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[];
+  };
+  const preS11Dir = join(folder, 'pre-s11-migrations');
+  const beforeEntries = journal.entries.filter(({ tag }) => tag !== '0008_review_tools');
+  await Bun.write(
+    join(preS11Dir, 'meta/_journal.json'),
+    JSON.stringify({ ...journal, entries: beforeEntries }),
+  );
+  for (const { tag } of beforeEntries) {
+    await cp(join(realMigrations, `${tag}.sql`), join(preS11Dir, `${tag}.sql`));
+  }
+
+  const wsFile = join(folder, 'workspaces/acme/workspace.sqlite');
+  const oldDb = openDatabase({
+    file: wsFile,
+    create: true,
+    migrationsFolder: preS11Dir,
+    backupsFolder: backupsFolder(),
+    name: 'workspace-acme',
+    clock,
+  });
+  const legacyReview = {
+    id: 'old-rev',
+    changeId: 'ch-1',
+    commit: 'a'.repeat(40),
+    machineId: 'm1',
+    machineName: 'laptop',
+    state: 'finished',
+    steps: [],
+    progress: null,
+    summary: 'Old Claude review.',
+    verdict: 'approve',
+    ticketCoverage: null,
+    unreadTicket: null,
+    findingsAdded: 0,
+    findingsSuppressed: 0,
+    findingsKnown: 0,
+    unreadable: 0,
+    problem: null,
+    startedAt: '2026-01-01T00:00:00.000Z',
+    finishedAt: '2026-01-01T00:01:00.000Z',
+    sessionId: 'sess-old',
+    checkoutFolder: '/home/sam/web',
+  };
+  oldDb.$client.run('INSERT INTO ai_reviews (id, change_id, item) VALUES (?, ?, ?)', [
+    legacyReview.id,
+    legacyReview.changeId,
+    JSON.stringify(legacyReview),
+  ]);
+  oldDb.$client.close();
+
+  const migrated = openWorkspaces().open('acme');
+  const review = migrated.aiReviews.find('old-rev');
+  expect(review).toMatchObject({
+    id: 'old-rev',
+    summary: 'Old Claude review.',
+    tool: 'claude',
+    model: null,
+    effort: null,
+    notGiven: [],
+    sessionId: 'sess-old',
+  });
+  migrated.reviewSettings.save({ id: 'settings', tool: 'codex', choices: {} });
+  expect(migrated.reviewSettings.find('settings')?.tool).toBe('codex');
+});

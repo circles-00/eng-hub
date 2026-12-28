@@ -9,6 +9,7 @@ import type {
   OpenForge,
   OpenIssueTracker,
   ReviewEngine,
+  ReviewTools,
 } from '@eng/core';
 import pino from 'pino';
 import { type AppOptions, createApp } from './app';
@@ -73,6 +74,15 @@ const noReviewEngine: ReviewEngine = {
   async cleanUp() {},
 };
 
+const noReviewTools: ReviewTools = {
+  find() {
+    throw new Error('This test did not expect the hub to look for review tools');
+  },
+  models() {
+    throw new Error('This test did not expect the hub to ask a tool for its models');
+  },
+};
+
 /** The whole hub on real files in a folder of its own, for tests. */
 export async function createTestHub(
   options: Partial<
@@ -85,6 +95,7 @@ export async function createTestHub(
       | 'machines'
       | 'agentRuntime'
       | 'reviewEngine'
+      | 'reviewTools'
       | 'ticketReader'
       | 'live'
       | 'isOnline'
@@ -115,6 +126,7 @@ export async function createTestHub(
       agentRuntime: options.agentRuntime ?? noAgentRuntime,
       stopping: stopping.signal,
       reviewEngine: options.reviewEngine ?? noReviewEngine,
+      reviewTools: options.reviewTools ?? noReviewTools,
       ticketReader: options.ticketReader,
       live: options.live,
       isOnline: options.isOnline ?? (() => null),

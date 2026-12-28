@@ -1,11 +1,14 @@
+import type { FoundTool, ReviewModel, ReviewTool } from '@eng/contracts';
 import type {
   FollowUpOutput,
   FollowUpRequest,
+  MachineProblem,
   ReviewEngine,
   ReviewEngineProblem,
   ReviewEngineResult,
   ReviewOutput,
   ReviewRequest,
+  ReviewTools,
   TicketDetail,
   TicketReader,
 } from '@eng/core';
@@ -84,6 +87,8 @@ export function createFakeReviewEngine() {
         ok: true,
         value: {
           sessionId,
+          model: plan.output?.model ?? request.model,
+          notGiven: plan.output?.notGiven ?? [],
           summary: plan.output?.summary ?? 'Reviewed the change against the checkout.',
           verdict: plan.output?.verdict ?? 'comment',
           ticketCoverage,
@@ -150,6 +155,82 @@ export function createFakeReviewEngine() {
       }
       releaseAll = true;
       for (const resolve of [...pending.values()]) resolve();
+    },
+  };
+}
+
+/** In-memory ReviewTools for unit, hub, and e2e tests. */
+export function createFakeReviewTools(initial?: {
+  found?: FoundTool[];
+  models?: Partial<Record<ReviewTool, ReviewModel[]>>;
+}) {
+  let found: FoundTool[] = initial?.found ?? [
+    {
+      tool: 'claude',
+      path: '/usr/local/bin/claude',
+      version: '2.1.358',
+      signedIn: true,
+      canReview: true,
+      problem: null,
+    },
+    {
+      tool: 'codex',
+      path: '/usr/local/bin/codex',
+      version: '0.179.0',
+      signedIn: true,
+      canReview: true,
+      problem: null,
+    },
+    {
+      tool: 'agy',
+      path: '/usr/local/bin/agy',
+      version: '1.6.4',
+      signedIn: true,
+      canReview: true,
+      problem: null,
+    },
+  ];
+  const modelsByTool = new Map<ReviewTool, ReviewModel[]>(
+    Object.entries(
+      initial?.models ?? {
+        claude: [
+          { id: 'sonnet', name: 'Claude Sonnet', efforts: ['low', 'medium', 'high'] },
+          { id: 'haiku', name: 'Claude Haiku', efforts: ['low', 'medium', 'high'] },
+        ],
+        codex: [{ id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna', efforts: ['low', 'medium', 'high'] }],
+        agy: [{ id: 'gemini-4-neon-low', name: 'Gemini Neon (Low)', efforts: [] }],
+      },
+    ) as [ReviewTool, ReviewModel[]][],
+  );
+  let findProblem: MachineProblem | null = null;
+  let modelsProblem: ReviewEngineProblem | null = null;
+
+  const reviewTools: ReviewTools = {
+    async find() {
+      if (findProblem) return { ok: false, problem: findProblem };
+      return { ok: true, value: found };
+    },
+    async models(_machine, tool) {
+      if (modelsProblem) return { ok: false, problem: modelsProblem };
+      return { ok: true, value: modelsByTool.get(tool) ?? [] };
+    },
+  };
+
+  return {
+    reviewTools,
+    setFound(next: FoundTool[]) {
+      findProblem = null;
+      found = next;
+    },
+    setModels(tool: ReviewTool, next: ReviewModel[]) {
+      modelsProblem = null;
+      modelsByTool.set(tool, next);
+    },
+    failFind(problem: MachineProblem) {
+      findProblem = problem;
+    },
+    failModels(problem: ReviewEngineProblem) {
+      modelsProblem = problem;
     },
   };
 }

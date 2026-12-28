@@ -4,11 +4,18 @@ import { createLiveSockets } from '../apps/hub/src/live/live-sockets';
 import { createLogger } from '../apps/hub/src/logger';
 import { openStorage } from '../apps/hub/src/open-storage';
 import { serve } from '../apps/hub/src/serve';
-import type { AgentQuestion, Place } from '../packages/contracts/src/index';
+import type {
+  AgentQuestion,
+  FoundTool,
+  Place,
+  ReviewModel,
+  ReviewTool,
+} from '../packages/contracts/src/index';
 import {
   addFindings,
   type NewFinding,
   newId,
+  type ReviewTools,
   type SeenAgent,
   type TicketDetail,
 } from '../packages/core/src/index';
@@ -38,6 +45,85 @@ import {
 
 export const token = 'test-token';
 
+const defaultFoundTools: FoundTool[] = [
+  {
+    tool: 'claude',
+    path: '/usr/local/bin/claude',
+    version: '2.1.0',
+    signedIn: true,
+    canReview: true,
+    problem: null,
+  },
+  {
+    tool: 'codex',
+    path: '/usr/local/bin/codex',
+    version: '0.180.0',
+    signedIn: true,
+    canReview: true,
+    problem: null,
+  },
+  {
+    tool: 'agy',
+    path: '/usr/local/bin/agy',
+    version: '1.6.4',
+    signedIn: null,
+    canReview: true,
+    problem: null,
+  },
+  {
+    tool: 'gemini',
+    path: '/usr/local/bin/gemini',
+    version: '0.9.0',
+    signedIn: false,
+    canReview: false,
+    problem: 'Gemini CLI cannot yet be held to a review’s read-only limits.',
+  },
+  {
+    tool: 'opencode',
+    path: null,
+    version: null,
+    signedIn: null,
+    canReview: false,
+    problem: null,
+  },
+  {
+    tool: 'cursor',
+    path: null,
+    version: null,
+    signedIn: null,
+    canReview: false,
+    problem: null,
+  },
+  {
+    tool: 'pi',
+    path: null,
+    version: null,
+    signedIn: null,
+    canReview: false,
+    problem: null,
+  },
+];
+
+const defaultModels: Record<ReviewTool, ReviewModel[]> = {
+  claude: [
+    { id: 'opus', name: 'Claude Opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { id: 'sonnet', name: 'Claude Sonnet', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { id: 'haiku', name: 'Claude Haiku', efforts: ['low', 'medium', 'high'] },
+  ],
+  codex: [
+    { id: 'gpt-5.3-codex', name: 'GPT-5.3 Codex', efforts: ['low', 'medium', 'high', 'xhigh'] },
+    { id: 'gpt-5.2-codex', name: 'GPT-5.2 Codex', efforts: ['low', 'medium', 'high'] },
+  ],
+  agy: [
+    { id: 'gemini-3-pro', name: 'Gemini 3 Pro', efforts: [] },
+    { id: 'gemini-3-flash', name: 'Gemini 3 Flash', efforts: [] },
+  ],
+  gemini: [],
+  opencode: [],
+  cursor: [],
+  pi: [],
+};
+
 const result = readConfig(process.env);
 if (!result.ok) throw new Error(result.problems.join('\n'));
 const { host, port, dataFolder, keyFile, logLevel } = result.config;
@@ -50,9 +136,35 @@ const gitlab = serveGitlab(worlds.gitlab, token);
 
 const storage = await openStorage({ dataFolder, keyFile, clock, logger });
 const fakeAgents = createFakeAgentRuntime();
-const { machines, device, copies } = createFakeMachines(['laptop']);
+const { machines, device, copies } = createFakeMachines(['laptop', 'build-box']);
 const fakeEngine = createFakeReviewEngine();
 const fakeTickets = createFakeTicketReader();
+
+const foundByMachine = new Map<string, FoundTool[]>();
+const findFailureByMachine = new Map<string, boolean>();
+const modelsByTool = new Map<ReviewTool, ReviewModel[]>(
+  (Object.entries(defaultModels) as [ReviewTool, ReviewModel[]][]).map(([tool, list]) => [
+    tool,
+    list,
+  ]),
+);
+const modelFailureByTool = new Map<ReviewTool, string>();
+
+const reviewTools: ReviewTools = {
+  async find(machine) {
+    if (!device(machine.device).awake) return { ok: false, problem: 'no_answer' };
+    if (findFailureByMachine.get(machine.device)) return { ok: false, problem: 'failed' };
+    return { ok: true, value: foundByMachine.get(machine.device) ?? defaultFoundTools };
+  },
+  async models(machine, tool) {
+    if (!device(machine.device).awake)
+      return { ok: false, problem: { kind: 'machine', problem: 'no_answer' } };
+    const failed = modelFailureByTool.get(tool);
+    if (failed) return { ok: false, problem: { kind: 'failed', message: failed } };
+    return { ok: true, value: modelsByTool.get(tool) ?? [] };
+  },
+};
+
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
 const app = createApp({
   ...storage,
@@ -64,9 +176,10 @@ const app = createApp({
   stopping: new AbortController().signal,
   machines,
   reviewEngine: fakeEngine.engine,
+  reviewTools,
   ticketReader: fakeTickets.reader,
   live,
-  isOnline: () => true,
+  isOnline: (name) => device(name).awake,
   hubUser: 'sam',
   webRoot: new URL('../apps/web/dist', import.meta.url).pathname,
   openForge: (connection) =>
@@ -96,6 +209,10 @@ export type Command = { service: Service } & (
   | { do: 'ai_plan'; review?: FakeReviewPlan; followUp?: FakeFollowUpPlan }
   | { do: 'ai_release' }
   | { do: 'ai_expire_sessions' }
+  | { do: 'review_requests' }
+  | { do: 'review_tools'; machine: string; found?: FoundTool[]; fail?: boolean }
+  | { do: 'review_models'; tool: ReviewTool; models?: ReviewModel[]; fail?: string | null }
+  | { do: 'machine_online'; machine: string; online: boolean }
   | { do: 'ticket'; ticket: TicketDetail }
   | { do: 'repo_on_machine'; machine: string; path: string; remote: string | null }
   | {
@@ -160,6 +277,27 @@ function run(command: Command): unknown {
       return void fakeEngine.release();
     case 'ai_expire_sessions':
       return void fakeEngine.expireSessions();
+    case 'review_requests':
+      return fakeEngine.reviewRequests.map(({ machine, tool, model, effort }) => ({
+        device: machine.device,
+        tool,
+        model,
+        effort,
+      }));
+    case 'review_tools': {
+      if (command.found !== undefined) foundByMachine.set(command.machine, command.found);
+      if (command.fail !== undefined) findFailureByMachine.set(command.machine, command.fail);
+      return undefined;
+    }
+    case 'review_models': {
+      if (command.models !== undefined) modelsByTool.set(command.tool, command.models);
+      if (command.fail === null) modelFailureByTool.delete(command.tool);
+      else if (command.fail !== undefined) modelFailureByTool.set(command.tool, command.fail);
+      return undefined;
+    }
+    case 'machine_online':
+      device(command.machine).awake = command.online;
+      return undefined;
     case 'ticket':
       return void fakeTickets.set(command.ticket);
     case 'agent':

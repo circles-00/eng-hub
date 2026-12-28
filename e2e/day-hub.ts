@@ -8,7 +8,7 @@ import { createLogger } from '../apps/hub/src/logger';
 import { openStorage } from '../apps/hub/src/open-storage';
 import { serve } from '../apps/hub/src/serve';
 import { stopServer } from '../apps/hub/src/stop-server';
-import { type Machines, newId } from '../packages/core/src/index';
+import { type Machines, newId, type ReviewTools } from '../packages/core/src/index';
 import { openForge } from '../packages/forge/src/index';
 import { createJira } from '../packages/jira/src/index';
 import {
@@ -101,12 +101,22 @@ const noMachines: Machines = {
   },
 };
 
+const noReviewTools: ReviewTools = {
+  find() {
+    throw new Error('Review tools not used in day e2e');
+  },
+  models() {
+    throw new Error('Review models not used in day e2e');
+  },
+};
+
 const app = createApp({
   ...storage,
   machines: noMachines,
   agentRuntime: createFakeAgentRuntime().runtime,
   stopping: new AbortController().signal,
   reviewEngine: createFakeReviewEngine().engine,
+  reviewTools: noReviewTools,
   isOnline: () => null,
   hubUser: 'sam',
   clock,

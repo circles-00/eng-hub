@@ -81,16 +81,20 @@ export async function setupProjectAndMachine({
   call,
   connected,
   jiraKeys = ['WEB'],
+  deviceName = 'laptop',
+  checkTools = true,
 }: {
   github: Forge;
   call: (method: string, path: string, body?: unknown) => Promise<Record<string, string>>;
   connected: { workspaceId: string; github: string };
   jiraKeys?: string[];
+  deviceName?: string;
+  checkTools?: boolean;
 }) {
   const inside = `/api/w/${connected.workspaceId}`;
   await github({
     do: 'repo_on_machine',
-    machine: 'laptop',
+    machine: deviceName,
     path: '/home/sam/storefront',
     remote: null,
   });
@@ -102,11 +106,14 @@ export async function setupProjectAndMachine({
     await call('PATCH', `${inside}/projects/${project.id}`, { jiraKeys });
   }
   const machine = await call('POST', `${inside}/machines`, {
-    device: 'laptop',
-    login: { user: 'sam', fingerprint: fakeFingerprint('laptop') },
+    device: deviceName,
+    login: { user: 'sam', fingerprint: fakeFingerprint(deviceName) },
   });
   await call('PUT', `${inside}/projects/${project.id}/checkouts/${machine.id}`, {
     folder: '~/storefront',
   });
+  if (checkTools) {
+    await call('POST', `${inside}/machines/${machine.id}/review-tools`);
+  }
   return { projectId: project.id, machineId: machine.id };
 }

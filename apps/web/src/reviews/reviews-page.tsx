@@ -13,7 +13,6 @@ import {
   ActionBar,
   Button,
   ButtonLink,
-  Dialog,
   EmptyState,
   IconButton,
   Notice,
@@ -29,8 +28,8 @@ import { Eye, EyeOff, Play, RefreshCw, SquareCheck, Undo2, X } from 'lucide-reac
 import { useRef, useState } from 'react';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, slowMs, useHubMutation } from '../hub/queries';
+import { StartAiReviewDialog } from '../review/start-ai-review-dialog';
 import { formatAgo } from '../shared/format-time';
-import layout from '../shared/layout.module.css';
 import { useWorkspacePage } from '../shell/workspace';
 import {
   type Arrangement,
@@ -474,95 +473,52 @@ function BatchAiReviewDialog({
   const startBatch = useHubMutation(startBatchAiReviewsRoute, undefined, slowMs);
   const machines = machinesQuery.data?.machines ?? [];
   const projects = projectsQuery.data?.projects ?? [];
-  const [pickedMachineId, setPickedMachineId] = useState<string>();
-  const machineId =
-    (pickedMachineId && machines.some((m) => m.id === pickedMachineId)
-      ? pickedMachineId
-      : undefined) ?? machines[0]?.id;
 
   const projectByChange = new Map<string, string | null>();
   for (const group of groups) {
     for (const change of group.changes) projectByChange.set(change.id, group.projectId);
   }
-  const readyCount = machineId
-    ? changeIds.filter((id) => {
-        const projectId = projectByChange.get(id);
-        const project = projectId ? projects.find((item) => item.id === projectId) : undefined;
-        return project !== undefined && machineId in project.checkouts;
-      }).length
-    : 0;
-  const missingCount = changeIds.length - readyCount;
 
-  function submit() {
-    if (!machineId) return;
-    startBatch.mutate(
-      { params, body: { changeIds, machineId } },
-      {
-        onSuccess: (result) => onStarted(result.started.length, result.skipped.length),
-      },
-    );
+  function readyCountFor(machineId: string | undefined): number {
+    if (!machineId) return 0;
+    return changeIds.filter((id) => {
+      const projectId = projectByChange.get(id);
+      const project = projectId ? projects.find((item) => item.id === projectId) : undefined;
+      return project !== undefined && machineId in project.checkouts;
+    }).length;
   }
 
   return (
-    <Dialog
+    <StartAiReviewDialog
+      workspaceId={workspaceId}
       title={`Start AI review for ${countOf(changeIds.length)}`}
-      open
-      onOpenChange={(open) => !open && onClose()}
-      actions={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          {machines.length > 0 && (
-            <Button
-              variant="main"
-              icon={Play}
-              disabled={!machineId || readyCount === 0}
-              pending={startBatch.isPending}
-              onClick={submit}
-            >
-              {`Start AI review (${readyCount})`}
-            </Button>
-          )}
-        </>
+      machines={machines}
+      loadingMachines={machinesQuery.isPending}
+      machineWarning={(machineId) => {
+        const readyCount = readyCountFor(machineId);
+        const missingCount = changeIds.length - readyCount;
+        if (missingCount <= 0) return undefined;
+        return {
+          title:
+            readyCount === 0
+              ? 'None of the selected changes have a checkout on this machine.'
+              : `${missingCount === 1 ? '1 selected change has' : `${missingCount} selected changes have`} no checkout on this machine and will be skipped.`,
+          body: 'Link repository checkouts on this machine under Machines first.',
+          blocks: readyCount === 0,
+        };
+      }}
+      confirmLabel={(machineId) => `Start AI review (${readyCountFor(machineId)})`}
+      pending={startBatch.isPending}
+      error={startBatch.error?.message}
+      onClose={onClose}
+      onStart={(choice) =>
+        startBatch.mutate(
+          { params, body: { changeIds, ...choice } },
+          {
+            onSuccess: (result) => onStarted(result.started.length, result.skipped.length),
+          },
+        )
       }
-    >
-      <div className={layout.form}>
-        {machines.length === 0 ? (
-          <p>
-            No machines are connected to this workspace yet.{' '}
-            <ButtonLink
-              variant="quiet"
-              link={<Link to="/w/$workspaceId/machines" params={params} />}
-            >
-              Go to Machines
-            </ButtonLink>
-          </p>
-        ) : (
-          <>
-            <Select
-              label="Machine"
-              value={machineId ?? ''}
-              onChange={setPickedMachineId}
-              options={machines.map((machine) => ({
-                value: machine.id,
-                label: machine.online === false ? `${machine.device} (offline)` : machine.device,
-              }))}
-            />
-            {missingCount > 0 && (
-              <Notice
-                kind="warning"
-                title={
-                  readyCount === 0
-                    ? 'None of the selected changes have a checkout on this machine.'
-                    : `${missingCount === 1 ? '1 selected change has' : `${missingCount} selected changes have`} no checkout on this machine and will be skipped.`
-                }
-              >
-                Link repository checkouts on this machine under Machines first.
-              </Notice>
-            )}
-          </>
-        )}
-        {startBatch.error && <Notice kind="error" title={startBatch.error.message} />}
-      </div>
-    </Dialog>
+    />
   );
 }

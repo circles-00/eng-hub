@@ -1,6 +1,14 @@
-import type { AiReview, FollowUpThread, LiveEvent, Place, Project, Remark } from '@eng/contracts';
+import type {
+  AiReview,
+  FollowUpThread,
+  LiveEvent,
+  Place,
+  Project,
+  Remark,
+  StartAiReview,
+} from '@eng/contracts';
 import { parseHunks } from '@eng/diff';
-import { type LibraryServices, syncLibrary } from '../library/sync';
+import { type LibraryServices, reviewLibrary, syncLibrary } from '../library/sync';
 import { placeOnMachine } from '../machines/machines';
 import { machineProblemText, noSuchMachine } from '../machines/problems';
 import { newId } from '../new-id';
@@ -25,6 +33,7 @@ import { findChange, findProjectForChange, latestAiReview, toAiReview } from './
 import { openChange } from './open-change';
 import { addFindings, toRemark } from './remarks';
 import { defaultReviewRulesFor } from './review-rules';
+import { whyNotHere } from './review-tools';
 import { findTicketKey } from './ticket-key';
 import { findDiff } from './versions';
 
@@ -33,7 +42,7 @@ const maxSteps = 40;
 const atOncePerMachine = 2;
 /** How often an answer that is streaming in is saved and sent on. */
 const streamEveryMs = 100;
-/** In characters. Claude has to have room left to read files. */
+/** In characters. There has to be room left to read files. */
 const largestDiff = 400_000;
 
 export interface AiReviewServices {
@@ -120,13 +129,15 @@ export function createAiReviewRunner(services: AiReviewServices) {
     machine: StoredMachine,
   ): ReviewRun {
     const { folder, claudeFolder } = placeOnMachine(workspace, machine);
+    const { tool, model, effort } = review;
     return {
+      ...{ tool, model, effort },
       reviewId: review.id,
       workspaceId: workspace.id,
       machine,
       checkoutFolder: review.checkoutFolder,
       claudeFolder,
-      libraryFolder: `${folder}/library`,
+      library: reviewLibrary(workspace, library.shared, `${folder}/library`),
       headCommit: review.commit,
     };
   }
@@ -177,7 +188,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
   async function start(
     workspace: WorkspaceContext,
     changeId: string,
-    machineId: string,
+    { machineId, tool, model, effort }: StartAiReview,
   ): Promise<Result<AiReview>> {
     const isRunning = () => latestAiReview(workspace, changeId)?.state === 'running';
     const alreadyRunning = () =>
@@ -186,6 +197,8 @@ export function createAiReviewRunner(services: AiReviewServices) {
     if (!change.ok) return change;
     const machine = workspace.machines.find(machineId);
     if (!machine) return noSuchMachine();
+    const unusable = whyNotHere(machine, { tool });
+    if (unusable) return refused('conflict', unusable);
     const project = findProjectForChange(workspace, change.value);
     if (!project) {
       return refused(
@@ -221,6 +234,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
       id: newId(),
       changeId,
       commit,
+      ...{ tool, model, effort },
       machineId: machine.id,
       machineName: machine.device,
       state: 'running',
@@ -233,6 +247,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
       findingsAdded: 0,
       findingsSuppressed: 0,
       findingsKnown: 0,
+      notGiven: [],
       unreadable: 0,
       problem: null,
       startedAt,
@@ -412,6 +427,8 @@ export function createAiReviewRunner(services: AiReviewServices) {
       state: 'finished',
       progress: null,
       sessionId: result.value.sessionId,
+      model: result.value.model ?? review.model,
+      notGiven: result.value.notGiven,
       summary: result.value.summary,
       verdict: result.value.verdict,
       ticketCoverage: result.value.ticketCoverage,
@@ -490,9 +507,9 @@ export function createAiReviewRunner(services: AiReviewServices) {
   async function startBatch(
     workspace: WorkspaceContext,
     changeIds: string[],
-    machineId: string,
+    options: StartAiReview,
   ): Promise<Result<{ started: AiReview[]; skipped: { changeId: string; reason: string }[] }>> {
-    if (!workspace.machines.find(machineId)) return noSuchMachine();
+    if (!workspace.machines.find(options.machineId)) return noSuchMachine();
     const unique = [...new Set(changeIds)];
     for (const id of unique) {
       if (!workspace.changes.find(id)) {
@@ -502,7 +519,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
     const started: AiReview[] = [];
     const skipped: { changeId: string; reason: string }[] = [];
     for (const id of unique) {
-      const result = await start(workspace, id, machineId);
+      const result = await start(workspace, id, options);
       if (result.ok) started.push(result.value);
       else skipped.push({ changeId: id, reason: result.problem.message });
     }
@@ -769,7 +786,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
     return done(updated);
   }
 
-  /** Waits for in-flight reviews and follow-ups . */
+  /** Waits for in-flight reviews and follow-ups. */
   async function whenIdle(): Promise<void> {
     while (runningReviews.size > 0 || runningFollowUps.size > 0) {
       await Promise.all([
@@ -804,7 +821,7 @@ function toFindingContext(
   };
 }
 
-/** Files that no longer fit are named, so that Claude reads them in the checkout. */
+/** Files that no longer fit are named, so that they are read in the checkout. */
 function formatUnifiedDiff(files: readonly ForgeFile[]): string {
   let left = largestDiff;
   return files

@@ -41,6 +41,7 @@ const auditActionSchema = z.enum([
   'ai_review_interrupted',
   'follow_up_asked',
   'follow_up_stopped',
+  'review_settings_changed',
   'ticket_status_changed',
   // Nothing records these any more. Older entries still have them.
   'worklog_sent',

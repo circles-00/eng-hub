@@ -1,7 +1,16 @@
-import type { MachineExecutor, MachineProblem, ReviewEngineResult, ReviewRun } from '@eng/core';
+import type {
+  Command,
+  MachineExecutor,
+  MachineProblem,
+  ReviewEngineResult,
+  ReviewRun,
+  RunningCommand,
+} from '@eng/core';
+import { whileConnected } from './launch';
 
 const slowGitMs = 120_000;
 const cleanUpMs = 30_000;
+const largestFetchOutput = 5_000_000;
 
 /**
  * Git runs programs that settings name, such as filters, hooks and `core.fsmonitor`. Many people
@@ -46,20 +55,27 @@ interface Worktree {
 
 type Made = ReviewEngineResult<Omit<Worktree, 'release'>>;
 
+export interface AcquireHooks {
+  onProgress?: ((step: string) => void) | undefined;
+  onProcess?: ((process: RunningCommand | undefined) => void) | undefined;
+  isCancelled?: (() => boolean) | undefined;
+}
+
 /**
  * Clean checkouts of one commit, in the workspace's own folder on a machine. A review and its
- * follow-ups share a folder, as Claude finds a conversation by the folder it was in.
+ * follow-ups share a folder, as Claude finds a conversation by the folder it was in. What a run
+ * needs beside it is in a folder of the same name with a dot after it, and goes with it.
  */
 export function createWorktrees(executor: MachineExecutor) {
   const inUse = new Map<string, { users: number; made: Promise<Made> }>();
 
   async function acquire(
     run: WorktreeOf,
-    onProgress?: (step: string) => void,
+    hooks?: AcquireHooks,
   ): Promise<ReviewEngineResult<Worktree>> {
     checkNames(run);
     const key = keyOf(run, run.reviewId);
-    const entry = inUse.get(key) ?? { users: 0, made: make(run, onProgress) };
+    const entry = inUse.get(key) ?? { users: 0, made: make(run, hooks) };
     entry.users += 1;
     inUse.set(key, entry);
     const release = async () => {
@@ -75,7 +91,7 @@ export function createWorktrees(executor: MachineExecutor) {
     return made;
   }
 
-  async function make(run: WorktreeOf, onProgress?: (step: string) => void): Promise<Made> {
+  async function make(run: WorktreeOf, hooks?: AcquireHooks): Promise<Made> {
     const { machine, reviewId } = run;
     const where = await execute(machine, { program: 'pwd' });
     if (!where.ok) return where;
@@ -100,7 +116,7 @@ export function createWorktrees(executor: MachineExecutor) {
       if (!removed.ok) return removed;
     }
 
-    const made = await checkOut(run, folder, onProgress);
+    const made = await checkOut(run, folder, hooks);
     if (made.ok) return { ok: true, value: { home, folder } };
     await remove(run);
     return made;
@@ -109,7 +125,7 @@ export function createWorktrees(executor: MachineExecutor) {
   async function checkOut(
     { machine, checkoutFolder, headCommit }: WorktreeOf,
     folder: string,
-    onProgress?: (step: string) => void,
+    hooks?: AcquireHooks,
   ): Promise<ReviewEngineResult<void>> {
     const short = headCommit.slice(0, 7);
     const located = await execute(machine, {
@@ -144,22 +160,24 @@ export function createWorktrees(executor: MachineExecutor) {
         folder,
         timeoutMs: slowGitMs,
       });
-    const fromOrigin = (args: string[], input?: string) =>
-      execute(machine, {
-        program: 'git',
-        args: [...noHooks, `--git-dir=${gitFolder}`, ...args],
-        env: { GIT_TERMINAL_PROMPT: '0' },
-        folder: `${folder}/.git`,
-        timeoutMs: slowGitMs,
-        ...(input && { input }),
-      });
+    const fromOrigin = (args: string[], input = '') =>
+      executeWhileConnected(
+        machine,
+        {
+          program: 'git',
+          args: [...noHooks, `--git-dir=${gitFolder}`, ...args],
+          env: { GIT_TERMINAL_PROMPT: '0' },
+          folder: `${folder}/.git`,
+        },
+        { input, inputFile: `${folder}.fetch`, timeoutMs: slowGitMs, hooks },
+      );
     const fetch = (wanted: string) => fromOrigin(['fetch', ...fetchOptions, 'origin'], wanted);
 
     const hasCommit = ['cat-file', '-e', `${headCommit}^{commit}`];
     let found = await inside(...hasCommit);
     if (!found.ok) return found;
     if (found.value.exitCode !== 0) {
-      onProgress?.(`Fetching commit ${short}`);
+      hooks?.onProgress?.(`Fetching commit ${short}`);
       let fetched = await fetch(headCommit);
       if (!fetched.ok) return fetched;
       if (fetched.value.exitCode !== 0) {
@@ -181,7 +199,7 @@ export function createWorktrees(executor: MachineExecutor) {
       }
     }
 
-    onProgress?.(`Checking out ${short} in a clean folder`);
+    hooks?.onProgress?.(`Checking out ${short} in a clean folder`);
     const checkout = ['checkout', '-q', '--force', '--detach', headCommit];
     let added = await inside(...checkout);
     if (added.ok && added.value.exitCode !== 0) {
@@ -210,7 +228,7 @@ export function createWorktrees(executor: MachineExecutor) {
     checkNames(run);
     await executor.run(run.machine, {
       program: '/bin/sh',
-      args: ['-c', 'rm -rf -- "$1" "$1".prompt-*', 'sh', `${rootOf(run)}/${run.reviewId}`],
+      args: ['-c', 'rm -rf -- "$1" "$1".*', 'sh', `${rootOf(run)}/${run.reviewId}`],
       timeoutMs: cleanUpMs,
     });
   }
@@ -223,11 +241,70 @@ export function createWorktrees(executor: MachineExecutor) {
     return { ok: true, value: { exitCode, text, errors: errors.trim() } } as const;
   }
 
+  /** Runs a slow remote git step so cancelling, timeouts or a dropped link end it on the machine. */
+  async function executeWhileConnected(
+    machine: WorktreeOf['machine'],
+    command: Command,
+    {
+      input,
+      inputFile,
+      timeoutMs,
+      hooks,
+    }: { input: string; inputFile: string; timeoutMs: number; hooks?: AcquireHooks | undefined },
+  ) {
+    if (hooks?.isCancelled?.()) return { ok: false, problem: { kind: 'cancelled' } } as const;
+    const started = await executor.stream(
+      machine,
+      whileConnected(command, { input, inputFile, stripGit: false }),
+    );
+    if (!started.ok) return machineFailed(started.problem);
+    const { output, write, stop, endInput, ended } = started.value;
+    hooks?.onProcess?.(started.value);
+    if (hooks?.isCancelled?.()) stop();
+    if (input !== '') write(input).catch(() => {});
+    let isOverdue = false;
+    const timer = setTimeout(() => {
+      isOverdue = true;
+      stop();
+    }, timeoutMs);
+    let tooMuch = false;
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of output) {
+        size += chunk.length;
+        if (size > largestFetchOutput) {
+          tooMuch = true;
+          stop();
+          break;
+        }
+        chunks.push(chunk);
+      }
+      const end = await ended;
+      clearTimeout(timer);
+      endInput();
+      if (hooks?.isCancelled?.()) return { ok: false, problem: { kind: 'cancelled' } } as const;
+      if (tooMuch) return machineFailed('too_much_output');
+      if (isOverdue) return machineFailed('took_too_long');
+      if (!end.ok) return machineFailed(end.problem);
+      const text = new TextDecoder().decode(Buffer.concat(chunks)).trim();
+      return {
+        ok: true,
+        value: { exitCode: end.value.exitCode, text, errors: end.value.errors.trim() },
+      } as const;
+    } finally {
+      clearTimeout(timer);
+      hooks?.onProcess?.(undefined);
+    }
+  }
+
   return { acquire, remove };
 }
 
-const rootOf = ({ workspaceId }: WorktreeOf) =>
-  `.local/share/eng-system/${workspaceId}/review-worktrees`;
+/** Relative to the home folder. */
+export const hubFolder = '.local/share/eng-system';
+
+const rootOf = ({ workspaceId }: WorktreeOf) => `${hubFolder}/${workspaceId}/review-worktrees`;
 
 const keyOf = ({ machine, workspaceId }: WorktreeOf, reviewId: string) =>
   JSON.stringify([machine.id, workspaceId, reviewId]);
