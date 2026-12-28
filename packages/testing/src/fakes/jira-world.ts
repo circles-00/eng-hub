@@ -8,15 +8,6 @@ export interface WorldJiraComment {
   updatedAt: string;
 }
 
-export interface WorldJiraWorklog {
-  id: string;
-  startedAt: string;
-  timeSpentSeconds: number;
-  comment: string;
-  /** What the hub marked it with. Null for one that someone made in Jira itself. */
-  marker: string | null;
-}
-
 export interface WorldJiraTransition {
   id: string;
   name: string;
@@ -38,7 +29,24 @@ export interface WorldJiraTicket {
   description: string;
   comments: WorldJiraComment[];
   transitions: WorldJiraTransition[];
-  worklogs: WorldJiraWorklog[];
+  sprint: 'active' | 'future' | null;
+}
+
+export interface WorldJiraStatus {
+  name: string;
+  category: TicketStatusCategory;
+}
+
+export interface WorldJiraBoard {
+  id: number;
+  type: 'scrum' | 'kanban' | 'simple';
+  /** Where it lives. */
+  projectKey: string;
+  /** Other projects that it shows too. */
+  alsoShows?: string[];
+  columns: { name: string; statuses: string[] }[];
+  /** Jira refuses to list the sprints of a board that doesn't have the feature. */
+  sprints: 'none' | 'some' | 'unsupported';
 }
 
 export type JiraOutage = 'token_refused' | 'rate_limited' | 'down' | 'bad_json';
@@ -47,14 +55,18 @@ export interface JiraWorld {
   siteUrl: string;
   user: { accountId: string; displayName: string; email: string };
   tickets: Map<string, WorldJiraTicket>;
+  /** By project key, in the order Jira lists them. Others have the usual ones. */
+  statuses: Map<string, WorldJiraStatus[]>;
+  boards: WorldJiraBoard[];
+  /** `forbidden` for an account without a Jira Software licence, `down` for one that fails. */
+  boardAccess: 'allowed' | 'forbidden' | 'down';
+  /** False on a site without Jira Software. */
+  hasSprintField: boolean;
+  /** How long only the answers about boards take. */
+  boardDelayMs: number;
   outage: JiraOutage | undefined;
-  /** Optional ticket key for which adding/updating a worklog fails with 500 (tests partial failure). */
-  failWorklogForKey: string | undefined;
-  /** Worklogs on this ticket are saved, but the answer is a gateway that gave up (504). */
-  loseAnswerForKey: string | undefined;
   /** How long every answer takes. Only over HTTP. */
   delayMs: number;
-  nextWorklogId: number;
   requests: number;
 }
 
@@ -64,6 +76,22 @@ const defaultTransitions: WorldJiraTransition[] = [
   { id: '31', name: 'In Review', toStatus: 'In Review', toCategory: 'in_progress' },
   { id: '41', name: 'Done', toStatus: 'Done', toCategory: 'done' },
 ];
+
+/** Not in the order of any board. */
+const usualStatuses: WorldJiraStatus[] = [
+  { name: 'Done', category: 'done' },
+  { name: 'In Review', category: 'in_progress' },
+  { name: 'In Progress', category: 'in_progress' },
+  { name: 'To Do', category: 'todo' },
+];
+
+export const worldStatuses = (world: JiraWorld, projectKey: string): WorldJiraStatus[] =>
+  world.statuses.get(projectKey) ?? usualStatuses;
+
+export const worldBoards = (world: JiraWorld, projectKey: string): WorldJiraBoard[] =>
+  world.boards.filter(
+    (board) => board.projectKey === projectKey || board.alsoShows?.includes(projectKey),
+  );
 
 export function createJiraWorld(
   overrides: Partial<Pick<JiraWorld, 'siteUrl' | 'user'>> = {},
@@ -76,11 +104,13 @@ export function createJiraWorld(
       email: 'sam@acme.com',
     },
     tickets: new Map(),
+    statuses: new Map(),
+    boards: [],
+    boardAccess: 'allowed',
+    hasSprintField: true,
+    boardDelayMs: 0,
     outage: undefined,
-    failWorklogForKey: undefined,
-    loseAnswerForKey: undefined,
     delayMs: 0,
-    nextWorklogId: 1000,
     requests: 0,
   };
 }
@@ -107,13 +137,8 @@ export function addWorldTicket(
     comments: overrides.comments ?? [],
     transitions:
       overrides.transitions ?? defaultTransitions.map((transition) => ({ ...transition })),
-    worklogs: overrides.worklogs ?? [],
+    sprint: overrides.sprint ?? null,
   };
   world.tickets.set(ticket.key, ticket);
   return ticket;
-}
-
-export function nextWorklogId(world: JiraWorld): string {
-  world.nextWorklogId += 1;
-  return String(world.nextWorklogId);
 }

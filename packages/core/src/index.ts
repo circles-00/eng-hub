@@ -9,30 +9,27 @@ export {
 export {
   addCalendarDays,
   computeTotals,
-  dayWindowUtcMs,
+  dayWindow,
   entryDurationSeconds,
-  formatDurationWords,
   localDateString,
   localMidnightToUtcMs,
   normalizeTimeZone,
   projectForTicket,
-  weekWindowUtcMs,
+  weekWindow,
 } from './day/time-math';
 export {
   addTimeEntry,
   changeTimeEntry,
+  listRecentTickets,
   listTimeSummary,
   readRunningTimer,
   removeTimeEntry,
   startTimer,
   stopRunningTimer,
-  syncStatusOf,
   type TimerServices,
-  toTimeEntry,
-  worklogFingerprint,
 } from './day/timer';
 export { readAllWorkspacesToday, readToday } from './day/today';
-export { createWorklogSender, type WorklogSender } from './day/worklogs';
+export { createWorkflows, type Workflows } from './day/workflows';
 export {
   createItem,
   type Library,
@@ -108,15 +105,14 @@ export type {
   IssueTracker,
   IssueTrackerProblem,
   IssueTrackerResult,
-  MarkedWorklog,
   OpenIssueTracker,
   TrackerComment,
   TrackerTicket,
   TrackerTicketDetail,
+  TrackerTickets,
   TrackerTransition,
   TrackerUser,
-  TrackerWorklog,
-  WorklogInput,
+  TrackerWorkflow,
 } from './ports/issue-tracker';
 export type {
   Command,
@@ -136,7 +132,9 @@ export type {
 export type { PasswordHasher } from './ports/password-hasher';
 export type {
   ChangeRecords,
+  ClockTime,
   DayStores,
+  DayTime,
   Records,
   ReviewStores,
   StoredChange,
@@ -151,8 +149,6 @@ export type {
   StoredSubmission,
   StoredTimeEntry,
   StoredViewedFile,
-  StoredWorklog,
-  StoredWorklogAttempt,
 } from './ports/records';
 export type {
   AuditLog,

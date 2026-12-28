@@ -117,24 +117,10 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
   }),
   'POST /api/w/:workspaceId/time/entries': () => ({
     ticketKey: 'WEB-1',
-    startedAt: '2026-01-05T09:00:00.000Z',
-    endedAt: '2026-01-05T10:00:00.000Z',
+    spent: { kind: 'day', day: '2026-01-05', seconds: 3_600 },
     comment: 'Added by the test',
   }),
   'PATCH /api/w/:workspaceId/time/entries/:entryId': () => ({ comment: 'Updated by the test' }),
-  'POST /api/w/:workspaceId/time/worklogs': ({ entryId, jiraConnectionId, ticketKey }, mark) => ({
-    entries: [
-      {
-        entryId,
-        ticketKey,
-        startedAt: '2026-01-05T09:00:00.000Z',
-        endedAt: '2026-01-05T10:00:00.000Z',
-        comment: mark,
-        worklogId: null,
-        connectionId: jiraConnectionId,
-      },
-    ],
-  }),
   'POST /api/w/:workspaceId/notes': () => ({
     kind: 'blocker',
     text: 'Added by the test',
@@ -218,8 +204,7 @@ async function createFull(mark: string) {
   });
   const timeEntry = await make('POST', '/time/entries', {
     ticketKey,
-    startedAt: '2026-01-05T09:00:00.000Z',
-    endedAt: '2026-01-05T10:00:00.000Z',
+    spent: { kind: 'day', day: '2026-01-05', seconds: 3_600 },
     comment: mark,
   });
   const dayNote = await make('POST', '/notes', {

@@ -1,9 +1,11 @@
 import type { TicketStatusCategory } from '@eng/contracts';
 import {
   type JiraWorld,
-  nextWorklogId,
+  type WorldJiraBoard,
+  type WorldJiraStatus,
   type WorldJiraTicket,
-  type WorldJiraWorklog,
+  worldBoards,
+  worldStatuses,
 } from '../jira-world';
 
 /** Realistic local HTTP fake Jira Cloud REST API v3 server for contract, hub, and e2e tests. */
@@ -51,15 +53,27 @@ export function serveJira(world: JiraWorld, credentials: { email: string; token:
       }
 
       if (request.method === 'POST' && pathname === '/rest/api/3/search/jql') {
-        const issues = [...world.tickets.values()]
-          .filter((ticket) => ticket.assignedToMe && ticket.statusCategory !== 'done')
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-          .map(toJiraIssue);
         // Jira gives at most 100 with fields, whatever was asked for.
-        const { nextPageToken = '0', maxResults = 50 } = (await request.json()) as {
+        const {
+          jql,
+          nextPageToken = '0',
+          maxResults = 50,
+        } = (await request.json()) as {
+          jql: string;
           nextPageToken?: string;
           maxResults?: number;
         };
+        const matches = jqlMatchers[jql];
+        if (!matches || (jql.includes('sprint') && !world.hasSprintField)) {
+          return Response.json(
+            { errorMessages: [`Field 'sprint' does not exist or you do not have permission.`] },
+            { status: 400 },
+          );
+        }
+        const issues = [...world.tickets.values()]
+          .filter((ticket) => ticket.assignedToMe && matches(ticket))
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .map(toJiraIssue);
         const end = Number(nextPageToken) + Math.min(maxResults, 100);
         const isLast = end >= issues.length;
         return Response.json({
@@ -67,6 +81,20 @@ export function serveJira(world: JiraWorld, credentials: { email: string; token:
           isLast,
           ...(isLast ? {} : { nextPageToken: String(end) }),
         });
+      }
+
+      const statusesMatch = /^\/rest\/api\/3\/project\/([^/]+)\/statuses$/.exec(pathname);
+      if (statusesMatch) {
+        const statuses = worldStatuses(world, decodeURIComponent(statusesMatch[1] ?? ''));
+        // Each issue type lists its own, and most are the same.
+        return Response.json(
+          ['Story', 'Bug'].map((name) => ({ name, statuses: statuses.map(toJiraStatus) })),
+        );
+      }
+
+      if (pathname.startsWith('/rest/agile/1.0/board')) {
+        await Bun.sleep(world.boardDelayMs);
+        return answerBoards(world, url);
       }
 
       const transitionsMatch = /^\/rest\/api\/3\/issue\/([^/]+)\/transitions$/.exec(pathname);
@@ -108,85 +136,6 @@ export function serveJira(world: JiraWorld, credentials: { email: string; token:
         }
       }
 
-      const worklogItemMatch = /^\/rest\/api\/3\/issue\/([^/]+)\/worklog\/([^/]+)$/.exec(pathname);
-      if (worklogItemMatch && request.method === 'PUT') {
-        const key = decodeURIComponent(worklogItemMatch[1] ?? '');
-        const worklogId = decodeURIComponent(worklogItemMatch[2] ?? '');
-        if (world.failWorklogForKey === key) {
-          return Response.json({ errorMessages: ['Upstream error'] }, { status: 503 });
-        }
-        const ticket = world.tickets.get(key);
-        const existing = ticket?.worklogs.find((item) => item.id === worklogId);
-        if (!ticket || !existing) {
-          return Response.json({ errorMessages: ['Worklog does not exist'] }, { status: 404 });
-        }
-        const body = (await request.json()) as {
-          started?: string;
-          timeSpentSeconds?: number;
-          comment?: unknown;
-        };
-        const validation = validateWorklogBody(body);
-        if (validation) return Response.json({ errorMessages: [validation] }, { status: 400 });
-        existing.startedAt = normalizeTimestamp(body.started ?? '');
-        existing.timeSpentSeconds = body.timeSpentSeconds ?? 0;
-        // What a request leaves out stays as it was.
-        if (body.comment !== undefined) existing.comment = extractAdfText(body.comment);
-        if (world.loseAnswerForKey === key) return new Response('Gateway', { status: 504 });
-        return Response.json(toJiraWorklog(existing));
-      }
-
-      const worklogListMatch = /^\/rest\/api\/3\/issue\/([^/]+)\/worklog$/.exec(pathname);
-      if (worklogListMatch) {
-        const key = decodeURIComponent(worklogListMatch[1] ?? '');
-        const ticket = world.tickets.get(key);
-        if (request.method === 'POST') {
-          if (world.failWorklogForKey === key) {
-            return Response.json({ errorMessages: ['Upstream error'] }, { status: 503 });
-          }
-          if (!ticket) {
-            return Response.json({ errorMessages: ['Issue does not exist'] }, { status: 404 });
-          }
-          const body = (await request.json()) as {
-            started?: string;
-            timeSpentSeconds?: number;
-            comment?: unknown;
-            properties?: { key: string; value: unknown }[];
-          };
-          const validation = validateWorklogBody(body);
-          if (validation) return Response.json({ errorMessages: [validation] }, { status: 400 });
-          const [property] = body.properties ?? [];
-          const created = {
-            id: nextWorklogId(world),
-            startedAt: normalizeTimestamp(body.started ?? ''),
-            timeSpentSeconds: body.timeSpentSeconds ?? 0,
-            comment: extractAdfText(body.comment),
-            marker: property ? JSON.stringify(property) : null,
-          };
-          ticket.worklogs.push(created);
-          if (world.loseAnswerForKey === key) return new Response('Gateway', { status: 504 });
-          return Response.json(toJiraWorklog(created), { status: 201 });
-        }
-        if (request.method === 'GET') {
-          if (!ticket) {
-            return Response.json({ errorMessages: ['Issue does not exist'] }, { status: 404 });
-          }
-          const startAt = Number(url.searchParams.get('startAt') ?? 0);
-          const maxResults = Number(url.searchParams.get('maxResults') ?? 5_000);
-          const withProperties = url.searchParams.get('expand') === 'properties';
-          return Response.json({
-            startAt,
-            maxResults,
-            total: ticket.worklogs.length,
-            worklogs: ticket.worklogs.slice(startAt, startAt + maxResults).map((worklog) => ({
-              ...toJiraWorklog(worklog),
-              ...(withProperties
-                ? { properties: worklog.marker ? [JSON.parse(worklog.marker)] : [] }
-                : {}),
-            })),
-          });
-        }
-      }
-
       const issueMatch = /^\/rest\/api\/3\/issue\/([^/]+)$/.exec(pathname);
       if (issueMatch && request.method === 'GET') {
         const key = decodeURIComponent(issueMatch[1] ?? '');
@@ -202,17 +151,74 @@ export function serveJira(world: JiraWorld, credentials: { email: string; token:
   });
 }
 
-function validateWorklogBody(body: { started?: string; timeSpentSeconds?: number }): string | null {
-  if (typeof body.timeSpentSeconds !== 'number' || body.timeSpentSeconds < 60) {
-    return 'timeSpentSeconds must be at least 60.';
+const jqlMatchers: Record<string, (ticket: WorldJiraTicket) => boolean> = {
+  'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC': (ticket) =>
+    ticket.statusCategory !== 'done',
+  'assignee = currentUser() AND sprint in openSprints() ORDER BY updated DESC': (ticket) =>
+    ticket.sprint === 'active',
+};
+
+function answerBoards(world: JiraWorld, url: URL): Response {
+  if (world.boardAccess === 'forbidden') {
+    return Response.json({ errorMessages: ['No Jira Software licence'] }, { status: 403 });
   }
-  if (
-    typeof body.started !== 'string' ||
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{4}$/.test(body.started)
-  ) {
-    return 'started must be formatted as yyyy-MM-ddTHH:mm:ss.SSS+0000.';
+  if (world.boardAccess === 'down') {
+    return Response.json({ errorMessages: ['Service unavailable'] }, { status: 503 });
   }
-  return null;
+  const match = /^\/rest\/agile\/1\.0\/board(?:\/(\d+)\/(configuration|sprint))?$/.exec(
+    url.pathname,
+  );
+  const [, id, part] = match ?? [];
+  if (match && !id) {
+    const boards = worldBoards(world, url.searchParams.get('projectKeyOrId') ?? '');
+    return Response.json({
+      startAt: 0,
+      maxResults: 50,
+      total: boards.length,
+      isLast: true,
+      values: boards.map(({ id, type, projectKey }) => ({
+        id,
+        name: `${projectKey} board`,
+        type,
+        location: { projectKey },
+      })),
+    });
+  }
+  const board = world.boards.find((candidate) => String(candidate.id) === id);
+  if (!board) return Response.json({ errorMessages: ['Board not found'] }, { status: 404 });
+  if (part === 'configuration') return Response.json(toBoardConfiguration(board));
+  if (board.sprints === 'unsupported') {
+    return Response.json(
+      { errorMessages: ['The board does not support sprints'] },
+      { status: 400 },
+    );
+  }
+  return Response.json({
+    startAt: 0,
+    maxResults: 1,
+    isLast: true,
+    values: board.sprints === 'some' ? [{ id: 37, state: 'active', name: 'Sprint 1' }] : [],
+  });
+}
+
+function toBoardConfiguration({ id, columns }: WorldJiraBoard) {
+  return {
+    id,
+    name: 'Board',
+    columnConfig: {
+      constraintType: 'none',
+      columns: columns.map(({ name, statuses }) => ({
+        name,
+        statuses: statuses.map((status) => ({ id: statusId(status) })),
+      })),
+    },
+  };
+}
+
+const statusId = (name: string) => `status-${name}`;
+
+function toJiraStatus({ name, category }: WorldJiraStatus) {
+  return { id: statusId(name), name, statusCategory: { key: toJiraCategoryKey(category) } };
 }
 
 function toJiraCategoryKey(category: TicketStatusCategory): string {
@@ -223,10 +229,6 @@ function toJiraCategoryKey(category: TicketStatusCategory): string {
 
 function toJiraTimestamp(iso: string): string {
   return new Date(iso).toISOString().replace('Z', '+0000');
-}
-
-function normalizeTimestamp(raw: string): string {
-  return new Date(raw.replace(/([+-]\d{2})(\d{2})$/, '$1:$2')).toISOString();
 }
 
 function toAdf(text: string): Record<string, unknown> {
@@ -240,17 +242,6 @@ function toAdf(text: string): Record<string, unknown> {
       content: [{ type: 'text', text: paragraph }],
     })),
   };
-}
-
-function extractAdfText(value: unknown): string {
-  if (typeof value === 'string') return value.trim();
-  if (typeof value !== 'object' || value === null) return '';
-  const node = value as { type?: unknown; text?: unknown; content?: unknown };
-  if (node.type === 'text' && typeof node.text === 'string') return node.text;
-  if (node.type === 'hardBreak') return '\n';
-  if (!Array.isArray(node.content)) return '';
-  const separator = node.type === 'doc' ? '\n\n' : '';
-  return node.content.map(extractAdfText).filter(Boolean).join(separator).trim();
 }
 
 function toJiraIssue(ticket: WorldJiraTicket) {
@@ -278,14 +269,5 @@ function toJiraIssue(ticket: WorldJiraTicket) {
         })),
       },
     },
-  };
-}
-
-function toJiraWorklog(worklog: WorldJiraWorklog) {
-  return {
-    id: worklog.id,
-    started: toJiraTimestamp(worklog.startedAt),
-    timeSpentSeconds: worklog.timeSpentSeconds,
-    ...(worklog.comment ? { comment: toAdf(worklog.comment) } : {}),
   };
 }
