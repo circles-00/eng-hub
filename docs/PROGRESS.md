@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Claude orchestrating. S5 (builder: agents), S11 (builder: tool and model of AI reviews, `task/S11-review-tools`). **Last pass:** 2026-12-28.
+**Now running:** nothing. Paused at 99% of the usage limit until 15:50 on 2026-12-28. **Then:** (1) continue S11 with its builder on `task/S11-review-tools`, whose last commit is unfinished work; (2) one verification of S5 at `6858d9d` on `task/S5-agents`, by a new verifier with a full e2e run. **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -138,3 +138,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S9 verified at 6dc37d0: check 975, e2e 192, nothing reaches Jira, old entries intact. Three problems went back: a retry after a lost answer logs twice, "X has no sprints" can be false, long notes are cut off. The user also asked that dismissed findings leave the code for a "Dismissed" tab, that a finding shows exactly what is posted, and for default models per review tool (RV-5, RV-19).
 - 2026-12-28: The user no longer wants the automatic handover to agy at 97% usage. Its service is stopped and `docs/HANDOFF.md` is removed. When Claude's limit is reached, commit all work and wait for the reset. agy stays a tool to choose for AI reviews (RV-19).
 - 2026-12-28: Merged S9 after its fix round, with the Dismissed tab, the preview of what is posted and `[nit]` on its own line. On the merged tree: check 978 pass, e2e 201 pass; the migration was tried on a copy of the user's data and kept every row. The next workspace migration is 0007 (S5). Known: the ticket project filter treats the same key on two sites as one project; S9's fixes were not verified a second time.
+- 2026-12-28: S5 finished at 6858d9d, migration 0007. Its builder reports check 1052 pass; its full e2e had 6 failures from one button label, fixed, and only 78 related tests rerun, so a full run is still owed. Real Claude: 4 runs. To verify and decide: RV-7 is partial (the button sends one finding, core takes several), an agent that finishes in its first seconds gives no "finished", state is polled each second, the machine's own Claude settings and MCP servers apply to agents, conversations of its real runs were left in the user's `~/.claude`. Ended a stray `git fetch` of our own SSH tests (its folder was already gone): the tests or the review should end it themselves, so look at that too.
