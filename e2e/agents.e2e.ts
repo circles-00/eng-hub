@@ -8,7 +8,7 @@ const isNarrow = (page: Page) => (page.viewportSize()?.width ?? 0) < 1024;
 const terminal = (page: Page) => page.locator('.xterm-rows');
 const said = (page: Page) => page.getByRole('region', { name: 'Conversation' });
 const switchTerminal = (page: Page) =>
-  page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  page.getByRole('button', { name: /^(Terminal|Conversation)$/ }).click();
 const agentIn = (page: Page) => new URL(page.url()).pathname.split('/').at(-1) ?? '';
 const agentPage = /\/agents\/[^/?]+$/;
 

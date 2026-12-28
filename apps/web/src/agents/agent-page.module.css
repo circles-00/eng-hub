@@ -179,12 +179,9 @@
   .terminal {
     padding: var(--space-1);
   }
-  /* Its end is only an ID, and the terminal needs the lines. */
+  /* The conversation needs the lines more. */
   .facts > code {
-    flex: 0 1 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: none;
   }
 
   /* A question with its answers and the keys, all in sight. */

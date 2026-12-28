@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AgentQuestion } from '@eng/contracts';
+import { withoutOwnFolder } from './clean-text';
 
 /** Each tool points at the chosen answer with a sign of its own. */
 const option = /^\s*(?:│\s*)?(?:[❯›>]\s*)?([1-9])\.\s+(\S.*?)\s*│?$/;
@@ -7,6 +8,8 @@ const chosen = /^\s*(?:│\s*)?[❯›>]\s*[1-9]\./;
 const line = /^[\s─━╌╍-]*[─━╌╍]{8}[\s─━╌╍]*$/;
 /** How the tools begin each entry of what came before. */
 const entry = /^\s{0,4}[•●›❯>▸✔✘✗]\s/;
+/** The key that does the same in the terminal. */
+const keyBehind = / \((?:[a-z]|esc|shift\+tab)\)$/;
 const longestText = 4_000;
 
 /**
@@ -27,16 +30,19 @@ export function readQuestion(screen: string, turn: number): AgentQuestion | null
     // A long answer goes on in the next line.
     else if (last) last.label += ` ${text.trim()}`;
   }
+  for (const each of options) each.label = each.label.replace(keyBehind, '');
   if (options.length < 2 || !lines.slice(first).some((text) => chosen.test(text))) return null;
 
   const above = lines.slice(0, first);
   const rule = above.findLastIndex((text) => /^\s*─{8,}\s*$/.test(text));
   // Codex draws no line above its question.
   const start = rule < 0 ? above.findLastIndex((text) => entry.test(text)) : rule;
-  const text = above
-    .slice(start + 1)
-    .filter((each) => !line.test(each))
-    .join('\n')
+  const text = withoutOwnFolder(
+    above
+      .slice(start + 1)
+      .filter((each) => !line.test(each))
+      .join('\n'),
+  )
     .replaceAll(/\n{3,}/g, '\n\n')
     .trim()
     .slice(-longestText);

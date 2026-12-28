@@ -41,7 +41,10 @@ test('claude', () => {
   say('user', '4', '<command-name>/compact</command-name><command-args></command-args>');
   reader.read({ type: 'system', uuid: '5', subtype: 'compact_boundary' });
   say('user', '6', [{ type: 'text', text: '[Request interrupted by user]' }]);
-  expect(reader.items().slice(4)).toMatchObject([
+  const file = '/home/sam/.local/state/herdr-core/eng-work/files/t4/my-notes.txt';
+  use('read', 'Read', { file_path: file });
+  expect(reader.items().at(-1)).toMatchObject({ title: 'Read my-notes.txt' });
+  expect(reader.items().slice(4, 7)).toMatchObject([
     { kind: 'prompt', text: '/compact' },
     { kind: 'note' },
     { kind: 'note' },

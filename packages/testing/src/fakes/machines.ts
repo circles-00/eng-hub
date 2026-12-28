@@ -79,7 +79,6 @@ export function createFakeMachines(names: readonly string[] = ['laptop']) {
     executor: {
       run: notRun,
       stream: notRun,
-      forwardSocket: notRun,
       disconnect() {},
       async writeFolder(machine, place, files) {
         for (const path of [place, ...files.map((file) => file.path)]) {

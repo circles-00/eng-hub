@@ -27,14 +27,6 @@ export interface RunningCommand {
   stop(): void;
 }
 
-export interface ForwardedSocket {
-  /** A socket on the hub that leads to the one on the machine. */
-  path: string;
-  /** Settles when the connection is gone, whoever ended it. */
-  closed: Promise<void>;
-  close(): void;
-}
-
 export interface FolderFile {
   /** Relative, with `/` between its parts. */
   path: string;
@@ -77,8 +69,6 @@ export interface MachineExecutor {
     folder: string,
     limits: { files: number; bytes: number },
   ): Promise<MachineResult<{ files: FolderFile[]; leftOut: number }>>;
-  /** `path` is relative to the home folder. */
-  forwardSocket(machine: MachineAccess, path: string): Promise<MachineResult<ForwardedSocket>>;
   /** Drops the kept connection. The next command makes a new one. */
   disconnect(machine: MachineAccess): void;
 }

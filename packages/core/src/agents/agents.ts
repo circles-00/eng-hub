@@ -159,7 +159,8 @@ export function createAgents(services: AgentServices) {
       return;
     }
     for (const agent of agents) {
-      if (starting.has(agent.id)) continue;
+      // Also while the hub ends it to start it again: what is seen then is the one that ends.
+      if (starting.has(agent.id) || agent.phase === 'starting') continue;
       seeAgent(workspace, agent, sighting.agents.get(agent.id), !wasReachable);
     }
     unwatchIfDone(workspace, machineId);
@@ -491,7 +492,8 @@ export function createAgents(services: AgentServices) {
       const { agent, machine, host } = reached.value;
       if (!agentTools[agent.tool].permissions.includes(permissions)) return notOffered(agent.tool);
       const isRunning = agent.phase === 'running';
-      if (starting.has(id) || (isRunning && agent.seen?.activity !== 'waiting')) {
+      const isStarting = starting.has(id) || agent.phase === 'starting';
+      if (isStarting || (isRunning && agent.seen?.activity !== 'waiting')) {
         return refused('conflict', 'It is at work. Stop what it does, or wait until it is done.');
       }
       if (isRunning) {

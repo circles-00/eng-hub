@@ -77,8 +77,8 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
     permissions: ['plan', 'manual', 'acceptEdits', 'auto'],
     commands: [
       { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
-      { command: '/context', does: 'Show what fills its memory', needsTerminal: true },
-      { command: '/usage', does: 'Show what is left of the plan', needsTerminal: true },
+      { command: '/rewind', does: 'Go back to an earlier point', needsTerminal: true },
+      { command: '/skills', does: 'Show its skills', needsTerminal: true },
     ],
   },
 };

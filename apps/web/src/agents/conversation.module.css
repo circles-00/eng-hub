@@ -159,6 +159,7 @@
 
 .plan ul {
   display: grid;
+  padding: 0;
   gap: var(--space-1);
   list-style: none;
 }

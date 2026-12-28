@@ -15,6 +15,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import {
   Ellipsis,
   FileDiff,
+  MessagesSquare,
   PanelRight,
   Play,
   Square,
@@ -169,12 +170,12 @@ function OpenAgent({ agent }: { agent: Agent }) {
           back={backToAgents(workspaceId)}
         >
           {isRunning && (
-            <IconButton
-              label="Terminal"
-              icon={SquareTerminal}
-              aria-pressed={isTerminal}
+            <Button
+              icon={isTerminal ? MessagesSquare : SquareTerminal}
               onClick={() => setView(isTerminal ? 'conversation' : 'terminal')}
-            />
+            >
+              {isTerminal ? 'Conversation' : 'Terminal'}
+            </Button>
           )}
           {folder !== null &&
             (isWide ? (

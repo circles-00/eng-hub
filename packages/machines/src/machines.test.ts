@@ -487,28 +487,6 @@ describe.each(['over SSH', 'on the hub itself'])('running commands %s', (where) 
     );
     expect(oversizedResult).toEqual({ ok: false, problem: 'too_much_output' });
   });
-
-  test('reaches a socket on the machine', async () => {
-    const path = join(home(), 'app.sock');
-    const server = Bun.listen({
-      unix: path,
-      socket: { data: (socket, data) => void socket.write(`got ${decode(data)}`) },
-    });
-    const forwarded = must(await machines.executor.forwardSocket(machine(), 'app.sock'));
-    const answer = Promise.withResolvers<string>();
-    const client = await Bun.connect({
-      unix: forwarded.path,
-      socket: {
-        data: (_, data) => answer.resolve(decode(data)),
-        open: (socket) => void socket.write('hi'),
-      },
-    });
-    expect(await answer.promise).toBe('got hi');
-    client.end();
-    forwarded.close();
-    await forwarded.closed;
-    server.stop(true);
-  });
 });
 
 describe('finding what is on a machine', () => {
@@ -720,9 +698,6 @@ describe('refusing to connect', () => {
     machines.executor.disconnect(spare);
     await Bun.sleep(200);
     expect(await run(spare, command)).toEqual({ ok: false, problem: 'identity_changed' });
-    expect(await machines.executor.forwardSocket(spare, 'x')).toMatchObject({
-      problem: 'identity_changed',
-    });
     const [ssh, git] = await machines.survey.check(spare, { system: 'linux', claudeFolder: null });
     expect(ssh?.state).toBe('failed');
     expect(ssh?.problem).toContain('another identity');

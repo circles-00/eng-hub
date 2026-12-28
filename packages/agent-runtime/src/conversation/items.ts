@@ -1,4 +1,5 @@
 import type { ConversationItem } from '@eng/contracts';
+import { withoutOwnFolder } from '../clean-text';
 
 export type Step = ConversationItem & { kind: 'step' };
 export type FileEdit = Step['changes'][number];
@@ -50,8 +51,10 @@ export function stepItem({ id, title, state, input, output, changes = [] }: Step
   };
 }
 
-const shorten = (text: string, most: number) =>
-  text.length > most ? `${text.slice(0, most - 1)}…` : text;
+function shorten(whole: string, most: number): string {
+  const text = withoutOwnFolder(whole);
+  return text.length > most ? `${text.slice(0, most - 1)}…` : text;
+}
 
 /** One hunk for what lies between the first and the last line that differ. */
 export function patchOf(before: string, after: string): string {

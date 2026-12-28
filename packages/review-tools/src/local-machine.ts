@@ -73,7 +73,6 @@ export function createLocalExecutor(home: string): MachineExecutor {
       return { ok: true, value: undefined };
     },
     readFolder: async () => ({ ok: true, value: { files: [], leftOut: 0 } }),
-    forwardSocket: async () => ({ ok: false, problem: 'failed' }),
     disconnect() {},
   };
 }

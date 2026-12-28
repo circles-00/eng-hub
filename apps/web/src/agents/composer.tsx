@@ -7,10 +7,11 @@ import {
   sendPromptRoute,
 } from '@eng/contracts';
 import { Button, IconButton, Menu, MenuItem, Notice, TextArea } from '@eng/ui';
-import { Paperclip, SendHorizontal, Square, SquareSlash, X } from 'lucide-react';
+import { Cpu, Paperclip, SendHorizontal, Shield, Square, SquareSlash, X } from 'lucide-react';
 import { type KeyboardEvent, useRef, useState } from 'react';
 import { useHubMutation } from '../hub/queries';
 import { useDraft } from '../shared/use-draft';
+import { useMedia } from '../shared/use-media';
 import { AgentSettingsDialog } from './agent-settings-dialog';
 import { permissionWords } from './agent-words';
 import styles from './composer.module.css';
@@ -38,6 +39,9 @@ export function Composer({ workspaceId, agent, onSent, onShowTerminal }: Compose
   const send = useHubMutation(sendPromptRoute);
   const attach = useHubMutation(attachFileRoute);
   const interrupt = useHubMutation(interruptAgentRoute);
+  const isNarrow = useMedia('(max-width: 639px)');
+  const choose = () => picker.current?.click();
+  const openSettings = () => setChoosing(true);
   const isAsking = state === 'needs_you';
   const isBusy = isAsking || state === 'working';
   const isAway = state === 'offline';
@@ -155,20 +159,33 @@ export function Composer({ workspaceId, agent, onSent, onShowTerminal }: Compose
         />
         {!isAsking && (
           <>
-            <Button
-              variant="quiet"
-              icon={Paperclip}
-              pending={attach.isPending}
-              disabled={isAway}
-              onClick={() => picker.current?.click()}
-            >
-              Attach
-            </Button>
+            {isNarrow ? (
+              <IconButton
+                label="Attach"
+                icon={Paperclip}
+                disabled={isAway || attach.isPending}
+                onClick={choose}
+              />
+            ) : (
+              <Button
+                variant="quiet"
+                icon={Paperclip}
+                pending={attach.isPending}
+                disabled={isAway}
+                onClick={choose}
+              >
+                Attach
+              </Button>
+            )}
             <Menu
               trigger={
-                <Button variant="quiet" icon={SquareSlash}>
-                  Commands
-                </Button>
+                isNarrow ? (
+                  <IconButton label="Commands" icon={SquareSlash} />
+                ) : (
+                  <Button variant="quiet" icon={SquareSlash}>
+                    Commands
+                  </Button>
+                )
               }
             >
               {commands.map(({ command, does }) => (
@@ -179,11 +196,11 @@ export function Composer({ workspaceId, agent, onSent, onShowTerminal }: Compose
             </Menu>
           </>
         )}
-        <Button variant="quiet" onClick={() => setChoosing(true)}>
+        <Button variant="quiet" icon={isNarrow ? undefined : Shield} onClick={openSettings}>
           {permissions ? permissionWords[permissions].label : 'Mode'}
         </Button>
-        <Button variant="quiet" onClick={() => setChoosing(true)}>
-          {model ?? (agent.outside ? 'Model' : 'Usual model')}
+        <Button variant="quiet" icon={isNarrow ? undefined : Cpu} onClick={openSettings}>
+          {model ?? (agent.outside ? 'Model' : 'Default model')}
         </Button>
         {isBusy && (
           <span className={styles.stop}>

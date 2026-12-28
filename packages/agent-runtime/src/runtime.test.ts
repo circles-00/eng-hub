@@ -135,6 +135,7 @@ test('a question is read from the screen of each tool, with only its own words',
   expect(readQuestion(codex, 1)?.text).toBe(
     'Would you like to run the following command?\n  $ touch a.txt',
   );
+  expect(readQuestion(codex, 1)?.options.map(({ label }) => label)).toEqual(['Yes, proceed', 'No']);
   expect(readQuestion(codex, 1)?.id).not.toBe(readQuestion(codex, 2)?.id);
   expect(readQuestion('1. One\n2. Two', 1)).toBeNull();
 });

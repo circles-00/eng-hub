@@ -1,3 +1,5 @@
+import { agentProgram } from './program';
+
 const esc = '\u001b';
 const pasteStart = `${esc}[200~`;
 const pasteEnd = `${esc}[201~`;
@@ -51,3 +53,10 @@ export const oneLine = (text: string) =>
     .replaceAll(/[\p{C}\s]+/gu, ' ')
     .trim()
     .slice(0, 200);
+
+/** An attached file is in a folder of the program that keeps agents running, which says nothing. */
+export const withoutOwnFolder = (text: string) =>
+  text.replaceAll(
+    new RegExp(`[^\\s"'\`(]*/${agentProgram.program}/[^\\s"'\`]*/files/[^\\s/]+/`, 'g'),
+    '',
+  );

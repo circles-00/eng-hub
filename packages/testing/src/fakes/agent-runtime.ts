@@ -170,6 +170,8 @@ export function createFakeAgentRuntime() {
       return done;
     },
     async stop(host, agentId) {
+      // It is still seen while it ends.
+      tellAll();
       const agent = reach(host, agentId);
       if (!agent.ok) return agent.problem.kind === 'not_running' ? done : agent;
       end(agentId);

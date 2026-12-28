@@ -139,7 +139,6 @@ export type {
   Command,
   CommandResult,
   FolderFile,
-  ForwardedSocket,
   FoundRepository,
   MachineDirectory,
   MachineExecutor,
