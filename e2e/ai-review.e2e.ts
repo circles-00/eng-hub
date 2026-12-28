@@ -492,12 +492,12 @@ test('Settings AI reviews configures per-tool models, efforts, custom model vali
   // Choose Codex as the default tool, pick a listed model and effort.
   await aiPanel.getByLabel('Default coding tool').selectOption('codex');
   await expect(aiPanel.getByLabel('Tool to configure')).toHaveValue('codex');
-  await aiPanel.getByLabel('Model').selectOption('gpt-5.3-codex');
+  await aiPanel.getByRole('combobox', { name: 'Model' }).selectOption('gpt-5.3-codex');
   await aiPanel.getByLabel('Effort').selectOption('high');
 
   // Also configure Claude Code with a custom model name and test validation.
   await aiPanel.getByLabel('Tool to configure').selectOption('claude');
-  await aiPanel.getByLabel('Model').selectOption('__custom__');
+  await aiPanel.getByRole('combobox', { name: 'Model' }).selectOption('__custom__');
   await aiPanel.getByLabel('Custom model name').fill('--bad-model');
   await expect(aiPanel.getByText('This is not the name of a model.')).toBeVisible();
   await aiPanel.getByLabel('Custom model name').fill('claude-sonnet-4-6');
@@ -505,7 +505,7 @@ test('Settings AI reviews configures per-tool models, efforts, custom model vali
 
   // Antigravity models have no efforts -> Effort selector is hidden.
   await aiPanel.getByLabel('Tool to configure').selectOption('agy');
-  await aiPanel.getByLabel('Model').selectOption('gemini-3-pro');
+  await aiPanel.getByRole('combobox', { name: 'Model' }).selectOption('gemini-3-pro');
   await expect(aiPanel.getByLabel('Effort')).toBeHidden();
 
   await aiPanel.getByRole('button', { name: 'Save AI review settings' }).click();
