@@ -61,8 +61,8 @@ test('no state is wider than the screen', async ({ page, hub }) => {
   await page.goto('/');
   await hub.stop();
   await expect(page.getByRole('button', { name: 'Check now' })).toBeVisible({ timeout: 10_000 });
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  const tooWide = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
-  expect(overflow).toBe(0);
+  expect(tooWide).toBe(false);
 });

@@ -27,7 +27,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(gallery.getByRole('heading', { level: 1 })).toBeVisible();
       await expectAccessible(gallery);
       expect(await measure(gallery), address).toEqual({
-        overflow: 0,
+        tooWide: false,
         small: hasTouch ? [] : expect.anything(),
       });
     }
@@ -204,7 +204,7 @@ function measure(page: Page) {
   return page.evaluate(() => {
     const targets = document.querySelectorAll('button, select, textarea, label:has(input), a');
     return {
-      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      tooWide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       small: [...targets]
         // What opens a row is as large as the row.
         .map((target) => (target.closest('li [class*="title"]') ? target.closest('li') : target))
