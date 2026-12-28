@@ -1,5 +1,7 @@
 import type {
   LinkedChange,
+  listTicketsRoute,
+  RouteResponse,
   TicketDetail,
   TicketRecord,
   TicketStatusCategory,
@@ -12,41 +14,50 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { connectionAt, fromIssueTracker, openJiraAccount } from './jira-account';
 import { listDayNotes } from './notes';
-import { entryDurationSeconds, projectForTicket } from './time-math';
+import {
+  entryDurationSeconds,
+  newestFirst,
+  normalizeTimeZone,
+  projectForTicket,
+} from './time-math';
 import { settleStrayTimers, toTimeEntry } from './timer';
 import type { TodayServices } from './today';
+import type { Workflows } from './workflows';
 
 export interface TicketServices {
   openIssueTracker: OpenIssueTracker;
   clock: Clock;
 }
 
-const categoryOrder: Record<TicketStatusCategory, number> = {
-  in_progress: 0,
-  todo: 1,
-  done: 2,
-};
-
-/** The user's open tickets on one Jira site. */
+/** The user's open tickets on one Jira site, last changed first, and how their projects work. */
 export async function listTickets(
   workspace: WorkspaceContext,
-  { openIssueTracker, clock }: TicketServices,
+  { openIssueTracker, clock, workflows }: TicketServices & { workflows: Workflows },
   connectionId: string,
-): Promise<Result<{ tickets: TicketSummary[]; complete: boolean }>> {
+  readWorkflowsAgain = false,
+): Promise<Result<RouteResponse<typeof listTicketsRoute>>> {
   const account = openJiraAccount(workspace, openIssueTracker, connectionId);
   if (!account.ok) return account;
-  const listed = await account.value.tracker.listAssigned();
+  const { tracker, site } = account.value;
+  const listed = await tracker.listAssigned();
   if (!listed.ok) return fromIssueTracker(listed.problem);
-  const summarise = ticketSummariser(workspace, clock, connectionId, account.value.site);
+  const summarise = ticketSummariser(workspace, clock, connectionId, site);
   const tickets = listed.value.tickets
-    .map(summarise)
-    .sort(
-      (a, b) =>
-        categoryOrder[a.statusCategory] - categoryOrder[b.statusCategory] ||
-        a.status.localeCompare(b.status) ||
-        b.updatedAt.localeCompare(a.updatedAt),
-    );
-  return done({ tickets, complete: listed.value.complete });
+    .map(({ inCurrentSprint, ...ticket }) => ({ ...summarise(ticket), inCurrentSprint }))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const projectKeys = [...new Set(tickets.map(({ projectKey }) => projectKey))];
+  const read = await Promise.all(
+    projectKeys.map((key) =>
+      workflows.read(workspace, connectionId, tracker, key, readWorkflowsAgain),
+    ),
+  );
+  return done({
+    tickets,
+    complete: listed.value.complete,
+    sprintsRead: listed.value.sprintsRead,
+    workflows: read.map(({ workflow }) => workflow),
+    workflowsPending: read.some(({ pending }) => pending),
+  });
 }
 
 /** What Jira says about a ticket. */
@@ -69,13 +80,18 @@ export async function readTicket(
 export function readTicketRecord(
   services: TodayServices,
   workspace: WorkspaceContext,
-  { ticketKey, connectionId }: { ticketKey: string; connectionId?: string | undefined },
+  {
+    ticketKey,
+    connectionId,
+    tz,
+  }: { ticketKey: string; connectionId?: string | undefined; tz?: string | undefined },
 ): TicketRecord {
   settleStrayTimers(services, workspace);
   const nowMs = services.clock.now().getTime();
-  const entries = entriesOn(workspace, connectionId)
-    .filter((entry) => entry.ticketKey === ticketKey)
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  const entries = newestFirst(
+    entriesOn(workspace, connectionId).filter((entry) => entry.ticketKey === ticketKey),
+    normalizeTimeZone(tz),
+  );
   return {
     summary: entries.find(({ ticketSummary }) => ticketSummary)?.ticketSummary ?? null,
     projectName: projectForTicket(ticketKey, workspace.projects.list())?.repository ?? null,

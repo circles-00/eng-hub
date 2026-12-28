@@ -18,6 +18,8 @@ import {
   createJiraWorld,
   type JiraOutage,
   serveJira,
+  type WorldJiraBoard,
+  type WorldJiraStatus,
 } from '../packages/testing/src/index';
 
 // Real hub serving the built web app, wired to local HTTP fake Jira Cloud REST API v3 servers.
@@ -35,6 +37,8 @@ export type DayCommand =
       summary: string;
       status?: string;
       statusCategory?: 'todo' | 'in_progress' | 'done';
+      /** In the current sprint unless told otherwise. */
+      sprint?: 'active' | null;
       description?: string;
       comments?: {
         id: string;
@@ -45,10 +49,17 @@ export type DayCommand =
       }[];
     }
   | { do: 'setOutage'; site: 'acme' | 'side'; outage: JiraOutage | null }
-  | { do: 'failWorklog'; site: 'acme' | 'side'; key: string | null }
-  | { do: 'loseAnswer'; site: 'acme' | 'side'; key: string | null }
+  | {
+      do: 'setWorkflow';
+      site: 'acme' | 'side';
+      projectKey: string;
+      type: WorldJiraBoard['type'];
+      /** One column each, in the order of the board. */
+      statuses: WorldJiraStatus[];
+    }
   | { do: 'delay'; site: 'acme' | 'side'; ms: number }
-  | { do: 'worklogs'; site: 'acme' | 'side'; key: string }
+  | { do: 'delayBoards'; site: 'acme' | 'side'; ms: number }
+  | { do: 'seedSentTime'; workspaceId: string; ticketKey: string }
   | { do: 'seedProject'; workspaceId: string; repository: string; jiraKeys: string[] }
   | {
       do: 'seedChange';
@@ -120,6 +131,7 @@ function handleCommand(command: DayCommand): unknown {
       addWorldTicket(worldOf(command.site), {
         key: command.key,
         summary: command.summary,
+        sprint: command.sprint === undefined ? 'active' : command.sprint,
         ...(command.status ? { status: command.status } : {}),
         ...(command.statusCategory ? { statusCategory: command.statusCategory } : {}),
         ...(command.description !== undefined ? { description: command.description } : {}),
@@ -129,17 +141,54 @@ function handleCommand(command: DayCommand): unknown {
     case 'setOutage':
       worldOf(command.site).outage = command.outage ?? undefined;
       return { ok: true };
-    case 'failWorklog':
-      worldOf(command.site).failWorklogForKey = command.key ?? undefined;
+    case 'setWorkflow': {
+      const { projectKey, type, statuses } = command;
+      const world = worldOf(command.site);
+      // Jira lists them in an order of its own.
+      world.statuses.set(projectKey, statuses.toReversed());
+      world.boards = world.boards.filter((board) => board.projectKey !== projectKey);
+      world.boards.push({
+        id: world.boards.length + 1,
+        type,
+        projectKey,
+        columns: statuses.map(({ name }) => ({ name, statuses: [name] })),
+        sprints: type === 'kanban' ? 'none' : 'some',
+      });
       return { ok: true };
-    case 'loseAnswer':
-      worldOf(command.site).loseAnswerForKey = command.key ?? undefined;
-      return { ok: true };
+    }
     case 'delay':
       worldOf(command.site).delayMs = command.ms;
       return { ok: true };
-    case 'worklogs':
-      return worldOf(command.site).tickets.get(command.key)?.worklogs ?? [];
+    case 'delayBoards':
+      worldOf(command.site).boardDelayMs = command.ms;
+      return { ok: true };
+    // As it was saved while time could still be sent to Jira.
+    case 'seedSentTime': {
+      const file = join(dataFolder, 'workspaces', command.workspaceId, 'workspace.sqlite');
+      using db = new Database(file);
+      const endedAt = new Date().toISOString();
+      const entry = {
+        id: 'sent-entry',
+        ticketKey: command.ticketKey,
+        ticketSummary: 'Sent long ago',
+        startedAt: new Date(Date.parse(endedAt) - 60_000).toISOString(),
+        endedAt,
+        comment: '',
+        site: null,
+        worklog: { id: '1001', syncedAt: endedAt, fingerprint: '{}' },
+        attempt: null,
+      };
+      db.run('INSERT INTO time_entries (id, item) VALUES (?, ?)', [
+        entry.id,
+        JSON.stringify(entry),
+      ]);
+      db.run('INSERT INTO audit_entries (at, action, subject) VALUES (?, ?, ?)', [
+        endedAt,
+        'worklog_sent',
+        `${command.ticketKey}: 1m to acme.atlassian.net`,
+      ]);
+      return { ok: true };
+    }
     case 'seedProject': {
       const file = join(dataFolder, 'workspaces', command.workspaceId, 'workspace.sqlite');
       using db = new Database(file);

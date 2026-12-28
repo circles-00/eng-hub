@@ -50,6 +50,14 @@ export function inOrder(notes: Notes, files: OpenChange['files']): Note[] {
 export const isUndecided = ({ author, decision, posted }: Remark) =>
   author === 'ai' && decision === 'undecided' && !posted;
 
+/** Out of the code, and kept only in the list of dismissed ones. */
+export const isDismissed = (note: Note) =>
+  note.kind === 'remark' && note.remark.decision === 'dismissed' && !note.remark.posted;
+
+export function withoutDismissed(notes: Notes): Notes {
+  return new Map([...notes].map(([path, all]) => [path, all.filter((note) => !isDismissed(note))]));
+}
+
 /** The next one to decide on after this one, starting again from the top. */
 export function nextUndecided(findings: readonly Remark[], id: string): Remark | undefined {
   const index = findings.findIndex((finding) => finding.id === id);

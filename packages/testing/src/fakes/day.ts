@@ -1,4 +1,5 @@
 import {
+  createWorkflows,
   createWorkspace,
   type OpenIssueTracker,
   saveConnection,
@@ -71,6 +72,7 @@ export function setUpDay() {
       clock,
       openIssueTracker,
       listAgents: () => [],
+      workflows: createWorkflows(clock),
     },
   };
 }

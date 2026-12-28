@@ -2,13 +2,11 @@ import type {
   IssueTracker,
   IssueTrackerProblem,
   IssueTrackerResult,
-  MarkedWorklog,
   TrackerTicketDetail,
   TrackerUser,
-  TrackerWorklog,
-  WorklogInput,
+  TrackerWorkflow,
 } from '@eng/core';
-import { type JiraWorld, nextWorklogId, type WorldJiraTicket } from './jira-world';
+import { type JiraWorld, type WorldJiraTicket, worldBoards, worldStatuses } from './jira-world';
 
 export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
   const siteHost = hostOf(world.siteUrl);
@@ -47,11 +45,6 @@ export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
     return problem ? { ok: false, problem } : undefined;
   }
 
-  function gaveUp() {
-    const message = `Jira (${siteHost}) returned an error (status 504).`;
-    return { ok: false, problem: { kind: 'unreachable', message } } as const;
-  }
-
   function toTicket(ticket: WorldJiraTicket) {
     return {
       key: ticket.key,
@@ -78,10 +71,46 @@ export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
       const blocked = guard();
       if (blocked) return blocked;
       const tickets = [...world.tickets.values()]
-        .filter((ticket) => ticket.assignedToMe && ticket.statusCategory !== 'done')
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .map(toTicket);
-      return { ok: true, value: { tickets, complete: true } };
+        .map((ticket) => ({
+          ticket,
+          inCurrentSprint: world.hasSprintField && ticket.sprint === 'active',
+        }))
+        .filter(
+          ({ ticket, inCurrentSprint }) =>
+            ticket.assignedToMe && (ticket.statusCategory !== 'done' || inCurrentSprint),
+        )
+        .sort((a, b) => b.ticket.updatedAt.localeCompare(a.ticket.updatedAt))
+        .map(({ ticket, inCurrentSprint }) => ({ ...toTicket(ticket), inCurrentSprint }));
+      return { ok: true, value: { tickets, complete: true, sprintsRead: world.hasSprintField } };
+    },
+
+    async readWorkflow(projectKey: string): Promise<IssueTrackerResult<TrackerWorkflow>> {
+      const blocked = guard();
+      if (blocked) return blocked;
+      if (world.boardAccess === 'down') {
+        const message = `Jira (${siteHost}) returned an error (status 503).`;
+        return { ok: false, problem: { kind: 'unreachable', message } };
+      }
+      const statuses = worldStatuses(world, projectKey);
+      const board =
+        world.boardAccess === 'allowed'
+          ? worldBoards(world, projectKey).find((item) => item.projectKey === projectKey)
+          : undefined;
+      if (!board) {
+        const byCategory = (['todo', 'in_progress', 'done'] as const).flatMap((category) =>
+          statuses.filter((status) => status.category === category),
+        );
+        return { ok: true, value: { statuses: byCategory, hasSprints: null } };
+      }
+      return {
+        ok: true,
+        value: {
+          statuses: board.columns
+            .flatMap((column) => column.statuses)
+            .flatMap((name) => statuses.find((status) => status.name === name) ?? []),
+          hasSprints: board.sprints === 'some',
+        },
+      };
     },
 
     async readTicket(key: string): Promise<IssueTrackerResult<TrackerTicketDetail>> {
@@ -93,7 +122,7 @@ export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
           ok: false,
           problem: {
             kind: 'not_found',
-            message: `Jira (${siteHost}) could not find that ticket or worklog.`,
+            message: `Jira (${siteHost}) could not find that ticket.`,
           },
         };
       }
@@ -119,7 +148,7 @@ export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
           ok: false,
           problem: {
             kind: 'not_found',
-            message: `Jira (${siteHost}) could not find that ticket or worklog.`,
+            message: `Jira (${siteHost}) could not find that ticket.`,
           },
         };
       }
@@ -138,111 +167,6 @@ export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
       ticket.status = transition.toStatus;
       ticket.statusCategory = transition.toCategory;
       return { ok: true, value: undefined };
-    },
-
-    async addWorklog(
-      key: string,
-      input: WorklogInput,
-      marker: string,
-    ): Promise<IssueTrackerResult<TrackerWorklog>> {
-      const blocked = guard();
-      if (blocked) return blocked;
-      if (world.failWorklogForKey === key) {
-        return {
-          ok: false,
-          problem: {
-            kind: 'unreachable',
-            message: `Jira (${siteHost}) returned an error (status 503).`,
-          },
-        };
-      }
-      const ticket = world.tickets.get(key);
-      if (!ticket) {
-        return {
-          ok: false,
-          problem: {
-            kind: 'not_found',
-            message: `Jira (${siteHost}) could not find that ticket or worklog.`,
-          },
-        };
-      }
-      if (input.timeSpentSeconds < 60) {
-        return {
-          ok: false,
-          problem: {
-            kind: 'refused',
-            message: `Jira (${siteHost}) refused this: timeSpentSeconds must be at least 60.`,
-          },
-        };
-      }
-      const worklog: TrackerWorklog = {
-        id: nextWorklogId(world),
-        startedAt: new Date(input.startedAt).toISOString(),
-        timeSpentSeconds: input.timeSpentSeconds,
-        comment: input.comment.trim(),
-      };
-      ticket.worklogs.push({ ...worklog, marker });
-      return world.loseAnswerForKey === key ? gaveUp() : { ok: true, value: worklog };
-    },
-
-    async listWorklogs(key: string): Promise<IssueTrackerResult<MarkedWorklog[]>> {
-      const blocked = guard();
-      if (blocked) return blocked;
-      const ticket = world.tickets.get(key);
-      if (!ticket) {
-        return {
-          ok: false,
-          problem: {
-            kind: 'not_found',
-            message: `Jira (${siteHost}) could not find that ticket or worklog.`,
-          },
-        };
-      }
-      return { ok: true, value: structuredClone(ticket.worklogs) };
-    },
-
-    async updateWorklog(
-      key: string,
-      worklogId: string,
-      input: WorklogInput,
-    ): Promise<IssueTrackerResult<TrackerWorklog>> {
-      const blocked = guard();
-      if (blocked) return blocked;
-      if (world.failWorklogForKey === key) {
-        return {
-          ok: false,
-          problem: {
-            kind: 'unreachable',
-            message: `Jira (${siteHost}) returned an error (status 503).`,
-          },
-        };
-      }
-      const ticket = world.tickets.get(key);
-      const existing = ticket?.worklogs.find((item) => item.id === worklogId);
-      if (!ticket || !existing) {
-        return {
-          ok: false,
-          problem: {
-            kind: 'not_found',
-            message: `Jira (${siteHost}) could not find that ticket or worklog.`,
-          },
-        };
-      }
-      if (input.timeSpentSeconds < 60) {
-        return {
-          ok: false,
-          problem: {
-            kind: 'refused',
-            message: `Jira (${siteHost}) refused this: timeSpentSeconds must be at least 60.`,
-          },
-        };
-      }
-      existing.startedAt = new Date(input.startedAt).toISOString();
-      existing.timeSpentSeconds = input.timeSpentSeconds;
-      existing.comment = input.comment.trim();
-      if (world.loseAnswerForKey === key) return gaveUp();
-      const { marker: _, ...worklog } = existing;
-      return { ok: true, value: worklog };
     },
   };
 }

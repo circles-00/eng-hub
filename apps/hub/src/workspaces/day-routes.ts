@@ -4,6 +4,7 @@ import {
   changeDayNoteRoute,
   changeTimeEntryRoute,
   listDayNotesRoute,
+  listRecentTicketsRoute,
   listTicketsRoute,
   listTimeEntriesRoute,
   readAllWorkspacesTodayRoute,
@@ -13,7 +14,6 @@ import {
   readTodayRoute,
   removeDayNoteRoute,
   removeTimeEntryRoute,
-  sendWorklogsRoute,
   startTimerRoute,
   stopRunningTimerRoute,
   transitionTicketRoute,
@@ -23,9 +23,10 @@ import {
   addTimeEntry,
   changeDayNote,
   changeTimeEntry,
-  createWorklogSender,
+  createWorkflows,
   done,
   listDayNotes,
+  listRecentTickets,
   listTickets,
   listTimeSummary,
   readAllWorkspacesToday,
@@ -57,12 +58,12 @@ export function addHubDayRoutes(app: Hono<HubEnv>, services: TodayServices): voi
   );
 }
 
-/** Workspace-scoped Day routes: tickets, time entries, worklogs, notes, Today. */
+/** Workspace-scoped Day routes: tickets, time entries, notes, Today. */
 export function dayRoutes(services: DayServices) {
-  const worklogs = createWorklogSender(services);
+  const ticketServices = { ...services, workflows: createWorkflows(services.clock) };
   return [
-    workspaceRoute(listTicketsRoute, (workspace, { params }) =>
-      listTickets(workspace, services, params.jiraConnectionId),
+    workspaceRoute(listTicketsRoute, (workspace, { params, query }) =>
+      listTickets(workspace, ticketServices, params.jiraConnectionId, query.workflows === 'again'),
     ),
     workspaceRoute(readTicketRoute, (workspace, { params }) =>
       readTicket(workspace, services, params.jiraConnectionId, params.ticketKey),
@@ -82,6 +83,9 @@ export function dayRoutes(services: DayServices) {
     workspaceRoute(listTimeEntriesRoute, (workspace, { query }) =>
       done(listTimeSummary(services, workspace, query)),
     ),
+    workspaceRoute(listRecentTicketsRoute, (workspace) =>
+      done({ tickets: listRecentTickets(workspace) }),
+    ),
     workspaceRoute(startTimerRoute, (workspace, { body }) =>
       startTimer(services, workspace.id, body),
     ),
@@ -91,9 +95,6 @@ export function dayRoutes(services: DayServices) {
     ),
     workspaceRoute(removeTimeEntryRoute, (workspace, { params }) =>
       removeTimeEntry(services.runningTimer, workspace, params.entryId),
-    ),
-    workspaceRoute(sendWorklogsRoute, (workspace, { body }) =>
-      worklogs.send(workspace, body.entries),
     ),
     workspaceRoute(listDayNotesRoute, (workspace, { query }) =>
       done({

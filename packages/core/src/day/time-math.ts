@@ -1,5 +1,5 @@
 import type { Project, TimeTotalGroup, TimeTotalsBucket } from '@eng/contracts';
-import type { StoredTimeEntry } from '../ports/records';
+import type { ClockTime, DayTime, StoredTimeEntry } from '../ports/records';
 
 const hourMs = 3_600_000;
 
@@ -120,53 +120,76 @@ export function localMidnightToUtcMs(
   return guess;
 }
 
-/** Returns `[startMs, endMs)` in UTC milliseconds for one local calendar day in `timeZone`. */
-export function dayWindowUtcMs(date: string, timeZone: string): { startMs: number; endMs: number } {
-  const start = parseCalendarDate(date);
-  const next = parseCalendarDate(addCalendarDays(date, 1));
-  return {
-    startMs: localMidnightToUtcMs(start.year, start.month, start.day, timeZone),
-    endMs: localMidnightToUtcMs(next.year, next.month, next.day, timeZone),
-  };
+/** Whole local calendar days, and the moments `[startMs, endMs)` they span. */
+export interface TimeWindow {
+  firstDay: string;
+  lastDay: string;
+  startMs: number;
+  endMs: number;
 }
 
-/**
- * Returns the Monday..Sunday local week containing `date` in `timeZone`,
- * with exact UTC millisecond window `[startMs, endMs)`.
- */
-export function weekWindowUtcMs(
-  date: string,
-  timeZone: string,
-): { weekStart: string; weekEnd: string; startMs: number; endMs: number } {
-  const { year, month, day } = parseCalendarDate(date);
-  const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay(); // 0 = Sun, 1 = Mon .. 6 = Sat
-  const daysSinceMonday = (dow + 6) % 7;
-  const weekStart = addCalendarDays(date, -daysSinceMonday);
-  const weekEnd = addCalendarDays(weekStart, 6);
-  const nextWeekStart = addCalendarDays(weekStart, 7);
-  const start = parseCalendarDate(weekStart);
-  const end = parseCalendarDate(nextWeekStart);
+function windowOf(firstDay: string, lastDay: string, timeZone: string): TimeWindow {
+  const start = parseCalendarDate(firstDay);
+  const end = parseCalendarDate(addCalendarDays(lastDay, 1));
   return {
-    weekStart,
-    weekEnd,
+    firstDay,
+    lastDay,
     startMs: localMidnightToUtcMs(start.year, start.month, start.day, timeZone),
     endMs: localMidnightToUtcMs(end.year, end.month, end.day, timeZone),
   };
 }
 
-/** Exact elapsed seconds for a time entry using UTC millisecond subtraction (immune to DST skew). */
-export function entryDurationSeconds(
-  entry: Pick<StoredTimeEntry, 'startedAt' | 'endedAt'>,
-  nowMs: number,
-): number {
+export function dayWindow(date: string, timeZone: string): TimeWindow {
+  return windowOf(date, date, timeZone);
+}
+
+/** The Monday to Sunday that contains `date`. */
+export function weekWindow(date: string, timeZone: string): TimeWindow {
+  const { year, month, day } = parseCalendarDate(date);
+  const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay(); // 0 = Sun, 1 = Mon .. 6 = Sat
+  const monday = addCalendarDays(date, -((dow + 6) % 7));
+  return windowOf(monday, addCalendarDays(monday, 6), timeZone);
+}
+
+/**
+ * Exact seconds of a time entry. Between two moments that is what really went by, also when the
+ * clocks changed in between.
+ */
+export function entryDurationSeconds(entry: ClockTime | DayTime, nowMs: number): number {
+  if (entry.day !== undefined) return entry.seconds;
   const startMs = Date.parse(entry.startedAt);
   const endMs = entry.endedAt ? Date.parse(entry.endedAt) : nowMs;
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 0;
   return Math.round((endMs - startMs) / 1_000);
 }
 
+export function isInWindow(
+  entry: ClockTime | DayTime,
+  { firstDay, lastDay, startMs, endMs }: TimeWindow,
+  nowMs: number,
+): boolean {
+  if (entry.day !== undefined) return entry.day >= firstDay && entry.day <= lastDay;
+  const start = Date.parse(entry.startedAt);
+  const end = entry.endedAt === null ? nowMs : Date.parse(entry.endedAt);
+  return start < endMs && (start >= startMs || end > startMs);
+}
+
+/** Entries without a start come after the others of their day, the last one added first. */
+export function newestFirst(
+  entries: readonly StoredTimeEntry[],
+  timeZone: string,
+): StoredTimeEntry[] {
+  const keyOf = (entry: StoredTimeEntry) =>
+    entry.day ?? `${localDateString(new Date(entry.startedAt), timeZone)} ${entry.startedAt}`;
+  return entries
+    .map((entry) => ({ entry, key: keyOf(entry) }))
+    .reverse()
+    .sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0))
+    .map(({ entry }) => entry);
+}
+
 /** Exact overlap in milliseconds between `[entryStartMs, entryEndMs)` and `[windowStartMs, windowEndMs)`. */
-export function overlapMs(
+function overlapMs(
   entryStartMs: number,
   entryEndMs: number,
   windowStartMs: number,
@@ -178,6 +201,16 @@ export function overlapMs(
   return Math.max(0, to - from);
 }
 
+function msInWindow(entry: StoredTimeEntry, window: TimeWindow, nowMs: number): number {
+  if (entry.day !== undefined) {
+    return isInWindow(entry, window, nowMs) ? entry.seconds * 1_000 : 0;
+  }
+  const startMs = Date.parse(entry.startedAt);
+  const endMs = entry.endedAt ? Date.parse(entry.endedAt) : nowMs;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return 0;
+  return overlapMs(startMs, endMs, window.startMs, window.endMs);
+}
+
 /** Maps a Jira ticket key (`WEB-123`) to the workspace project claiming its Jira key prefix (`WEB`). */
 export function projectForTicket(ticketKey: string, projects: readonly Project[]): Project | null {
   const prefix = ticketKey.split('-')[0]?.toUpperCase() ?? '';
@@ -186,14 +219,13 @@ export function projectForTicket(ticketKey: string, projects: readonly Project[]
 }
 
 /**
- * Totals tracked time overlapping `[windowStartMs, windowEndMs)`, grouped by ticket and by project.
- * Entries crossing midnight or DST boundaries are sliced accurately in UTC milliseconds.
+ * Totals the time tracked in a window, by ticket and by project. Entries that cross its edges are
+ * cut there. One without a start counts whole on its day, as nobody said which part of it was when.
  */
 export function computeTotals(
   entries: readonly StoredTimeEntry[],
   projects: readonly Project[],
-  windowStartMs: number,
-  windowEndMs: number,
+  window: TimeWindow,
   nowMs: number,
 ): TimeTotalsBucket {
   const ticketMs = new Map<string, { label: string; ms: number }>();
@@ -201,10 +233,7 @@ export function computeTotals(
   let totalMs = 0;
 
   for (const entry of entries) {
-    const startMs = Date.parse(entry.startedAt);
-    const endMs = entry.endedAt ? Date.parse(entry.endedAt) : nowMs;
-    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
-    const ms = overlapMs(startMs, endMs, windowStartMs, windowEndMs);
+    const ms = msInWindow(entry, window, nowMs);
     if (ms <= 0) continue;
 
     totalMs += ms;
@@ -244,15 +273,4 @@ export function computeTotals(
     byProject: toGroups(projectMs),
     totalSeconds: Math.round(totalMs / 1_000),
   };
-}
-
-/** Human-readable duration for audit subjects and notices (e.g. `1h 30m`, `12m`, `45s`). */
-export function formatDurationWords(totalSeconds: number): string {
-  const seconds = Math.max(0, Math.round(totalSeconds));
-  const hours = Math.floor(seconds / 3_600);
-  const minutes = Math.floor((seconds % 3_600) / 60);
-  const rest = seconds % 60;
-  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-  if (minutes > 0) return `${minutes}m`;
-  return `${rest}s`;
 }

@@ -1,48 +1,9 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "12af432b-8d57-4d35-8c1a-a3c8bd32ada3",
+  "id": "17597e01-0ce0-4506-9243-727a7cbede31",
   "prevId": "1d30dad4-4569-4e7d-aea5-2559a76ace80",
   "tables": {
-    "agents": {
-      "name": "agents",
-      "columns": {
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "item": {
-          "name": "item",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "agents_id_unique": {
-          "name": "agents_id_unique",
-          "columns": [
-            "id"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "ai_reviews": {
       "name": "ai_reviews",
       "columns": {
@@ -640,6 +601,45 @@
             "change_id"
           ],
           "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "removed_time_entries": {
+      "name": "removed_time_entries",
+      "columns": {
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "item": {
+          "name": "item",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "removed_time_entries_id_unique": {
+          "name": "removed_time_entries_id_unique",
+          "columns": [
+            "id"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {},

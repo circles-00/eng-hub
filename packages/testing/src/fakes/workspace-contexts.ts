@@ -109,6 +109,7 @@ function createFakeWorkspaceContext(id: string, clock: Clock): WorkspaceContext 
     aiReviews: changeRecords(),
     followUps: changeRecords(),
     timeEntries: records(),
+    removedTimeEntries: records(),
     dayNotes: records(),
     atomically(work) {
       const before = {

@@ -45,6 +45,17 @@ export const remarkSchema = z.object({
 
 export type Remark = z.infer<typeof remarkSchema>;
 
+const postedSeverities: Record<Severity, string> = {
+  critical: '',
+  not_blocking: '[not blocking]\n\n\n',
+  nit: '[nit]\n\n\n',
+};
+
+/** Exactly what GitHub or GitLab gets, following the user's own rules for review comments. */
+export function postedText({ severity, text }: Pick<Remark, 'severity' | 'text'>): string {
+  return severity ? `${postedSeverities[severity]}${text}` : text;
+}
+
 export const addRemarkRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/changes/:changeId/remarks',

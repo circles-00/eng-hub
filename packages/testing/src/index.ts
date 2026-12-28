@@ -51,10 +51,11 @@ export {
   createJiraWorld,
   type JiraOutage,
   type JiraWorld,
+  type WorldJiraBoard,
   type WorldJiraComment,
+  type WorldJiraStatus,
   type WorldJiraTicket,
   type WorldJiraTransition,
-  type WorldJiraWorklog,
 } from './fakes/jira-world';
 export { createFakeMachines, type FakeDevice, fakeFingerprint } from './fakes/machines';
 export { fakePasswordHasher } from './fakes/password-hasher';

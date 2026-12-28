@@ -19,7 +19,13 @@ import { describeSize, markOf } from '../reviews/change-list';
 import { useMedia } from '../shared/use-media';
 import { useWorkspacePage } from '../shell/workspace';
 import { ChangePosition } from './change-position';
-import { collectNotes, inOrder, nextUndecided } from './collect-notes';
+import {
+  collectNotes,
+  inOrder,
+  isDismissed,
+  nextUndecided,
+  withoutDismissed,
+} from './collect-notes';
 import { folderOf, nameOf } from './describe-place';
 import { DiffView, type Jump } from './diff-view';
 import { FileActions, FileBadges } from './file-header';
@@ -112,11 +118,12 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
 
   const file = isWide ? undefined : files.find(({ path }) => path === openPath);
   const typedKeys = Object.keys(typing.typed.typed).join('\n');
-  const notes = useMemo(
+  const allNotes = useMemo(
     () => collectNotes(open, typedPlaces(typedKeys.split('\n'), headCommit)),
     [open, typedKeys, headCommit],
   );
-  const ordered = useMemo(() => inOrder(notes, files), [notes, files]);
+  const notes = useMemo(() => withoutDismissed(allNotes), [allNotes]);
+  const ordered = useMemo(() => inOrder(allNotes, files), [allNotes, files]);
   const findings = ordered.flatMap((note) =>
     note.kind === 'remark' && note.remark.author === 'ai' ? [note.remark] : [],
   );
@@ -197,9 +204,10 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
   }
 
   function stepFinding(step: 1 | -1) {
-    const index = findings.findIndex(({ id }) => id === activeId);
+    const shown = findings.filter(({ decision, posted }) => decision !== 'dismissed' || posted);
+    const index = shown.findIndex(({ id }) => id === activeId);
     const from = index < 0 && step < 0 ? 0 : index;
-    openFinding(findings.at((from + step + findings.length) % findings.length));
+    openFinding(shown.at((from + step + shown.length) % shown.length));
   }
 
   function stepFile(step: 1 | -1) {
@@ -371,7 +379,8 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
   );
   const notesList = (
     <NotesList
-      notes={ordered}
+      notes={ordered.filter((note) => !isDismissed(note))}
+      dismissed={ordered.filter(isDismissed)}
       followUps={open.followUps}
       activeId={activeId}
       onOpen={(note) => {

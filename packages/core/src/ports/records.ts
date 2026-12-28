@@ -157,34 +157,29 @@ export interface ReviewStores {
   readonly followUps: ChangeRecords<StoredFollowUpThread>;
 }
 
-export interface StoredWorklog {
-  /** In Jira. */
-  id: string;
-  syncedAt: string;
-  /** What Jira has. Null while an update is under way, or when its outcome is unknown. */
-  fingerprint: string | null;
+/** Between two moments, in UTC. */
+export interface ClockTime {
+  startedAt: string;
+  /** Null while its timer runs. */
+  endedAt: string | null;
+  day?: undefined;
 }
 
-/** Saved before a worklog is added, and kept until it is known whether Jira saved it. */
-export interface StoredWorklogAttempt {
-  /** The marker the worklog has in Jira. */
-  id: string;
-  at: string;
-  fingerprint: string;
+/** Time without a start. It belongs to a calendar day, whatever the time zone. */
+export interface DayTime {
+  day: string;
+  seconds: number;
+  startedAt?: undefined;
 }
 
-export interface StoredTimeEntry {
+export type StoredTimeEntry = {
   id: string;
   ticketKey: string;
   ticketSummary: string | null;
-  startedAt: string;
-  endedAt: string | null;
   comment: string;
-  /** The Jira site the ticket is on, once that is known. */
+  /** The Jira site the ticket is on, when that is known. */
   site: { connectionId: string; address: string } | null;
-  worklog: StoredWorklog | null;
-  attempt: StoredWorklogAttempt | null;
-}
+} & (ClockTime | DayTime);
 
 export interface StoredDayNote {
   id: string;
@@ -197,9 +192,11 @@ export interface StoredDayNote {
   createdAt: string;
 }
 
-/** Everything about Day (time entries, worklog sync, blockers/risks/waiting-on) in a workspace. */
+/** Everything about Day (time entries, blockers/risks/waiting-on) in a workspace. */
 export interface DayStores {
   readonly timeEntries: Records<StoredTimeEntry>;
+  /** The IDs of deleted ones, so that a late request can't bring one back. */
+  readonly removedTimeEntries: Records<{ id: string }>;
   readonly dayNotes: Records<StoredDayNote>;
 }
 
