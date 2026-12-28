@@ -38,6 +38,7 @@ const auditActionSchema = z.enum([
   'worklog_sent',
   'worklog_updated',
   'worklog_not_sent',
+  'worklog_unconfirmed',
 ]);
 
 export type AuditAction = z.infer<typeof auditActionSchema>;

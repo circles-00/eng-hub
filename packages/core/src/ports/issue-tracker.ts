@@ -13,6 +13,8 @@ export interface IssueTrackerProblem {
     | 'unexpected';
   message: string;
   retryAt?: string;
+  /** Jira can't have done what was asked, because the request never got there. */
+  neverSent?: true;
 }
 
 export type IssueTrackerResult<Value> =
@@ -73,17 +75,26 @@ export interface TrackerWorklog {
   comment: string;
 }
 
+/** Null when it isn't ours. */
+export type MarkedWorklog = TrackerWorklog & { marker: string | null };
+
 export interface IssueTracker {
   /** Verifies credentials and returns the authenticated account. */
   whoAmI(): Promise<IssueTrackerResult<TrackerUser>>;
-  /** Assigned open tickets for the current user. */
-  listAssigned(): Promise<IssueTrackerResult<TrackerTicket[]>>;
+  /** Assigned open tickets for the current user. Not `complete` when there are too many to read. */
+  listAssigned(): Promise<IssueTrackerResult<{ tickets: TrackerTicket[]; complete: boolean }>>;
   /** Reads full ticket details including description, comments and available transitions. */
   readTicket(key: string): Promise<IssueTrackerResult<TrackerTicketDetail>>;
   /** Moves a ticket using one of its available transitions. */
   transitionTicket(key: string, transitionId: string): Promise<IssueTrackerResult<void>>;
-  /** Creates a worklog entry on a ticket and returns its ID. */
-  addWorklog(key: string, input: WorklogInput): Promise<IssueTrackerResult<TrackerWorklog>>;
+  /** Creates a worklog entry on a ticket. `listWorklogs` shows the marker with it. */
+  addWorklog(
+    key: string,
+    input: WorklogInput,
+    marker: string,
+  ): Promise<IssueTrackerResult<TrackerWorklog>>;
+  /** Every worklog on a ticket that the user may see. */
+  listWorklogs(key: string): Promise<IssueTrackerResult<MarkedWorklog[]>>;
   /** Updates an existing worklog entry on a ticket without creating a duplicate. */
   updateWorklog(
     key: string,

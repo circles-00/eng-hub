@@ -47,7 +47,9 @@ function entry(
     startedAt: new Date(startedAt).toISOString(),
     endedAt: endedAt ? new Date(endedAt).toISOString() : null,
     comment: '',
+    site: null,
     worklog: null,
+    attempt: null,
   };
 }
 

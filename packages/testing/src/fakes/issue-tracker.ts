@@ -2,7 +2,7 @@ import type {
   IssueTracker,
   IssueTrackerProblem,
   IssueTrackerResult,
-  TrackerTicket,
+  MarkedWorklog,
   TrackerTicketDetail,
   TrackerUser,
   TrackerWorklog,
@@ -47,7 +47,12 @@ export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
     return problem ? { ok: false, problem } : undefined;
   }
 
-  function toTicket(ticket: WorldJiraTicket): TrackerTicket {
+  function gaveUp() {
+    const message = `Jira (${siteHost}) returned an error (status 504).`;
+    return { ok: false, problem: { kind: 'unreachable', message } } as const;
+  }
+
+  function toTicket(ticket: WorldJiraTicket) {
     return {
       key: ticket.key,
       summary: ticket.summary,
@@ -69,14 +74,14 @@ export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
       return { ok: true, value: { ...world.user } };
     },
 
-    async listAssigned(): Promise<IssueTrackerResult<TrackerTicket[]>> {
+    async listAssigned() {
       const blocked = guard();
       if (blocked) return blocked;
       const tickets = [...world.tickets.values()]
         .filter((ticket) => ticket.assignedToMe && ticket.statusCategory !== 'done')
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .map(toTicket);
-      return { ok: true, value: tickets };
+      return { ok: true, value: { tickets, complete: true } };
     },
 
     async readTicket(key: string): Promise<IssueTrackerResult<TrackerTicketDetail>> {
@@ -138,6 +143,7 @@ export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
     async addWorklog(
       key: string,
       input: WorklogInput,
+      marker: string,
     ): Promise<IssueTrackerResult<TrackerWorklog>> {
       const blocked = guard();
       if (blocked) return blocked;
@@ -175,8 +181,24 @@ export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
         timeSpentSeconds: input.timeSpentSeconds,
         comment: input.comment.trim(),
       };
-      ticket.worklogs.push(worklog);
-      return { ok: true, value: { ...worklog } };
+      ticket.worklogs.push({ ...worklog, marker });
+      return world.loseAnswerForKey === key ? gaveUp() : { ok: true, value: worklog };
+    },
+
+    async listWorklogs(key: string): Promise<IssueTrackerResult<MarkedWorklog[]>> {
+      const blocked = guard();
+      if (blocked) return blocked;
+      const ticket = world.tickets.get(key);
+      if (!ticket) {
+        return {
+          ok: false,
+          problem: {
+            kind: 'not_found',
+            message: `Jira (${siteHost}) could not find that ticket or worklog.`,
+          },
+        };
+      }
+      return { ok: true, value: structuredClone(ticket.worklogs) };
     },
 
     async updateWorklog(
@@ -218,7 +240,9 @@ export function createFakeIssueTracker(world: JiraWorld): IssueTracker {
       existing.startedAt = new Date(input.startedAt).toISOString();
       existing.timeSpentSeconds = input.timeSpentSeconds;
       existing.comment = input.comment.trim();
-      return { ok: true, value: { ...existing } };
+      if (world.loseAnswerForKey === key) return gaveUp();
+      const { marker: _, ...worklog } = existing;
+      return { ok: true, value: worklog };
     },
   };
 }

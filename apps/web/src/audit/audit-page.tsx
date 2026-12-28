@@ -44,6 +44,7 @@ const actions: Record<AuditAction, string> = {
   worklog_sent: 'Sent a worklog to Jira',
   worklog_updated: 'Updated a worklog in Jira',
   worklog_not_sent: 'Did not send a worklog to Jira',
+  worklog_unconfirmed: 'Jira did not confirm a worklog',
 };
 
 export function AuditPage() {

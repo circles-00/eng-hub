@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { type JiraWorld, serveJira, testIssueTracker } from '@eng/testing';
+import {
+  addWorldTicket,
+  createJiraWorld,
+  type JiraWorld,
+  serveJira,
+  testIssueTracker,
+} from '@eng/testing';
 import { adfToText, createJira, formatJiraTimestamp, textToAdf } from './index';
 
 const email = 'sam@acme.com';
@@ -122,6 +128,38 @@ test('credentials never appear in errors and never follow cross-origin redirects
     email,
     token,
   }).whoAmI();
-  expect(unreachable).toMatchObject({ ok: false, problem: { kind: 'unreachable' } });
+  expect(unreachable).toMatchObject({
+    ok: false,
+    problem: { kind: 'unreachable', neverSent: true },
+  });
   expect(JSON.stringify([redirected, unreachable])).not.toContain(token);
+});
+
+test.each([
+  { count: 250, read: 250, complete: true },
+  { count: 1_001, read: 1_000, complete: false },
+])('of $count assigned tickets it reads $read', async ({ count, read, complete }) => {
+  const world = createJiraWorld();
+  for (let number = 1; number <= count; number += 1) {
+    addWorldTicket(world, { key: `WEB-${number}`, summary: `Ticket ${number}` });
+  }
+  const listed = await openJira(world).listAssigned();
+  if (!listed.ok) throw new Error(listed.problem.message);
+  expect(listed.value.tickets).toHaveLength(read);
+  expect(listed.value.complete).toBe(complete);
+});
+
+test('reads every page of worklogs', async () => {
+  const worklogs = Array.from({ length: 5_001 }, (_, index) => ({
+    id: String(index),
+    startedAt: '2026-01-05T09:00:00.000Z',
+    timeSpentSeconds: 60,
+    comment: '',
+    marker: null,
+  }));
+  const world = createJiraWorld();
+  addWorldTicket(world, { key: 'WEB-1', summary: 'Busy', worklogs });
+  const listed = await openJira(world).listWorklogs('WEB-1');
+  if (!listed.ok) throw new Error(listed.problem.message);
+  expect(listed.value).toHaveLength(5_001);
 });

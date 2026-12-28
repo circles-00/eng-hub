@@ -10,6 +10,7 @@ import type {
   StoredWorkspace,
   WorkspaceRepository,
 } from '@eng/core';
+import { createFakeRecords } from './workspace-contexts';
 
 export function createFakeWorkspaces(): WorkspaceRepository {
   const rows = new Map<string, StoredWorkspace>();
@@ -87,5 +88,6 @@ export function createFakeRunningTimer(): RunningTimerRepository {
     clear: () => {
       pointer = undefined;
     },
+    owedStops: createFakeRecords(),
   };
 }

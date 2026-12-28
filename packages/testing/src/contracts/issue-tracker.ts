@@ -51,8 +51,9 @@ export function testIssueTracker(name: string, open: (world: JiraWorld) => Issue
       const result = await open(world).listAssigned();
       expect(result.ok).toBe(true);
       if (!result.ok) return;
-      expect(result.value.map((ticket) => ticket.key)).toEqual(['WEB-2', 'WEB-1']);
-      expect(result.value[0]).toMatchObject({
+      expect(result.value.complete).toBe(true);
+      expect(result.value.tickets.map((ticket) => ticket.key)).toEqual(['WEB-2', 'WEB-1']);
+      expect(result.value.tickets[0]).toMatchObject({
         key: 'WEB-2',
         summary: 'Active ticket',
         status: 'In Progress',
@@ -113,11 +114,12 @@ export function testIssueTracker(name: string, open: (world: JiraWorld) => Issue
       addWorldTicket(world, { key: 'WEB-20', summary: 'Track work' });
       const tracker = open(world);
 
-      const created = await tracker.addWorklog('WEB-20', {
+      const input = {
         startedAt: '2026-01-05T09:00:00.000Z',
         timeSpentSeconds: 1800,
         comment: 'Initial implementation',
-      });
+      };
+      const created = await tracker.addWorklog('WEB-20', input, 'try-1');
       expect(created.ok).toBe(true);
       if (!created.ok) return;
       expect(created.value.timeSpentSeconds).toBe(1800);
@@ -146,6 +148,76 @@ export function testIssueTracker(name: string, open: (world: JiraWorld) => Issue
         comment: 'Missing',
       });
       expect(missingWorklog).toMatchObject({ ok: false, problem: { kind: 'not_found' } });
+    });
+
+    test('lists worklogs with the marker each was added with', async () => {
+      const world = createJiraWorld();
+      const byHand = {
+        id: '1',
+        startedAt: '2026-01-04T09:00:00.000Z',
+        timeSpentSeconds: 600,
+        comment: 'By hand',
+      };
+      addWorldTicket(world, {
+        key: 'WEB-21',
+        summary: 'Track work',
+        worklogs: [{ ...byHand, marker: null }],
+      });
+      const tracker = open(world);
+      const input = {
+        startedAt: '2026-01-05T09:00:00.000Z',
+        timeSpentSeconds: 1800,
+        comment: '',
+      };
+      const created = await tracker.addWorklog('WEB-21', input, 'try-1');
+      if (!created.ok) throw new Error(created.problem.message);
+
+      expect(await tracker.listWorklogs('WEB-21')).toEqual({
+        ok: true,
+        value: [
+          { ...byHand, marker: null },
+          { ...input, id: created.value.id, marker: 'try-1' },
+        ],
+      });
+      expect(await tracker.listWorklogs('NOPE-1')).toMatchObject({
+        ok: false,
+        problem: { kind: 'not_found' },
+      });
+    });
+
+    test('finds a worklog that was saved although the answer was lost', async () => {
+      const world = createJiraWorld();
+      addWorldTicket(world, { key: 'WEB-22', summary: 'Track work' });
+      world.loseAnswerForKey = 'WEB-22';
+      const tracker = open(world);
+      const input = {
+        startedAt: '2026-01-05T09:00:00.000Z',
+        timeSpentSeconds: 1800,
+        comment: 'Note',
+      };
+      expect(await tracker.addWorklog('WEB-22', input, 'try-1')).toMatchObject({
+        ok: false,
+        problem: { kind: 'unreachable' },
+      });
+      expect(await tracker.listWorklogs('WEB-22')).toMatchObject({
+        ok: true,
+        value: [{ ...input, marker: 'try-1' }],
+      });
+    });
+
+    test('clears the comment of a worklog', async () => {
+      const world = createJiraWorld();
+      addWorldTicket(world, { key: 'WEB-23', summary: 'Track work' });
+      const tracker = open(world);
+      const input = { startedAt: '2026-01-05T09:00:00.000Z', timeSpentSeconds: 1800 };
+      const created = await tracker.addWorklog('WEB-23', { ...input, comment: 'Note' }, 'try-1');
+      if (!created.ok) throw new Error(created.problem.message);
+      const cleared = await tracker.updateWorklog('WEB-23', created.value.id, {
+        ...input,
+        comment: '',
+      });
+      expect(cleared).toMatchObject({ ok: true, value: { comment: '' } });
+      expect(world.tickets.get('WEB-23')?.worklogs[0]?.comment).toBe('');
     });
 
     test('reports auth failures, rate limits, outages, and unexpected payloads cleanly', async () => {

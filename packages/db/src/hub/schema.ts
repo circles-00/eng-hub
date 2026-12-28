@@ -1,5 +1,5 @@
 import type { WorkspaceColour } from '@eng/contracts';
-import type { StoredItem } from '@eng/core';
+import type { OwedStop, StoredItem } from '@eng/core';
 import { blob, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { records } from '../record-columns';
 
@@ -50,3 +50,5 @@ export const runningTimer = sqliteTable('running_timer', {
   workspaceId: text('workspace_id').notNull(),
   entryId: text('entry_id').notNull(),
 });
+
+export const owedStops = sqliteTable('owed_stops', records<OwedStop>());

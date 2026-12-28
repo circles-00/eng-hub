@@ -49,7 +49,13 @@ const dayNoteSchema = z.object({
 
 export type DayNote = z.infer<typeof dayNoteSchema>;
 
-export const timeEntrySyncStatusSchema = z.enum(['unsent', 'synced', 'modified']);
+export const timeEntrySyncStatusSchema = z.enum([
+  'unsent',
+  /** It was sent, but Jira never confirmed that it saved it. */
+  'unconfirmed',
+  'synced',
+  'modified',
+]);
 
 export type TimeEntrySyncStatus = z.infer<typeof timeEntrySyncStatusSchema>;
 
@@ -61,7 +67,8 @@ const timeEntrySchema = z.object({
   endedAt: z.iso.datetime().nullable(),
   comment: z.string(),
   worklogId: z.string().nullable(),
-  worklogConnectionId: z.string().nullable(),
+  /** The Jira site its ticket is on, once that is known. No connection when it was removed. */
+  site: z.object({ connectionId: z.string().nullable(), host: z.string() }).nullable(),
   syncStatus: timeEntrySyncStatusSchema,
   lastSyncedAt: z.iso.datetime().nullable(),
 });
@@ -74,6 +81,8 @@ const runningTimerSchema = z.object({
   entryId: z.string(),
   ticketKey: z.string(),
   ticketSummary: z.string().nullable(),
+  /** Which Jira site the ticket is on, when that is known. */
+  connectionId: z.string().nullable(),
   startedAt: z.iso.datetime(),
 });
 
@@ -82,9 +91,8 @@ export type RunningTimer = z.infer<typeof runningTimerSchema>;
 const stoppedTimerNoticeSchema = z.object({
   workspaceId: z.string(),
   workspaceName: z.string(),
-  entryId: z.string(),
-  ticketKey: z.string(),
-  durationSeconds: z.number().int().min(0),
+  /** Null when its workspace can't be opened now. It is stopped as soon as that can be. */
+  entry: z.object({ ticketKey: z.string(), durationSeconds: z.number().int().min(0) }).nullable(),
 });
 
 export type StoppedTimerNotice = z.infer<typeof stoppedTimerNoticeSchema>;
@@ -153,22 +161,22 @@ const ticketDetailSchema = ticketSummarySchema.extend({
   description: z.string(),
   comments: z.array(ticketCommentSchema),
   transitions: z.array(ticketTransitionSchema),
+});
+
+export type TicketDetail = z.infer<typeof ticketDetailSchema>;
+
+const ticketRecordSchema = z.object({
+  /** As it was when time was last tracked on it. */
+  summary: z.string().nullable(),
+  projectName: z.string().nullable(),
+  trackedSeconds: z.number().int().min(0),
   linkedChanges: z.array(linkedChangeSchema),
   linkedAgents: z.array(linkedAgentSchema),
   timeEntries: z.array(timeEntrySchema),
   notes: z.array(dayNoteSchema),
 });
 
-export type TicketDetail = z.infer<typeof ticketDetailSchema>;
-
-const jiraSourceStatusSchema = z.object({
-  connectionId: z.string(),
-  label: z.string(),
-  site: z.string(),
-  problem: z.string().nullable(),
-});
-
-export type JiraSourceStatus = z.infer<typeof jiraSourceStatusSchema>;
+export type TicketRecord = z.infer<typeof ticketRecordSchema>;
 
 const timeTotalGroupSchema = z.object({
   key: z.string(),
@@ -191,7 +199,9 @@ const timeSummarySchema = z.object({
   weekStart: isoDateSchema,
   weekEnd: isoDateSchema,
   timeZone: z.string(),
-  entries: z.array(timeEntrySchema),
+  /** Those with time in the day or week, newest first. */
+  dayEntries: z.array(timeEntrySchema),
+  weekEntries: z.array(timeEntrySchema),
   running: runningTimerSchema.nullable(),
   dayTotals: timeTotalsBucketSchema,
   weekTotals: timeTotalsBucketSchema,
@@ -203,7 +213,7 @@ export type TimeSummary = z.infer<typeof timeSummarySchema>;
 const worklogSendOutcomeSchema = z.object({
   entryId: z.string(),
   ticketKey: z.string(),
-  outcome: z.enum(['created', 'updated', 'skipped', 'failed']),
+  outcome: z.enum(['created', 'updated', 'skipped', 'failed', 'unconfirmed']),
   worklogId: z.string().nullable(),
   problem: z.string().nullable(),
 });
@@ -239,10 +249,7 @@ const todayResponseSchema = z.object({
     blockers: z.array(dayNoteSchema),
   }),
   runningTimer: runningTimerSchema.nullable(),
-  ticketsInProgress: z.array(ticketSummarySchema),
-  nextTicket: ticketSummarySchema.nullable(),
   reviewsAwaiting: z.array(todayReviewItemSchema),
-  jiraSources: z.array(jiraSourceStatusSchema),
   forgeSources: z.array(
     z.object({
       connectionId: z.string(),
@@ -264,13 +271,11 @@ const allWorkspacesTodayItemSchema = z.object({
     needsYou: z.number().int().min(0),
     blockers: z.number().int().min(0),
     followUpsDue: z.number().int().min(0),
-    inProgressTickets: z.number().int().min(0),
     reviewsAwaiting: z.number().int().min(0),
     timerRunning: z.boolean(),
   }),
   titles: z.object({
     needsYou: z.array(z.string()),
-    inProgressTickets: z.array(z.string()),
     reviewsAwaiting: z.array(z.string()),
     timerTicket: z.string().nullable(),
   }),
@@ -309,28 +314,42 @@ export const readAllWorkspacesTodayRoute = {
 
 // Workspace-scoped Day routes.
 
+/** The user's open tickets on one Jira site, so that a slow or failing one holds up nothing else. */
 export const listTicketsRoute = {
   method: 'GET',
-  path: '/api/w/:workspaceId/tickets',
+  path: '/api/w/:workspaceId/jira/:jiraConnectionId/tickets',
+  slow: true,
   response: z.object({
     tickets: z.array(ticketSummarySchema),
-    sources: z.array(jiraSourceStatusSchema),
+    /** False when there are more than the hub reads. */
+    complete: z.boolean(),
   }),
 } as const satisfies RouteContract;
 
 export const readTicketRoute = {
   method: 'GET',
-  path: '/api/w/:workspaceId/tickets/:ticketKey',
+  path: '/api/w/:workspaceId/jira/:jiraConnectionId/tickets/:ticketKey',
+  slow: true,
   response: ticketDetailSchema,
+} as const satisfies RouteContract;
+
+/** What the hub itself knows about a ticket. Jira is not asked. */
+export const readTicketRecordRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/ticket-record',
+  query: z.object({ ticketKey: ticketKeySchema, connectionId: z.string().min(1).optional() }),
+  response: ticketRecordSchema,
 } as const satisfies RouteContract;
 
 export const transitionTicketRoute = {
   method: 'POST',
-  path: '/api/w/:workspaceId/tickets/:ticketKey/transition',
+  path: '/api/w/:workspaceId/jira/:jiraConnectionId/tickets/:ticketKey/transition',
+  slow: true,
   body: z.object({
     transitionId: z.string().trim().min(1, 'Choose a status.'),
   }),
-  response: ticketDetailSchema,
+  /** The status it has now. */
+  response: z.object({ status: z.string(), statusCategory: ticketStatusCategorySchema }),
 } as const satisfies RouteContract;
 
 export const listTimeEntriesRoute = {
@@ -349,6 +368,8 @@ export const startTimerRoute = {
   body: z.object({
     ticketKey: ticketKeySchema,
     ticketSummary: z.string().trim().max(300).optional(),
+    /** The Jira site the ticket is on. */
+    connectionId: z.string().min(1).optional(),
   }),
   response: z.object({
     timer: runningTimerSchema,
@@ -390,12 +411,28 @@ export const removeTimeEntryRoute = {
   response: doneSchema,
 } as const satisfies RouteContract;
 
+const worklogToSendSchema = z.object({
+  entryId: z.string().min(1),
+  ticketKey: ticketKeySchema,
+  startedAt: z.iso.datetime(),
+  endedAt: z.iso.datetime(),
+  comment: timeCommentSchema,
+  /** The worklog it updates, or null when it adds one. */
+  worklogId: z.string().nullable(),
+  connectionId: z.string().min(1),
+  /** The user wants it sent even though an earlier try may have been saved. */
+  sendAgain: z.boolean().optional(),
+});
+
+/** One time entry exactly as the user saw it when they confirmed. */
+export type WorklogToSend = z.infer<typeof worklogToSendSchema>;
+
 export const sendWorklogsRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/time/worklogs',
+  slow: true,
   body: z.object({
-    entryIds: z.array(z.string().min(1)).min(1, 'Choose at least one time entry.').max(100),
-    connectionId: z.string().min(1).optional(),
+    entries: z.array(worklogToSendSchema).min(1, 'Choose at least one time entry.').max(100),
   }),
   response: z.object({ results: z.array(worklogSendOutcomeSchema) }),
 } as const satisfies RouteContract;

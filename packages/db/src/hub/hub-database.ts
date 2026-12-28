@@ -12,7 +12,15 @@ import type {
 import { asc, getTableColumns as columnsOf, desc, eq, lte } from 'drizzle-orm';
 import { closeDatabase, type OpenDatabase, openDatabase } from '../open-database';
 import { openRecords } from '../workspace/records';
-import { passkeys, passwords, runningTimer, sessions, sharedItems, workspaces } from './schema';
+import {
+  owedStops,
+  passkeys,
+  passwords,
+  runningTimer,
+  sessions,
+  sharedItems,
+  workspaces,
+} from './schema';
 
 const migrationsFolder = fileURLToPath(new URL('../../migrations/hub', import.meta.url));
 
@@ -59,6 +67,7 @@ function runningTimerRepository(db: OpenDatabase): RunningTimerRepository {
     clear() {
       db.delete(runningTimer).where(eq(runningTimer.id, 1)).run();
     },
+    owedStops: openRecords(db, owedStops),
   };
 }
 

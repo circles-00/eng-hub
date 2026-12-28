@@ -1,9 +1,48 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "674829e0-6aed-48b3-8cbd-cff9cc6f2e4f",
+  "id": "07a5edb6-faf5-40d1-9b2f-edf1916294f0",
   "prevId": "04ffee2d-f4e0-45ff-8ffb-dcb94e4431b4",
   "tables": {
+    "owed_stops": {
+      "name": "owed_stops",
+      "columns": {
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "item": {
+          "name": "item",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "owed_stops_id_unique": {
+          "name": "owed_stops_id_unique",
+          "columns": [
+            "id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "passkeys": {
       "name": "passkeys",
       "columns": {

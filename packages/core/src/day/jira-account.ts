@@ -20,6 +20,18 @@ export function listJiraConnections(workspace: WorkspaceContext): JiraConnection
     }));
 }
 
+/** The connection to a site, also when the user removed it and connected the site again. */
+export function connectionAt(
+  workspace: WorkspaceContext,
+  site: { connectionId: string; address: string },
+): StoredConnection | undefined {
+  const all = listJiraConnections(workspace).map(({ connection }) => connection);
+  return (
+    all.find(({ id }) => id === site.connectionId) ??
+    all.find(({ address }) => address === site.address)
+  );
+}
+
 export function openJiraAccount(
   { connections, secrets }: WorkspaceContext,
   openIssueTracker: OpenIssueTracker,

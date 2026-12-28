@@ -1,5 +1,11 @@
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
-export { listTickets, readTicket, transitionTicket } from './day/tickets';
+export {
+  listTickets,
+  readTicket,
+  readTicketRecord,
+  type TicketServices,
+  transitionTicket,
+} from './day/tickets';
 export {
   addCalendarDays,
   computeTotals,
@@ -25,8 +31,8 @@ export {
   toTimeEntry,
   worklogFingerprint,
 } from './day/timer';
-export { readAllWorkspacesToday, readToday, type TodayServices } from './day/today';
-export { sendWorklogs } from './day/worklogs';
+export { readAllWorkspacesToday, readToday } from './day/today';
+export { createWorklogSender, type WorklogSender } from './day/worklogs';
 export {
   createItem,
   type Library,
@@ -87,6 +93,7 @@ export type {
 } from './ports/forge';
 export type {
   LoginStore,
+  OwedStop,
   PasskeyRepository,
   PasswordRepository,
   RunningTimerPointer,
@@ -101,6 +108,7 @@ export type {
   IssueTracker,
   IssueTrackerProblem,
   IssueTrackerResult,
+  MarkedWorklog,
   OpenIssueTracker,
   TrackerComment,
   TrackerTicket,
@@ -143,7 +151,8 @@ export type {
   StoredSubmission,
   StoredTimeEntry,
   StoredViewedFile,
-  StoredWorklogSync,
+  StoredWorklog,
+  StoredWorklogAttempt,
 } from './ports/records';
 export type {
   AuditLog,

@@ -1,6 +1,7 @@
 import type { ForgeName, Place, ReviewComment, Submission, Verdict } from '@eng/contracts';
 import { findLine, parseHunks } from '@eng/diff';
 import { newId } from '../new-id';
+import { createOneAtATime } from '../one-at-a-time';
 import type { Clock } from '../ports/clock';
 import type {
   ChangeRef,
@@ -70,24 +71,15 @@ export function createReviewSubmitter({
   openForge: OpenForge;
   clock: Clock;
 }) {
-  /** Changes with a request under way in this process. After a crash there are none. */
-  const busy = new WeakMap<WorkspaceContext, Set<string>>();
-
-  async function alone<Value>(
+  const changes = createOneAtATime();
+  const alone = <Value>(
     workspace: WorkspaceContext,
     changeId: string,
     work: () => Promise<Result<Value>>,
-  ): Promise<Result<Value>> {
-    const changes = busy.get(workspace) ?? new Set<string>();
-    busy.set(workspace, changes);
-    if (changes.has(changeId)) return refused('conflict', 'This review is being posted right now.');
-    changes.add(changeId);
-    try {
-      return await work();
-    } finally {
-      changes.delete(changeId);
-    }
-  }
+  ) =>
+    changes.run(workspace, changeId, work, () =>
+      refused('conflict', 'This review is being posted right now.'),
+    );
 
   async function submit(
     workspace: WorkspaceContext,
@@ -315,7 +307,7 @@ export function createReviewSubmitter({
     /** The state to show: one that was being sent when the hub stopped is not any more. */
     settle(workspace: WorkspaceContext, changeId: string): void {
       const submission = latestSubmission(workspace, changeId);
-      if (submission?.state !== 'sending' || busy.get(workspace)?.has(changeId)) return;
+      if (submission?.state !== 'sending' || changes.isBusy(workspace, changeId)) return;
       workspace.submissions.save({
         ...submission,
         state: 'interrupted',

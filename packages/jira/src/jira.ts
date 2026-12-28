@@ -3,6 +3,7 @@ import type {
   IssueTracker,
   IssueTrackerProblem,
   IssueTrackerResult,
+  MarkedWorklog,
   TrackerComment,
   TrackerTicket,
   TrackerTicketDetail,
@@ -16,6 +17,10 @@ import { adfToText, formatJiraTimestamp, normalizeJiraTimestamp, textToAdf } fro
 
 const timeoutMs = 25_000;
 const mostRedirects = 3;
+const ticketsPerPage = 100;
+const mostTicketPages = 10;
+/** The property of a worklog that says which of the hub's tries made it. */
+const markerKey = 'eng-system';
 
 const myselfSchema = z.object({
   accountId: z.string().min(1),
@@ -69,6 +74,7 @@ const issueSchema = z.object({
 
 const searchSchema = z.object({
   issues: z.array(issueSchema),
+  nextPageToken: z.string().nullish(),
 });
 
 const transitionsSchema = z.object({
@@ -86,7 +92,16 @@ const worklogSchema = z.object({
   started: z.string(),
   timeSpentSeconds: z.number().int().min(0),
   comment: z.unknown().optional(),
+  properties: z.array(z.object({ key: z.string(), value: z.unknown() })).default([]),
 });
+
+const worklogPageSchema = z.object({
+  total: z.number().int(),
+  maxResults: z.number().int(),
+  worklogs: z.array(worklogSchema),
+});
+
+const markerSchema = z.object({ attempt: z.string() });
 
 export interface CreateJiraOptions {
   /** Base URL of the Jira Cloud site, without trailing slash. */
@@ -139,7 +154,11 @@ export function createJira({ address, email, token, siteUrl }: CreateJiraOptions
       }
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      return failed('unreachable', `Jira (${siteHost}) did not answer.`);
+      const problem = failed('unreachable', `Jira (${siteHost}) did not answer.`).problem;
+      return {
+        ok: false,
+        problem: isBeforeSending(error) ? { ...problem, neverSent: true } : problem,
+      };
     }
     return failed('unexpected', `Jira (${siteHost}) redirected the hub to another address.`);
   }
@@ -172,21 +191,37 @@ export function createJira({ address, email, token, siteUrl }: CreateJiraOptions
       };
     },
 
-    async listAssigned(): Promise<IssueTrackerResult<TrackerTicket[]>> {
-      const answer = await read(searchSchema, {
-        method: 'POST',
-        path: '/rest/api/3/search/jql',
-        json: {
-          jql: 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC',
-          maxResults: 100,
-          fields: ['summary', 'status', 'priority', 'issuetype', 'project', 'assignee', 'updated'],
-        },
-      });
-      if (!answer.ok) return answer;
-      return {
-        ok: true,
-        value: answer.value.issues.map((issue) => toTrackerTicket(issue, browseBase)),
-      };
+    async listAssigned() {
+      const tickets = new Map<string, TrackerTicket>();
+      let nextPageToken: string | null | undefined;
+      for (let page = 0; page < mostTicketPages; page += 1) {
+        const answer = await read(searchSchema, {
+          method: 'POST',
+          path: '/rest/api/3/search/jql',
+          json: {
+            jql: 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC',
+            maxResults: ticketsPerPage,
+            fields: [
+              'summary',
+              'status',
+              'priority',
+              'issuetype',
+              'project',
+              'assignee',
+              'updated',
+            ],
+            ...(nextPageToken ? { nextPageToken } : {}),
+          },
+        });
+        if (!answer.ok) return answer;
+        // One that changes in the meantime can move to another page.
+        for (const issue of answer.value.issues) {
+          tickets.set(issue.key, toTrackerTicket(issue, browseBase));
+        }
+        nextPageToken = answer.value.nextPageToken;
+        if (!nextPageToken) break;
+      }
+      return { ok: true, value: { tickets: [...tickets.values()], complete: !nextPageToken } };
     },
 
     async readTicket(key: string): Promise<IssueTrackerResult<TrackerTicketDetail>> {
@@ -239,6 +274,7 @@ export function createJira({ address, email, token, siteUrl }: CreateJiraOptions
     async addWorklog(
       key: string,
       input: WorklogInput,
+      marker: string,
     ): Promise<IssueTrackerResult<TrackerWorklog>> {
       const answer = await read(worklogSchema, {
         method: 'POST',
@@ -247,10 +283,33 @@ export function createJira({ address, email, token, siteUrl }: CreateJiraOptions
           started: formatJiraTimestamp(input.startedAt),
           timeSpentSeconds: input.timeSpentSeconds,
           ...(input.comment.trim() ? { comment: textToAdf(input.comment) } : {}),
+          properties: [{ key: markerKey, value: { attempt: marker } }],
         },
       });
       if (!answer.ok) return answer;
       return { ok: true, value: toTrackerWorklog(answer.value) };
+    },
+
+    async listWorklogs(key: string): Promise<IssueTrackerResult<MarkedWorklog[]>> {
+      const worklogs: MarkedWorklog[] = [];
+      for (;;) {
+        const answer = await read(worklogPageSchema, {
+          path: `/rest/api/3/issue/${encodeURIComponent(key)}/worklog?expand=properties&startAt=${worklogs.length}`,
+        });
+        if (!answer.ok) return answer;
+        for (const worklog of answer.value.worklogs) {
+          const property = worklog.properties.find((item) => item.key === markerKey);
+          const marker = markerSchema.safeParse(property?.value);
+          worklogs.push({
+            ...toTrackerWorklog(worklog),
+            marker: marker.success ? marker.data.attempt : null,
+          });
+        }
+        const { total, maxResults, worklogs: page } = answer.value;
+        if (page.length === 0 || (worklogs.length >= total && page.length < maxResults)) {
+          return { ok: true, value: worklogs };
+        }
+      }
     },
 
     async updateWorklog(
@@ -264,7 +323,8 @@ export function createJira({ address, email, token, siteUrl }: CreateJiraOptions
         json: {
           started: formatJiraTimestamp(input.startedAt),
           timeSpentSeconds: input.timeSpentSeconds,
-          ...(input.comment.trim() ? { comment: textToAdf(input.comment) } : {}),
+          // Left out, Jira would keep the comment it has.
+          comment: textToAdf(input.comment),
         },
       });
       if (!answer.ok) return answer;
@@ -336,7 +396,7 @@ function problemFrom(response: Response, text: string, siteHost: string): IssueT
       message: `Jira (${siteHost}) could not find that ticket or worklog.`,
     };
   }
-  if (status >= 500) {
+  if (status >= 500 || status === 408) {
     return {
       kind: 'unreachable',
       message: `Jira (${siteHost}) returned an error (status ${status}).`,
@@ -352,6 +412,12 @@ function problemFrom(response: Response, text: string, siteHost: string): IssueT
     kind: 'unexpected',
     message: `Jira (${siteHost}) gave an unexpected status (${status}).`,
   };
+}
+
+/** What Bun calls it when it could not connect or found no such host. */
+function isBeforeSending(error: Error): boolean {
+  const code = 'code' in error ? error.code : undefined;
+  return code === 'ConnectionRefused';
 }
 
 function jiraErrorMessage(text: string): string {

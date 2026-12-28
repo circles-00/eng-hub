@@ -13,6 +13,8 @@ export interface WorldJiraWorklog {
   startedAt: string;
   timeSpentSeconds: number;
   comment: string;
+  /** What the hub marked it with. Null for one that someone made in Jira itself. */
+  marker: string | null;
 }
 
 export interface WorldJiraTransition {
@@ -48,6 +50,10 @@ export interface JiraWorld {
   outage: JiraOutage | undefined;
   /** Optional ticket key for which adding/updating a worklog fails with 500 (tests partial failure). */
   failWorklogForKey: string | undefined;
+  /** Worklogs on this ticket are saved, but the answer is a gateway that gave up (504). */
+  loseAnswerForKey: string | undefined;
+  /** How long every answer takes. Only over HTTP. */
+  delayMs: number;
   nextWorklogId: number;
   requests: number;
 }
@@ -72,6 +78,8 @@ export function createJiraWorld(
     tickets: new Map(),
     outage: undefined,
     failWorklogForKey: undefined,
+    loseAnswerForKey: undefined,
+    delayMs: 0,
     nextWorklogId: 1000,
     requests: 0,
   };

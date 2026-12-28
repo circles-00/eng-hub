@@ -9,6 +9,18 @@ import {
   WorkspaceDamaged,
 } from '@eng/core';
 
+export function createFakeRecords<Item extends { id: string }>(
+  items = new Map<string, Item>(),
+): Records<Item> {
+  // Copies, because a database gives those too.
+  return {
+    list: () => structuredClone([...items.values()]),
+    find: (id) => structuredClone(items.get(id)),
+    save: (item) => void items.set(item.id, structuredClone(item)),
+    remove: (id) => void items.delete(id),
+  };
+}
+
 export function createFakeWorkspaceContexts(clock: Clock): WorkspaceContexts {
   const contexts = new Map<string, WorkspaceContext>();
   return {
@@ -35,13 +47,7 @@ function createFakeWorkspaceContext(id: string, clock: Clock): WorkspaceContext 
   function records<Item extends { id: string }>(): Records<Item> {
     const items = new Map<string, Item>();
     maps.push(items);
-    // Copies, because a database gives those too.
-    return {
-      list: () => structuredClone([...items.values()]),
-      find: (id) => structuredClone(items.get(id)),
-      save: (item) => void items.set(item.id, structuredClone(item)),
-      remove: (id) => void items.delete(id),
-    };
+    return createFakeRecords(items);
   }
 
   function changeRecords<Item extends { id: string; changeId: string }>(): ChangeRecords<Item> {

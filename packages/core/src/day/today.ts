@@ -4,22 +4,17 @@ import type {
   TodayResponse,
   TodayReviewItem,
 } from '@eng/contracts';
-import type { OpenIssueTracker } from '../ports/issue-tracker';
 import { type WorkspaceContext, WorkspaceDamaged } from '../ports/workspace-context';
 import { listDayNotes } from './notes';
-import { listTickets } from './tickets';
 import { localDateString, normalizeTimeZone } from './time-math';
 import { readRunningTimer, type TimerServices } from './timer';
 
-export interface TodayServices extends TimerServices {
-  openIssueTracker: OpenIssueTracker;
-}
-
-export async function readToday(
-  services: TodayServices,
+/** Only what the hub knows itself. The browser asks for each Jira site's tickets on its own. */
+export function readToday(
+  services: TimerServices,
   workspace: WorkspaceContext,
   query: { tz?: string | undefined },
-): Promise<TodayResponse> {
+): TodayResponse {
   const timeZone = normalizeTimeZone(query.tz);
   const todayDate = localDateString(services.clock.now(), timeZone);
 
@@ -31,16 +26,6 @@ export async function readToday(
   const blockers = openNotes.filter((note) => note.kind === 'blocker' && !dueIds.has(note.id));
 
   const runningTimer = readRunningTimer(services);
-  const { tickets, sources: jiraSources } = await listTickets(
-    workspace,
-    services.openIssueTracker,
-    services.clock,
-  );
-  const ticketsInProgress = tickets.filter((ticket) => ticket.statusCategory === 'in_progress');
-  const nextTicket =
-    ticketsInProgress.length === 0
-      ? (tickets.find((ticket) => ticket.statusCategory === 'todo') ?? null)
-      : null;
 
   const { reviewsAwaiting, forgeSources } = readReviewsAwaiting(workspace);
 
@@ -53,10 +38,7 @@ export async function readToday(
       blockers,
     },
     runningTimer,
-    ticketsInProgress,
-    nextTicket,
     reviewsAwaiting,
-    jiraSources,
     forgeSources,
     openNotes,
   };
@@ -66,94 +48,77 @@ export async function readToday(
  * Optional read-only "All workspaces" Today view (DY-8).
  * Returns ONLY counts and titles grouped by workspace; no write actions or bodies are exposed.
  */
-export async function readAllWorkspacesToday(
-  services: TodayServices,
+export function readAllWorkspacesToday(
+  services: TimerServices,
   query: { tz?: string | undefined },
-): Promise<AllWorkspacesTodayResponse> {
+): AllWorkspacesTodayResponse {
   const timeZone = normalizeTimeZone(query.tz);
   const todayDate = localDateString(services.clock.now(), timeZone);
   const activeWorkspaces = services.workspaces.list().filter((workspace) => !workspace.archived);
   const runningTimer = readRunningTimer(services);
 
-  const items: AllWorkspacesTodayItem[] = await Promise.all(
-    activeWorkspaces.map(async (workspace) => {
-      let context: WorkspaceContext;
-      try {
-        context = services.contexts.open(workspace.id);
-      } catch (error) {
-        if (error instanceof WorkspaceDamaged) {
-          return {
-            workspaceId: workspace.id,
-            workspaceName: workspace.name,
-            workspaceColour: workspace.colour,
-            damaged: true,
-            counts: {
-              needsYou: 0,
-              blockers: 0,
-              followUpsDue: 0,
-              inProgressTickets: 0,
-              reviewsAwaiting: 0,
-              timerRunning: false,
-            },
-            titles: {
-              needsYou: [],
-              inProgressTickets: [],
-              reviewsAwaiting: [],
-              timerTicket: null,
-            },
-            problem: 'Workspace database is missing or damaged.',
-          };
-        }
-        throw error;
+  const items: AllWorkspacesTodayItem[] = activeWorkspaces.map((workspace) => {
+    let context: WorkspaceContext;
+    try {
+      context = services.contexts.open(workspace.id);
+    } catch (error) {
+      if (error instanceof WorkspaceDamaged) {
+        return {
+          workspaceId: workspace.id,
+          workspaceName: workspace.name,
+          workspaceColour: workspace.colour,
+          damaged: true,
+          counts: {
+            needsYou: 0,
+            blockers: 0,
+            followUpsDue: 0,
+            reviewsAwaiting: 0,
+            timerRunning: false,
+          },
+          titles: {
+            needsYou: [],
+            reviewsAwaiting: [],
+            timerTicket: null,
+          },
+          problem: 'Workspace database is missing or damaged.',
+        };
       }
+      throw error;
+    }
 
-      const openNotes = listDayNotes(context, { includeResolved: false });
-      const followUpsDue = openNotes.filter(
-        (note) => note.followUpDate !== null && note.followUpDate <= todayDate,
-      );
-      const dueIds = new Set(followUpsDue.map((note) => note.id));
-      const blockers = openNotes.filter((note) => note.kind === 'blocker' && !dueIds.has(note.id));
-      const needsYouItems = [...followUpsDue, ...blockers];
+    const openNotes = listDayNotes(context, { includeResolved: false });
+    const followUpsDue = openNotes.filter(
+      (note) => note.followUpDate !== null && note.followUpDate <= todayDate,
+    );
+    const dueIds = new Set(followUpsDue.map((note) => note.id));
+    const blockers = openNotes.filter((note) => note.kind === 'blocker' && !dueIds.has(note.id));
+    const needsYouItems = [...followUpsDue, ...blockers];
 
-      const { tickets, sources: jiraSources } = await listTickets(
-        context,
-        services.openIssueTracker,
-        services.clock,
-      );
-      const inProgress = tickets.filter((ticket) => ticket.statusCategory === 'in_progress');
-      const { reviewsAwaiting, forgeSources } = readReviewsAwaiting(context);
-      const timerHere = runningTimer?.workspaceId === workspace.id ? runningTimer : null;
+    const { reviewsAwaiting, forgeSources } = readReviewsAwaiting(context);
+    const timerHere = runningTimer?.workspaceId === workspace.id ? runningTimer : null;
 
-      const problems = [
-        ...jiraSources.map((source) => source.problem),
-        ...forgeSources.map((source) => source.problem),
-      ].filter((message): message is string => Boolean(message));
-
-      return {
-        workspaceId: workspace.id,
-        workspaceName: workspace.name,
-        workspaceColour: workspace.colour,
-        damaged: false,
-        counts: {
-          needsYou: needsYouItems.length,
-          blockers: openNotes.filter((note) => note.kind === 'blocker').length,
-          followUpsDue: followUpsDue.length,
-          inProgressTickets: inProgress.length,
-          reviewsAwaiting: reviewsAwaiting.length,
-          timerRunning: timerHere !== null,
-        },
-        titles: {
-          needsYou: needsYouItems.map((note) => note.text),
-          inProgressTickets: inProgress.map((ticket) => `${ticket.key}: ${ticket.summary}`),
-          reviewsAwaiting: reviewsAwaiting.map(
-            (review) => `${review.repository} #${review.number}: ${review.title}`,
-          ),
-          timerTicket: timerHere ? timerHere.ticketKey : null,
-        },
-        problem: problems[0] ?? null,
-      };
-    }),
-  );
+    return {
+      workspaceId: workspace.id,
+      workspaceName: workspace.name,
+      workspaceColour: workspace.colour,
+      damaged: false,
+      counts: {
+        needsYou: needsYouItems.length,
+        blockers: openNotes.filter((note) => note.kind === 'blocker').length,
+        followUpsDue: followUpsDue.length,
+        reviewsAwaiting: reviewsAwaiting.length,
+        timerRunning: timerHere !== null,
+      },
+      titles: {
+        needsYou: needsYouItems.map((note) => note.text),
+        reviewsAwaiting: reviewsAwaiting.map(
+          (review) => `${review.repository} #${review.number}: ${review.title}`,
+        ),
+        timerTicket: timerHere ? timerHere.ticketKey : null,
+      },
+      problem: forgeSources.find(({ problem }) => problem)?.problem ?? null,
+    };
+  });
 
   return { date: todayDate, workspaces: items };
 }

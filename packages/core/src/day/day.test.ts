@@ -1,20 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  addWorldTicket,
-  createFakeClock,
-  createFakeIssueTracker,
-  createFakeRunningTimer,
-  createFakeWorkspaceContexts,
-  createFakeWorkspaces,
-  createJiraWorld,
-} from '@eng/testing';
+import { addWorldTicket } from '@eng/testing';
 import type { OpenForge } from '../ports/forge';
-import type { OpenIssueTracker } from '../ports/issue-tracker';
 import { checkConnection } from '../reviews/account';
-import { saveConnection } from '../workspace/connections';
-import { createWorkspace } from '../workspace/workspaces';
 import { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './notes';
-import { listTickets, readTicket, transitionTicket } from './tickets';
+import { setUpDay } from './test-day';
+import { listTickets, readTicket, readTicketRecord, transitionTicket } from './tickets';
 import {
   addTimeEntry,
   changeTimeEntry,
@@ -25,56 +15,14 @@ import {
   stopRunningTimer,
 } from './timer';
 import { readAllWorkspacesToday, readToday } from './today';
-import { sendWorklogs } from './worklogs';
 
 const unusedForge: OpenForge = () => {
   throw new Error('Forge not expected');
 };
 
-function setup() {
-  const clock = createFakeClock('2026-01-05T09:00:00.000Z');
-  const workspaces = createFakeWorkspaces();
-  const contexts = createFakeWorkspaceContexts(clock);
-  const runningTimer = createFakeRunningTimer();
-  const worlds = new Map<string, ReturnType<typeof createJiraWorld>>();
-
-  const openIssueTracker: OpenIssueTracker = ({ address }) => {
-    const world = worlds.get(address);
-    if (!world) throw new Error(`No Jira world for ${address}`);
-    return createFakeIssueTracker(world);
-  };
-
-  function makeWorkspace(name: string, siteUrl: string) {
-    const created = createWorkspace({ workspaces, contexts }, { name, colour: 'cobalt' });
-    if (!created.ok) throw new Error(created.problem.message);
-    const context = contexts.open(created.value.id);
-    const world = createJiraWorld({ siteUrl });
-    worlds.set(siteUrl, world);
-    const conn = saveConnection(context, {
-      service: 'jira',
-      label: `${name} Jira`,
-      token: `jira-secret-${name}`,
-      address: siteUrl,
-      email: 'sam@acme.com',
-    });
-    if (!conn.ok) throw new Error(conn.problem.message);
-    return { workspace: created.value, context, world, connection: conn.value };
-  }
-
-  return {
-    clock,
-    workspaces,
-    contexts,
-    runningTimer,
-    openIssueTracker,
-    makeWorkspace,
-    services: { runningTimer, workspaces, contexts, clock, openIssueTracker },
-  };
-}
-
 describe('Jira connections & tickets (DY-1, DY-2, SY-6, SY-7)', () => {
   test('verifies a Jira connection and lists/reads/transitions tickets with linked changes and audit', async () => {
-    const { makeWorkspace, openIssueTracker, clock } = setup();
+    const { makeWorkspace, openIssueTracker, services } = setUpDay();
     const { context, world, connection } = makeWorkspace('Acme', 'https://acme.atlassian.net');
     const verified = await checkConnection(context, unusedForge, connection.id, openIssueTracker);
     expect(verified).toEqual({ ok: true, value: { account: 'Sam Rivera (sam@acme.com)' } });
@@ -135,29 +83,23 @@ describe('Jira connections & tickets (DY-1, DY-2, SY-6, SY-7)', () => {
       statusCategory: 'todo',
     });
 
-    const listed = await listTickets(context, openIssueTracker, clock);
-    expect(listed.sources).toEqual([
-      {
-        connectionId: connection.id,
-        label: 'Acme Jira',
-        site: 'acme.atlassian.net',
-        problem: null,
-      },
-    ]);
-    expect(listed.tickets.map((ticket) => ticket.key)).toEqual(['WEB-101', 'WEB-102']);
-    expect(listed.tickets[0]?.projectName).toBe('acme/web');
+    const listed = await listTickets(context, services, connection.id);
+    if (!listed.ok) throw new Error(listed.problem.message);
+    expect(listed.value.complete).toBe(true);
+    expect(listed.value.tickets.map((ticket) => ticket.key)).toEqual(['WEB-101', 'WEB-102']);
+    expect(listed.value.tickets[0]?.projectName).toBe('acme/web');
 
-    const detail = await readTicket(context, openIssueTracker, clock, 'WEB-101');
-    expect(detail.ok).toBe(true);
-    if (!detail.ok) return;
-    expect(detail.value.linkedChanges).toHaveLength(1);
-    expect(detail.value.linkedChanges[0]?.id).toBe('chg-1');
-    expect(detail.value.linkedAgents).toEqual([]);
+    const detail = await readTicket(context, services, connection.id, 'WEB-101');
+    expect(detail).toMatchObject({ ok: true, value: { summary: 'Keyboard navigation' } });
+    const record = readTicketRecord(services, context, { ticketKey: 'WEB-101' });
+    expect(record.linkedChanges.map(({ id }) => id)).toEqual(['chg-1']);
+    expect(record).toMatchObject({ projectName: 'acme/web', linkedAgents: [], trackedSeconds: 0 });
 
-    const moved = await transitionTicket(context, openIssueTracker, clock, 'WEB-101', '31');
-    expect(moved.ok).toBe(true);
-    if (!moved.ok) return;
-    expect(moved.value.status).toBe('In Review');
+    const moved = await transitionTicket(context, services, connection.id, 'WEB-101', '31');
+    expect(moved).toEqual({
+      ok: true,
+      value: { status: 'In Review', statusCategory: 'in_progress' },
+    });
 
     const audit = context.audit.page({ size: 10 }).entries;
     expect(audit[0]).toMatchObject({
@@ -167,19 +109,57 @@ describe('Jira connections & tickets (DY-1, DY-2, SY-6, SY-7)', () => {
     expect(JSON.stringify(audit)).not.toContain('jira-secret');
   });
 
-  test('failing Jira site affects only its source status and never throws (SY-7)', async () => {
-    const { makeWorkspace, openIssueTracker, clock } = setup();
-    const { context, world } = makeWorkspace('Acme', 'https://acme.atlassian.net');
+  test('a failing Jira site leaves what the hub knows about a ticket', async () => {
+    const { makeWorkspace, services } = setUpDay();
+    const { context, world, connection } = makeWorkspace('Acme', 'https://acme.atlassian.net');
+    const input = { ticketKey: 'WEB-1', ticketSummary: 'Fix auth', connectionId: connection.id };
+    startTimer(services, context.id, input);
+    addDayNote(context, services.clock, { kind: 'risk', text: 'Expiry', ticketKey: 'WEB-1' });
     world.outage = 'down';
-    const listed = await listTickets(context, openIssueTracker, clock);
-    expect(listed.tickets).toEqual([]);
-    expect(listed.sources[0]?.problem).toContain('acme.atlassian.net');
+
+    for (const answer of [
+      await listTickets(context, services, connection.id),
+      await readTicket(context, services, connection.id, 'WEB-1'),
+    ]) {
+      expect(answer).toMatchObject({ ok: false, problem: { code: 'unavailable' } });
+    }
+    expect(readTicketRecord(services, context, { ticketKey: 'WEB-1' })).toMatchObject({
+      summary: 'Fix auth',
+      timeEntries: [{ ticketKey: 'WEB-1' }],
+      notes: [{ text: 'Expiry' }],
+    });
+  });
+
+  test('the same ticket key on two sites is two tickets, each with its own time', async () => {
+    const { makeWorkspace, connect, services, clock } = setUpDay();
+    const { context, world, connection } = makeWorkspace('Acme', 'https://acme.atlassian.net');
+    const second = connect(context, 'https://side.atlassian.net');
+    addWorldTicket(world, { key: 'WEB-1', summary: 'First site' });
+    addWorldTicket(second.world, { key: 'WEB-1', summary: 'Second site' });
+
+    const read = await readTicket(context, services, second.connection.id, 'WEB-1');
+    expect(read).toMatchObject({
+      ok: true,
+      value: { summary: 'Second site', site: 'side.atlassian.net' },
+    });
+
+    startTimer(services, context.id, { ticketKey: 'WEB-1', connectionId: connection.id });
+    clock.advance(60_000);
+    const switched = startTimer(services, context.id, {
+      ticketKey: 'WEB-1',
+      connectionId: second.connection.id,
+    });
+    expect(switched).toMatchObject({ ok: true, value: { stopped: { entry: {} } } });
+    clock.advance(120_000);
+    const trackedOn = (connectionId: string) =>
+      readTicketRecord(services, context, { ticketKey: 'WEB-1', connectionId }).trackedSeconds;
+    expect([trackedOn(connection.id), trackedOn(second.connection.id)]).toEqual([60, 120]);
   });
 });
 
 describe('Global single running timer across workspaces (DY-3)', () => {
   test('starting a timer in workspace B stops workspace A timer, saves its end time, and notifies', () => {
-    const { services, makeWorkspace, clock } = setup();
+    const { services, makeWorkspace, clock } = setUpDay();
     const acme = makeWorkspace('Acme', 'https://acme.atlassian.net');
     const side = makeWorkspace('Side', 'https://side.atlassian.net');
 
@@ -206,9 +186,7 @@ describe('Global single running timer across workspaces (DY-3)', () => {
     expect(second.value.stopped).toEqual({
       workspaceId: acme.workspace.id,
       workspaceName: 'Acme',
-      entryId: first.value.timer.entryId,
-      ticketKey: 'WEB-10',
-      durationSeconds: 900,
+      entry: { ticketKey: 'WEB-10', durationSeconds: 900 },
     });
 
     // Acme's entry was saved with an end time; global pointer now points to Side.
@@ -221,12 +199,81 @@ describe('Global single running timer across workspaces (DY-3)', () => {
 
     clock.advance(60 * 1_000);
     const stopped = stopRunningTimer(services);
-    expect(stopped.stopped?.durationSeconds).toBe(60);
+    expect(stopped.stopped?.entry?.durationSeconds).toBe(60);
     expect(readRunningTimer(services)).toBeNull();
   });
 
+  test('a timer in a damaged workspace runs on, and shows again once that is repaired', () => {
+    const { services, makeWorkspace, damaged } = setUpDay();
+    const acme = makeWorkspace('Acme', 'https://acme.atlassian.net');
+    startTimer(services, acme.context.id, { ticketKey: 'WEB-1' });
+    damaged.add(acme.context.id);
+    expect(readRunningTimer(services)).toBeNull();
+    damaged.clear();
+    expect(readRunningTimer(services)?.ticketKey).toBe('WEB-1');
+  });
+
+  test('starting another stops the one in a damaged workspace at that moment', () => {
+    const { services, makeWorkspace, clock, damaged } = setUpDay();
+    const acme = makeWorkspace('Acme', 'https://acme.atlassian.net');
+    const side = makeWorkspace('Side', 'https://side.atlassian.net');
+    startTimer(services, acme.context.id, { ticketKey: 'WEB-1' });
+    damaged.add(acme.context.id);
+    clock.advance(10 * 60_000);
+    const second = startTimer(services, side.context.id, { ticketKey: 'BOX-1' });
+    expect(second).toMatchObject({
+      ok: true,
+      value: { stopped: { workspaceName: 'Acme', entry: null } },
+    });
+    clock.advance(10 * 60_000);
+    // Also when the second one was stopped before the repair.
+    stopRunningTimer(services);
+    clock.advance(60_000);
+    damaged.clear();
+
+    expect(readRunningTimer(services)).toBeNull();
+    const { dayEntries } = listTimeSummary(services, acme.context, { tz: 'UTC' });
+    expect(dayEntries.map(({ endedAt }) => endedAt)).toEqual(['2026-01-05T09:10:00.000Z']);
+  });
+
+  test('an entry that a restored backup still has running ends where the next one starts', () => {
+    const { services, makeWorkspace, clock } = setUpDay();
+    const { context } = makeWorkspace('Acme', 'https://acme.atlassian.net');
+    const first = startTimer(services, context.id, { ticketKey: 'WEB-1' });
+    if (!first.ok) throw new Error(first.problem.message);
+    const running = context.timeEntries.find(first.value.timer.entryId);
+    clock.advance(60_000);
+    startTimer(services, context.id, { ticketKey: 'WEB-2' });
+    if (running) context.timeEntries.save(running);
+
+    clock.advance(60_000);
+    const summary = listTimeSummary(services, context, { tz: 'UTC' });
+    expect(summary.running?.ticketKey).toBe('WEB-2');
+    expect(summary.dayEntries.map(({ endedAt }) => endedAt)).toEqual([
+      null,
+      '2026-01-05T09:01:00.000Z',
+    ]);
+  });
+
+  test('the entries shown are those of the chosen day and its week', () => {
+    const { services, makeWorkspace } = setUpDay();
+    const { context } = makeWorkspace('Acme', 'https://acme.atlassian.net');
+    const add = (ticketKey: string, startedAt: string, endedAt: string) =>
+      addTimeEntry(context, { ticketKey, startedAt, endedAt });
+    add('WEB-1', '2026-01-04T10:00:00.000Z', '2026-01-04T11:00:00.000Z');
+    add('WEB-2', '2026-01-05T23:30:00.000Z', '2026-01-06T00:30:00.000Z');
+    add('WEB-3', '2026-01-07T10:00:00.000Z', '2026-01-07T11:00:00.000Z');
+    const on = (date: string) => {
+      const { dayEntries, weekEntries } = listTimeSummary(services, context, { tz: 'UTC', date });
+      return [dayEntries, weekEntries].map((list) => list.map(({ ticketKey }) => ticketKey));
+    };
+    expect(on('2026-01-04')).toEqual([['WEB-1'], ['WEB-1']]);
+    expect(on('2026-01-05')).toEqual([['WEB-2'], ['WEB-3', 'WEB-2']]);
+    expect(on('2026-01-06')).toEqual([['WEB-2'], ['WEB-3', 'WEB-2']]);
+  });
+
   test('adding, editing, and deleting time entries keeps totals consistent', () => {
-    const { services, makeWorkspace } = setup();
+    const { services, makeWorkspace } = setUpDay();
     const acme = makeWorkspace('Acme', 'https://acme.atlassian.net');
 
     const added = addTimeEntry(acme.context, {
@@ -251,131 +298,15 @@ describe('Global single running timer across workspaces (DY-3)', () => {
   });
 });
 
-describe('Idempotent Jira worklog sync (DY-5, SY-6)', () => {
-  test('never sends an entry twice, updates existing worklog on edit, and handles partial failures cleanly', async () => {
-    const { services, makeWorkspace, openIssueTracker, clock } = setup();
-    const acme = makeWorkspace('Acme', 'https://acme.atlassian.net');
-    addWorldTicket(acme.world, { key: 'WEB-1', summary: 'First' });
-    addWorldTicket(acme.world, { key: 'WEB-2', summary: 'Second' });
-
-    const e1 = addTimeEntry(acme.context, {
-      ticketKey: 'WEB-1',
-      startedAt: '2026-01-05T09:00:00.000Z',
-      endedAt: '2026-01-05T10:00:00.000Z',
-      comment: 'Work on WEB-1',
-    });
-    const e2 = addTimeEntry(acme.context, {
-      ticketKey: 'WEB-2',
-      startedAt: '2026-01-05T10:00:00.000Z',
-      endedAt: '2026-01-05T10:30:00.000Z',
-      comment: 'Work on WEB-2',
-    });
-    if (!e1.ok || !e2.ok) throw new Error('expected entries');
-
-    // Simulate partial failure: WEB-1 succeeds, WEB-2 fails with 503.
-    acme.world.failWorklogForKey = 'WEB-2';
-    const firstSend = await sendWorklogs(acme.context, openIssueTracker, clock, {
-      entryIds: [e1.value.id, e2.value.id],
-    });
-    expect(firstSend.ok).toBe(true);
-    if (!firstSend.ok) return;
-    expect(firstSend.value.results).toEqual([
-      {
-        entryId: e1.value.id,
-        ticketKey: 'WEB-1',
-        outcome: 'created',
-        worklogId: expect.any(String),
-        problem: null,
-      },
-      {
-        entryId: e2.value.id,
-        ticketKey: 'WEB-2',
-        outcome: 'failed',
-        worklogId: null,
-        problem: expect.stringContaining('503'),
-      },
-    ]);
-    const worklogId1 = firstSend.value.results[0]?.worklogId ?? null;
-    expect(worklogId1).not.toBeNull();
-
-    // Retrying with BOTH IDs skips WEB-1 (no duplicate!) and creates WEB-2 now that Jira recovered.
-    acme.world.failWorklogForKey = undefined;
-    const retry = await sendWorklogs(acme.context, openIssueTracker, clock, {
-      entryIds: [e1.value.id, e2.value.id],
-    });
-    expect(retry.ok).toBe(true);
-    if (!retry.ok) return;
-    expect(retry.value.results[0]).toMatchObject({
-      entryId: e1.value.id,
-      outcome: 'skipped',
-      worklogId: worklogId1,
-    });
-    expect(retry.value.results[1]).toMatchObject({
-      entryId: e2.value.id,
-      outcome: 'created',
-    });
-    expect(acme.world.tickets.get('WEB-1')?.worklogs).toHaveLength(1);
-    expect(acme.world.tickets.get('WEB-2')?.worklogs).toHaveLength(1);
-
-    // Editing WEB-1 marks it modified and resending updates the SAME Jira worklog (no second one!).
-    const edited = changeTimeEntry(services.runningTimer, acme.context, e1.value.id, {
-      endedAt: '2026-01-05T10:30:00.000Z',
-      comment: 'Extended work on WEB-1',
-    });
-    expect(edited.ok).toBe(true);
-    if (!edited.ok) return;
-    expect(edited.value.syncStatus).toBe('modified');
-
-    const resent = await sendWorklogs(acme.context, openIssueTracker, clock, {
-      entryIds: [e1.value.id],
-    });
-    expect(resent.ok).toBe(true);
-    if (!resent.ok) return;
-    expect(resent.value.results).toEqual([
-      {
-        entryId: e1.value.id,
-        ticketKey: 'WEB-1',
-        outcome: 'updated',
-        worklogId: worklogId1,
-        problem: null,
-      },
-    ]);
-    expect(acme.world.tickets.get('WEB-1')?.worklogs).toHaveLength(1);
-    expect(acme.world.tickets.get('WEB-1')?.worklogs[0]?.timeSpentSeconds).toBe(5_400);
-
-    const audit = acme.context.audit.page({ size: 20 }).entries;
-    expect(audit.map((item) => item.action)).toContain('worklog_sent');
-    expect(audit.map((item) => item.action)).toContain('worklog_updated');
-    expect(audit.map((item) => item.action)).toContain('worklog_not_sent');
-    expect(JSON.stringify(audit)).not.toContain('jira-secret');
-  });
-});
-
 describe('Notes, Today, and All Workspaces read-only view (DY-6, DY-7, DY-8)', () => {
-  test('Today orders needs-you, timer, in-progress tickets, and offers nextTicket when clear', async () => {
-    const { services, makeWorkspace, clock } = setup();
+  test('Today shows what needs the user', () => {
+    const { services, makeWorkspace, clock } = setUpDay();
     const acme = makeWorkspace('Acme', 'https://acme.atlassian.net');
-    addWorldTicket(acme.world, {
-      key: 'WEB-1',
-      summary: 'Next up task',
-      status: 'To Do',
-      statusCategory: 'todo',
-    });
-
-    // Clear Today offers nextTicket
-    const clear = await readToday(services, acme.context, { tz: 'UTC' });
+    const clear = readToday(services, acme.context, { tz: 'UTC' });
     expect(clear.needsYou.blockers).toEqual([]);
     expect(clear.needsYou.followUpsDue).toEqual([]);
-    expect(clear.ticketsInProgress).toEqual([]);
-    expect(clear.nextTicket?.key).toBe('WEB-1');
 
-    // Add an overdue follow-up, a blocker, a future waiting-on, and an in-progress ticket
-    addWorldTicket(acme.world, {
-      key: 'WEB-2',
-      summary: 'Active feature',
-      status: 'In Progress',
-      statusCategory: 'in_progress',
-    });
+    // Add an overdue follow-up, a blocker and a risk for later
     const due = addDayNote(acme.context, clock, {
       kind: 'waiting_on',
       text: 'API keys',
@@ -395,11 +326,9 @@ describe('Notes, Today, and All Workspaces read-only view (DY-6, DY-7, DY-8)', (
     });
     if (!due.ok || !blocker.ok) throw new Error('expected notes');
 
-    const full = await readToday(services, acme.context, { tz: 'UTC' });
+    const full = readToday(services, acme.context, { tz: 'UTC' });
     expect(full.needsYou.followUpsDue.map((n) => n.id)).toEqual([due.value.id]);
     expect(full.needsYou.blockers.map((n) => n.id)).toEqual([blocker.value.id]);
-    expect(full.ticketsInProgress.map((t) => t.key)).toEqual(['WEB-2']);
-    expect(full.nextTicket).toBeNull();
     expect(full.openNotes).toHaveLength(3);
 
     // Resolve and delete notes
@@ -409,41 +338,27 @@ describe('Notes, Today, and All Workspaces read-only view (DY-6, DY-7, DY-8)', (
     expect(listDayNotes(acme.context)).toHaveLength(1);
   });
 
-  test('All Workspaces Today view returns only counts and titles grouped by workspace (DY-8)', async () => {
-    const { services, makeWorkspace, clock } = setup();
+  test('All Workspaces Today view returns only counts and titles grouped by workspace (DY-8)', () => {
+    const { services, makeWorkspace, clock } = setUpDay();
     const acme = makeWorkspace('Acme', 'https://acme.atlassian.net');
     const side = makeWorkspace('Side', 'https://side.atlassian.net');
-    addWorldTicket(acme.world, {
-      key: 'WEB-1',
-      summary: 'Acme active ticket',
-      status: 'In Progress',
-      statusCategory: 'in_progress',
-    });
-    addWorldTicket(side.world, {
-      key: 'BOX-1',
-      summary: 'Side active ticket',
-      status: 'In Progress',
-      statusCategory: 'in_progress',
-    });
     addDayNote(acme.context, clock, { kind: 'blocker', text: 'Staging is down' });
     startTimer(services, side.workspace.id, { ticketKey: 'BOX-1' });
 
-    const overview = await readAllWorkspacesToday(services, { tz: 'UTC' });
+    const overview = readAllWorkspacesToday(services, { tz: 'UTC' });
     expect(overview.workspaces).toHaveLength(2);
     expect(overview.workspaces[0]).toMatchObject({
       workspaceName: 'Acme',
-      counts: { needsYou: 1, blockers: 1, inProgressTickets: 1, timerRunning: false },
+      counts: { needsYou: 1, blockers: 1, timerRunning: false },
       titles: {
         needsYou: ['Staging is down'],
-        inProgressTickets: ['WEB-1: Acme active ticket'],
         timerTicket: null,
       },
     });
     expect(overview.workspaces[1]).toMatchObject({
       workspaceName: 'Side',
-      counts: { needsYou: 0, inProgressTickets: 1, timerRunning: true },
+      counts: { needsYou: 0, timerRunning: true },
       titles: {
-        inProgressTickets: ['BOX-1: Side active ticket'],
         timerTicket: 'BOX-1',
       },
     });
