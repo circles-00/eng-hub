@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S15 (builder, `task/S15-commands-modes`). S12 is merged (`71eccd6`). S14 comes after S15. S7 and S10 were started but nothing was built, so both are ready again. **Last pass:** 2026-12-28.
+**Now running:** S15 (builder, `task/S15-commands-modes`). S12 is merged (`71eccd6`). Then S16, then S14. S7 and S10 were started but nothing was built, so both are ready again. **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -55,8 +55,9 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
-| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | ready |
+| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S16 | waiting |
 | S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | building |
+| S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | waiting |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -164,3 +165,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: The user added to S15: a message sent while an agent works is only queued, and must be sendable right away.
 - 2026-12-28: The user added to S15: Enter sends, Shift+Enter makes a new line. Orchestrator's choice: on touch keyboards Enter makes a new line, as they have no Shift+Enter.
 - 2026-12-28: The user corrected this: on a PC, Enter always sends, so also right away while the agent works. Only on touch does Enter make a new line.
+- 2026-12-28: The user: background shells and subagents must show in the web interface, with all the details the terminal has. Made S16, on its own so that S15 isn't held up, and before S14 because the user is using this page now. For its brief: list each background shell (command, running or ended, how long, exit code, live output, stop) and each subagent (task, state, steps, result, its own conversation), also after the turn has ended; task list, time of the turn, tokens and context left where the tool tells; find out per tool what its files or screen give (Claude keeps subagent transcripts and background output in files; Codex and Antigravity not yet known); same guard and workspace rules as S12.
