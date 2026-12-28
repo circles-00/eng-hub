@@ -84,9 +84,10 @@ done | head -n ${mostFound}
 // Folders with many files and no projects are skipped. Worktrees have a file called .git.
 const listRepositories = `${findFolder}
 command -v git >/dev/null 2>&1 || PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
-find "$folder" -maxdepth 5 \\( -name node_modules -o -name .cache -o -name .local -o -name Library \\) -prune \\
+find "$folder/" -maxdepth 5 \\( -name node_modules -o -name .cache -o -name .local -o -name Library \\) -prune \\
   -o -type d -name .git -print -prune 2>/dev/null | head -n ${mostFound} | while IFS= read -r found; do
   path=\${found%/.git}
+  path=\${path%/}
   remote=$(git -C "$path" config --get remote.origin.url 2>/dev/null)
   branch=$(git -C "$path" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)
   printf '%s\\t%s\\t%s\\n' "$path" "$remote" "\${branch#origin/}"

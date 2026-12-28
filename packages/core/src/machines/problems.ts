@@ -32,3 +32,7 @@ export function machineProblemText(problem: MachineProblem, machine: Named): str
 export function refusedByMachine(problem: MachineProblem, machine: Named) {
   return refused('unavailable', machineProblemText(problem, machine));
 }
+
+export function noSuchMachine() {
+  return refused('not_found', 'This machine does not exist in this workspace.');
+}

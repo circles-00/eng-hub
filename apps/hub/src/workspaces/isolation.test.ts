@@ -20,6 +20,11 @@ import { createTestHub } from '../test-hub';
 const forges = new Map<string, ReturnType<OpenForge>>();
 const { machines, device } = createFakeMachines(['laptop', 'spare']);
 device('laptop').files.set('skills/review/SKILL.md', new TextEncoder().encode('Review'));
+device('laptop').repositories.push({
+  path: '/home/sam/web',
+  remote: 'git@forge.example:acme/web.git',
+  branch: 'main',
+});
 let sharedItemId: string;
 const hub = await createTestHub({
   machines,
@@ -66,6 +71,7 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
   'PUT /api/w/:workspaceId/machines/:machineId/identity': () => ({
     fingerprint: fakeFingerprint('laptop'),
   }),
+  'PUT /api/w/:workspaceId/projects/:projectId/checkouts/:machineId': () => ({ folder: '~/web' }),
   'POST /api/w/:workspaceId/library': (_, mark) => ({
     kind: 'rule',
     name: `added-by-${mark}`,
@@ -99,6 +105,7 @@ const queries: Record<string, string> = {
   'GET /api/w/:workspaceId/device-identity': 'device=spare',
   'DELETE /api/w/:workspaceId/library/:itemId/file': 'path=notes.md',
   'GET /api/w/:workspaceId/machines/:machineId/skills': 'folder=~/skills',
+  'GET /api/w/:workspaceId/machines/:machineId/repositories': 'folder=~/',
   [`GET ${change}/patches`]: `commit=${commit}`,
   [`GET ${change}/lines`]: `commit=${commit}&path=src/total.ts&start=1&end=2`,
 };

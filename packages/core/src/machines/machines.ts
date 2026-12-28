@@ -7,7 +7,8 @@ import type { StoredMachine } from '../ports/records';
 import type { WorkspaceContext, WorkspaceContexts } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { openWorkspace } from '../workspace/workspaces';
-import { refusedByMachine } from './problems';
+import { withoutCheckout } from './checkouts';
+import { noSuchMachine, refusedByMachine } from './problems';
 
 export interface MachineServices {
   machines: Machines;
@@ -168,14 +169,13 @@ export function removeMachine(
   if (!machine) return noSuchMachine();
   workspace.atomically(() => {
     workspace.machines.remove(id);
+    for (const project of workspace.projects.list()) {
+      if (id in project.checkouts) workspace.projects.save(withoutCheckout(project, id));
+    }
     workspace.audit.record('machine_removed', machine.device);
   });
   machines.executor.disconnect(machine);
   return done({ done: true });
-}
-
-export function noSuchMachine() {
-  return refused('not_found', 'This machine does not exist in this workspace.');
 }
 
 function changeMachine(

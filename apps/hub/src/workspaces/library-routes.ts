@@ -55,6 +55,7 @@ export function libraryRoutes(services: LibraryServices) {
       const machine = workspace.machines.find(params.machineId);
       if (!machine) return noSuchMachine();
       const skills = await machines.survey.skills(machine, query.folder);
+      workspace.audit.record('machine_searched', `${machine.device}: ${query.folder}`);
       return skills.ok ? done({ skills: skills.value }) : refusedByMachine(skills.problem, machine);
     }),
     workspaceRoute(importSkillRoute, (workspace, { body }) =>

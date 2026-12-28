@@ -5,8 +5,8 @@ import {
   type LibraryItemDetail,
   type Machine,
 } from '@eng/contracts';
-import { describeMachine, type MachineServices, noSuchMachine } from '../machines/machines';
-import { refusedByMachine } from '../machines/problems';
+import { describeMachine, type MachineServices } from '../machines/machines';
+import { noSuchMachine, refusedByMachine } from '../machines/problems';
 import type { FolderFile } from '../ports/machines';
 import type { StoredItemFile, StoredMachine } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';

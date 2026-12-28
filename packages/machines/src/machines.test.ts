@@ -421,6 +421,10 @@ describe('finding what is on a machine', () => {
     expect(must(await machines.survey.repositories(laptop, '~/code'))).toEqual([
       { path: code, remote: 'git@github.com:acme/web.git', branch: 'main' },
     ]);
+    await symlink(code, join(home, 'linked'));
+    expect(must(await machines.survey.repositories(laptop, '~/linked'))).toMatchObject([
+      { path: join(home, 'linked') },
+    ]);
     expect(await machines.survey.repositories(laptop, '~/nowhere')).toMatchObject({
       problem: 'no_such_folder',
     });

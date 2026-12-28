@@ -18,4 +18,5 @@ CREATE TABLE `shared_items_on` (
 	`item` text NOT NULL
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `shared_items_on_id_unique` ON `shared_items_on` (`id`);
+CREATE UNIQUE INDEX `shared_items_on_id_unique` ON `shared_items_on` (`id`);--> statement-breakpoint
+UPDATE `projects` SET `item` = json_set(`item`, '$.jiraKeys', json('[]'), '$.checkouts', json('{}'));

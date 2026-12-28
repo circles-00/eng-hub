@@ -20,18 +20,18 @@ export {
   sessionLengthMs,
   startSession,
 } from './login/sessions';
+export { findRepositories, removeCheckout, setCheckout } from './machines/checkouts';
 export {
   addMachine,
   checkMachine,
   describeMachine,
   isClaudeTaken,
   type MachineServices,
-  noSuchMachine,
   placeOnMachine,
   removeMachine,
   trustMachine,
 } from './machines/machines';
-export { machineProblemText, refusedByMachine } from './machines/problems';
+export { machineProblemText, noSuchMachine, refusedByMachine } from './machines/problems';
 export { newId } from './new-id';
 export type { Clock } from './ports/clock';
 export type {

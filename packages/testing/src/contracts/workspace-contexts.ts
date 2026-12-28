@@ -23,6 +23,8 @@ export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContext
     repository: 'acme/web',
     url: 'https://github.com/acme/web',
     baseBranch: 'main',
+    jiraKeys: ['WEB'],
+    checkouts: { m1: '/home/sam/web' },
   };
   const viewed = (id: string, changeId: string, fingerprint = 'x') => ({
     id,

@@ -98,7 +98,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   for (const add of [
     ...connectionRoutes(options.openForge),
     ...auditRoutes,
-    ...projectRoutes(options.openForge),
+    ...projectRoutes(options),
     ...changeRoutes(options),
     ...machineRoutes(services),
     ...libraryRoutes(services),
