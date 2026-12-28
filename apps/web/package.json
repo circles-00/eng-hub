@@ -10,7 +10,6 @@
     "@eng/contracts": "workspace:*",
     "@eng/diff": "workspace:*",
     "@eng/ui": "workspace:*",
-    "@fontsource/ibm-plex-sans": "^6.0.1",
     "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-router": "^1.172.1",
     "react": "^19.3.1",

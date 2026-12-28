@@ -2,9 +2,10 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { test as base } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 
 const main = fileURLToPath(new URL('../apps/hub/src/main.ts', import.meta.url));
+const galleryServer = fileURLToPath(new URL('./gallery-server.ts', import.meta.url));
 
 interface Hub {
   url: string;
@@ -31,8 +32,34 @@ export const test = base.extend<{ hub: Hub }>({
   baseURL: async ({ hub }, use) => use(hub.url),
 });
 
-async function startHub(port: string): Promise<{ url: string; process: ChildProcess }> {
-  const hub = spawn('bun', [main], {
+/** Opens the component gallery, and fails if the browser reported any problem. */
+export const galleryTest = base.extend<{ gallery: Page }, { galleryUrl: string }>({
+  galleryUrl: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
+    async ({}, use) => {
+      const { url, process } = await startHub('0', galleryServer);
+      await use(url);
+      await stopHub(process);
+    },
+    { scope: 'worker' },
+  ],
+  gallery: async ({ page, galleryUrl }, use) => {
+    const problems: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') problems.push(message.text());
+    });
+    page.on('pageerror', (error) => problems.push(error.message));
+    await page.goto(galleryUrl);
+    await use(page);
+    expect(problems).toEqual([]);
+  },
+});
+
+async function startHub(
+  port: string,
+  script = main,
+): Promise<{ url: string; process: ChildProcess }> {
+  const hub = spawn('bun', [script], {
     env: { ...process.env, HUB_HOST: '127.0.0.1', HUB_PORT: port },
     stdio: ['ignore', 'pipe', 'inherit'],
   });

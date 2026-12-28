@@ -1,0 +1,121 @@
+/* docs/DESIGN.md, Foundations. contrast.test.ts reads the colours from here. */
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#ffffff, #161716);
+  --surface: light-dark(#f4f5f3, #1e201f);
+  --overlay: light-dark(#ffffff, #1e201f);
+  --hover: light-dark(#ebedea, #292c2a);
+  --pressed: light-dark(#e0e3de, #343836);
+  --selected: light-dark(#e3ecf8, #1f2f43);
+  /* Hairlines only separate. A control's edge uses --control, which can be seen on its own. */
+  --line: light-dark(#dcdeda, #323533);
+  --control: light-dark(#7d827f, #7e8480);
+
+  --text: light-dark(#1b1d1c, #e9ebe8);
+  --text-muted: light-dark(#5d625f, #a0a6a2);
+  --on-fill: light-dark(#ffffff, #161716);
+
+  --action: light-dark(#1d5fbf, #7db0f5);
+  --action-hover: light-dark(#184f9f, #9ac2f8);
+  --action-pressed: light-dark(#133f80, #b5d2fa);
+  --danger: light-dark(#b3261e, #f2938c);
+  --danger-hover: light-dark(#96201a, #f6aea9);
+  --danger-pressed: light-dark(#7a1a15, #f9c6c2);
+  --warn: light-dark(#8a5a00, #e3b45c);
+  --ok: light-dark(#1e6e42, #7cc79a);
+
+  --focus: var(--action);
+  --scrim: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.6));
+  --overlay-shadow: 0 8px 24px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.5));
+
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  /* Size and line height, for the `font` shorthand. */
+  --type-12: 0.75rem / 1rem;
+  --type-13: 0.8125rem / 1.25rem;
+  --type-14: 0.875rem / 1.25rem;
+  --type-16: 1rem / 1.5rem;
+  --type-20: 1.25rem / 1.75rem;
+  --type-26: 1.625rem / 2rem;
+  --regular: 400;
+  --medium: 500;
+  --strong: 600;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --corner: 4px;
+  --overlay-corner: 8px;
+
+  --motion-fast: 120ms;
+  --motion: 180ms;
+
+  /* These follow the device. */
+  --type-body: var(--type-16);
+  --type-small: var(--type-13);
+  --control-height: 44px;
+  --row-height: 44px;
+}
+
+@media (pointer: fine) {
+  :root {
+    --control-height: 32px;
+    --row-height: 36px;
+  }
+}
+
+@media (pointer: fine) and (min-width: 1024px) {
+  :root {
+    --type-body: var(--type-14);
+    --type-small: var(--type-12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion: 0ms;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+[data-workspace-colour] {
+  --workspace-text: #ffffff;
+  --focus: var(--workspace-text);
+}
+
+[data-workspace-colour="rust"] {
+  --workspace: light-dark(#9c3d1f, #8a3f27);
+}
+
+[data-workspace-colour="ochre"] {
+  --workspace: light-dark(#7f5a06, #6f5316);
+}
+
+[data-workspace-colour="moss"] {
+  --workspace: light-dark(#4d6a1f, #4a6128);
+}
+
+[data-workspace-colour="teal"] {
+  --workspace: light-dark(#0f6b6b, #1d6060);
+}
+
+[data-workspace-colour="plum"] {
+  --workspace: light-dark(#85386a, #74395f);
+}
+
+[data-workspace-colour="slate"] {
+  --workspace: light-dark(#465566, #475465);
+}

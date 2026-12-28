@@ -1,0 +1,99 @@
+import { Check, type LucideIcon } from 'lucide-react';
+import { DropdownMenu as Radix } from 'radix-ui';
+import type { ReactElement, ReactNode } from 'react';
+import styles from './menu.module.css';
+
+interface MenuProps {
+  /** The button that opens it. */
+  trigger: ReactElement;
+  children: ReactNode;
+}
+
+export function Menu({ trigger, children }: MenuProps) {
+  // Radix's modal menu locks scrolling with an inline style, which the hub refuses (decision 0004).
+  // The shield takes the tap that closes the menu, so it does not also press what is underneath.
+  return (
+    <Radix.Root modal={false}>
+      <Radix.Trigger asChild>{trigger}</Radix.Trigger>
+      <Radix.Portal>
+        <div className={styles.shield} />
+      </Radix.Portal>
+      <Radix.Portal>
+        <Radix.Content
+          className={styles.menu}
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          loop
+        >
+          {children}
+        </Radix.Content>
+      </Radix.Portal>
+    </Radix.Root>
+  );
+}
+
+interface MenuItemProps {
+  icon?: LucideIcon;
+  /** Destroys something. */
+  danger?: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+  children: string;
+}
+
+export function MenuItem({
+  icon: Icon,
+  danger = false,
+  disabled = false,
+  onSelect,
+  children,
+}: MenuItemProps) {
+  return (
+    <Radix.Item
+      className={danger ? `${styles.item} ${styles.danger}` : styles.item}
+      disabled={disabled}
+      onSelect={onSelect}
+    >
+      {Icon && <Icon size={16} aria-hidden />}
+      {children}
+    </Radix.Item>
+  );
+}
+
+interface MenuChoicesProps<Value extends string> {
+  label: string;
+  options: readonly { value: Value; label: string }[];
+  value: Value;
+  onChange: (value: Value) => void;
+}
+
+/** Options of which one is current, such as the workspace. */
+export function MenuChoices<Value extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: MenuChoicesProps<Value>) {
+  return (
+    <Radix.RadioGroup value={value} aria-label={label}>
+      {options.map((option) => (
+        <Radix.RadioItem
+          key={option.value}
+          value={option.value}
+          className={`${styles.item} ${styles.choice}`}
+          onSelect={() => onChange(option.value)}
+        >
+          <Radix.ItemIndicator className={styles.mark}>
+            <Check size={16} aria-hidden />
+          </Radix.ItemIndicator>
+          {option.label}
+        </Radix.RadioItem>
+      ))}
+    </Radix.RadioGroup>
+  );
+}
+
+export function MenuSeparator() {
+  return <Radix.Separator className={styles.separator} />;
+}

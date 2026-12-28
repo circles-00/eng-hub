@@ -1,0 +1,19 @@
+.empty {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  max-width: 480px;
+  padding: var(--space-6) 0;
+}
+
+.title {
+  font-weight: var(--strong);
+}
+
+.detail {
+  color: var(--text-muted);
+}
+
+.action {
+  margin-top: var(--space-2);
+}

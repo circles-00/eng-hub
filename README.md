@@ -15,6 +15,7 @@ Run from the root, after `bun install`.
 | Command | Does |
 | --- | --- |
 | `bun run dev` | Hub and web app with reload, on free ports. Open the address Vite prints. |
+| `bun run gallery` | Every shared component in every state, for design work. Open the address Vite prints. |
 | `bun run build` | Builds the web app into `apps/web/dist` |
 | `bun run start` | Runs the hub, serving that build at http://127.0.0.1:4400 |
 | `bun run check` | Format, lint, types, dependency rules, unit and contract tests |

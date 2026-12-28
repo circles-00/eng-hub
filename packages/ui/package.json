@@ -3,7 +3,27 @@
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
+  "sideEffects": [
+    "*.css",
+    "./src/index.ts"
+  ],
   "scripts": {
+    "gallery": "vite",
+    "build:gallery": "vite build",
     "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^6.0.1",
+    "@fontsource/ibm-plex-sans": "^6.0.1",
+    "lucide-react": "^1.96.0",
+    "radix-ui": "^1.10.1",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.6"
   }
 }

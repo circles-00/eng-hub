@@ -1,4 +1,5 @@
-import { Link } from '@tanstack/react-router';
+import { Link } from '@eng/ui';
+import { Link as RouterLink } from '@tanstack/react-router';
 import styles from './page.module.css';
 
 export function NotFoundPage() {
@@ -6,8 +7,8 @@ export function NotFoundPage() {
     <main className={styles.page}>
       <h1>Page not found</h1>
       <p>Nothing exists at this address.</p>
-      <Link to="/" className={styles.link}>
-        Go to the start page
+      <Link standalone>
+        <RouterLink to="/">Go to the start page</RouterLink>
       </Link>
     </main>
   );

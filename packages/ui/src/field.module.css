@@ -1,0 +1,76 @@
+.field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.label {
+  font-weight: var(--medium);
+}
+
+.hint {
+  color: var(--text-muted);
+  font: var(--regular) var(--type-small) var(--sans);
+}
+
+.error {
+  display: flex;
+  gap: 6px;
+  color: var(--danger);
+  font: var(--regular) var(--type-small) var(--sans);
+}
+
+.error > svg {
+  flex: none;
+  height: 1lh;
+}
+
+.control {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--control);
+  border-radius: var(--corner);
+  background: var(--bg);
+}
+
+.control::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.control:hover {
+  border-color: var(--text-muted);
+}
+
+.control:focus-visible {
+  outline-offset: -1px;
+}
+
+.control[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.control:disabled {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.area {
+  display: block;
+  field-sizing: content;
+  min-height: calc(3lh + var(--space-3) + 2px);
+  max-height: 40dvh;
+  padding-block: 6px;
+  resize: none;
+}
+
+/* Where it can't grow by itself, the user can pull it. */
+@supports not (field-sizing: content) {
+  .area {
+    resize: vertical;
+  }
+}

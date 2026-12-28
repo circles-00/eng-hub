@@ -1,0 +1,96 @@
+.button {
+  display: inline-grid;
+  place-items: center;
+  max-width: 100%;
+  min-height: var(--control-height);
+  padding: 5px var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--corner);
+  font-weight: var(--medium);
+  cursor: pointer;
+}
+
+.button > * {
+  grid-area: 1 / 1;
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.label > svg {
+  flex: none;
+}
+
+.main {
+  background: var(--action);
+  color: var(--on-fill);
+}
+
+.main:hover {
+  background: var(--action-hover);
+}
+
+.main:active {
+  background: var(--action-pressed);
+}
+
+.danger {
+  background: var(--danger);
+  color: var(--on-fill);
+}
+
+.danger:hover {
+  background: var(--danger-hover);
+}
+
+.danger:active {
+  background: var(--danger-pressed);
+}
+
+.quiet {
+  border-color: var(--line);
+  background: var(--bg);
+}
+
+.quiet:hover {
+  background: var(--hover);
+}
+
+.quiet:active,
+.quiet[aria-expanded="true"] {
+  background: var(--pressed);
+}
+
+.button:disabled,
+.button[aria-disabled="true"] {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: default;
+}
+
+/* The label keeps its place, so the button keeps its size. */
+.button[aria-busy="true"] .label {
+  opacity: 0;
+}
+
+.spinner {
+  animation: turn 800ms steps(8) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}

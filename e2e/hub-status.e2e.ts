@@ -47,13 +47,14 @@ test('a check that takes long shows that it is running, without moving anything'
   // Hangs, as a hub that has stopped answering does.
   await page.route('**/api/health', () => {});
   await check.click();
-  const checking = page.getByRole('button', { name: 'Checking' });
+  const checking = page.getByRole('button', { name: 'Check now working' });
   await expect(checking).toBeVisible();
   await expect(checking).toBeFocused();
   expect(await checking.boundingBox()).toEqual(before);
 
   await page.unroute('**/api/health');
-  await expect(check).toBeVisible({ timeout: 15_000 });
+  await expect(checking).toBeHidden({ timeout: 15_000 });
+  await expect(check).toBeVisible();
 });
 
 test('no state is wider than the screen', async ({ page, hub }) => {

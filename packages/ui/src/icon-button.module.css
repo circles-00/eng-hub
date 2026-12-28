@@ -1,0 +1,36 @@
+.button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.button:active,
+.button[aria-expanded="true"] {
+  background: var(--pressed);
+  color: var(--text);
+}
+
+.button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--action);
+}
+
+.button:disabled {
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: default;
+}
