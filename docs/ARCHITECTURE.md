@@ -7,7 +7,7 @@ Phone / desktop browser
         │ HTTPS + WebSocket, tailnet only
         ▼
 Hub: Bun server + built web app + SQLite files
-        │ OpenSSH over Tailscale, device names only
+        │ OpenSSH over Tailscale, or over the local network
         ├──► Laptop A: herdr-core, Claude Code, Codex, Antigravity, git
         ├──► Laptop B: same
         └──► any added machine
@@ -41,7 +41,7 @@ packages/
   contracts/      Zod schemas and types shared by hub and web. No logic.
   core/           Domain rules, use cases, and the ports below. No I/O.
   db/             Drizzle schemas, migrations, repositories.
-  machines/       Tailscale discovery, SSH and local execution, readiness.
+  machines/       Finding devices on Tailscale and the local network, SSH and local execution, readiness.
   agent-runtime/  AgentRuntime implemented with herdr-core, and a reader for each tool's conversations.
   claude/         Headless Claude runs for reviews and follow-ups.
   forge/          GitHub and GitLab behind one interface.
@@ -85,7 +85,10 @@ data/
 
 ## Machines
 
-- **Discovery:** `tailscale status --json`, parsed with Zod. Use DNS names; IPs never leave the adapter. In Docker the host's Tailscale socket is mounted.
+- **Discovery:** `tailscale status --json`, parsed with Zod, and the local network. In Docker the host's Tailscale socket is mounted.
+- **Local network:** devices with SSH on the private networks of real network cards, never those of containers or tunnels. It is searched only when the user asks or while the add page is open: at most every 10 s, one connection to the SSH port of each address, in the hub's own /24 and the neighbour table. Avahi tells the names. `HUB_LOCAL_NETWORK` sets other networks or turns it off. Typed addresses must be private or on Tailscale, and `ssh` only ever gets the address that a name led to.
+- **Identity:** a machine is its pinned host key. The name says where to look first. The same key on both networks is one device, in lists, between workspaces and when the hub decides whether two workspaces share a Claude sign-in.
+- **Way:** `locator.ts` picks Tailscale when the device answers there, and otherwise an address on the local network that shows the pinned key. It looks again after 10 s or a lost connection. While a machine is offline it only tries its own names and last address; Check again and the add page search the network, and so find one that got a new address and has no name. Last addresses are hints, kept in `machines/places.json` in the data folder, and can be deleted.
 - **Connection:** system OpenSSH with connection sharing, a dedicated hub key, strict host key checking and pinned keys in the hub's own known-hosts file. In Docker the hub's own laptop is reached over SSH like any other; running natively it may use local execution.
 - **Running commands:** the executor takes a program and an argument array and does the shell quoting in one tested place. No other code builds shell strings.
 - **Per workspace on a machine:** herdr-core session `eng-<workspace>`, own folder under `~/.local/share/eng-system/<workspace>/`, and own `CLAUDE_CONFIG_DIR` when the machine serves more than one workspace.

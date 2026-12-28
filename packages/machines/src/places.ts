@@ -25,11 +25,13 @@ export async function openPlaces(file: string) {
 
   function save(): void {
     const text = JSON.stringify(Object.fromEntries([...places].filter(([key]) => pinned.has(key))));
-    writing = writing.then(async () => {
+    const write = async () => {
       await mkdir(dirname(file), { recursive: true, mode: 0o700 });
       await writeFile(`${file}.new`, text, { mode: 0o600 });
       await rename(`${file}.new`, file);
-    });
+    };
+    // Without the file, a search finds everything again after a restart.
+    writing = writing.then(write).catch(() => {});
   }
 
   return {
@@ -50,8 +52,6 @@ export async function openPlaces(file: string) {
       if (isPinned) pinned.add(hostKey);
       if (pinned.has(hostKey)) save();
     },
-    /** Resolves once everything is written. */
-    close: () => writing,
   };
 }
 

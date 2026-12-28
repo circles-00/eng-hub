@@ -72,9 +72,9 @@ test('a machine on the local network is added by address, and followed', async (
   await openSection(page, 'Machines');
   await expect(page.getByText('Tailscale is not installed where the hub runs')).toBeVisible();
   await page.getByRole('button', { name: 'Look on the local network' }).click();
-  await expect(page.getByRole('link', { name: 'Set up spare.local' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add spare.local' })).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole('link', { name: 'Set up spare.local' }).click();
+  await page.getByRole('link', { name: 'Add spare.local' }).click();
 
   const script = await page.getByRole('region', { name: 'the setup command' }).innerText();
   await act({ do: 'run', machine: 'spare', text: script });

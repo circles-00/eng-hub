@@ -18,9 +18,8 @@ export function useDevices(workspaceId: string, isLooking: boolean) {
     // Saving a machine must not wait for the whole network.
     meta: { isBackground: true },
   });
-  const newest = looked.dataUpdatedAt > known.dataUpdatedAt ? looked : known;
   return {
-    query: looked.error ? { ...looked, data: newest.data } : newest,
+    query: looked.dataUpdatedAt > known.dataUpdatedAt ? looked : known,
     error: looked.error,
     isLooking: looked.isFetching,
     lookAgain: () => void looked.refetch(),

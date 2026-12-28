@@ -2,6 +2,7 @@ import type { Device, DeviceList as Devices } from '@eng/contracts';
 import { List, ListRow, Notice, StatusMark } from '@eng/ui';
 import type { ReactNode } from 'react';
 import { systemName } from './machine-words';
+import styles from './machines.module.css';
 
 interface DeviceListProps {
   label: string;
@@ -68,7 +69,7 @@ const tailscaleProblems = {
 export function NetworkNotices({ tailscale, localNetwork }: Devices) {
   const [title, advice] = tailscale === 'ready' ? [] : tailscaleProblems[tailscale];
   return (
-    <>
+    <div className={styles.notices}>
       {title && (
         <Notice kind="warning" title={title}>
           {advice}
@@ -84,6 +85,6 @@ export function NetworkNotices({ tailscale, localNetwork }: Devices) {
           The setting HUB_LOCAL_NETWORK turns it on. Until then, enter the address of a device.
         </Notice>
       )}
-    </>
+    </div>
   );
 }

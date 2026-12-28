@@ -79,7 +79,9 @@ function FoundPanel({ workspaceId }: { workspaceId: string }) {
     >
       <Loaded query={query} label="Loading your devices">
         {(found) => {
-          const others = found.devices.filter(({ added }) => added === null);
+          const others = found.devices.filter(
+            ({ added, canRunAgents }) => added === null && canRunAgents,
+          );
           return (
             <>
               <NetworkNotices {...found} />
@@ -101,11 +103,11 @@ function FoundPanel({ workspaceId }: { workspaceId: string }) {
                         <Link
                           to="/w/$workspaceId/machines/add"
                           params={{ workspaceId }}
-                          aria-label={`Set up ${name}`}
+                          aria-label={`Add ${name}`}
                         />
                       }
                     >
-                      Set up
+                      Add
                     </ButtonLink>
                   )}
                 />
