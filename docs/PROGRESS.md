@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S12 failed its verification at `8c8fb97` and is back with its builder for the one round of fixes. Next: the orchestrator rechecks F1 to F5 itself and merges. S7 and S10 were started but nothing was built, so both are ready again. **Last pass:** 2026-12-28.
+**Now running:** nothing. S12 is merged (`71eccd6`). S14 is next. S7 and S10 were started but nothing was built, so both are ready again. **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -53,9 +53,9 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | merged |
 | S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | ready |
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
-| S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | fixing |
+| S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | done |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
-| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | waiting |
+| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | ready |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -157,3 +157,5 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S12 verified at `8c8fb97`: fail, although check (1110) and e2e (231) pass; only the real tools show it. F1: a double click or two tabs approve a Codex command nobody saw. F2: after `/clear` a Claude agent returns to the old conversation. F3: a prompt starting with `!` runs in the shell without approval (decision: the prompt box never starts shell mode). F4: a Codex prompt ending in `@file` is called sent but isn't. F5: the content policy strips true colours from the terminal (older than S12). Held: agents survive `kill -9` of the hub mid-turn (all three), workspaces stay apart, migration 0009, SY-10, and Antigravity ran 7 of 7 approved commands. Still needs live proof: ticket and finding starts with a real tool.
 - Later, from S12: with a long question at 390 px the Stop button is partly below the edge; an outside session in a folder without git shows git's raw error under Changes.
 - 2026-12-28: With the user's approval, the 16 leftover herdr-core test processes, their sockets, six stale sockets and five test folders were removed. Test runs still leave socket files behind until `endRunner` in `apps/hub/src/agents-on-machine.test.ts` is fixed (later).
+- 2026-12-28: S12 merged at `71eccd6`. The orchestrator rechecked F1 to F5 through the whole hub with real Claude (haiku) and Codex (gpt-6-luna), with only GitHub faked: a double click, two tabs and three equal API answers approve at most one command each; `!` is refused and the draft kept; `@file` prompts arrive alone; `/clear` keeps the new conversation, for Claude also after a mode change; true colours show. Check: 1121 pass at `6f26c3a`; e2e: 240 pass at `47aba01`, after the settings test was made to wait for its list of models. Migration 0009 was tried on a copy of the user's data with a throwaway key: every count the same, one running agent of the old engine now stopped. Backup: `~/.local/share/eng-system-backups/before-S12-20261228-221200`. Not proven live: ticket and finding starts, Antigravity after the fix round, a phone, macOS, a second machine.
+- 2026-12-28: While fixing, run only the tests of the part that changed; the full check and e2e run once, on the merged result.
