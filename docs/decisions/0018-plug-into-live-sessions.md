@@ -33,6 +33,16 @@ For all three: the state comes from `events.subscribe`, text goes in with `termi
 - The model in the user's Codex config may not work with their account. Offer those of `model/list`.
 - `hc` puts `<hc from="…">` around text sent from inside one of its terminals. The hub must not send as one, and the reader takes the tag off.
 
+## Seen while building S12
+
+- `agy` asked for approval in its terminal, and it was answered from outside.
+- Reading in the middle of a turn works for all three. Another process calls a Codex turn under way `interrupted`, so what the agent does now decides. `agy acp` keeps what it read once, so each look takes a new process (about 1 s).
+- Codex says "thread not loaded" before the first turn. After `/clear` it holds two locks, and the lowest ID is the conversation on screen.
+- **No MCP servers:** Claude has its strict empty config. Codex gets every configured server switched off for the run, and `apps` and `plugins` disabled; the adapter checks the result and refuses to start otherwise. `agy` has no such switch: a deny rule refuses every call, but the server processes still start.
+- **Rules and skills:** a plugin folder for Claude, `developer_instructions` for Codex, and an added folder with `AGENTS.md` for `agy`.
+- Another mode or model means ending the tool and resuming its conversation, because no tool takes them in a way that can be checked. The hub offers it only while the agent waits.
+- Claude asks whether to trust a new repository with answers that have no numbers. That question is only shown in the terminal.
+
 ## Not tested
 
-Reading while a turn is being written, very long conversations, `hc` over SSH and on macOS, two programs reading one `agy` conversation for hours, and Windows machines. `hc` is 0.1.22 and Apache-2.0, so pin the oldest version that works.
+macOS, two programs reading one `agy` conversation for hours, and Windows machines. `hc` is 0.1.22 and Apache-2.0, so pin the oldest version that works.
