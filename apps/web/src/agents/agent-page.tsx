@@ -2,10 +2,12 @@ import { type Agent, continueAgentRoute } from '@eng/contracts';
 import {
   Button,
   ButtonLink,
+  Dialog,
   EmptyState,
   IconButton,
   Menu,
   MenuItem,
+  MenuLink,
   Notice,
   PageHeader,
   Panel,
@@ -15,6 +17,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import {
   Ellipsis,
   FileDiff,
+  Info,
   MessagesSquare,
   PanelRight,
   Play,
@@ -36,13 +39,15 @@ import styles from './agent-page.module.css';
 import { AgentQuestion } from './agent-question';
 import { AgentTerminal } from './agent-terminal';
 import { AgentStateMark, placeOf } from './agent-words';
-import { Composer } from './composer';
+import { Composer, type SentPrompt } from './composer';
 import { ConversationView } from './conversation-view';
 import { RemoveAgentDialog, StopAgentDialog } from './end-dialogs';
 import { KeyBar } from './key-bar';
 import { useTerminalLink } from './terminal-link';
 import { useAgents } from './use-agents';
 import { useConversation } from './use-conversation';
+import { usePhone } from './use-phone';
+import { useQuestion } from './use-question';
 import { useRoomAboveKeyboard } from './use-room-above-keyboard';
 import { useSending } from './use-sending';
 
@@ -85,11 +90,12 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const navigate = useNavigate();
   const isWide = useMedia('(min-width: 1024px)');
   const isTouch = useMedia('(pointer: coarse)');
+  const isPhone = usePhone();
   const room = useRoomAboveKeyboard();
   const [shown, setShown] = useSetting(changesShown);
   const [width, setWidth] = useSetting(changesWidth);
   const [view, setView] = useState<'conversation' | 'terminal'>('conversation');
-  const [dialog, setDialog] = useState<'stop' | 'remove'>();
+  const [dialog, setDialog] = useState<'stop' | 'remove' | 'about'>();
   const changesBox = useRef<HTMLDivElement>(null);
   const closeDialog = () => setDialog(undefined);
   const params = { workspaceId, agentId: agent.id };
@@ -102,7 +108,25 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const { link, isLive } = useTerminalLink(workspaceId, agent.id, isTerminal);
   const conversation = useConversation(workspaceId, agent.id);
   const [sending, setSending] = useSending(conversation.items);
+  const asked = useQuestion(workspaceId, agent);
+  const showsQuestion =
+    state === 'needs_you' || state === 'unclear' || (asked.question !== undefined && !isTerminal);
   const showTerminal = () => setView('terminal');
+  const otherView = isTerminal
+    ? { name: 'Conversation', icon: MessagesSquare, show: () => setView('conversation') }
+    : { name: 'Terminal', icon: SquareTerminal, show: showTerminal };
+  const changesLink = (
+    <Link to="/w/$workspaceId/agents/$agentId" params={params} search={{ show: 'changes' }} />
+  );
+  const about = (
+    <span className={styles.facts}>
+      <AgentStateMark state={state} />
+      <span>{placeOf(agent)}</span>
+      {outside && <span>Started elsewhere</span>}
+      {branch && <code>{branch}</code>}
+      <SourceLink workspaceId={workspaceId} agent={agent} />
+    </span>
+  );
   const terminalButton = (
     <Button icon={SquareTerminal} onClick={showTerminal}>
       Show terminal
@@ -121,6 +145,11 @@ function OpenAgent({ agent }: { agent: Agent }) {
     );
 
   const leave = () => void navigate({ to: '/w/$workspaceId/agents', params: { workspaceId } });
+
+  function onSent(sent: SentPrompt) {
+    setSending(sent);
+    if (!sent.isWaiting && /^[/$]/.test(sent.text)) asked.look();
+  }
 
   function setChangesPanel(wanted: 'yes' | 'no') {
     setShown(wanted);
@@ -156,28 +185,15 @@ function OpenAgent({ agent }: { agent: Agent }) {
   return (
     <div className={styles.page} data-keyboard={room && true} style={room}>
       <div className={styles.top}>
-        <PageHeader
-          title={agent.title}
-          detail={
-            <span className={styles.facts}>
-              <AgentStateMark state={state} />
-              <span>{placeOf(agent)}</span>
-              {outside && <span>Started elsewhere</span>}
-              {branch && <code>{branch}</code>}
-              <SourceLink workspaceId={workspaceId} agent={agent} />
-            </span>
-          }
-          back={backToAgents(workspaceId)}
-        >
-          {isRunning && (
-            <Button
-              icon={isTerminal ? MessagesSquare : SquareTerminal}
-              onClick={() => setView(isTerminal ? 'conversation' : 'terminal')}
-            >
-              {isTerminal ? 'Conversation' : 'Terminal'}
+        <PageHeader title={agent.title} detail={!isPhone && about} back={backToAgents(workspaceId)}>
+          {isPhone && <AgentStateMark state={state} />}
+          {!isPhone && isRunning && (
+            <Button icon={otherView.icon} onClick={otherView.show}>
+              {otherView.name}
             </Button>
           )}
-          {folder !== null &&
+          {!isPhone &&
+            folder !== null &&
             (isWide ? (
               <IconButton
                 label="Changes"
@@ -186,29 +202,40 @@ function OpenAgent({ agent }: { agent: Agent }) {
                 onClick={() => setChangesPanel(showsChanges ? 'no' : 'yes')}
               />
             ) : (
-              <ButtonLink
-                icon={FileDiff}
-                link={
-                  <Link
-                    to="/w/$workspaceId/agents/$agentId"
-                    params={params}
-                    search={{ show: 'changes' }}
-                  />
-                }
-              >
+              <ButtonLink icon={FileDiff} link={changesLink}>
                 Changes
               </ButtonLink>
             ))}
-          {canEdit && (
+          {(isPhone || canEdit) && (
             <Menu
-              trigger={<IconButton label={outside ? 'Stop' : 'Stop or remove'} icon={Ellipsis} />}
+              trigger={
+                <IconButton
+                  label={isPhone ? 'More' : outside ? 'Stop' : 'Stop or remove'}
+                  icon={Ellipsis}
+                />
+              }
             >
-              {!isStopped && (
+              {isPhone && isRunning && (
+                <MenuItem icon={otherView.icon} onSelect={otherView.show}>
+                  {otherView.name}
+                </MenuItem>
+              )}
+              {isPhone && folder !== null && (
+                <MenuLink icon={FileDiff} link={changesLink}>
+                  Changes
+                </MenuLink>
+              )}
+              {isPhone && (
+                <MenuItem icon={Info} onSelect={() => setDialog('about')}>
+                  About this agent
+                </MenuItem>
+              )}
+              {canEdit && !isStopped && (
                 <MenuItem icon={Square} danger onSelect={() => setDialog('stop')}>
                   Stop agent
                 </MenuItem>
               )}
-              {!outside && (
+              {canEdit && !outside && (
                 <MenuItem icon={Trash2} danger onSelect={() => setDialog('remove')}>
                   Remove agent
                 </MenuItem>
@@ -269,35 +296,31 @@ function OpenAgent({ agent }: { agent: Agent }) {
                   The agent goes on by itself once the machine is awake, and shows here again.
                 </Notice>
               )}
-              {state === 'unclear' && (
-                <Notice
-                  kind="warning"
-                  title={doing ?? 'It shows something the hub does not know'}
-                  action={!isTerminal && terminalButton}
-                >
-                  Its terminal shows what it waits for.
-                </Notice>
-              )}
-              {state === 'needs_you' && (
-                <AgentQuestion
-                  workspaceId={workspaceId}
-                  agent={agent}
-                  otherwise={
-                    <Notice
-                      kind="warning"
-                      title="It asks something that only its terminal can show"
-                      action={!isTerminal && terminalButton}
-                    />
-                  }
-                />
+              {showsQuestion && (
+                <div className={styles.asks}>
+                  <AgentQuestion
+                    workspaceId={workspaceId}
+                    agent={agent}
+                    asked={asked}
+                    otherwise={
+                      <Notice
+                        kind="warning"
+                        title={
+                          state === 'unclear'
+                            ? (doing ?? 'It shows something the hub does not know')
+                            : 'It asks something that only its terminal can show'
+                        }
+                        action={!isTerminal && terminalButton}
+                      />
+                    }
+                  />
+                </div>
               )}
               {isTerminal && <KeyBar link={link} disabled={!isLive} />}
-              <Composer
-                workspaceId={workspaceId}
-                agent={agent}
-                onSent={setSending}
-                onShowTerminal={showTerminal}
-              />
+              {/* A phone has room for one of them. What was typed is kept. */}
+              {!(isPhone && showsQuestion && asked.question) && (
+                <Composer workspaceId={workspaceId} agent={agent} onSent={onSent} />
+              )}
             </div>
           )}
         </div>
@@ -317,6 +340,11 @@ function OpenAgent({ agent }: { agent: Agent }) {
           </SidePanel>
         )}
       </div>
+      {dialog === 'about' && (
+        <Dialog title="About this agent" description={agent.title} open onOpenChange={closeDialog}>
+          {about}
+        </Dialog>
+      )}
       {dialog === 'stop' && (
         <StopAgentDialog
           workspaceId={workspaceId}

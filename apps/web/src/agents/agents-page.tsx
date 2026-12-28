@@ -10,6 +10,7 @@ import { AgentQuestion } from './agent-question';
 import { AgentStateMark, inOrder, placeOf } from './agent-words';
 import { StartAgentDialog } from './start-agent-dialog';
 import { useAgents } from './use-agents';
+import { useQuestion } from './use-question';
 
 export function AgentsPage() {
   const workspace = useWorkspacePage('Agents');
@@ -94,12 +95,19 @@ function AgentRow({ workspaceId, agent, canAnswer }: AgentRowProps) {
       meta={<time dateTime={changedAt}>{formatAgo(changedAt)}</time>}
     >
       {state === 'needs_you' && canAnswer && (
-        <AgentQuestion
-          workspaceId={workspaceId}
-          agent={agent}
-          otherwise={<p>Open it to see what it asks.</p>}
-        />
+        <RowQuestion workspaceId={workspaceId} agent={agent} />
       )}
     </ListRow>
+  );
+}
+
+function RowQuestion({ workspaceId, agent }: Pick<AgentRowProps, 'workspaceId' | 'agent'>) {
+  return (
+    <AgentQuestion
+      workspaceId={workspaceId}
+      agent={agent}
+      asked={useQuestion(workspaceId, agent)}
+      otherwise={<p>Open it to see what it asks.</p>}
+    />
   );
 }

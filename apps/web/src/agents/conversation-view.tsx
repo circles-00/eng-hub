@@ -10,29 +10,35 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Markdown } from '../review/markdown';
+import type { SentPrompt } from './composer';
 import styles from './conversation.module.css';
-import { countLines, StepChanges } from './step-changes';
+import { countLines, StepDiff } from './step-diff';
 import type { Conversation } from './use-conversation';
 
 interface ConversationViewProps {
   agent: Agent;
   conversation: Conversation & { askOlder: () => void };
   /** What was just sent, until the conversation has it. */
-  sending: string | undefined;
+  sending: SentPrompt | undefined;
   onShowTerminal: () => void;
 }
 
 /** This close to the end, the view stays at the end. */
 const nearEnd = 80;
 
+/** What was being read in each agent, for coming back to it. Not kept for one read to its end. */
+const places = new Map<string, { item: string; offset: number }>();
+
 /** What was said and done, the same for every tool. */
 export function ConversationView(props: ConversationViewProps) {
   const { agent, conversation, sending, onShowTerminal } = props;
   const { items, start, unreadable, isLive, askOlder } = conversation;
   const box = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const isAtEnd = useRef(true);
+  const returnTo = useRef(places.get(agent.id));
   const [isAway, setAway] = useState(false);
   const isRunning = agent.state !== 'stopped';
 
@@ -42,7 +48,14 @@ export function ConversationView(props: ConversationViewProps) {
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
-    if (start < above.current.start) {
+    const place = items && returnTo.current;
+    if (items) returnTo.current = undefined;
+    const index = items?.findIndex(({ id }) => id === place?.item) ?? -1;
+    const child = list.current?.children[index + olderButton(start)];
+    if (place && index >= 0 && child instanceof HTMLElement) {
+      element.scrollTop = child.offsetTop - place.offset;
+      isAtEnd.current = false;
+    } else if (start < above.current.start) {
       element.scrollTop += element.scrollHeight - above.current.height;
     } else if (isAtEnd.current) element.scrollTop = element.scrollHeight;
     above.current = { start, height: element.scrollHeight };
@@ -64,6 +77,19 @@ export function ConversationView(props: ConversationViewProps) {
     if (!element) return;
     isAtEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < nearEnd;
     setAway(!isAtEnd.current);
+    if (isAtEnd.current || !items) {
+      places.delete(agent.id);
+      return;
+    }
+    const children = [...(list.current?.children ?? [])];
+    const child = children.find(
+      (each) =>
+        each instanceof HTMLElement && each.offsetTop + each.offsetHeight > element.scrollTop,
+    );
+    const item = child && items[children.indexOf(child) - olderButton(start)];
+    if (item && child instanceof HTMLElement) {
+      places.set(agent.id, { item: item.id, offset: child.offsetTop - element.scrollTop });
+    }
   }
 
   function goToEnd() {
@@ -92,7 +118,7 @@ export function ConversationView(props: ConversationViewProps) {
         ) : items === undefined ? (
           <ListPlaceholder label="Reading the conversation" rows={3} />
         ) : (
-          <div className={styles.items}>
+          <div ref={list} className={styles.items}>
             {start > 0 && (
               <div className={styles.older}>
                 <Button onClick={askOlder}>Show earlier messages</Button>
@@ -109,10 +135,11 @@ export function ConversationView(props: ConversationViewProps) {
               <Item key={item.id} item={item} />
             ))}
             {sending !== undefined && (
-              <div className={styles.prompt} data-sending>
-                {sending}
+              <div className={styles.prompt} data-sending={sending.said === null || undefined}>
+                {sending.text}
               </div>
             )}
+            {sending?.said && <Output text={sending.said} />}
             {agent.state === 'working' && (
               <p className={styles.working} role="status">
                 <LoaderCircle size={16} aria-hidden />
@@ -125,13 +152,16 @@ export function ConversationView(props: ConversationViewProps) {
       {isAway && (
         <div className={styles.latest}>
           <Button icon={ArrowDown} onClick={goToEnd}>
-            Latest
+            Jump to latest
           </Button>
         </div>
       )}
     </div>
   );
 }
+
+/** It is the first in the list while there is more to show. */
+const olderButton = (start: number) => (start > 0 ? 1 : 0);
 
 const Item = memo(
   function Item({ item }: { item: ConversationItem }) {
@@ -154,6 +184,8 @@ const Item = memo(
         return <Plan steps={item.steps} />;
       case 'note':
         return <p className={styles.note}>{item.text}</p>;
+      case 'output':
+        return <Output text={item.text} />;
     }
   },
   // Each message from the hub makes all of them anew.
@@ -166,36 +198,78 @@ const stepStates = {
   failed: { icon: X, text: 'Failed' },
 };
 
-/** One line that can be opened. What is in it is only drawn then. */
-function Step({ step }: { step: ConversationItem & { kind: 'step' } }) {
+/** What a command said, just as it wrote it. */
+function Output({ text }: { text: string }) {
+  return <Text label="What the command showed" text={text} />;
+}
+
+type StepItem = ConversationItem & { kind: 'step' };
+
+/** A change shows what it changed. Any other step is one line that can be opened. */
+function Step({ step }: { step: StepItem }) {
+  const { state, changes } = step;
+  if (changes.length === 0) {
+    return (
+      <Details className={styles.step} state={state} head={<StepHead step={step} />} step={step} />
+    );
+  }
+  return (
+    <section className={styles.change} data-state={state}>
+      <div className={styles.head}>
+        <StepHead step={step} />
+      </div>
+      <StepDiff changes={changes} />
+      {(step.input || step.output || step.cut) && (
+        <Details className={styles.step} head="Command and result" step={step} />
+      )}
+    </section>
+  );
+}
+
+function StepHead({ step }: { step: StepItem }) {
+  const { icon: Icon, text } = stepStates[step.state];
+  const { additions, deletions } = countLines(step.changes);
+  return (
+    <>
+      <Icon className={styles.state} size={16} aria-label={text} />
+      <span className={styles.title}>{step.title}</span>
+      {additions + deletions > 0 && (
+        <span className={styles.lines}>
+          +{additions} −{deletions}
+        </span>
+      )}
+    </>
+  );
+}
+
+interface DetailsProps {
+  className: string | undefined;
+  state?: StepItem['state'];
+  head: ReactNode;
+  step: StepItem;
+}
+
+/** What is in it is only drawn once it is open. */
+function Details({ className, state, head, step }: DetailsProps) {
   const [isOpen, setOpen] = useState(false);
-  const { title, state, input, output, changes, cut } = step;
-  const { icon: Icon, text } = stepStates[state];
-  const { additions, deletions } = countLines(changes);
+  const { input, output, cut } = step;
   return (
     <details
-      className={styles.step}
+      className={className}
       data-state={state}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>
         <ChevronRight className={styles.arrow} size={16} aria-hidden />
-        <Icon className={styles.state} size={16} aria-label={text} />
-        <span className={styles.title}>{title}</span>
-        {changes.length > 0 && additions + deletions > 0 && (
-          <span className={styles.lines}>
-            +{additions} −{deletions}
-          </span>
-        )}
+        {head}
       </summary>
       {isOpen && (
         <div className={styles.inside}>
           {input && <Text label="Given" text={input} />}
-          {changes.length > 0 && <StepChanges step={step} />}
           {output && <Text label="Result" text={output} />}
-          {!input && !output && changes.length === 0 && (
+          {!input && !output && (
             <p className={styles.note}>
-              {state === 'running' ? 'Nothing to show yet.' : 'Nothing to show.'}
+              {step.state === 'running' ? 'Nothing to show yet.' : 'Nothing to show.'}
             </p>
           )}
           {cut && (

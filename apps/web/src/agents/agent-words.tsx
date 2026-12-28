@@ -1,4 +1,10 @@
-import { type Agent, type AgentPermissions, type AgentState, agentTools } from '@eng/contracts';
+import {
+  type Agent,
+  type AgentPermissions,
+  type AgentSettings,
+  type AgentState,
+  agentTools,
+} from '@eng/contracts';
 import { StatusMark } from '@eng/ui';
 import type { ComponentProps } from 'react';
 
@@ -45,6 +51,11 @@ export const permissionWords: Record<AgentPermissions, { label: string; hint: st
     hint: 'It works without asking, within the limits of its tool. Use it for work you trust it with.',
   },
 };
+
+export function permissionText(permissions: AgentSettings['permissions']): string {
+  if (permissions === null) return 'Mode not known';
+  return permissions === 'anything' ? 'Never asks' : permissionWords[permissions].label;
+}
 
 /** Where it works, and with which tool. */
 export const placeOf = ({ tool, repository, folder, device }: Agent) =>

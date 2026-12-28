@@ -56,6 +56,8 @@ interface ToolOffer {
   permissions: readonly AgentPermissions[];
   /** Its own commands, in the order they are offered. Any other can be typed. */
   commands: Readonly<Record<string, string>>;
+  /** Those that the page has a form of its own for. */
+  settingsCommands: readonly string[];
   /** What sending now does to the work under way. */
   sendsNow: 'steers' | 'stops';
   /** Another model becomes the user's default there too. */
@@ -91,6 +93,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
       '/rename': 'Name this session',
       '/help': 'Show its help',
     },
+    settingsCommands: ['/model'],
     sendsNow: 'stops',
     keepsModel: false,
   },
@@ -120,6 +123,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
       '/pwd': 'Show its folder',
       '/warnings': 'Show its warnings',
     },
+    settingsCommands: ['/model', '/permissions'],
     sendsNow: 'steers',
     keepsModel: false,
   },
@@ -149,6 +153,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
       '/changelog': 'Show what is new in it',
       '/help': 'Show its help',
     },
+    settingsCommands: ['/model'],
     sendsNow: 'steers',
     keepsModel: true,
   },

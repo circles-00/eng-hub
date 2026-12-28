@@ -7,15 +7,18 @@ import { IconButton } from './icon-button';
 interface DialogProps {
   title: string;
   description?: string;
+  /** `tall` keeps its height while its list changes. `full` takes the whole screen of a phone. */
+  size?: 'normal' | 'tall' | 'full';
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Buttons, with the main one last. Mark one `data-focus-first` to start there. */
-  actions: ReactNode;
+  actions?: ReactNode;
   children?: ReactNode;
 }
 
 /** A bottom sheet on phones. */
-export function Dialog({ title, description, open, onOpenChange, actions, children }: DialogProps) {
+export function Dialog(props: DialogProps) {
+  const { title, description, size = 'normal', open, onOpenChange, actions, children } = props;
   // Radix's overlay locks scrolling with an inline style, which the hub refuses (decision 0004).
   // Ours does it in dialog.module.css.
   const opener = useRef<Element>(null);
@@ -42,6 +45,7 @@ export function Dialog({ title, description, open, onOpenChange, actions, childr
       <Radix.Portal>
         <Radix.Content
           className={styles.dialog}
+          data-size={size}
           onOpenAutoFocus={startFocus}
           onCloseAutoFocus={returnFocus}
           {...(!description && { 'aria-describedby': undefined })}
@@ -53,7 +57,7 @@ export function Dialog({ title, description, open, onOpenChange, actions, childr
             )}
           </div>
           {children && <div className={styles.body}>{children}</div>}
-          <div className={styles.actions}>{actions}</div>
+          {actions && <div className={styles.actions}>{actions}</div>}
           {/* Last, so that the focus starts on the content. */}
           <div className={styles.close}>
             <Radix.Close asChild>

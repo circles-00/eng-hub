@@ -43,7 +43,7 @@ const longestSaid = 1_000;
 /** A command draws what it says soon, or opens something. */
 const drawMs = 1_500;
 /** `agy` joins what it gets before it reads, so the next one waits for that. */
-const absorbMs = 60_000;
+const absorbMs = 30_000;
 /** More than any tool has. */
 const mostModes = 8;
 

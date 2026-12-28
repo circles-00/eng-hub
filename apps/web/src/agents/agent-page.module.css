@@ -93,14 +93,26 @@
 }
 
 .controls {
-  display: grid;
+  display: flex;
   flex: none;
-  grid-template-columns: minmax(0, 1fr);
+  flex-direction: column;
   gap: var(--space-2);
   max-height: 60%;
   padding: var(--space-2);
   overflow-y: auto;
   border-top: 1px solid var(--line);
+}
+
+.controls > * {
+  flex: none;
+}
+
+/* The question gives way first. Its text and its answers scroll by themselves. */
+.controls > .asks {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .controls:empty {
@@ -187,5 +199,41 @@
   /* A question with its answers and the keys, all in sight. */
   .controls {
     max-height: 75%;
+  }
+}
+
+/* One line, so that the conversation has the screen. */
+@media (max-width: 639px), (max-height: 500px) and (pointer: coarse) {
+  .top {
+    padding-block: var(--space-1);
+  }
+
+  .top header {
+    flex-wrap: nowrap;
+    gap: var(--space-3);
+    align-items: center;
+  }
+
+  .top header > :has(h1) {
+    min-width: 0;
+  }
+
+  .top header h1 {
+    font-size: var(--type-16);
+    -webkit-line-clamp: 1;
+  }
+
+  .main {
+    border: 0;
+  }
+
+  .controls {
+    padding: var(--space-2) var(--space-3);
+  }
+}
+
+@media (max-height: 500px) {
+  .controls {
+    max-height: 85%;
   }
 }

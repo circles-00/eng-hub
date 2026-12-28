@@ -5,77 +5,170 @@ import {
   interruptAgentRoute,
   largestAttachment,
   sendPromptRoute,
+  sendWaitingRoute,
 } from '@eng/contracts';
-import { Button, IconButton, Menu, MenuItem, Notice, TextArea } from '@eng/ui';
-import { Cpu, Paperclip, SendHorizontal, Shield, Square, SquareSlash, X } from 'lucide-react';
+import { Button, Dialog, IconButton, Notice, TextArea } from '@eng/ui';
+import {
+  Cpu,
+  ListPlus,
+  Paperclip,
+  Plus,
+  SendHorizontal,
+  Shield,
+  Square,
+  SquareSlash,
+  X,
+} from 'lucide-react';
 import { type KeyboardEvent, useRef, useState } from 'react';
 import { useHubMutation } from '../hub/queries';
 import { useDraft } from '../shared/use-draft';
 import { useMedia } from '../shared/use-media';
 import { AgentSettingsDialog } from './agent-settings-dialog';
-import { permissionWords } from './agent-words';
+import { permissionText } from './agent-words';
+import { CommandRows, CommandsDialog, findCommands, useCommands, useHighlight } from './commands';
 import styles from './composer.module.css';
+import { enterDoes } from './keys';
+import { useAgentSettings } from './use-agent-settings';
+import { useMeantPresses } from './use-meant-presses';
+import { usePhone } from './use-phone';
+import { WaitingPrompts } from './waiting-prompts';
+
+export interface SentPrompt {
+  text: string;
+  /** It goes there once the agent is done. */
+  isWaiting: boolean;
+  /** What a command only wrote on the screen. */
+  said: string | null;
+}
 
 interface ComposerProps {
   workspaceId: string;
   agent: Agent;
-  onSent: (text: string) => void;
-  onShowTerminal: () => void;
+  onSent: (sent: SentPrompt) => void;
 }
 
+/** One command that is still being typed. */
+const typedCommand = /^[/$]\S*$/;
+const isMac = /mac/i.test(navigator.platform);
+
 /** Everything the user can tell an agent, as a box and buttons. What is typed is kept until it was sent. */
-export function Composer({ workspaceId, agent, onSent, onShowTerminal }: ComposerProps) {
-  const { id, tool, state, model, permissions } = agent;
+export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
+  const { id, tool, state, waiting } = agent;
   const params = { workspaceId, agentId: id };
-  const { commands } = agentTools[tool];
+  const { settingsCommands, sendsNow } = agentTools[tool];
   const draft = useDraft(`agent.${id}`, '');
   /** Where the files are on its machine, one on each line. */
   const attached = useDraft(`agent-files.${id}`, '');
+  /** What a try to send it was called, so that trying again after a lost answer sends it once. */
+  const tried = useDraft(`agent-sent.${id}`, '');
   const files = attached.text.split('\n').filter(Boolean);
-  const [isChoosing, setChoosing] = useState(false);
+  const [dialog, setDialog] = useState<'settings' | 'commands' | 'more'>();
+  /** The text for which the user closed the list of commands. */
+  const [closedFor, setClosedFor] = useState<string>();
   const [tooLarge, setTooLarge] = useState<string>();
   const picker = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const send = useHubMutation(sendPromptRoute);
+  const sendWaiting = useHubMutation(sendWaitingRoute);
   const attach = useHubMutation(attachFileRoute);
   const interrupt = useHubMutation(interruptAgentRoute);
-  const isNarrow = useMedia('(max-width: 639px)');
-  const choose = () => picker.current?.click();
-  const openSettings = () => setChoosing(true);
-  const isAsking = state === 'needs_you';
-  const isBusy = isAsking || state === 'working';
+  const { settings } = useAgentSettings(workspaceId, agent);
+  const isPhone = usePhone();
+  const isTouch = useMedia('(pointer: coarse)');
+  const isWorking = state === 'working';
   const isAway = state === 'offline';
   const isEmpty = draft.text.trim() === '' && files.length === 0;
-  const problem =
-    send.error?.message ?? tooLarge ?? attach.error?.message ?? interrupt.error?.message;
+  const cannotSend = isEmpty || isAway || attach.isPending;
+  // On a phone it takes the place of the button that sends.
+  const isStopFirst = isPhone && isWorking && isEmpty;
+  const { watch, isMeant } = useMeantPresses(isStopFirst ? 'stop' : undefined);
 
-  function submit() {
-    if (isEmpty || send.isPending || attach.isPending) return;
-    const text = [draft.text.trim(), files.length > 0 && `Attached:\n${files.join('\n')}`]
+  const isTypingCommand = typedCommand.test(draft.text) && draft.text !== closedFor;
+  const commands = useCommands(workspaceId, id, isTypingCommand);
+  const found = isTypingCommand ? findCommands(commands.data?.commands ?? [], draft.text) : [];
+  const { index, move } = useHighlight(found.length, draft.text);
+  const highlighted = found[index]?.command;
+
+  const problem =
+    send.error?.message ??
+    tooLarge ??
+    attach.error?.message ??
+    interrupt.error?.message ??
+    sendWaiting.error?.message;
+  const modeText = settings ? permissionText(settings.permissions) : 'Mode';
+  const modelText = settings?.model ?? (agent.outside ? 'Model not known' : 'Default model');
+
+  function submit(when: 'now' | 'in_turn') {
+    if (cannotSend || send.isPending) return;
+    const typed = draft.text.trim();
+    if (files.length === 0 && settingsCommands.includes(typed)) {
+      draft.discard();
+      setDialog('settings');
+      return;
+    }
+    const text = [typed, files.length > 0 && `Attached:\n${files.join('\n')}`]
       .filter(Boolean)
       .join('\n\n');
+    const [triedId = '', triedText] = tried.text.split(/ ([\s\S]*)/, 2);
+    const promptId = triedText === text ? triedId : crypto.randomUUID();
+    tried.change(`${promptId} ${text}`);
     send.mutate(
-      { params, body: { text } },
+      { params, body: { text, when, promptId } },
       {
-        onSuccess() {
+        onSuccess(answer) {
           draft.discard();
           attached.discard();
-          onSent([draft.text.trim(), ...files.map(nameOf)].join('\n'));
-          const command = commands.find((each) => each.command === text.split(/\s/)[0]);
-          if (command?.needsTerminal) onShowTerminal();
+          tried.discard();
+          onSent({ text: [typed, ...files.map(nameOf)].join('\n'), ...answer });
         },
       },
     );
   }
 
-  function pressKey(event: KeyboardEvent) {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) submit();
-  }
+  const focusBox = () => setTimeout(() => box.current?.querySelector('textarea')?.focus());
 
   function chooseCommand(command: string) {
-    draft.change(`${command} ${draft.text}`);
-    // After the menu has given the focus back to its button.
-    setTimeout(() => box.current?.querySelector('textarea')?.focus());
+    setDialog(undefined);
+    if (settingsCommands.includes(command)) {
+      if (isTypingCommand) draft.discard();
+      setDialog('settings');
+      return;
+    }
+    draft.change(isTypingCommand ? `${command} ` : `${command} ${draft.text}`);
+    // After the list has given the focus back.
+    focusBox();
+  }
+
+  function pressKey(event: KeyboardEvent) {
+    const { key } = event;
+    const { isComposing } = event.nativeEvent;
+    if (found.length > 0 && highlighted && !isComposing) {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[key];
+      if (step) {
+        event.preventDefault();
+        move(step);
+        return;
+      }
+      if (key === 'Escape') {
+        event.preventDefault();
+        setClosedFor(draft.text);
+        return;
+      }
+      const isChosen = key === 'Tab' || (key === 'Enter' && !event.shiftKey);
+      if (isChosen && highlighted !== draft.text) {
+        event.preventDefault();
+        if (!event.repeat) chooseCommand(highlighted);
+        return;
+      }
+    }
+    const does = enterDoes({ ...pressedIn(event), isComposing }, isTouch);
+    if (!does) return;
+    event.preventDefault();
+    if (does === 'later') submit('in_turn');
+    else if (does === 'now' && !isEmpty) submit(isWorking ? 'now' : 'in_turn');
+    else if (does === 'now' && waiting.length > 0 && !sendWaiting.isPending) {
+      sendWaiting.mutate({ params, body: { promptId: null } });
+    }
   }
 
   async function putFiles(chosen: FileList | null) {
@@ -96,6 +189,36 @@ export function Composer({ workspaceId, agent, onSent, onShowTerminal }: Compose
     }
   }
 
+  const chooseFiles = () => {
+    setDialog(undefined);
+    picker.current?.click();
+  };
+  const stop = (
+    <Button
+      variant="danger"
+      icon={Square}
+      pending={interrupt.isPending}
+      onClick={() => {
+        if (!isStopFirst || isMeant()) interrupt.mutate({ params });
+      }}
+    >
+      Stop
+    </Button>
+  );
+  const nowMeans = sendsNow === 'stops' ? 'stops what it does first' : 'reaches it as it works';
+  const ctrl = isMac ? 'Cmd+Enter' : 'Ctrl+Enter';
+  const hint = isAway
+    ? undefined
+    : isTouch
+      ? isWorking && !isEmpty && `Queue waits until it is done. Send now ${nowMeans}.`
+      : !isWorking
+        ? 'Enter sends. Shift+Enter makes a new line.'
+        : !isEmpty
+          ? `Enter queues it until the agent is done. ${ctrl} sends it now, which ${nowMeans}.`
+          : waiting.length > 0
+            ? `${ctrl} sends what waits now, which ${nowMeans}.`
+            : 'Enter queues a message until the agent is done.';
+
   return (
     <div className={styles.composer}>
       {problem && (
@@ -103,129 +226,171 @@ export function Composer({ workspaceId, agent, onSent, onShowTerminal }: Compose
           {send.error && 'Your text is still here.'}
         </Notice>
       )}
-      {!isAsking && (
-        <>
-          {files.length > 0 && (
-            <ul className={styles.files} aria-label="Attached files">
-              {files.map((path) => (
-                <li key={path}>
-                  <span>{nameOf(path)}</span>
-                  <IconButton
-                    label={`Leave out ${nameOf(path)}`}
-                    icon={X}
-                    onClick={() =>
-                      attached.change(files.filter((each) => each !== path).join('\n'))
-                    }
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-          <div ref={box} className={styles.row}>
-            <TextArea
-              label="Prompt"
-              hideLabel
-              placeholder="Tell it what to do"
-              rows={1}
-              value={draft.text}
-              readOnly={send.isPending}
-              onChange={(event) => draft.change(event.target.value)}
-              onKeyDown={pressKey}
-            />
-            <Button
-              variant="main"
-              icon={SendHorizontal}
-              disabled={isEmpty || isAway || attach.isPending}
-              pending={send.isPending}
-              onClick={submit}
-            >
-              Send
-            </Button>
-          </div>
-        </>
-      )}
-      <div className={styles.tools} role="toolbar" aria-label="What you can do with the agent">
-        <input
-          ref={picker}
-          type="file"
-          multiple
-          hidden
-          aria-label="Files to attach"
-          onChange={async (event) => {
-            const { currentTarget } = event;
-            await putFiles(currentTarget.files);
-            currentTarget.value = '';
-          }}
-        />
-        {!isAsking && (
-          <>
-            {isNarrow ? (
+      <WaitingPrompts
+        workspaceId={workspaceId}
+        agent={agent}
+        onTakenBack={(text) => {
+          draft.change([draft.text.trim(), text].filter(Boolean).join('\n\n'));
+          if (!isTouch) focusBox();
+        }}
+      />
+      {files.length > 0 && (
+        <ul className={styles.files} aria-label="Attached files">
+          {files.map((path) => (
+            <li key={path}>
+              <span>{nameOf(path)}</span>
               <IconButton
-                label="Attach"
-                icon={Paperclip}
-                disabled={isAway || attach.isPending}
-                onClick={choose}
+                label={`Leave out ${nameOf(path)}`}
+                icon={X}
+                onClick={() => attached.change(files.filter((each) => each !== path).join('\n'))}
               />
-            ) : (
-              <Button
-                variant="quiet"
-                icon={Paperclip}
-                pending={attach.isPending}
-                disabled={isAway}
-                onClick={choose}
-              >
-                Attach
-              </Button>
-            )}
-            <Menu
-              trigger={
-                isNarrow ? (
-                  <IconButton label="Commands" icon={SquareSlash} />
-                ) : (
-                  <Button variant="quiet" icon={SquareSlash}>
-                    Commands
-                  </Button>
-                )
-              }
-            >
-              {commands.map(({ command, does }) => (
-                <MenuItem key={command} onSelect={() => chooseCommand(command)}>
-                  {`${command}: ${does.toLowerCase()}`}
-                </MenuItem>
-              ))}
-            </Menu>
-          </>
+            </li>
+          ))}
+        </ul>
+      )}
+      {isTypingCommand && (found.length > 0 || commands.isPending) && (
+        <div className={styles.commands}>
+          {found.length > 0 ? (
+            <CommandRows
+              id="typed-commands"
+              commands={found}
+              highlighted={index}
+              onChoose={chooseCommand}
+            />
+          ) : (
+            <p role="status">Reading the commands</p>
+          )}
+        </div>
+      )}
+      <div ref={box} className={styles.row} {...watch}>
+        {isPhone && (
+          <IconButton label="More to send" icon={Plus} onClick={() => setDialog('more')} />
         )}
-        <Button variant="quiet" icon={isNarrow ? undefined : Shield} onClick={openSettings}>
-          {permissions ? permissionWords[permissions].label : 'Mode'}
-        </Button>
-        <Button variant="quiet" icon={isNarrow ? undefined : Cpu} onClick={openSettings}>
-          {model ?? (agent.outside ? 'Model' : 'Default model')}
-        </Button>
-        {isBusy && (
-          <span className={styles.stop}>
+        <TextArea
+          label="Prompt"
+          hideLabel
+          placeholder={isWorking ? 'Tell it what to do next' : 'Tell it what to do'}
+          rows={1}
+          enterKeyHint={isTouch ? 'enter' : 'send'}
+          {...(found.length > 0 && {
+            role: 'combobox',
+            'aria-expanded': true,
+            'aria-controls': 'typed-commands',
+            'aria-activedescendant': `typed-commands-${index}`,
+          })}
+          autoComplete="off"
+          value={draft.text}
+          readOnly={send.isPending}
+          onChange={(event) => draft.change(event.target.value)}
+          onKeyDown={pressKey}
+        />
+        {isStopFirst ? (
+          stop
+        ) : (
+          <Button
+            variant="main"
+            icon={isWorking ? ListPlus : SendHorizontal}
+            disabled={cannotSend}
+            pending={send.isPending && send.variables.body.when === 'in_turn'}
+            onClick={() => submit('in_turn')}
+          >
+            {isWorking ? 'Queue' : 'Send'}
+          </Button>
+        )}
+        {isWorking && !isEmpty && (
+          <span className={styles.now}>
             <Button
-              variant="danger"
-              icon={Square}
-              pending={interrupt.isPending}
-              onClick={() => interrupt.mutate({ params })}
+              icon={SendHorizontal}
+              disabled={cannotSend}
+              pending={send.isPending && send.variables.body.when === 'now'}
+              onClick={() => submit('now')}
             >
-              Stop
+              Send now
             </Button>
           </span>
         )}
       </div>
-      {isChoosing && (
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        aria-label="Files to attach"
+        onChange={async (event) => {
+          const { currentTarget } = event;
+          await putFiles(currentTarget.files);
+          currentTarget.value = '';
+        }}
+      />
+      {isPhone ? (
+        <button type="button" className={styles.settings} onClick={() => setDialog('settings')}>
+          {modeText}, {modelText}
+        </button>
+      ) : (
+        <div className={styles.tools} role="toolbar" aria-label="What you can do with the agent">
+          <Button
+            variant="quiet"
+            icon={Paperclip}
+            pending={attach.isPending}
+            disabled={isAway}
+            onClick={chooseFiles}
+          >
+            Attach
+          </Button>
+          <Button variant="quiet" icon={SquareSlash} onClick={() => setDialog('commands')}>
+            Commands
+          </Button>
+          <Button variant="quiet" icon={Shield} onClick={() => setDialog('settings')}>
+            {modeText}
+          </Button>
+          <Button variant="quiet" icon={Cpu} onClick={() => setDialog('settings')}>
+            {modelText}
+          </Button>
+          {isWorking && <span className={styles.stop}>{stop}</span>}
+        </div>
+      )}
+      {hint && <p className={styles.hint}>{hint}</p>}
+      {dialog === 'more' && (
+        <Dialog title="More to send" open onOpenChange={() => setDialog(undefined)}>
+          <div className={styles.more}>
+            <Button icon={Paperclip} disabled={isAway} onClick={chooseFiles}>
+              Attach a file or photo
+            </Button>
+            <Button icon={SquareSlash} onClick={() => setDialog('commands')}>
+              Commands
+            </Button>
+            <Button icon={Shield} onClick={() => setDialog('settings')}>
+              {`Mode: ${modeText}`}
+            </Button>
+            <Button icon={Cpu} onClick={() => setDialog('settings')}>
+              {`Model: ${modelText}`}
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {dialog === 'commands' && (
+        <CommandsDialog
+          workspaceId={workspaceId}
+          agentId={id}
+          onChoose={chooseCommand}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      {dialog === 'settings' && (
         <AgentSettingsDialog
           workspaceId={workspaceId}
           agent={agent}
-          onClose={() => setChoosing(false)}
-          onShowTerminal={onShowTerminal}
+          onClose={() => setDialog(undefined)}
+          onSent={onSent}
         />
       )}
     </div>
   );
 }
+
+const pressedIn = ({ key, shiftKey, ctrlKey, metaKey, repeat }: KeyboardEvent) => ({
+  ...{ key, shiftKey, ctrlKey, metaKey, repeat },
+});
 
 const nameOf = (path: string) => path.split('/').at(-1) ?? path;
 
