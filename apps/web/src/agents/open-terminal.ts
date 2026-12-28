@@ -101,7 +101,7 @@ export async function openTerminal(box: HTMLElement, options: Options): Promise<
   observer.observe(box);
   measure();
 
-  link.onScreen(({ columns, rows, text }) => {
+  const stopShowing = link.onScreen(({ columns, rows, text }) => {
     if (columns !== terminal.cols || rows !== terminal.rows) {
       terminal.resize(columns, rows);
       fitScreen();
@@ -172,7 +172,7 @@ export async function openTerminal(box: HTMLElement, options: Options): Promise<
     ended.abort();
     observer.disconnect();
     clearTimeout(timer);
-    link.onScreen(undefined);
+    stopShowing();
     terminal.dispose();
   };
 }

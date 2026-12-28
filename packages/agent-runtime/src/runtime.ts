@@ -370,13 +370,21 @@ export function claudeArguments(
   mcpConfig: string,
   hasConversation: boolean,
 ): string[] {
+  const settings = {
+    permissions: {
+      // Asking can't be switched off from inside the terminal either.
+      disableBypassPermissionsMode: 'disable',
+      // Skills have files of their own. With `--add-dir`, Claude first asks whether to trust the
+      // folder, and every agent would wait there instead of starting.
+      allow: [`Read(/${library}/**)`],
+    },
+  };
   return [
     ...['--permission-mode', permissions],
-    // Asking can't be switched off from inside the terminal either.
-    ...['--settings', '{"permissions":{"disableBypassPermissionsMode":"disable"}}'],
+    ...['--settings', JSON.stringify(settings)],
     // SY-10: no external MCP servers, so an agent can't write to GitHub, GitLab or Jira unconfirmed.
     ...['--strict-mcp-config', '--mcp-config', mcpConfig],
-    ...['--plugin-dir', library, '--add-dir', library],
+    ...['--plugin-dir', library],
     ...['--append-system-prompt-file', `${library}/rules.md`],
     ...(hasConversation
       ? ['--resume', conversation]

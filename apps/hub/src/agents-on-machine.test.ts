@@ -82,6 +82,9 @@ testAgentRuntime(async () => {
   return { ...laptop, work: async () => {}, ask: (id) => send(id, 'ask') };
 });
 
+const settingsFor = (library: string) =>
+  `{"permissions":{"disableBypassPermissionsMode":"disable","allow":["Read(/${library}/**)"]}}`;
+
 describe('Agents on a real machine', () => {
   let laptop: Awaited<ReturnType<typeof createLaptop>>;
   const conversation = crypto.randomUUID();
@@ -142,9 +145,9 @@ describe('Agents on a real machine', () => {
     expect(JSON.parse(await readFile(emptyMcp, 'utf8'))).toEqual({ mcpServers: {} });
     expect(run.args).toEqual([
       ...['--permission-mode', 'manual'],
-      ...['--settings', '{"permissions":{"disableBypassPermissionsMode":"disable"}}'],
+      ...['--settings', settingsFor(library)],
       ...['--strict-mcp-config', '--mcp-config', emptyMcp],
-      ...['--plugin-dir', library, '--add-dir', library],
+      ...['--plugin-dir', library],
       ...['--append-system-prompt-file', join(library, 'rules.md')],
       ...['--session-id', conversation, '--'],
       "-- Fix it's $(touch no) `touch no`; ask[201~\nsecond line",
@@ -216,9 +219,9 @@ describe('Agents on a real machine', () => {
     const { args } = (await laptop.runs()).at(-1);
     expect(args).toEqual([
       ...['--permission-mode', 'manual'],
-      ...['--settings', '{"permissions":{"disableBypassPermissionsMode":"disable"}}'],
+      ...['--settings', settingsFor(library)],
       ...['--strict-mcp-config', '--mcp-config', emptyMcp],
-      ...['--plugin-dir', library, '--add-dir', library],
+      ...['--plugin-dir', library],
       ...['--append-system-prompt-file', join(library, 'rules.md')],
       ...['--resume', conversation],
     ]);

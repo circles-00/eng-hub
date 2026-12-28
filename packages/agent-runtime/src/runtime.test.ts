@@ -15,19 +15,18 @@ const launch: AgentLaunch = {
 
 const library = '/home/sam/.local/share/eng-system/work/library';
 const mcpConfig = '/home/sam/.local/share/eng-system/work/empty-mcp.json';
+const settings = `{"permissions":{"disableBypassPermissionsMode":"disable","allow":["Read(/${library}/**)"]}}`;
 
 test('fresh start passes strict MCP isolation, workspace library access, and session ID', () => {
   expect(claudeArguments(launch, library, mcpConfig, false)).toEqual([
     '--permission-mode',
     'auto',
     '--settings',
-    '{"permissions":{"disableBypassPermissionsMode":"disable"}}',
+    settings,
     '--strict-mcp-config',
     '--mcp-config',
     mcpConfig,
     '--plugin-dir',
-    library,
-    '--add-dir',
     library,
     '--append-system-prompt-file',
     `${library}/rules.md`,
@@ -43,13 +42,11 @@ test('resume keeps strict MCP isolation and workspace library access without res
     '--permission-mode',
     'auto',
     '--settings',
-    '{"permissions":{"disableBypassPermissionsMode":"disable"}}',
+    settings,
     '--strict-mcp-config',
     '--mcp-config',
     mcpConfig,
     '--plugin-dir',
-    library,
-    '--add-dir',
     library,
     '--append-system-prompt-file',
     `${library}/rules.md`,
