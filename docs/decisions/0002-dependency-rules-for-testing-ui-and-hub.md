@@ -22,7 +22,7 @@
 - It refuses a relative path that leads out of the file's own package, whatever the syntax around it.
 - It refuses the name of one of our packages where the rules above do not allow it, or with a path after it.
 - It does not read Markdown, `node_modules`, `fixtures/` folders, or a package's own `dist/` and `coverage/`.
-- `exemptions` at the top of the file lists everything else it lets through: the shared TypeScript settings, the hub serving the built web app, package names in `package.json`, and relative paths in test files.
+- `exemptions` at the top of the file lists everything else it lets through: the shared TypeScript settings, the hub serving the built web app, the default data folder, package names in `package.json`, and relative paths in test files.
 
 A new package fails `bun run check` until it is in `mayImport` and in the separate copy in `scripts/dependency-rules.test.ts`. The copy is there so that the test does not trust what it is testing.
 

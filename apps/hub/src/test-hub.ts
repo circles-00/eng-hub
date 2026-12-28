@@ -1,0 +1,95 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { apiErrorSchema, type RouteContract, type RouteResponse } from '@eng/contracts';
+import type { Clock } from '@eng/core';
+import pino from 'pino';
+import { type AppOptions, createApp } from './app';
+import { openStorage } from './open-storage';
+
+export const testPassword = 'correct horse battery';
+const setupCode = 'the-code';
+
+interface RequestOptions {
+  body?: unknown;
+  /** A session token. */
+  session?: string | undefined;
+  origin?: string | undefined;
+}
+
+/** The whole hub on real files in a folder of its own, for tests. */
+export async function createTestHub(
+  options: Partial<Pick<AppOptions, 'publicOrigin' | 'webRoot'>> & { clock?: Clock } = {},
+) {
+  const folder = await mkdtemp(join(tmpdir(), 'eng-hub-'));
+  const logLines: string[] = [];
+  const logger = pino({ level: 'debug' }, { write: (line) => logLines.push(line) });
+  const clock = options.clock ?? { now: () => new Date() };
+  const storage = await openStorage({
+    dataFolder: join(folder, 'data'),
+    keyFile: join(folder, 'hub.key'),
+    clock,
+    logger,
+  });
+  const app = createApp({
+    ...storage,
+    clock,
+    logger,
+    setupCode,
+    publicOrigin: options.publicOrigin,
+    webRoot: options.webRoot ?? join(folder, 'web'),
+  });
+
+  /** Sends what a browser on the hub's own page would. */
+  async function request(
+    method: string,
+    path: string,
+    { body, session, origin = 'http://localhost' }: RequestOptions = {},
+  ): Promise<Response> {
+    const headers = new Headers({ host: 'localhost', origin });
+    if (session) headers.set('cookie', `__Host-eng-session=${session}`);
+    return app.request(path, {
+      method,
+      headers,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  }
+
+  return {
+    app,
+    storage,
+    folder,
+    logLines,
+    request,
+    /** Sets the hub up and returns the session it starts. */
+    async setUp(): Promise<string> {
+      const body = { code: setupCode, password: testPassword };
+      return sessionFrom(await request('POST', '/api/setup', { body }));
+    },
+    async close() {
+      storage.close();
+      await rm(folder, { recursive: true });
+    },
+  };
+}
+
+export type TestHub = Awaited<ReturnType<typeof createTestHub>>;
+
+export function sessionFrom(response: Response): string {
+  const token = /__Host-eng-session=([^;]+)/.exec(response.headers.get('set-cookie') ?? '')?.[1];
+  if (!token) throw new Error(`No session was started: ${response.status}`);
+  return token;
+}
+
+/** The body, which must be what the contract says. */
+export async function readAs<Route extends RouteContract>(
+  route: Route,
+  response: Response,
+): Promise<RouteResponse<Route>> {
+  // `parse` returns this type, but TypeScript can't work that out for a generic route.
+  return route.response.parse(await response.json()) as RouteResponse<Route>;
+}
+
+export async function messageFrom(response: Response): Promise<string> {
+  return apiErrorSchema.parse(await response.json()).error.message;
+}

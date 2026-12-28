@@ -3,9 +3,9 @@ import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { createApp } from './app';
 import { internalError } from './internal-error';
 import { serve } from './serve';
+import { createTestHub } from './test-hub';
 
 let folder: string;
 let server: ReturnType<typeof serve>;
@@ -42,8 +42,10 @@ test.each(['/index.html', '/assets/index-abc.js'])(
   async (path) => {
     await Bun.write(join(folder, path), 'content');
     await chmod(join(folder, path), 0o000);
-    start(createApp({ logger, webRoot: folder }).fetch);
+    const hub = await createTestHub({ webRoot: folder });
+    start(hub.app.fetch);
     await expectLoggedInternalError(path, 'EACCES');
+    await hub.close();
   },
 );
 

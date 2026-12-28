@@ -1,12 +1,31 @@
-import { type ApiError, type Health, healthRoute } from '@eng/contracts';
+import { type Health, healthRoute } from '@eng/contracts';
+import { refused, type WorkspaceContexts, type WorkspaceRepository } from '@eng/core';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
+import { refuse } from './http/add-route';
+import { checkOrigin } from './http/check-origin';
+import type { HubEnv } from './http/hub-env';
+import { requireSession } from './http/session-cookie';
 import { internalError } from './internal-error';
-import type { Logger } from './logger';
+import { createLoginRoutes, type LoginOptions } from './login/routes';
 import { webApp } from './web-app';
+import { auditRoutes } from './workspaces/audit-routes';
+import { connectionRoutes } from './workspaces/connection-routes';
+import { addWorkspaceListRoutes } from './workspaces/list-routes';
+import { openWorkspace, workspacePath } from './workspaces/workspace-route';
 
-export function createApp({ logger, webRoot }: { logger: Logger; webRoot: string }): Hono {
-  const app = new Hono();
+const largestBody = 256 * 1024;
+
+export interface AppOptions extends LoginOptions {
+  workspaces: WorkspaceRepository;
+  contexts: WorkspaceContexts;
+  webRoot: string;
+}
+
+export function createApp(options: AppOptions): Hono<HubEnv> {
+  const { logger, publicOrigin, webRoot } = options;
+  const app = new Hono<HubEnv>();
 
   app.use(async (c, next) => {
     const startedAt = performance.now();
@@ -34,10 +53,31 @@ export function createApp({ logger, webRoot }: { logger: Logger; webRoot: string
     }),
   );
 
-  app.get(healthRoute.path, (c) => c.json<Health>({ status: 'ok' }));
-  app.all('/api/*', (c) =>
-    c.json<ApiError>({ error: { code: 'not_found', message: 'No such API route.' } }, 404),
+  app.use('/api/*', async (c, next) => {
+    await next();
+    c.header('Cache-Control', 'no-store');
+  });
+  app.use('/api/*', checkOrigin(publicOrigin));
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: largestBody,
+      onError: (c) => refuse(c, refused('invalid', 'This is too much data at once.').problem),
+    }),
   );
+
+  const login = createLoginRoutes(options);
+  app.get(healthRoute.path, (c) => c.json<Health>({ status: 'ok' }));
+  login.addOpen(app);
+
+  // Everything registered from here on needs a session.
+  app.use('/api/*', requireSession(options));
+  login.addSignedIn(app);
+  addWorkspaceListRoutes(app, options);
+  app.use(workspacePath, openWorkspace(options));
+  for (const add of [...connectionRoutes, ...auditRoutes]) add(app);
+  app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
+
   app.route('/', webApp(webRoot));
 
   app.onError((error, c) => {
