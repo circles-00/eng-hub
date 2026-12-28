@@ -99,6 +99,7 @@ export const readIdentityRoute = {
   path: '/api/w/:workspaceId/device-identity',
   query: z.object({ device: deviceNameSchema }),
   response: identitySchema,
+  slow: true,
 } as const satisfies RouteContract;
 
 /** The script that lets the hub in, for the user to run on a new machine. */
@@ -123,6 +124,7 @@ export const addMachineRoute = {
     login: z.object({ user: machineUserSchema, fingerprint: fingerprintSchema }).nullable(),
   }),
   response: machineSchema,
+  slow: true,
 } as const satisfies RouteContract;
 
 /** Pins the key that the machine shows now, after the user confirmed its fingerprint. */
@@ -131,6 +133,7 @@ export const trustMachineRoute = {
   path: '/api/w/:workspaceId/machines/:machineId/identity',
   body: z.object({ fingerprint: fingerprintSchema }),
   response: machineSchema,
+  slow: true,
 } as const satisfies RouteContract;
 
 export const checkMachineRoute = {

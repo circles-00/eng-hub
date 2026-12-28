@@ -2,11 +2,22 @@ import { listWorkspacesRoute, type Workspace } from '@eng/contracts';
 import { AppShell, applyTheme, applyWorkspaceColour, ButtonLink, MenuLink } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router';
-import { History, KeyRound, LayoutGrid, Moon, Plug, Settings, Sun } from 'lucide-react';
+import {
+  BookOpen,
+  History,
+  KeyRound,
+  Laptop,
+  LayoutGrid,
+  Moon,
+  Plug,
+  Settings,
+  Sun,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { HubNotice } from '../hub/hub-notice';
 import { Loaded } from '../hub/loaded';
 import { hubQuery } from '../hub/queries';
+import { useLive } from '../hub/use-live';
 import { readTheme, rememberLastWorkspace, rememberTheme } from '../shared/browser-memory';
 import { FrontPage } from '../shared/front-page';
 import layout from '../shared/layout.module.css';
@@ -51,6 +62,7 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
     .map(({ id, name }) => ({ value: id, label: name }));
 
   useEffect(() => applyWorkspaceColour(workspace.colour), [workspace.colour]);
+  useLive(workspace.id, !workspace.damaged);
   useEffect(() => rememberLastWorkspace(workspace.id), [workspace.id]);
 
   return (
@@ -79,6 +91,16 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
             label: 'Connections',
             icon: Plug,
             link: <Link to="/w/$workspaceId/connections" params={params} />,
+          },
+          {
+            label: 'Machines',
+            icon: Laptop,
+            link: <Link to="/w/$workspaceId/machines" params={params} />,
+          },
+          {
+            label: 'Rules and skills',
+            icon: BookOpen,
+            link: <Link to="/w/$workspaceId/library" params={params} />,
           },
           {
             label: 'Audit log',

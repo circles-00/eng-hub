@@ -2,9 +2,14 @@ import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/
 import { z } from 'zod';
 import { AuditPage } from './audit/audit-page';
 import { ConnectionsPage } from './connections/connections-page';
+import { SharedItemPage, WorkspaceItemPage } from './library/item-page';
+import { LibraryPage } from './library/library-page';
 import { LoginPage } from './login/login-page';
 import { SetupPage } from './login/setup-page';
 import { SignInPage } from './login/sign-in-page';
+import { AddMachinePage } from './machines/add-machine-page';
+import { MachinePage } from './machines/machine-page';
+import { MachinesPage } from './machines/machines-page';
 import { NotFoundPage } from './not-found-page';
 import { WorkspaceShell } from './shell/shell';
 import { StartPage } from './start-page';
@@ -19,6 +24,8 @@ const outside = { getParentRoute: () => rootRoute };
 
 /** Only an address inside the app, so that a link can't lead elsewhere after signing in. */
 const loginSearch = z.object({ back: z.string().startsWith('/w/').optional().catch(undefined) });
+
+const librarySearch = z.object({ shared: z.literal(true).optional().catch(undefined) });
 
 const workspaceRoute = createRoute({
   ...outside,
@@ -52,6 +59,17 @@ const routeTree = rootRoute.addChildren([
     }),
     dataRoute.addChildren([
       createRoute({ ...insideData, path: 'connections', component: ConnectionsPage }),
+      createRoute({ ...insideData, path: 'machines', component: MachinesPage }),
+      createRoute({ ...insideData, path: 'machines/add', component: AddMachinePage }),
+      createRoute({ ...insideData, path: 'machines/$machineId', component: MachinePage }),
+      createRoute({
+        ...insideData,
+        path: 'library',
+        component: LibraryPage,
+        validateSearch: librarySearch,
+      }),
+      createRoute({ ...insideData, path: 'library/$itemId', component: WorkspaceItemPage }),
+      createRoute({ ...insideData, path: 'shared-library/$itemId', component: SharedItemPage }),
       createRoute({ ...insideData, path: 'audit', component: AuditPage }),
       createRoute({ ...insideData, path: 'settings', component: SettingsPage }),
     ]),

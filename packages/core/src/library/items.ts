@@ -129,7 +129,7 @@ export function saveItemFile(
   if (item.changedAt !== basedOn) {
     return refused(
       'conflict',
-      'This was changed elsewhere since you opened it. Copy your text, reload the page and add it again.',
+      'This was changed elsewhere since you opened it. Nothing was saved.',
     );
   }
   if (path !== mainPath(item) && item.kind !== 'skill') {
