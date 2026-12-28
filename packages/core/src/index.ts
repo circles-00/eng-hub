@@ -9,6 +9,28 @@ export {
 export { newId } from './new-id';
 export type { Clock } from './ports/clock';
 export type {
+  ChangeRef,
+  CommentResult,
+  CommentToPost,
+  Forge,
+  ForgeChange,
+  ForgeChangeDetail,
+  ForgeComment,
+  ForgeDiff,
+  ForgeFile,
+  ForgeProblem,
+  ForgeRepository,
+  ForgeResult,
+  ForgeThread,
+  OpenForge,
+  PostedLine,
+  PostedPlace,
+  Posting,
+  PostingProgress,
+  PostingResult,
+  ReviewToPost,
+} from './ports/forge';
+export type {
   PasskeyRepository,
   PasswordRepository,
   SessionRepository,
