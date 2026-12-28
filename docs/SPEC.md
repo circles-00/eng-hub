@@ -93,11 +93,11 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 
 ### Day (DY)
 
-- **DY-1** Each workspace connects to its own Jira site and shows the user's assigned tickets by status. **Live.**
+- **DY-1** Each workspace connects to its own Jira site and shows the user's assigned tickets by status, in the order of the team's workflow, such as To do, In progress, Code review, Done. Filters narrow the list. "Current sprint" is one of them and is on by default. **Live.**
 - **DY-2** A ticket page shows its description, comments, linked changes, agents, tracked time, and its blockers, risks and people being waited on. Status can be changed from here.
-- **DY-3** Start and stop a timer on a ticket in one tap from anywhere it appears. At most one timer runs across all workspaces. Starting another stops the first and says so.
+- **DY-3** Log time by hand on any ticket: from its page, from the ticket list, and on the Time page by choosing the ticket from a list. This is the main way. A timer is there as an extra: at most one runs across all workspaces, and starting another stops the first and says so.
 - **DY-4** Add, edit and delete time entries, and see day and week totals by ticket and project. Entries spanning midnight and daylight saving changes total correctly.
-- **DY-5** Send chosen entries to Jira as worklogs after a preview. An entry is never sent twice, and later edits update the same worklog. **Live:** a sandbox ticket.
+- **DY-5** Tracked time stays in this system. It is never sent to Jira.
 - **DY-6** Record a blocker, a risk, or something being waited on in under 10 seconds from any screen: a line of text, plus an optional ticket, person and follow-up date.
 - **DY-7** Today shows, in order: what needs the user now (agents, follow-ups due, blockers), the running timer, tickets in progress, and changes awaiting review. Each row leads straight to its action.
 - **DY-8** An optional "all workspaces" Today view shows counts and titles only, grouped by workspace. It is read-only and off by default.

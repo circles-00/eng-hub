@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Claude orchestrating. S4 (fix round, worktree s4-ai-review). S5 (agents) starts next. **Last pass:** 2026-12-28.
+**Now running:** Claude orchestrating. S4 (merging, orchestrator), S5 (builder), S9 (builder: local time, tickets in workflow order, filters). **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -50,6 +50,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | merged |
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | waiting |
+| S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | building |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -128,3 +129,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: e2e (141) passes on build with the new readiness check. S4 finished at ff60260, build merged in; its builder reports check (826) and e2e (153) passing and three real Claude runs. It found and fixed that a reviewed change's own Claude hooks ran on the machine (decision 0014). Sent to its one verification. When merging after S6: renumber one workspace migration, pass S6's `TicketReader` to `createApp`. Reviews need Claude Code 2.1.259 or later.
 - 2026-12-28: S6 merged with build, after its fix round. The orchestrator attacked a running hub: 36 sends at once, 16 kills during a send, edits, deletes and an unseen change; one worklog each time and nothing lost. check (893, then affected tests after the last change) and e2e (171) pass. At the user's request: passwords need 8 characters, connection dialogs have a guide to create each token, and connections remember their last check. ARCHITECTURE.md should mention `owed_stops` in the hub database (S8).
 - 2026-12-28: `playwright test` alone tests the last build. Use `bun run e2e`, or `bun run build` first.
+- 2026-12-28: The user changed the spec: time is never sent to Jira (DY-5), logging by hand comes before the timer (DY-3), tickets follow the workflow's order with filters, current sprint on by default (DY-1). S9 does this, starting from build.
