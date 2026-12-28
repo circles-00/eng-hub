@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S2 (builder), S3 (builder, screens). **Last pass:** 2026-12-28.
+**Now running:** S2 (verifier, at bc6493c), S3 (builder, screens). **Last pass:** 2026-12-28.
 
 ## Needs the user
 
@@ -34,7 +34,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | T02 | Proof: live Claude through headless herdr to a browser | | T01 | merged |
 | T03 | Design tokens, base components, gallery | SY-8 | T01 | merged |
 | S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | merged |
-| S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | building |
+| S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | verifying |
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | building |
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | waiting |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
@@ -92,3 +92,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S1 verification: all criteria pass except SY-1, where a login with the old password can survive a password change. Returned once; the orchestrator rechecks the fix, then merges.
 - 2026-12-28: S1 merged at 5057bcd. S2 started. e2e takes about 100 s: keep it separate from other checks, and watch its time.
 - 2026-12-28: S3 server side merged at 34caf57 (forges only tested against local fakes). Its one verification comes with the screens. GitLab approval groups and requesting changes need GitLab Premium; GitHub check runs may show as unknown with fine-grained tokens (decision 0010).
+- 2026-12-28: S2 finished at bc6493c, sent to its one verification. When merging with S3 screens: the Projects page needs a Jira keys field (WS-5), conflicts expected in router, shell, call-hub, queries, e2e/hub.ts and forge-hub.ts. For Later: shared-library edits have no audit entry.
