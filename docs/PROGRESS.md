@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S5 and S11 merged on `build` (`3c94f42`). Ready to start S7 (PWA, notifications, Docker, Tailscale HTTPS, backups, workspace export/import) and S10 (per-project rules, skills, and profiles). **Last pass:** 2026-12-28.
+**Now running:** Claude orchestrating again since 15:52. S7 (builder, `task/S7-install-backup`), S10 (builder, `task/S10-project-rules`), and the orchestrator's recheck of what agy merged (S5, S11). **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -49,9 +49,9 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | merged |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | merged |
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | merged |
-| S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | ready |
+| S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | building |
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | merged |
-| S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | ready |
+| S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | building |
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
@@ -146,3 +146,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S5 finished at 6858d9d, migration 0007. Its builder reports check 1052 pass; its full e2e had 6 failures from one button label, fixed, and only 78 related tests rerun, so a full run is still owed. Real Claude: 4 runs. To verify and decide: RV-7 is partial (the button sends one finding, core takes several), an agent that finishes in its first seconds gives no "finished", state is polled each second, the machine's own Claude settings and MCP servers apply to agents, conversations of its real runs were left in the user's `~/.claude`. Ended a stray `git fetch` of our own SSH tests (its folder was already gone): the tests or the review should end it themselves, so look at that too.
 - 2026-12-28: S5 verified independently at `6858d9d` (check 1052, e2e 210, UI/design review passed, 0 leftover processes). Failed on 2 blockers: (1) RV-7 had no multi-finding "Fix this" UI and no direct diff link from findings; (2) `runtime.ts` dropped `--strict-mcp-config`, conflicting with 0003 and SY-10. Fixed in S5's one fix round (`5e72ac4`) along with `--add-dir`, `"Machines"` error text, workspace-scoped terminal map, and `pane.send_keys` for cursor keys (decision 0015 updated). Migration `0007_agents` tested on a copy of `data/` (integrity ok, all rows kept). Merged into `build` (`2dc585a`): check 1060 pass, e2e 213 pass.
 - 2026-12-28: S11 (`RV-19`) finished in parallel (`fcde54c` backend + `bwrap`/`reader.pl` hostile-repo proofs + `git fetch` cancel cleanup + decision `0017-review-tools.md`; `303b540` web UI + e2e), integrated at `c413c50`, and passed independent verification (0 blockers, 5 minor notes for Later, check 1003, e2e 210, 0 WCAG 2.2 AA violations, design review passed). Merged onto `build` (`3c94f42`) with migration renumbered to `0008_review_tools`; `0007_agents` + `0008_review_tools` tested on a copy of `data/` (integrity ok, all rows kept, existing `ai_reviews` backfilled to `claude`). On merged `build`: `bun run check` 1085 pass, `bun run e2e` 222 pass.
+- 2026-12-28: agy continued by hand from 13:59 to 15:02 while Claude waited for its limit, and merged S5 and S11. Claude took over again at 15:52. The user's data is complete after both migrations. Attacked the file reader that Codex and agy get in reviews with 31 hostile calls (links, `..`, a neighbouring folder, NUL, code in patterns): nothing leaked or ran.
