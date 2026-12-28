@@ -20,6 +20,7 @@ export type { Opener } from './opener';
 export { PageHeader } from './page-header';
 export { Panel } from './panel';
 export { Select } from './select';
+export { SidePanel } from './side-panel';
 export { StatusMark } from './status-mark';
 export { Switch } from './switch';
 export { Tabs } from './tabs';

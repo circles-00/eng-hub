@@ -1,0 +1,133 @@
+.note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-block: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.note[data-active] {
+  background: var(--accent-tint);
+}
+
+.message {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  max-width: 820px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--corner);
+  background: var(--bg);
+}
+
+.message[data-mine] {
+  background: var(--accent-soft);
+}
+
+.messages {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.author {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: center;
+  font-weight: var(--strong);
+}
+
+.author time,
+.place {
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
+.author time {
+  margin-left: auto;
+}
+
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  max-width: 820px;
+}
+
+/* The whole line opens it. */
+.finding {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  min-height: 32px;
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--corner);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .finding {
+    min-height: 44px;
+  }
+}
+
+@media (hover: hover) {
+  .finding:hover {
+    background: var(--accent-tint);
+  }
+
+  .finding:hover .sentence {
+    color: var(--link);
+  }
+}
+
+.finding:active {
+  background: var(--accent-soft);
+}
+
+.sentence {
+  flex: 1 1 240px;
+  min-width: 0;
+  font-weight: var(--strong);
+  overflow-wrap: anywhere;
+}
+
+.finding[aria-expanded="false"] .sentence {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-left: var(--space-6);
+}
+
+.label {
+  color: var(--text-muted);
+}
+
+.quote {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--corner);
+  background: var(--bg);
+  white-space: pre-wrap;
+}
+
+@media (max-width: 639px) {
+  .details {
+    padding-left: 0;
+  }
+}

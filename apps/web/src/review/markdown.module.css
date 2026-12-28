@@ -1,0 +1,40 @@
+.markdown {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  max-width: 76ch;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--text);
+  font: var(--strong) var(--type-body) var(--sans);
+}
+
+.markdown :is(ul, ol) {
+  padding-left: var(--space-6);
+}
+
+.markdown pre {
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--panel);
+}
+
+.markdown blockquote {
+  padding-left: var(--space-4);
+  color: var(--text-muted);
+}
+
+.table {
+  overflow-x: auto;
+}
+
+.table :is(th, td) {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  text-align: left;
+}
