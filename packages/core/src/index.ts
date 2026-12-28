@@ -86,6 +86,14 @@ export type {
   TerminalScreen,
   TerminalSize,
 } from './ports/agent-runtime';
+export type {
+  BranchProblem,
+  Branches,
+  FoundBranch,
+  MergeState,
+  OpenedBranch,
+  WantedBranch,
+} from './ports/branches';
 export type { Clock } from './ports/clock';
 export type {
   ChangeRef,

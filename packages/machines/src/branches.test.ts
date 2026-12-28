@@ -1,0 +1,338 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { GitResult, MachineAccess, MachineExecutor, WantedBranch } from '@eng/core';
+import { createBranches } from './branches';
+import { runProcess } from './run-process';
+import { toArguments } from './shell';
+
+// Real repositories in a home folder of its own, with a bare one as the remote.
+
+let home: string;
+let checkout: string;
+let origin: string;
+let colleague: string;
+let head: string;
+let count = 0;
+const branch = 'feature/$(touch-no)';
+const machine: MachineAccess = { id: 'own', device: 'hub', login: null };
+
+const environment = () => ({
+  HOME: home,
+  PATH: process.env.PATH ?? '',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 'Sam',
+  GIT_AUTHOR_EMAIL: 'sam@example.com',
+  GIT_COMMITTER_NAME: 'Sam',
+  GIT_COMMITTER_EMAIL: 'sam@example.com',
+});
+
+const run: MachineExecutor['run'] = (_, { input, timeoutMs, largestOutput, ...command }) =>
+  runProcess(
+    { words: toArguments(command), cwd: home, env: environment() },
+    { input, timeoutMs: timeoutMs ?? 10_000, largestOutput: largestOutput ?? 1_000_000 },
+  );
+const branches = createBranches({ run });
+
+function tryGit(folder: string, ...args: string[]) {
+  return Bun.spawnSync(['git', '-C', folder, ...args], { env: environment() });
+}
+
+function git(folder: string, ...args: string[]): string {
+  const result = tryGit(folder, ...args);
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  return result.stdout.toString().trim();
+}
+
+async function commit(folder: string, path: string, text: string) {
+  await writeFile(join(folder, path), text);
+  git(folder, 'add', '--all');
+  git(folder, 'commit', '--quiet', '-m', `Change ${path}`);
+  return git(folder, 'rev-parse', 'HEAD');
+}
+
+function unwrap<Value>(result: GitResult<Value>): Value {
+  if (!result.ok) throw new Error(Bun.inspect(result.problem));
+  return result.value;
+}
+
+const wanted = (more: Partial<WantedBranch> = {}): WantedBranch => ({
+  ...{ checkout, branch, target: 'main', headCommit: head, inUse: [] },
+  ...more,
+});
+const find = async (more?: Partial<WantedBranch>) =>
+  unwrap(await branches.find(machine, wanted(more)));
+const open = async (more?: Partial<WantedBranch>) =>
+  unwrap(await branches.open(machine, { ...wanted(more), place: `acme/worktrees/fix-${count}` }));
+
+/** All that could be lost: branches, stashes, what is checked out, and every file. */
+async function everything() {
+  const folders = git(checkout, 'worktree', 'list', '--porcelain')
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length));
+  const states = folders.filter(existsSync).map((folder) => {
+    const files = tryGit(folder, 'ls-files', '--cached', '--others').stdout.toString().split('\n');
+    const texts = files.filter((path) => path && existsSync(join(folder, path)));
+    return [
+      git(folder, 'status', '--porcelain=v2', '--ignored'),
+      ...texts.map((path) => Bun.file(join(folder, path)).text()),
+    ];
+  });
+  return {
+    folders,
+    refs: git(checkout, 'for-each-ref', 'refs/heads', 'refs/stash', 'refs/tags'),
+    remote: git(origin, 'for-each-ref'),
+    states: await Promise.all(states.map((state) => Promise.all(state))),
+  };
+}
+
+/** Whether it is asked or told to begin: it says why not, and leaves everything as it was. */
+async function expectRefused(problem: object, more?: Partial<WantedBranch>) {
+  const before = await everything();
+  expect(await find(more)).toEqual({ ok: false, problem } as never);
+  expect(await open(more)).toEqual({ ok: false, problem } as never);
+  expect(await everything()).toEqual(before);
+}
+
+async function addWorktree(...more: string[]) {
+  const folder = join(home, `a worktree ${count}`);
+  git(checkout, 'fetch', '--quiet', 'origin');
+  git(checkout, 'worktree', 'add', '--quiet', ...more, folder, branch);
+  return folder;
+}
+
+beforeAll(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), 'eng-branches-')));
+});
+afterAll(() => rm(home, { recursive: true, force: true }));
+
+beforeEach(async () => {
+  count += 1;
+  origin = join(home, `origin-${count}.git`);
+  checkout = join(home, `it's a $(touch no) checkout ${count}`);
+  colleague = join(home, `colleague-${count}`);
+  await mkdir(origin);
+  git(origin, 'init', '--quiet', '--bare', '--initial-branch=main');
+  git(home, 'clone', '--quiet', origin, colleague);
+  git(colleague, 'checkout', '--quiet', '-B', 'main');
+  await commit(colleague, '.gitignore', '.env\n');
+  await commit(colleague, 'a.txt', 'one\n');
+  git(colleague, 'push', '--quiet', 'origin', 'main');
+  git(home, 'clone', '--quiet', origin, checkout);
+  git(colleague, 'checkout', '--quiet', '-b', branch);
+  head = await commit(colleague, 'a.txt', 'theirs\n');
+  git(colleague, 'push', '--quiet', 'origin', branch);
+  git(colleague, 'checkout', '--quiet', 'main');
+  await commit(colleague, 'a.txt', 'ours\n');
+  git(colleague, 'push', '--quiet', 'origin', 'main');
+  git(colleague, 'checkout', '--quiet', branch);
+});
+
+describe('A branch that can be worked on', () => {
+  test('only on the remote: it gets a worktree on the same branch, which follows the remote', async () => {
+    expect(await find()).toEqual({ ok: true, folder: null, behind: 0 });
+    expect(git(checkout, 'branch', '--list', branch)).toBe('');
+    const opened = await open();
+    if (!opened.ok) throw new Error(opened.problem.kind);
+    expect(opened).toMatchObject({
+      isNew: true,
+      commit: head,
+      folder: join(home, `.local/share/eng-system/acme/worktrees/fix-${count}`),
+      targetCommit: git(colleague, 'rev-parse', 'main'),
+    });
+    expect(git(opened.folder, 'branch', '--show-current')).toBe(branch);
+    expect(git(opened.folder, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe(`origin/${branch}`);
+    expect(git(checkout, 'branch', '--show-current')).toBe('main');
+  });
+
+  test('here and behind: it is brought up to date before it gets a worktree', async () => {
+    git(checkout, 'fetch', '--quiet', 'origin');
+    git(checkout, 'branch', '--quiet', branch, `origin/${branch}`);
+    const newest = await commit(colleague, 'b.txt', 'new\n');
+    git(colleague, 'push', '--quiet', 'origin', branch);
+    expect(await find()).toEqual({ ok: true, folder: null, behind: 1 });
+    expect(git(checkout, 'rev-parse', branch)).toBe(head);
+    expect(await open()).toMatchObject({ ok: true, isNew: true, commit: newest });
+    expect(git(checkout, 'rev-parse', branch)).toBe(newest);
+  });
+
+  test('in a worktree of the user: that one is used, brought up to date and not called new', async () => {
+    const folder = await addWorktree();
+    await writeFile(join(folder, '.env'), 'secret\n');
+    expect(await open()).toMatchObject({ ok: true, folder, isNew: false, commit: head });
+    const newest = await commit(colleague, 'b.txt', 'new\n');
+    git(colleague, 'push', '--quiet', 'origin', branch);
+    expect(await find()).toEqual({ ok: true, folder, behind: 1 });
+    expect(await open()).toMatchObject({ ok: true, folder, isNew: false, commit: newest });
+    expect(await readFile(join(folder, '.env'), 'utf8')).toBe('secret\n');
+  });
+
+  test('in the checkout itself: that is used', async () => {
+    git(checkout, 'fetch', '--quiet', 'origin');
+    git(checkout, 'checkout', '--quiet', branch);
+    expect(await open()).toMatchObject({ ok: true, folder: checkout, isNew: false });
+    expect(git(checkout, 'worktree', 'list').split('\n')).toHaveLength(1);
+  });
+
+  test('its own worktree, when the hub stopped right after making it', async () => {
+    const first = await open();
+    expect(await open()).toEqual(first);
+  });
+
+  test('a branch whose name only ends the same is another one', async () => {
+    git(checkout, 'branch', '--quiet', `other/${branch}`);
+    git(checkout, 'worktree', 'add', '--quiet', join(home, `other-${count}`), `other/${branch}`);
+    expect(await find()).toEqual({ ok: true, folder: null, behind: 0 });
+  });
+});
+
+describe('Nothing is started or changed', () => {
+  test('with files that are in no commit', async () => {
+    const folder = await addWorktree();
+    await writeFile(join(folder, 'a.txt'), 'mine\n');
+    await writeFile(join(folder, 'new.txt'), 'mine\n');
+    const files = ['a.txt', 'new.txt'];
+    await expectRefused({ kind: 'uncommitted', folder, count: 2, files });
+  });
+
+  test('when bringing it up to date would replace a file that git ignores', async () => {
+    const folder = await addWorktree();
+    await writeFile(join(folder, '.env'), 'mine\n');
+    await writeFile(join(colleague, '.env'), 'theirs\n');
+    git(colleague, 'add', '--force', '.env');
+    git(colleague, 'commit', '--quiet', '-m', 'Add settings');
+    git(colleague, 'push', '--quiet', 'origin', branch);
+    const place = `acme/worktrees/fix-${count}`;
+    expect(await branches.open(machine, { ...wanted(), place })).toMatchObject({ ok: false });
+    expect(await readFile(join(folder, '.env'), 'utf8')).toBe('mine\n');
+    expect(git(checkout, 'rev-parse', branch)).toBe(head);
+  });
+
+  test('with commits that are not pushed', async () => {
+    const folder = await addWorktree();
+    await commit(folder, 'mine.txt', 'mine\n');
+    await expectRefused({ kind: 'not_pushed', folder, ahead: 1, behind: 0 });
+    git(checkout, 'worktree', 'remove', folder);
+    await expectRefused({ kind: 'not_pushed', folder: null, ahead: 1, behind: 0 });
+  });
+
+  test('when both sides have commits of their own', async () => {
+    const folder = await addWorktree();
+    await commit(folder, 'mine.txt', 'mine\n');
+    await commit(colleague, 'b.txt', 'new\n');
+    git(colleague, 'push', '--quiet', 'origin', branch);
+    await expectRefused({ kind: 'not_pushed', folder, ahead: 1, behind: 1 });
+  });
+
+  test('in the middle of a merge, also one without a conflict left', async () => {
+    const folder = await addWorktree();
+    tryGit(folder, 'merge', '--no-commit', 'origin/main');
+    await expectRefused({ kind: 'unfinished', folder });
+    git(folder, 'checkout', 'HEAD', '--', 'a.txt');
+    await expectRefused({ kind: 'unfinished', folder });
+  });
+
+  test('in the middle of a rebase, which takes the branch off its worktree', async () => {
+    const folder = await addWorktree();
+    tryGit(folder, 'rebase', 'origin/main');
+    expect(git(folder, 'branch', '--show-current')).toBe('');
+    await expectRefused({ kind: 'unfinished', folder });
+  });
+
+  test('while somebody works in a folder of it', async () => {
+    const folder = await addWorktree();
+    await mkdir(join(folder, 'src'));
+    const inUse = [checkout, '/nowhere', join(folder, 'src')];
+    await expectRefused({ kind: 'in_use', folder, user: 2 }, { inUse });
+    expect(await find({ inUse: [checkout] })).toMatchObject({ ok: true, folder });
+  });
+
+  test('when its worktree was deleted by hand', async () => {
+    const folder = await addWorktree();
+    await rm(folder, { recursive: true });
+    await expectRefused({ kind: 'folder_gone', folder });
+  });
+
+  test('when the remote has another branch of that name, as with a fork', async () => {
+    git(colleague, 'checkout', '--quiet', '--orphan', 'elsewhere');
+    const headCommit = await commit(colleague, 'fork.txt', 'x\n');
+    await expectRefused({ kind: 'other_branch' }, { headCommit });
+    await expectRefused({ kind: 'other_branch' }, { headCommit: '' });
+    await expectRefused({ kind: 'other_branch' }, { headCommit: '--all' });
+  });
+
+  test('when the remote does not have the branch, or it has the target already', async () => {
+    await expectRefused({ kind: 'not_on_remote', branch: 'gone' }, { branch: 'gone' });
+    git(colleague, 'merge', '--quiet', '-X', 'ours', 'main');
+    git(colleague, 'push', '--quiet', 'origin', branch);
+    await expectRefused({ kind: 'nothing_to_merge' });
+  });
+
+  test('with a name that git would take for something else', async () => {
+    for (const name of ['--upload-pack=touch no', '-b', '@{-1}', 'a..b', 'a b', '']) {
+      await expectRefused({ kind: 'bad_name', branch: name }, { branch: name });
+      await expectRefused({ kind: 'bad_name', branch: name }, { target: name });
+    }
+  });
+
+  test('without the remote', async () => {
+    await rm(origin, { recursive: true });
+    expect(await branches.find(machine, wanted())).toMatchObject({
+      ok: false,
+      problem: { kind: 'git', message: expect.stringContaining('does not appear to be a git') },
+    });
+  });
+});
+
+test('how far a merge is comes from git', async () => {
+  const opened = await open();
+  if (!opened.ok) throw new Error(opened.problem.kind);
+  const { folder, commit: base, targetCommit } = opened;
+  const read = async () =>
+    unwrap(await branches.readMerge(machine, { folder, branch, base, targetCommit }));
+  expect(await read()).toEqual({
+    ...{ branch, isMerged: false, keepsCommits: true, isUnfinished: false, isPushed: true },
+    ...{ unmerged: [], withMarkers: [], uncommitted: 0 },
+  });
+
+  tryGit(folder, 'merge', 'origin/main');
+  const half = { isMerged: false, isUnfinished: true, unmerged: ['a.txt'], withMarkers: ['a.txt'] };
+  expect(await read()).toMatchObject(half);
+
+  // Committed without solving it.
+  git(folder, 'commit', '--quiet', '--all', '-m', 'Merge');
+  expect(await read()).toMatchObject({
+    ...{ isMerged: true, isUnfinished: false, unmerged: [], withMarkers: ['a.txt'] },
+    ...{ uncommitted: 0, isPushed: false },
+  });
+  await commit(folder, 'a.txt', 'both\n=======\n');
+  expect(await read()).toMatchObject({ isMerged: true, withMarkers: [], keepsCommits: true });
+  git(folder, 'push', '--quiet', 'origin', branch);
+  expect(await read()).toMatchObject({ isPushed: true });
+  git(folder, 'checkout', '--quiet', '--detach', 'origin/main');
+  expect(await read()).toMatchObject({ branch: null, keepsCommits: false });
+});
+
+test('a file that always had such markers does not count', async () => {
+  const text = '<<<<<<< a\n=======\n>>>>>>> b\n';
+  head = await commit(colleague, 'how-to.md', text);
+  git(colleague, 'push', '--quiet', 'origin', branch);
+  const opened = await open();
+  if (!opened.ok) throw new Error(opened.problem.kind);
+  const { folder, commit: base, targetCommit } = opened;
+  const read = async () =>
+    unwrap(await branches.readMerge(machine, { folder, branch, base, targetCommit }));
+  expect(await read()).toMatchObject({ withMarkers: [] });
+  await writeFile(join(folder, 'how-to.md'), `${text}${text}`);
+  expect(await read()).toMatchObject({ withMarkers: ['how-to.md'] });
+});
+
+test('no name reaches a shell', () => {
+  for (const folder of [home, checkout, colleague]) {
+    expect(existsSync(join(folder, 'no'))).toBe(false);
+    expect(existsSync(join(folder, 'touch-no'))).toBe(false);
+  }
+});

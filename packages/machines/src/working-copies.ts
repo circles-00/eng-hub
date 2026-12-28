@@ -5,19 +5,10 @@ import type {
   MachineExecutor,
   WorkingCopies,
 } from '@eng/core';
-import { script } from './shell';
+import { createGit, networkMs, partsOf, start } from './git';
 
-const networkMs = 120_000;
-const readMs = 60_000;
 const largestDiff = 30_000_000;
 const mostCommits = 200;
-
-/** Git asks nobody, and leaves the index alone that others may be writing. */
-const start = `
-export GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
-cd -- "$1" 2>/dev/null || { echo "The folder $1 does not exist." >&2; exit 1; }
-shift
-`;
 
 const addWorktree = `${start}
 folder=$HOME/.local/share/eng-system/$1 branch=$2 base=$3 commit=$4 stale=no
@@ -64,27 +55,7 @@ git rev-parse "$version" "$base" HEAD 'HEAD^{tree}'
 `;
 
 export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): WorkingCopies {
-  async function read(
-    machine: MachineAccess,
-    text: string,
-    parameters: string[],
-    options: { timeoutMs?: number; largestOutput?: number } = {},
-  ): Promise<GitResult<string>> {
-    const limits = { timeoutMs: readMs, ...options };
-    const result = await run(machine, { ...script(text, ...parameters), ...limits });
-    if (!result.ok) return { ok: false, problem: { kind: 'machine', problem: result.problem } };
-    const { exitCode, output, errors } = result.value;
-    if (exitCode === 0) return { ok: true, value: new TextDecoder().decode(output) };
-    const message = errors.trim().split('\n').slice(-5).join('\n');
-    return { ok: false, problem: { kind: 'git', message: message || 'Git did not say why.' } };
-  }
-
-  const git = (
-    machine: MachineAccess,
-    folder: string,
-    args: string[],
-    options?: { largestOutput: number },
-  ) => read(machine, `${start}exec git "$@"`, [folder, ...args], options);
+  const { read, git } = createGit({ run });
 
   /** The newest commits of a range, and whether that is all of them. */
   async function listCommits(
@@ -121,12 +92,13 @@ export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): Work
       return head.ok ? { ok: true, value: head.value.trim() } : head;
     },
 
-    async loss(machine, { checkout, folder, branch }) {
+    async loss(machine, { checkout, folder, branch, keepsBranch }) {
       const tips = await read(machine, readTips, [checkout, folder, branch]);
       if (!tips.ok) return tips;
       const [branchCommit = '', headCommit = ''] = tips.value.split('\n');
       const known = [branchCommit, headCommit].filter(Boolean);
-      const elsewhere = ['--not', '--remotes', `--exclude=${branch}`, '--branches'];
+      const leaving = keepsBranch ? [] : [`--exclude=${branch}`];
+      const elsewhere = ['--not', '--remotes', ...leaving, '--branches'];
       const [commits, status] = await Promise.all([
         known.length > 0
           ? listCommits(machine, checkout, [...known, ...elsewhere, '--'])
@@ -158,8 +130,8 @@ export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): Work
       };
     },
 
-    async remove(machine, { checkout, folder, branch }, branchCommit) {
-      const parameters = [checkout, folder, branch, branchCommit ?? ''];
+    async remove(machine, { checkout, folder, branch, keepsBranch }, branchCommit) {
+      const parameters = [checkout, folder, branch, (!keepsBranch && branchCommit) || ''];
       const removed = await read(machine, removeWorktree, parameters);
       return removed.ok ? { ok: true, value: undefined } : removed;
     },
@@ -198,5 +170,3 @@ export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): Work
       git(machine, folder, ['cat-file', 'blob', `${version}:${path}`]),
   };
 }
-
-const partsOf = (text: string) => text.split('\0').filter(Boolean);

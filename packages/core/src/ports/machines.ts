@@ -1,4 +1,5 @@
 import type { Device, DeviceList, MachineCheck } from '@eng/contracts';
+import type { Branches } from './branches';
 import type { MachineAccess, MachineResult } from './machine-access';
 import type { WorkingCopies } from './working-copies';
 
@@ -121,6 +122,7 @@ export interface Machines {
   readonly executor: MachineExecutor;
   readonly survey: MachineSurvey;
   readonly workingCopies: WorkingCopies;
+  readonly branches: Branches;
   /** For the user to run on a new machine, so that it lets the hub in. */
   readonly setupScript: string;
 }
