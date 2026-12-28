@@ -14,7 +14,10 @@ export interface Dialog {
   leftOut: string[];
 }
 
-type DialogOption = Omit<AgentQuestion['options'][number], 'key'>;
+type DialogOption = Omit<AgentQuestion['options'][number], 'key'> & {
+  /** It leads to more of them, so it is not taken like the others. */
+  opensMore?: true;
+};
 
 /** In these the agent would do anything at all without asking. */
 const unlimited = /full access|bypass|dangerous|always[- ]proceed|yolo/i;
@@ -44,7 +47,7 @@ export function readDialog(tool: AgentTool, screen: string): Dialog | null {
     hints.unshift(...found);
     lines.pop();
   }
-  if (!hints.some(isClosing) && !isNamed) return null;
+  if (!hints.some(isClosing) && !isNamed && !isChoice(hints)) return null;
   if (tool === 'claude' && readInput(tool, screen)) return null;
   const body = withoutIndent(
     lines.slice(startOf(tool, lines)).filter((line) => !/^\s*[─━]{8,}$/.test(line)),
@@ -54,7 +57,11 @@ export function readDialog(tool: AgentTool, screen: string): Dialog | null {
   const rest = [...body.slice(0, from), '', ...body.slice(to)].filter(
     (line) => !/^\s*(⌕|[↑↓](\s+\d+ more)?$)/.test(line),
   );
-  const text = withoutIndent(rest)
+  const takes = hints.find(({ key, does }) => key === 's' && /session/i.test(does))?.key ?? 'enter';
+  // What Claude says there is of the key that is not pressed.
+  const isKept = takes === 'enter' && !options[pointsAt]?.opensMore;
+  const isTrue = (line: string) => isKept || !/default for new sessions/i.test(line);
+  const text = withoutIndent(rest.filter(isTrue))
     .join('\n')
     .replaceAll(/\n{3,}/g, '\n\n')
     .replace(/^\n+/, '')
@@ -63,7 +70,7 @@ export function readDialog(tool: AgentTool, screen: string): Dialog | null {
     text: withoutOwnFolder(text).slice(0, longestText),
     options,
     pointsAt,
-    takes: hints.find(({ key, does }) => key === 's' && /session/i.test(does))?.key ?? 'enter',
+    takes,
     actions: [
       ...(isMore ? moreOf(body, options, pointsAt) : []),
       ...hints.flatMap((hint) => actionOf(hint, options.length > 0)),
@@ -143,6 +150,10 @@ function hintsIn(line: string): Hint[] | undefined {
 
 const isClosing = ({ key, does }: Hint) => key === 'esc' && !/interrupt/i.test(does);
 
+/** A list that can't be closed names only these. */
+const isChoice = (hints: readonly Hint[]) =>
+  hints.some(({ key }) => /^[↑↓]/.test(key)) && hints.some(({ key }) => key === 'enter');
+
 const wordsOf = (hints: readonly Hint[], key: string) =>
   hints.find((each) => each.key === key)?.does ?? '';
 
@@ -196,7 +207,11 @@ function readOptions(body: readonly string[], mayStandApart: boolean) {
     );
     const last = options.at(-1);
     if (line.trim() === '' || notOption.test(line)) continue;
-    if (firsts.includes(index) && indentOf(line) === column) {
+    const [, more] = /^\s*[▸▾]\s+(\S.*)$/.exec(line) ?? [];
+    if (more) {
+      if (index === at) pointsAt = options.length;
+      options.push({ label: more, detail: null, isCurrent: false, opensMore: true });
+    } else if (firsts.includes(index) && indentOf(line) === column) {
       if (index === at) pointsAt = options.length;
       options.push(optionOf(line.trim()));
     } else if (last) last.detail = `${last.detail ?? ''} ${line.trim()}`.trim();

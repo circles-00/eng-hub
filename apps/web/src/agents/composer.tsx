@@ -44,15 +44,18 @@ export interface SentPrompt {
 interface ComposerProps {
   workspaceId: string;
   agent: Agent;
+  /** A command is on its way. What it opens can be there before the answer is. */
+  onCommand: () => void;
   onSent: (sent: SentPrompt) => void;
 }
 
 /** One command that is still being typed. */
 const typedCommand = /^[/$]\S*$/;
+const isCommand = (text: string) => /^[/$]/.test(text);
 const isMac = /mac/i.test(navigator.platform);
 
 /** Everything the user can tell an agent, as a box and buttons. What is typed is kept until it was sent. */
-export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
+export function Composer({ workspaceId, agent, onCommand, onSent }: ComposerProps) {
   const { id, tool, state, waiting } = agent;
   const params = { workspaceId, agentId: id };
   const { settingsCommands, sendsNow } = agentTools[tool];
@@ -76,6 +79,8 @@ export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
   const isPhone = usePhone();
   const isTouch = useMedia('(pointer: coarse)');
   const isWorking = state === 'working';
+  /** It goes there later. */
+  const isQueued = isWorking || state === 'needs_you';
   const isAway = state === 'offline';
   const isEmpty = draft.text.trim() === '' && files.length === 0;
   const cannotSend = isEmpty || isAway || attach.isPending;
@@ -112,6 +117,7 @@ export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
     const [triedId = '', triedText] = tried.text.split(/ ([\s\S]*)/, 2);
     const promptId = triedText === text ? triedId : crypto.randomUUID();
     tried.change(`${promptId} ${text}`);
+    if (isCommand(text)) onCommand();
     send.mutate(
       { params, body: { text, when, promptId } },
       {
@@ -122,6 +128,16 @@ export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
           onSent({ text: [typed, ...files.map(nameOf)].join('\n'), ...answer });
         },
       },
+    );
+  }
+
+  function openModels() {
+    setDialog(undefined);
+    onCommand();
+    const text = '/model';
+    send.mutate(
+      { params, body: { text, when: 'in_turn', promptId: crypto.randomUUID() } },
+      { onSuccess: (answer) => onSent({ text, ...answer }) },
     );
   }
 
@@ -209,15 +225,17 @@ export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
   const ctrl = isMac ? 'Cmd+Enter' : 'Ctrl+Enter';
   const hint = isAway
     ? undefined
-    : isTouch
-      ? isWorking && !isEmpty && `Queue waits until it is done. Send now ${nowMeans}.`
-      : !isWorking
-        ? 'Enter sends. Shift+Enter makes a new line.'
-        : !isEmpty
-          ? `Enter queues it until the agent is done. ${ctrl} sends it now, which ${nowMeans}.`
-          : waiting.length > 0
-            ? `${ctrl} sends what waits now, which ${nowMeans}.`
-            : 'Enter queues a message until the agent is done.';
+    : state === 'needs_you'
+      ? 'It asks something first. What you send waits until that is answered.'
+      : isTouch
+        ? isWorking && !isEmpty && `Queue waits until it is done. Send now ${nowMeans}.`
+        : !isWorking
+          ? 'Enter sends. Shift+Enter makes a new line.'
+          : !isEmpty
+            ? `Enter queues it until the agent is done. ${ctrl} sends it now, which ${nowMeans}.`
+            : waiting.length > 0
+              ? `${ctrl} sends what waits now, which ${nowMeans}.`
+              : 'Enter queues a message until the agent is done.';
 
   return (
     <div className={styles.composer}>
@@ -229,6 +247,7 @@ export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
       <WaitingPrompts
         workspaceId={workspaceId}
         agent={agent}
+        inBox={send.isPending ? send.variables.body.promptId : undefined}
         onTakenBack={(text) => {
           draft.change([draft.text.trim(), text].filter(Boolean).join('\n\n'));
           if (!isTouch) focusBox();
@@ -289,12 +308,12 @@ export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
         ) : (
           <Button
             variant="main"
-            icon={isWorking ? ListPlus : SendHorizontal}
+            icon={isQueued ? ListPlus : SendHorizontal}
             disabled={cannotSend}
             pending={send.isPending && send.variables.body.when === 'in_turn'}
             onClick={() => submit('in_turn')}
           >
-            {isWorking ? 'Queue' : 'Send'}
+            {isQueued ? 'Queue' : 'Send'}
           </Button>
         )}
         {isWorking && !isEmpty && (
@@ -309,6 +328,11 @@ export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
             </Button>
           </span>
         )}
+        {isPhone && (
+          <button type="button" className={styles.settings} onClick={() => setDialog('settings')}>
+            {modeText}, {modelText}
+          </button>
+        )}
       </div>
       <input
         ref={picker}
@@ -322,11 +346,7 @@ export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
           currentTarget.value = '';
         }}
       />
-      {isPhone ? (
-        <button type="button" className={styles.settings} onClick={() => setDialog('settings')}>
-          {modeText}, {modelText}
-        </button>
-      ) : (
+      {!isPhone && (
         <div className={styles.tools} role="toolbar" aria-label="What you can do with the agent">
           <Button
             variant="quiet"
@@ -381,7 +401,7 @@ export function Composer({ workspaceId, agent, onSent }: ComposerProps) {
           workspaceId={workspaceId}
           agent={agent}
           onClose={() => setDialog(undefined)}
-          onSent={onSent}
+          onOpenModels={openModels}
         />
       )}
     </div>

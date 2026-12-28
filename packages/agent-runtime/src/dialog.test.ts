@@ -65,7 +65,9 @@ const labels = (tool: AgentTool, screen: string) =>
 test('a list is read from each tool, with what counts now and what else can be pressed', () => {
   const claude = readDialog('claude', claudeModels);
   expect(claude).toMatchObject({ pointsAt: 2, takes: 's', leftOut: [] });
-  expect(claude?.text).toStartWith('Select model\nYour pick is');
+  // The page takes one for this session only, so what it says of new ones is not true.
+  expect(claude?.text).toStartWith('Select model');
+  expect(claude?.text).not.toContain('default for new sessions');
   expect(claude?.text).not.toContain('/model');
   expect(claude?.options).toEqual([
     { label: 'Default (recommended)', detail: 'Use the default model', isCurrent: false },
@@ -73,6 +75,24 @@ test('a list is read from each tool, with what counts now and what else can be p
     { label: 'Sonnet', detail: 'Most efficient', isCurrent: true },
   ]);
   expect(claude?.actions.map(({ label }) => label)).toEqual(['Close']);
+
+  const collapsed = claudeModels.replace(/(Sonnet ✔.*)/, '$1\n    ▸  More models');
+  const more = { label: 'More models', detail: null, isCurrent: false, opensMore: true } as const;
+  expect(readDialog('claude', collapsed)?.options.slice(2)).toEqual([
+    { label: 'Sonnet', detail: 'Most efficient', isCurrent: true },
+    more,
+  ]);
+  const expanded = collapsed
+    .replace('  ❯ 3.', '    3.')
+    .replace('    ▸  More models', '  ❯ ▾  More models\n    4. Opus 5  An earlier one')
+    .replace('· s to use this session only · enter to save', '· enter to collapse');
+  const opened = readDialog('claude', expanded);
+  expect(opened?.pointsAt).toBe(3);
+  expect(opened?.options.slice(3)).toEqual([
+    more,
+    { label: 'Opus 5', detail: 'An earlier one', isCurrent: false },
+  ]);
+  expect(opened?.text).not.toContain('default for new sessions');
 
   const codex = readDialog('codex', codexModes);
   expect(codex).toMatchObject({ pointsAt: 0, takes: 'enter', leftOut: ['Full Access'] });
@@ -112,6 +132,24 @@ ${rule}
     kind: 'question',
     text: 'Do you trust the files in this folder?',
     options: [{ label: 'No, exit' }, { label: 'Yes, I trust this folder' }],
+  });
+
+  // This one names no key that closes it.
+  const agy = `
+Accessing workspace:
+
+/home/sam/web
+
+Do you trust the contents of this project?
+
+> Yes, I trust this folder
+  No, exit
+
+  ↑/↓ Navigate · enter Confirm
+`;
+  expect(readOnScreen('agy', true, agy)?.shown).toMatchObject({
+    text: 'Accessing workspace:\n\n/home/sam/web\n\nDo you trust the contents of this project?',
+    options: [{ label: 'Yes, I trust this folder' }, { label: 'No, exit' }],
   });
 });
 

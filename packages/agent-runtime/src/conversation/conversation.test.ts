@@ -76,17 +76,19 @@ test('claude shows what a shell command changed in files, as a change', () => {
   });
   const many = {
     files: [file('a.txt', [hunk]), file('new.txt', [added])],
-    moreFiles: 1,
-    changedFiles: ['a.txt', 'new.txt', 'big.txt'].map((name) => `${folder}/${name}`),
+    moreFiles: 2,
+    changedFiles: ['a.txt', 'new.txt', 'big.txt', 'old.bin'].map((name) => `${folder}/${name}`),
     createdFiles: [`${folder}/new.txt`],
+    deletedFiles: [`${folder}/old.bin`],
     screened: true,
   };
   expect(run({ bashEditDiff: many }, { is_error: true })).toMatchObject({
-    ...{ title: 'Edit 3 files', state: 'failed', output: 'changed' },
+    ...{ title: 'Edit 4 files', state: 'failed', output: 'changed' },
     changes: [
       { path: 'a.txt', status: 'modified' },
       { path: 'new.txt', status: 'added', patch: '@@ -0,0 +1,1 @@\n+new' },
       { path: 'big.txt', status: 'modified', patch: null },
+      { path: 'old.bin', status: 'removed', patch: null },
     ],
   });
   const none = { files: [], moreFiles: 0, changedFiles: [], screened: true };

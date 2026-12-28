@@ -802,6 +802,7 @@ test('a command is found by typing, and what it opens is answered in the page', 
   await prompt.fill('/exit');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Your text is still here.')).toBeVisible();
+  await expect(page.getByText('only its terminal can show')).toHaveCount(0);
   await expect(prompt).toHaveValue('/exit');
 });
 
@@ -862,7 +863,9 @@ test('a script that edits files shows as their changes, with the command folded 
   const changes = said(page).getByRole('region', { name: /^Changes in/ });
   await expect(changes).toContainText('+const timeout = 1;');
   await expect(changes).toContainText('−const timeout = 0;');
-  await expect(changes).toContainText('Also changed. Their lines were not kept with this step:');
+  await expect(changes).toContainText(
+    'Also changed, but their lines were not kept with this step:',
+  );
   await expect(changes).toContainText('data/refunds.bin');
   await expect(page.getByText('python3')).toHaveCount(0);
   await expectAccessible(page);

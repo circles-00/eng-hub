@@ -39,7 +39,10 @@ export function StepDiff({ changes }: { changes: Changes }) {
       )}
       {without.length > 0 && (
         <div className={styles.without}>
-          <p>Also changed. Their lines were not kept with this step:</p>
+          <p>
+            {withDiff.length > 0 ? 'Also changed' : 'Changed'}, but their lines were not kept with
+            this step:
+          </p>
           <ul>
             {without.map(({ path, status }) => (
               <li key={path}>

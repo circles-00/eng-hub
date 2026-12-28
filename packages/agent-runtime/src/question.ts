@@ -37,7 +37,7 @@ export function readOnScreen(
   if (question) return { shown: question, dialog: null };
   const dialog = tool ? readDialog(tool, screen) : null;
   if (!dialog) return null;
-  const options = dialog.options.flatMap((option, index) =>
+  const options = dialog.options.flatMap(({ opensMore, ...option }, index) =>
     isUnlimited(option) ? [] : [{ key: `${optionKey}${index}`, ...option }],
   );
   const { text, leftOut } = dialog;

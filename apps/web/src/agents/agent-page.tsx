@@ -39,7 +39,7 @@ import styles from './agent-page.module.css';
 import { AgentQuestion } from './agent-question';
 import { AgentTerminal } from './agent-terminal';
 import { AgentStateMark, placeOf } from './agent-words';
-import { Composer, type SentPrompt } from './composer';
+import { Composer } from './composer';
 import { ConversationView } from './conversation-view';
 import { RemoveAgentDialog, StopAgentDialog } from './end-dialogs';
 import { KeyBar } from './key-bar';
@@ -110,7 +110,7 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const [sending, setSending] = useSending(conversation.items);
   const asked = useQuestion(workspaceId, agent);
   const showsQuestion =
-    state === 'needs_you' || state === 'unclear' || (asked.question !== undefined && !isTerminal);
+    state === 'needs_you' || state === 'unclear' || (Boolean(asked.question) && !isTerminal);
   const showTerminal = () => setView('terminal');
   const otherView = isTerminal
     ? { name: 'Conversation', icon: MessagesSquare, show: () => setView('conversation') }
@@ -145,11 +145,6 @@ function OpenAgent({ agent }: { agent: Agent }) {
     );
 
   const leave = () => void navigate({ to: '/w/$workspaceId/agents', params: { workspaceId } });
-
-  function onSent(sent: SentPrompt) {
-    setSending(sent);
-    if (!sent.isWaiting && /^[/$]/.test(sent.text)) asked.look();
-  }
 
   function setChangesPanel(wanted: 'yes' | 'no') {
     setShown(wanted);
@@ -317,10 +312,15 @@ function OpenAgent({ agent }: { agent: Agent }) {
                 </div>
               )}
               {isTerminal && <KeyBar link={link} disabled={!isLive} />}
-              {/* A phone has room for one of them. What was typed is kept. */}
-              {!(isPhone && showsQuestion && asked.question) && (
-                <Composer workspaceId={workspaceId} agent={agent} onSent={onSent} />
-              )}
+              {/* A phone has room for one of them. It stays, as it may still be sending. */}
+              <div hidden={isPhone && showsQuestion && Boolean(asked.question)}>
+                <Composer
+                  workspaceId={workspaceId}
+                  agent={agent}
+                  onCommand={asked.look}
+                  onSent={setSending}
+                />
+              </div>
             </div>
           )}
         </div>

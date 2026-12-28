@@ -6,7 +6,6 @@ import {
   changePermissionsRoute,
   configureAgentRoute,
   listMachinesRoute,
-  sendPromptRoute,
 } from '@eng/contracts';
 import { Button, Dialog, Notice, Select } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -16,14 +15,14 @@ import { hubQuery, useHubMutation } from '../hub/queries';
 import { type ModelFieldState, ModelFields } from '../review/model-fields';
 import { permissionText, permissionWords } from './agent-words';
 import styles from './agents.module.css';
-import type { SentPrompt } from './composer';
 import { useAgentSettings } from './use-agent-settings';
 
 interface AgentSettingsDialogProps {
   workspaceId: string;
   agent: Agent;
   onClose: () => void;
-  onSent: (sent: SentPrompt) => void;
+  /** The tool then shows its list, below the conversation like whatever a command opens. */
+  onOpenModels: () => void;
 }
 
 /** Changes the model and what it may do, where the hub started it. */
@@ -95,35 +94,23 @@ export function AgentSettingsDialog(props: AgentSettingsDialogProps) {
 }
 
 /** For one that the hub did not start. Both change while it runs, and it is never started again. */
-function OutsideSettings({ workspaceId, agent, onClose, onSent }: AgentSettingsDialogProps) {
+function OutsideSettings({ workspaceId, agent, onClose, onOpenModels }: AgentSettingsDialogProps) {
   const params = { workspaceId, agentId: agent.id };
   const { tool, state } = agent;
   const { name, keepsModel } = agentTools[tool];
   const { query, settings } = useAgentSettings(workspaceId, agent);
   const [chosen, setChosen] = useState<AgentPermissions>();
   const change = useHubMutation(changePermissionsRoute);
-  const send = useHubMutation(sendPromptRoute);
   const now = settings?.permissions ?? null;
   const known = now === 'anything' ? null : now;
   const wanted = chosen ?? known;
   const canChange = state === 'idle' || state === 'done';
-  const isBusy = change.isPending || send.isPending;
-  const problem = change.error ?? send.error ?? query.error;
+  const isBusy = change.isPending;
+  const problem = change.error ?? query.error;
   const options: { value: AgentPermissions | ''; label: string }[] = agentTools[
     tool
   ].permissions.map((value) => ({ value, label: permissionWords[value].label }));
   if (!known) options.unshift({ value: '', label: permissionText(now) });
-  // The list then shows below the conversation, like whatever a command opens.
-  const openModels = () =>
-    send.mutate(
-      { params, body: { text: '/model', when: 'in_turn', promptId: crypto.randomUUID() } },
-      {
-        onSuccess(answer) {
-          onClose();
-          onSent({ text: '/model', ...answer });
-        },
-      },
-    );
   return (
     <Dialog
       title="Mode and model"
@@ -168,12 +155,7 @@ function OutsideSettings({ workspaceId, agent, onClose, onSent }: AgentSettingsD
           onChange={(value) => setChosen(value === '' ? undefined : value)}
         />
         <div className={styles.model}>
-          <Button
-            icon={Cpu}
-            disabled={!canChange || isBusy}
-            pending={send.isPending}
-            onClick={openModels}
-          >
+          <Button icon={Cpu} disabled={!canChange || isBusy} onClick={onOpenModels}>
             Choose another model
           </Button>
           <p>

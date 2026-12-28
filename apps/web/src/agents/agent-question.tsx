@@ -39,6 +39,8 @@ export function AgentQuestion({ workspaceId, agent, asked, otherwise }: AgentQue
   }
 
   const isScreen = question?.kind === 'screen';
+  // Stop does the same as Escape there.
+  const actions = question?.actions.filter(({ key }) => !isAsking || key !== 'esc') ?? [];
   return (
     <div className={styles.question} data-kind={question?.kind} {...watch}>
       {question ? (
@@ -97,15 +99,15 @@ export function AgentQuestion({ workspaceId, agent, asked, otherwise }: AgentQue
           }
         />
       )}
-      {((question?.actions.length ?? 0) > 0 || isAsking) && (
+      {(actions.length > 0 || isAsking) && (
         <div className={styles.actions}>
-          {question?.actions.map(({ key, label }) => (
+          {actions.map(({ key, label }) => (
             <Button
               key={key}
               icon={key === 'esc' ? X : undefined}
               variant={isScreen && key === 'esc' ? 'main' : 'normal'}
               pending={isGiven && given.key === key}
-              onClick={() => press(question.id, key)}
+              onClick={() => question && press(question.id, key)}
             >
               {label}
             </Button>

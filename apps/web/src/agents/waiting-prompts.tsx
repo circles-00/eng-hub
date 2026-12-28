@@ -14,6 +14,8 @@ import styles from './waiting-prompts.module.css';
 interface WaitingPromptsProps {
   workspaceId: string;
   agent: Agent;
+  /** The one that the box is sending right now, which shows there. */
+  inBox: string | undefined;
   /** Gets the text of one that was taken back. */
   onTakenBack: (text: string) => void;
 }
@@ -22,8 +24,10 @@ interface WaitingPromptsProps {
 const shownAtOnce = 2;
 
 /** What the user sent while the agent was at work, in the order it goes there. */
-export function WaitingPrompts({ workspaceId, agent, onTakenBack }: WaitingPromptsProps) {
-  const { waiting, state } = agent;
+export function WaitingPrompts(props: WaitingPromptsProps) {
+  const { workspaceId, agent, inBox, onTakenBack } = props;
+  const { state } = agent;
+  const waiting = agent.waiting.filter(({ id }) => id !== inBox);
   const params = { workspaceId, agentId: agent.id };
   const [isOpen, setOpen] = useState(false);
   const send = useHubMutation(sendWaitingRoute);

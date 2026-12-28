@@ -75,6 +75,7 @@ const shellEditSchema = z.object({
     moreFiles: z.number(),
     changedFiles: z.array(z.string()),
     createdFiles: z.array(z.string()).optional(),
+    deletedFiles: z.array(z.string()).optional(),
   }),
 });
 
@@ -208,15 +209,22 @@ const patchFrom = (hunks: Hunks) =>
     .join('\n');
 
 function changesOf(
-  { files, changedFiles, createdFiles }: z.infer<typeof shellEditSchema>['bashEditDiff'],
+  {
+    files,
+    changedFiles,
+    createdFiles,
+    deletedFiles,
+  }: z.infer<typeof shellEditSchema>['bashEditDiff'],
   folder: string,
 ): FileEdit[] {
   const created = new Set(createdFiles);
+  const deleted = new Set(deletedFiles);
   const hunksOf = new Map(files.map(({ filePath, hunks }) => [filePath, hunks]));
-  return [...new Set([...hunksOf.keys(), ...changedFiles, ...created])].map((path) => {
+  return [...new Set([...hunksOf.keys(), ...changedFiles, ...created, ...deleted])].map((path) => {
     const hunks = hunksOf.get(path) ?? [];
     const isGone =
-      hunks.length > 0 && hunks.every(({ newLines, newStart }) => newLines + newStart === 0);
+      deleted.has(path) ||
+      (hunks.length > 0 && hunks.every(({ newLines, newStart }) => newLines + newStart === 0));
     return {
       path: pathIn(folder, path),
       status: created.has(path) ? 'added' : isGone ? 'removed' : 'modified',

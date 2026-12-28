@@ -97,7 +97,7 @@
   flex: none;
   flex-direction: column;
   gap: var(--space-2);
-  max-height: 60%;
+  max-height: 75%;
   padding: var(--space-2);
   overflow-y: auto;
   border-top: 1px solid var(--line);
@@ -194,11 +194,6 @@
   /* The conversation needs the lines more. */
   .facts > code {
     display: none;
-  }
-
-  /* A question with its answers and the keys, all in sight. */
-  .controls {
-    max-height: 75%;
   }
 }
 

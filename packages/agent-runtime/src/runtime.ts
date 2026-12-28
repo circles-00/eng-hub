@@ -248,7 +248,7 @@ export function createAgentRuntime(
       const at = now.value.onScreen?.dialog;
       const pointed = at?.options[at.pointsAt];
       if (at && pointed && Bun.deepEquals(pointed, wanted)) {
-        const taken = await pressKeys(host, address, [at.takes]);
+        const taken = await pressKeys(host, address, [pointed.opensMore ? 'enter' : at.takes]);
         return taken.ok ? ready(undefined) : taken;
       }
       await Bun.sleep(lookAtScreenMs);

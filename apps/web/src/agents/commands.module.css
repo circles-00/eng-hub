@@ -1,5 +1,6 @@
 .rows {
   display: grid;
+  grid-auto-rows: max-content;
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   overflow-y: auto;
