@@ -40,12 +40,26 @@ export const agentPermissionsSchema = z.enum(['plan', 'manual', 'acceptEdits', '
 
 export type AgentPermissions = z.infer<typeof agentPermissionsSchema>;
 
+/** One of a tool's own commands, or of the user's or the project's. */
+const agentCommandSchema = z.object({
+  /** With what stands in front of it, such as `/compact` or `$release`. */
+  command: z.string(),
+  does: z.string(),
+  from: z.enum(['tool', 'user', 'project']),
+});
+
+export type AgentCommand = z.infer<typeof agentCommandSchema>;
+
 interface ToolOffer {
   name: string;
   /** What it may do. Not every tool has all of them. */
   permissions: readonly AgentPermissions[];
-  /** Its own commands that are worth a button. Any other can be typed. */
-  commands: readonly { command: string; does: string; needsTerminal: boolean }[];
+  /** Its own commands, in the order they are offered. Any other can be typed. */
+  commands: Readonly<Record<string, string>>;
+  /** What sending now does to the work under way. */
+  sendsNow: 'steers' | 'stops';
+  /** Another model becomes the user's default there too. */
+  keepsModel: boolean;
 }
 
 /** How the tools differ. Pages show this, and know nothing else about a single tool. */
@@ -53,35 +67,117 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
   claude: {
     name: reviewToolNames.claude,
     permissions: ['plan', 'manual', 'acceptEdits', 'auto'],
-    commands: [
-      { command: '/compact', does: 'Shorten the conversation', needsTerminal: false },
-      { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
-      { command: '/init', does: 'Write project instructions', needsTerminal: false },
-      { command: '/context', does: 'Show what fills its memory', needsTerminal: true },
-      { command: '/usage', does: 'Show what is left of the plan', needsTerminal: true },
-    ],
+    // Checked with 2.1.358.
+    commands: {
+      '/compact': 'Shorten the conversation',
+      '/clear': 'Begin a new conversation',
+      '/context': 'Show what fills its memory',
+      '/usage': 'Show what this session used and what is left of the plan',
+      '/status': 'Show its version, account and settings',
+      '/model': 'Use another model',
+      '/effort': 'Set how hard it thinks',
+      '/resume': 'Go on with an earlier conversation',
+      '/rewind': 'Go back to an earlier point',
+      '/code-review': 'Review the changes',
+      '/security-review': 'Look for security problems in the changes',
+      '/init': 'Write project instructions',
+      '/memory': 'Open its instructions and memories',
+      '/permissions': 'Show what it may do without asking',
+      '/mcp': 'Show its connections to other services',
+      '/tasks': 'Show what runs in the background',
+      '/config': 'Change its settings, for all sessions',
+      '/export': 'Save the conversation to a file',
+      '/btw': 'Ask something on the side',
+      '/rename': 'Name this session',
+      '/help': 'Show its help',
+    },
+    sendsNow: 'stops',
+    keepsModel: false,
   },
   codex: {
     name: reviewToolNames.codex,
     permissions: ['manual', 'acceptEdits', 'auto'],
-    commands: [
-      { command: '/compact', does: 'Shorten the conversation', needsTerminal: false },
-      { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
-      { command: '/init', does: 'Write project instructions', needsTerminal: false },
-      { command: '/status', does: 'Show its settings and usage', needsTerminal: true },
-      { command: '/review', does: 'Review the changes', needsTerminal: true },
-    ],
+    // Checked with 0.180.0.
+    commands: {
+      '/compact': 'Shorten the conversation',
+      '/clear': 'Begin a new conversation',
+      '/status': 'Show its settings and usage',
+      '/model': 'Use another model',
+      '/permissions': 'Change what it may do',
+      '/review': 'Review the changes',
+      '/resume': 'Go on with an earlier conversation',
+      '/fork': 'Go on in a copy of this conversation',
+      '/init': 'Write project instructions',
+      '/plan': 'Plan first, without changing anything',
+      '/goal': 'Work on until a goal is reached',
+      '/recap': 'Sum up the conversation',
+      '/skills': 'Show its skills',
+      '/mcp': 'Show its connections to other services',
+      '/memories': 'Set what it remembers',
+      '/hooks': 'Show its hooks',
+      '/fast': 'Answer faster, for more usage',
+      '/rename': 'Name this conversation',
+      '/pwd': 'Show its folder',
+      '/warnings': 'Show its warnings',
+    },
+    sendsNow: 'steers',
+    keepsModel: false,
   },
   agy: {
     name: reviewToolNames.agy,
     permissions: ['plan', 'manual', 'acceptEdits', 'auto'],
-    commands: [
-      { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
-      { command: '/rewind', does: 'Go back to an earlier point', needsTerminal: true },
-      { command: '/skills', does: 'Show its skills', needsTerminal: true },
-    ],
+    // Checked with 1.6.4.
+    commands: {
+      '/compact': 'Shorten the conversation',
+      '/clear': 'Begin a new conversation',
+      '/context': 'Show what fills its memory',
+      '/usage': 'Show what is left of the plan',
+      '/model': 'Use another model',
+      '/effort': 'Set how hard it thinks',
+      '/resume': 'Go on with an earlier conversation',
+      '/rewind': 'Go back to an earlier point',
+      '/fork': 'Go on in a copy of this conversation',
+      '/skills': 'Show its skills',
+      '/agents': 'Show its helpers',
+      '/tasks': 'Show what runs in the background',
+      '/diff': 'Show the changes',
+      '/permissions': 'Show what it may do without asking',
+      '/mcp': 'Show its connections to other services',
+      '/config': 'Change its settings, for all sessions',
+      '/btw': 'Ask something on the side',
+      '/rename': 'Name this conversation',
+      '/changelog': 'Show what is new in it',
+      '/help': 'Show its help',
+    },
+    sendsNow: 'steers',
+    keepsModel: true,
   },
 };
+
+const leftOut: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(
+    ['/exit', '/quit', '/detach'].map((command) => [
+      command,
+      'This would end the session. Use “Stop agent” in the menu at the top.',
+    ]),
+  ),
+  ...Object.fromEntries(
+    ['/logout', '/login'].map((command) => [
+      command,
+      'This changes the account of the tool on that machine, for every session. Do it there.',
+    ]),
+  ),
+  ...Object.fromEntries(
+    ['/delete', '/archive'].map((command) => [
+      command,
+      'This would take the conversation away while the agent runs. Do it in the terminal.',
+    ]),
+  ),
+};
+
+/** Why a command is not sent from a page. Undefined for all others. */
+export const whyLeftOut = (prompt: string): string | undefined =>
+  leftOut[/^\s*(\/[a-z]+)\s*$/.exec(prompt)?.[1] ?? ''];
 
 /** What an agent was started for. */
 export const agentSourceSchema = z.discriminatedUnion('kind', [
@@ -99,6 +195,19 @@ export const agentSourceSchema = z.discriminatedUnion('kind', [
 ]);
 
 export type AgentSource = z.infer<typeof agentSourceSchema>;
+
+const waitingPromptSchema = z.object({
+  id: z.string(),
+  text: z.string(),
+  /**
+   * - `waiting`: the hub sends it once the agent waits.
+   * - `sending`: it is on its way.
+   * - `unsure`: the connection broke while it was sent, so it may have arrived.
+   */
+  state: z.enum(['waiting', 'sending', 'unsure']),
+});
+
+export type WaitingPrompt = z.infer<typeof waitingPromptSchema>;
 
 const agentSchema = z.object({
   id: z.string(),
@@ -127,6 +236,8 @@ const agentSchema = z.object({
   folder: z.string().nullable(),
   /** The branch of the worktree that was made for it. Null when it works in the user's checkout. */
   branch: z.string().nullable(),
+  /** What the user sent while it was at work, in the order it goes there. */
+  waiting: z.array(waitingPromptSchema),
   startedAt: z.iso.datetime(),
   /** When its state last changed. */
   changedAt: z.iso.datetime(),
@@ -211,8 +322,70 @@ export const stopAgentRoute = {
 export const sendPromptRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/agents/:agentId/prompt',
-  body: z.object({ text: promptSchema }),
+  body: z.object({
+    text: promptSchema,
+    /** `now` also reaches one that is at work. Otherwise it waits for the end of that. */
+    when: z.enum(['now', 'in_turn']).default('in_turn'),
+    /** Made by the page, so that asking twice sends it once. */
+    promptId: z.uuid(),
+  }),
+  response: z.object({
+    /** True when it waits, and shows with the agent. */
+    isWaiting: z.boolean(),
+    /** What a command only wrote on the screen. Null when the conversation has it, or it said nothing. */
+    said: z.string().nullable(),
+  }),
+  slow: true,
+} as const satisfies RouteContract;
+
+/** Sends one that waits right away, or with null all of them in their order. */
+export const sendWaitingRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/agents/:agentId/waiting/send',
+  body: z.object({ promptId: z.string().nullable() }),
   response: doneSchema,
+  slow: true,
+} as const satisfies RouteContract;
+
+/** Takes one back that waits. Nothing of it was sent. */
+export const removeWaitingRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/agents/:agentId/waiting/remove',
+  body: z.object({ promptId: z.string() }),
+  response: doneSchema,
+} as const satisfies RouteContract;
+
+/** Those of the tool, and those of the user and the project on its machine. */
+export const listCommandsRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/agents/:agentId/commands',
+  response: z.object({ commands: z.array(agentCommandSchema) }),
+  slow: true,
+} as const satisfies RouteContract;
+
+const agentSettingsSchema = z.object({
+  /** `anything`: it does everything without asking. Null when it can't be told. */
+  permissions: z.union([agentPermissionsSchema, z.literal('anything')]).nullable(),
+  /** As the tool calls it. Null when it can't be told. */
+  model: z.string().nullable(),
+});
+
+export type AgentSettings = z.infer<typeof agentSettingsSchema>;
+
+/** What a session that was started elsewhere runs with now, read from it. */
+export const readAgentSettingsRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/agents/:agentId/settings',
+  response: agentSettingsSchema,
+  slow: true,
+} as const satisfies RouteContract;
+
+/** Changes what it may do while it runs, and only for this session. */
+export const changePermissionsRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/agents/:agentId/permissions',
+  body: z.object({ permissions: agentPermissionsSchema }),
+  response: agentSettingsSchema,
   slow: true,
 } as const satisfies RouteContract;
 
@@ -250,13 +423,30 @@ export const attachFileRoute = {
 const agentQuestionSchema = z.object({
   /** Identifies this question, so that an answer never reaches another one. */
   id: z.string(),
+  /**
+   * - `question`: the agent can't go on before it is answered.
+   * - `screen`: a command shows or offers something.
+   */
+  kind: z.enum(['question', 'screen']),
   text: z.string(),
-  options: z.array(z.object({ key: z.string(), label: z.string() })),
+  options: z.array(
+    z.object({
+      key: z.string(),
+      label: z.string(),
+      detail: z.string().nullable(),
+      /** What counts now. */
+      isCurrent: z.boolean(),
+    }),
+  ),
+  /** What else can be done with it, such as closing it. */
+  actions: z.array(z.object({ key: z.string(), label: z.string() })),
+  /** Choices that the hub does not offer, because the agent would then do anything unasked. */
+  leftOut: z.array(z.string()),
 });
 
 export type AgentQuestion = z.infer<typeof agentQuestionSchema>;
 
-/** Null when it asks nothing, or something that only its terminal can show. */
+/** Null when it asks and shows nothing, or something that only its terminal can show. */
 export const readQuestionRoute = {
   method: 'GET',
   path: '/api/w/:workspaceId/agents/:agentId/question',
@@ -264,10 +454,11 @@ export const readQuestionRoute = {
   slow: true,
 } as const satisfies RouteContract;
 
+/** Takes only a key that the question came with. */
 export const answerQuestionRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/agents/:agentId/answer',
-  body: z.object({ questionId: z.string(), key: z.string().regex(/^[1-9]$/, 'Not an answer.') }),
+  body: z.object({ questionId: z.string(), key: z.string().min(1).max(20) }),
   response: doneSchema,
   slow: true,
 } as const satisfies RouteContract;
@@ -422,6 +613,8 @@ export const conversationItemSchema = z.discriminatedUnion('kind', [
     kind: z.literal('plan'),
     steps: z.array(z.object({ text: z.string(), state: z.enum(['open', 'now', 'done']) })),
   }),
+  /** What a command wrote. */
+  z.object({ ...itemBase, kind: z.literal('output'), text: z.string() }),
   /** Something about the conversation itself, such as that it was shortened. */
   z.object({ ...itemBase, kind: z.literal('note'), text: z.string() }),
 ]);
