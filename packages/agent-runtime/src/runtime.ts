@@ -248,13 +248,18 @@ export function createAgentRuntime({
     paneId: string,
   ): Promise<AgentResult<void>> {
     const giveUpAt = performance.now() + appearMs;
+    let isThere = false;
     while (performance.now() < giveUpAt) {
       const seen = await snapshot(host);
       if (!seen.ok) return seen;
-      if (statusesIn(seen.value).has(agentId)) return ready(undefined);
+      const status = statusesIn(seen.value).get(agentId);
+      isThere = status !== undefined;
+      // For its first seconds nobody can tell what it does.
+      if (status && status.agent_status !== 'unknown') return ready(undefined);
       if (!seen.value.panes.some(({ pane_id }) => pane_id === paneId)) break;
       await Bun.sleep(200);
     }
+    if (isThere) return ready(undefined);
     await closePanes(host, agentId);
     return failed({ kind: 'ended_at_once' });
   }
