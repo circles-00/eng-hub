@@ -1,0 +1,16 @@
+{
+  "name": "@eng/agent-runtime",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@eng/contracts": "workspace:*",
+    "@eng/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@eng/testing": "workspace:*"
+  }
+}
