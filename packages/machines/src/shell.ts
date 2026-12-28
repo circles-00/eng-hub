@@ -7,8 +7,17 @@ export function quoteForShell(word: string): string {
   return `'${word.replaceAll(/['\\]/g, (character) => `'\\${character}'`)}'`;
 }
 
+/** SSH starts no login shell, so programs in the user's own folders are not in its path. */
+export const programFolders = `"$HOME/.local/bin" "$HOME/bin" "$HOME/.claude/local" "$HOME/.bun/bin" \\
+  "$HOME/.volta/bin" "$HOME/.npm-global/bin" "$HOME/.local/share/mise/shims" "$HOME/.asdf/shims" \\
+  "$HOME/.nix-profile/bin" /opt/homebrew/bin /usr/local/bin /home/linuxbrew/.linuxbrew/bin \\
+  "$HOME"/.nvm/versions/node/*/bin "$HOME"/.local/share/fnm/node-versions/*/installation/bin`;
+
 /** Changes to a folder, sets the environment, and becomes the program. */
-const start = 'cd -- "$1" && shift && exec env "$@"';
+const start = `cd -- "$1" && shift || exit
+for folder in ${programFolders}
+do [ -d "$folder" ] && PATH=$PATH:$folder; done
+exec env "$@"`;
 
 /** What to run for a command, from the home folder. */
 export function toArguments({ program, args = [], env = {}, folder = '.' }: Command): string[] {

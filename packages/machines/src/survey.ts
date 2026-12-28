@@ -8,7 +8,7 @@ import {
   machineProblemText,
 } from '@eng/core';
 import { sshServerCommand } from './setup-script';
-import { findFolder, noFolderExit, script } from './shell';
+import { findFolder, noFolderExit, programFolders, script } from './shell';
 
 const checkTimeoutMs = 25_000;
 const mostFound = 200;
@@ -21,16 +21,12 @@ export interface AgentProgram {
   update: string;
 }
 
-/** SSH starts no login shell, so programs in the user's own folders are not in its path. */
 const checkTools = `
 runner=$1
 claude_folder=$2
 look() {
   found=$(command -v "$1" 2>/dev/null) && [ -x "$found" ] && return
-  for folder in "$HOME/.local/bin" "$HOME/bin" "$HOME/.claude/local" "$HOME/.bun/bin" \\
-    "$HOME/.volta/bin" "$HOME/.npm-global/bin" "$HOME/.local/share/mise/shims" "$HOME/.asdf/shims" \\
-    "$HOME/.nix-profile/bin" /opt/homebrew/bin /usr/local/bin /home/linuxbrew/.linuxbrew/bin \\
-    "$HOME"/.nvm/versions/node/*/bin "$HOME"/.local/share/fnm/node-versions/*/installation/bin
+  for folder in ${programFolders}
   do
     found=$folder/$1
     [ -x "$found" ] && return
