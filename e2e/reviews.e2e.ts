@@ -259,8 +259,23 @@ test('without projects the page says so, and a repository is chosen from a list'
   await page.getByRole('button', { name: 'Add project' }).first().click();
   const add = page.getByRole('dialog', { name: 'Add project' });
   await expect(add.getByText(/^Choose one of \d+, or type to search/)).toBeVisible();
+  await expect(add.getByText("can't see any of your repositories")).toBeHidden();
   const name = await add.locator('datalist option').first().getAttribute('value');
   await add.getByLabel('Repository').fill(name ?? '');
   await add.getByRole('button', { name: 'Add project' }).click();
   await expect(page.getByRole('list', { name: 'Projects' })).toContainText(name ?? '');
+});
+
+test('a token that sees no repositories is explained', async ({ app: { page }, connected }) => {
+  expect(connected.github).not.toBe('');
+  await page.route('**/connections/*/repositories', (route) =>
+    route.fulfill({ json: { repositories: [] } }),
+  );
+  await openSection(page, 'Projects');
+  await page.getByRole('button', { name: 'Add project' }).first().click();
+  const add = page.getByRole('dialog', { name: 'Add project' });
+  await expect(add.getByText("can't see any of your repositories")).toBeVisible();
+  await expectAccessible(page);
+  await add.getByRole('link', { name: 'Go to Connections' }).click();
+  await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible();
 });

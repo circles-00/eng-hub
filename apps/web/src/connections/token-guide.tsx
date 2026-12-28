@@ -33,7 +33,8 @@ function GithubGuide() {
         </li>
         <li>
           Under Resource owner, choose who owns the repositories: you or your organization. Then
-          choose the repositories.
+          choose the repositories under Repository access. The first choice there, public
+          repositories, leaves yours out.
         </li>
         <li>
           Compare the permissions:
@@ -45,6 +46,10 @@ function GithubGuide() {
           </ul>
         </li>
         <li>Generate the token, copy it and paste it below. GitHub shows it only once.</li>
+        <li>
+          An organization may have to approve the token first. Until then it sees only public
+          repositories.
+        </li>
       </ol>
       <p>
         Repositories of more than one owner? Create a{' '}

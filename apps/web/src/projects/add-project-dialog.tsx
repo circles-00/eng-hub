@@ -1,6 +1,12 @@
-import { addProjectRoute, type Connection, listRepositoriesRoute } from '@eng/contracts';
-import { Button, Dialog, Notice, Select, TextField } from '@eng/ui';
+import {
+  addProjectRoute,
+  type Connection,
+  listProjectsRoute,
+  listRepositoriesRoute,
+} from '@eng/contracts';
+import { Button, ButtonLink, Dialog, Notice, Select, TextField } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { z } from 'zod';
 import { serviceNames } from '../connections/services';
@@ -41,6 +47,10 @@ export function AddProjectDialog({ workspaceId, connections, onClose }: AddProje
     retry: false,
     meta: { isBackground: true },
   });
+  const projects = useQuery(hubQuery(listProjectsRoute, { params: { workspaceId } }));
+  const seesNothing =
+    found.data?.repositories.length === 0 &&
+    projects.data?.projects.every((project) => project.connectionId !== connectionId);
   const add = useHubMutation(addProjectRoute, onClose, slowMs);
   const { errors, onSubmit } = useForm(formSchema, (fields) =>
     add.mutate({ params: { workspaceId }, body: { connectionId, ...fields } }),
@@ -70,6 +80,21 @@ export function AddProjectDialog({ workspaceId, connections, onClose }: AddProje
           value={connectionId}
           onChange={setConnectionId}
         />
+        {seesNothing && (
+          <Notice
+            kind="warning"
+            title={`This token can't see any of your repositories`}
+            action={
+              <ButtonLink link={<Link to="/w/$workspaceId/connections" params={{ workspaceId }} />}>
+                Go to Connections
+              </ButtonLink>
+            }
+          >
+            {service === 'github'
+              ? 'On GitHub, check that the token belongs to the owner of the repositories, that you chose them under Repository access, and that your organization has approved it.'
+              : 'Check that you are a member of the projects on GitLab.'}
+          </Notice>
+        )}
         <TextField
           label="Repository"
           name="repository"
@@ -110,6 +135,6 @@ function hintFor({ data, error }: Found): string {
   if (error) return `Type its name. The list could not be read: ${error.message}`;
   if (!data) return 'Loading your repositories…';
   const count = data.repositories.length;
-  if (count === 0) return 'No other repositories found with this connection. You can type a name.';
+  if (count === 0) return 'No more repositories to choose from. You can type a name.';
   return `Choose one of ${count}, or type to search.`;
 }
