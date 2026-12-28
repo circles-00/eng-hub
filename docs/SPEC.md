@@ -15,7 +15,7 @@ A private web dashboard for one engineer who works in several separate contexts,
 | Hub | The hosted web app and its server. Runs on an always-on laptop, movable to a VPS. |
 | Workspace | A separate context holding many projects, plus its own data, credentials, rules, skills and machines. |
 | Project | One git repository, on GitHub or GitLab, checked out on one or more machines. |
-| Machine | A computer on the user's Tailscale network that the hub can reach over SSH. |
+| Machine | A computer on the user's Tailscale or local network that the hub can reach over SSH. |
 | Agent | An interactive Claude Code, Codex or Antigravity session kept alive on a machine by herdr, whether or not this app runs. |
 | Change | A GitHub PR, a GitLab MR, or a local branch compared with its base. |
 | Finding | One review remark tied to a line, file or whole change, from AI or the user. |
