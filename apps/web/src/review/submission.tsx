@@ -1,4 +1,4 @@
-import type { Submission } from '@eng/contracts';
+import type { Remark, Submission } from '@eng/contracts';
 import { Button, ConfirmDialog, ExternalLink, Notice, Panel, StatusMark } from '@eng/ui';
 import { CircleStop, Send } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
@@ -18,6 +18,37 @@ const count = (number: number) => (number === 1 ? '1 comment' : `${number} comme
 
 const countPosted = ({ comments }: Submission) =>
   comments.filter(({ state }) => state === 'posted').length;
+
+const verdictNames = {
+  comment: '',
+  approve: 'your approval',
+  request_changes: 'your request for changes',
+} as const;
+
+function partlyPostedTitle(
+  submission: Submission,
+  target: string,
+  { finished }: { finished: boolean },
+): string {
+  const { comments, verdict, summary } = submission;
+  const posted = countPosted(submission);
+  const verdictName = verdictNames[verdict];
+  const state = finished ? 'was not recorded' : 'is not recorded yet';
+  if (posted === comments.length && verdictName) {
+    if (comments.length > 0) {
+      return `Posted ${count(posted)} to ${target}, but ${verdictName} ${state}`;
+    }
+    if (summary) {
+      return `Posted your summary to ${target}, but ${verdictName} ${state}`;
+    }
+    const label = verdict === 'approve' ? 'Your approval' : 'Your request for changes';
+    return `${label} ${state} on ${target}`;
+  }
+  if (comments.length === 0 && summary) {
+    return `Your review is only partly posted to ${target}`;
+  }
+  return `${posted} of ${count(comments.length)} posted to ${target}`;
+}
 
 interface UnfinishedSubmissionProps {
   submission: Submission;
@@ -41,11 +72,10 @@ export function UnfinishedSubmission({
 }: UnfinishedSubmissionProps) {
   const [asking, setAsking] = useState(false);
   const isSending = submission.state === 'sending' || continuing;
-  const posted = countPosted(submission);
   const title = {
     sending: `Posting your review to ${target}`,
     interrupted: 'It is not certain what was posted',
-    partly_posted: `${posted} of ${count(submission.comments.length)} posted to ${target}`,
+    partly_posted: partlyPostedTitle(submission, target, { finished: false }),
     not_posted: 'Nothing was posted yet',
     posted: 'Everything is posted',
   }[isSending ? 'sending' : submission.state];
@@ -89,35 +119,68 @@ export function UnfinishedSubmission({
 
 interface SubmissionResultProps {
   submission: Submission;
+  remarks: readonly Remark[];
   target: string;
   /** Where to go from here. */
   children: ReactNode;
 }
 
-export function SubmissionResult({ submission, target, children }: SubmissionResultProps) {
-  const { state, comments, skipped, problem } = submission;
+export function SubmissionResult({ submission, remarks, target, children }: SubmissionResultProps) {
+  const { state, comments, skipped, problem, verdict } = submission;
   const posted = countPosted(submission);
+  const postedWhat =
+    comments.length > 0 ? count(posted) : verdict === 'comment' ? 'your summary' : 'your verdict';
   return (
     <>
       <Notice
         kind={state === 'posted' ? 'info' : 'warning'}
         title={
           state === 'posted'
-            ? `Posted ${comments.length === 0 ? 'your verdict' : count(posted)} to ${target}`
-            : `${posted} of ${count(comments.length)} posted to ${target}`
+            ? `Posted ${postedWhat} to ${target}`
+            : partlyPostedTitle(submission, target, { finished: true })
         }
       >
         {problem}
       </Notice>
-      {skipped.map(({ remarkId, commentAuthor, commentUrl }) => (
-        <Notice key={remarkId} kind="info" title="One finding was left out">
-          {commentAuthor} commented on the same lines meanwhile.{' '}
-          <ExternalLink href={commentUrl}>Read that comment</ExternalLink>
-        </Notice>
-      ))}
+      <SkippedFindings skipped={skipped} remarks={remarks} />
       <div className={layout.actions}>{children}</div>
       <CommentStates submission={submission} />
     </>
+  );
+}
+
+interface SkippedFindingsProps {
+  skipped: Submission['skipped'];
+  remarks: readonly Remark[];
+}
+
+export function SkippedFindings({ skipped, remarks }: SkippedFindingsProps) {
+  if (skipped.length === 0) return null;
+  const title =
+    skipped.length === 1
+      ? '1 finding left out because someone else commented'
+      : `${skipped.length} findings left out because someone else commented`;
+  return (
+    <Panel title={title}>
+      {skipped.map(({ remarkId, commentAuthor, commentUrl }) => {
+        const remark = remarks.find((candidate) => candidate.id === remarkId);
+        return (
+          <div key={remarkId} className={styles.comment}>
+            {remark && (
+              <p className={layout.muted}>
+                {remark.place.kind !== 'change' && `${remark.place.path}, `}
+                {describePlace(remark.place).toLowerCase()}
+              </p>
+            )}
+            {remark && <Markdown>{remark.text}</Markdown>}
+            <p className={layout.muted}>
+              {commentAuthor} commented on the same lines meanwhile.{' '}
+              <ExternalLink href={commentUrl}>Read that comment</ExternalLink>
+            </p>
+          </div>
+        );
+      })}
+    </Panel>
   );
 }
 

@@ -258,6 +258,135 @@ test('a review that is only partly posted can be continued without repeating any
   ]);
 });
 
+test('findings someone else commented on meanwhile are listed and not re-posted', async ({
+  app: { page },
+  github,
+  connected,
+  call,
+}) => {
+  await addRefunds(github);
+  expect(connected.github).not.toBe('');
+  await openReview(page);
+  const [, , workspaceId, , changeId] = new URL(page.url()).pathname.split('/');
+  const base = `/api/w/${workspaceId}/changes/${changeId}`;
+  await github({
+    do: 'find',
+    number: 1284,
+    findings: [
+      { place: onRetry(12, 13), text: 'A refund can be paid twice' },
+      { place: onRetry(16, 18), text: 'Check refunded status too' },
+      { place: onRetry(10), text: 'Skip zero refunds early' },
+    ],
+  });
+  const opened = await call('GET', `${base}?saved=yes`);
+  const byText = (text: string) =>
+    (opened.remarks as { id: string; text: string }[]).find((remark) => remark.text === text)?.id;
+
+  // All-skipped: accept only the first finding, then ana comments on those lines meanwhile.
+  await call('PATCH', `${base}/remarks/${byText('A refund can be paid twice')}`, {
+    decision: 'accepted',
+  });
+  await page.reload();
+  await bar(page).getByRole('link', { name: 'Review and submit' }).click();
+  await expect(page.getByRole('button', { name: 'Post 1 comment' })).toBeVisible();
+  await github({
+    do: 'note',
+    number: 1284,
+    note: { place: onRetry(12), author: 'ana', body: 'Could this double-charge?' },
+  });
+  await page.getByRole('button', { name: 'Post 1 comment' }).click();
+  await expect(
+    page.getByText('Someone else has commented on all of these lines meanwhile.'),
+  ).toBeVisible();
+  const skippedPanel = page.locator('section', {
+    has: page.getByRole('heading', { name: '1 finding left out because someone else commented' }),
+  });
+  await expect(skippedPanel).toBeVisible();
+  await expect(skippedPanel).toContainText('src/refunds/retry.ts, lines 12 to 13');
+  await expect(skippedPanel).toContainText('A refund can be paid twice');
+  await expect(skippedPanel).toContainText('ana commented on the same lines meanwhile.');
+  await expect(skippedPanel.getByRole('link', { name: 'Read that comment' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Post 1 comment' })).toBeHidden();
+  await expect(page.getByText('No comments to post')).toBeVisible();
+  await expectAccessible(page);
+  expect(((await github({ do: 'published', number: 1284 })) as Published).notes).toEqual([]);
+
+  // Partially-skipped: accept two findings, then ana comments on one of them meanwhile.
+  await call('PATCH', `${base}/remarks/${byText('Check refunded status too')}`, {
+    decision: 'accepted',
+  });
+  await call('PATCH', `${base}/remarks/${byText('Skip zero refunds early')}`, {
+    decision: 'accepted',
+  });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Post 2 comments' })).toBeVisible();
+  await github({
+    do: 'note',
+    number: 1284,
+    note: { place: onRetry(10), author: 'ana', body: 'Already checked above?' },
+  });
+  await page.getByRole('button', { name: 'Post 2 comments' }).click();
+  await expect(
+    page.getByText('Posted 1 comment to northwind/storefront #1284 on GitHub'),
+  ).toBeVisible();
+  await expect(skippedPanel).toBeVisible();
+  await expect(skippedPanel).toContainText('src/refunds/retry.ts, line 10');
+  await expect(skippedPanel).toContainText('Skip zero refunds early');
+  await expect(skippedPanel).toContainText('ana commented on the same lines meanwhile.');
+  await expect(skippedPanel.getByRole('link', { name: 'Read that comment' })).toBeVisible();
+  await expectAccessible(page);
+  const { notes } = (await github({ do: 'published', number: 1284 })) as Published;
+  expect(notes.map(({ body }) => body)).toEqual(['Check refunded status too']);
+});
+
+test('refused comments show their reason inline and can be edited and posted', async ({
+  app: { page },
+  gitlab,
+  connected,
+  call,
+}) => {
+  await addRefunds(gitlab);
+  expect(connected.gitlab).not.toBe('');
+  await openReview(page);
+  const [, , workspaceId, , changeId] = new URL(page.url()).pathname.split('/');
+  const base = `/api/w/${workspaceId}/changes/${changeId}`;
+  const { headCommit } = await call('GET', `${base}?saved=yes`);
+  await call('POST', `${base}/remarks`, {
+    commit: headCommit,
+    place: onRetry(9),
+    text: 'Good cleanup',
+  });
+  await call('POST', `${base}/remarks`, {
+    commit: headCommit,
+    place: onRetry(12),
+    text: 'Looks good\n/merge',
+  });
+  await page.reload();
+  await bar(page).getByRole('link', { name: 'Review and submit' }).click();
+  await page.getByRole('button', { name: 'Post 2 comments' }).click();
+
+  await expect(page.getByText('Some comments contain GitLab commands.')).toBeVisible();
+  const reason =
+    'A line starts with a slash and a word, which GitLab would run as a command. Reword it.';
+  await expect(page.getByText(reason)).toBeVisible();
+  await expectAccessible(page);
+
+  await page.getByRole('button', { name: 'Edit' }).nth(1).click();
+  await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Looks good, ready now');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText(reason)).toBeHidden();
+
+  await page.getByRole('button', { name: 'Post 2 comments' }).click();
+  await expect(
+    page.getByText('Posted 2 comments to northwind/storefront !1284 on GitLab'),
+  ).toBeVisible();
+  const { notes } = (await gitlab({ do: 'published', number: 1284 })) as Published;
+  expect(notes.map(({ body }) => body).toSorted()).toEqual([
+    'Good cleanup',
+    'Looks good, ready now',
+  ]);
+});
+
 test('new commits wait until they are asked for, and show what changed', async ({
   app: { page },
   github,

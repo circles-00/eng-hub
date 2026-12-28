@@ -156,11 +156,20 @@ export function createReviewSubmitter({
       },
       progress: null,
     };
+    const unacceptSkipped = () => {
+      for (const { remarkId } of skipped) {
+        const remark = workspace.remarks.find(remarkId);
+        if (remark && remark.author === 'ai' && remark.decision === 'accepted') {
+          workspace.remarks.save({ ...remark, decision: 'undecided' });
+        }
+      }
+    };
     if (comments.length === 0 && !summary && verdict === 'comment') {
       const problem = 'Someone else has commented on all of these lines meanwhile.';
       const nothing = { ...submission, state: 'not_posted', unfinished: false, problem } as const;
       workspace.atomically(() => {
         workspace.details.save({ ...details, threads: threads.value });
+        unacceptSkipped();
         workspace.submissions.save(nothing);
       });
       return done(toSubmission(nothing));
@@ -168,6 +177,7 @@ export function createReviewSubmitter({
     workspace.atomically(() => {
       // From now on the user has been told about these comments.
       workspace.details.save({ ...details, threads: threads.value });
+      unacceptSkipped();
       workspace.submissions.save(submission);
       workspace.audit.record('review_sending', describe(change.value, forge.value, submission));
     });

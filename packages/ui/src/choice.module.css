@@ -3,10 +3,19 @@
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: var(--space-2);
   width: fit-content;
+  min-width: var(--control-height);
   max-width: 100%;
   padding-block: calc((var(--control-height) - 1lh) / 2);
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.bare {
+  grid-template-columns: auto;
+  column-gap: 0;
+  place-content: center;
+  min-height: var(--control-height);
+  padding-block: 0;
 }
 
 .choice:has(:disabled) {

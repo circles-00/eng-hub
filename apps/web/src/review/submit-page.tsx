@@ -32,7 +32,7 @@ import { useNeighbours } from './change-position';
 import { describePlace } from './describe-place';
 import { Markdown } from './markdown';
 import { EditForm, newPlaceFor, RemoveCommentDialog } from './notes';
-import { SubmissionResult, UnfinishedSubmission } from './submission';
+import { SkippedFindings, SubmissionResult, UnfinishedSubmission } from './submission';
 import styles from './submit-page.module.css';
 import { TypingContext, useNewTyping, useTyping } from './typing-context';
 import { useOpenChange } from './use-open-change';
@@ -123,6 +123,7 @@ function Submitting({ open, change }: SubmittingProps) {
 
   const onAnswer = (answer: Submission) => {
     void reload();
+    void pending.refetch();
     if (answer.unfinished) return;
     setFinished(answer);
     if (answer.state === 'not_posted') return;
@@ -158,7 +159,7 @@ function Submitting({ open, change }: SubmittingProps) {
 
   if (finished && finished.state !== 'not_posted') {
     return (
-      <SubmissionResult submission={finished} target={nameOfTarget(open)}>
+      <SubmissionResult submission={finished} remarks={open.remarks} target={nameOfTarget(open)}>
         {nextId && (
           <ButtonLink
             variant="main"
@@ -185,6 +186,15 @@ function Submitting({ open, change }: SubmittingProps) {
     );
   }
 
+  const refusals = new Map(
+    (finished?.state === 'not_posted' ? finished.comments : [])
+      .filter(
+        (comment): comment is typeof comment & { reason: string } =>
+          comment.state === 'refused' && comment.reason !== null,
+      )
+      .map(({ remarkId, body, reason }) => [remarkId, { body, reason }]),
+  );
+
   return (
     <>
       {change.arrived && (
@@ -205,7 +215,15 @@ function Submitting({ open, change }: SubmittingProps) {
           Comments on lines that changed need a new place before they can be posted.
         </Notice>
       )}
-      {finished?.problem && <Notice kind="error" title={finished.problem} />}
+      {finished?.problem && (
+        <Notice
+          kind={finished.skipped.length > 0 && finished.comments.length === 0 ? 'warning' : 'error'}
+          title={finished.problem}
+        />
+      )}
+      {finished && finished.skipped.length > 0 && (
+        <SkippedFindings skipped={finished.skipped} remarks={open.remarks} />
+      )}
       <Loaded query={pending} label="Loading your comments">
         {({ commit, comments, outdated, counts }) => (
           <PendingReview
@@ -213,10 +231,12 @@ function Submitting({ open, change }: SubmittingProps) {
             comments={comments}
             outdated={outdated}
             undecided={counts.undecided}
+            refusals={refusals}
             remarks={remarks}
             posting={submit.isPending}
             problem={submit.error?.message ?? remarks.problem}
             onPost={(verdict, summary) => {
+              setFinished(undefined);
               setNextId(next?.id);
               submit.mutate(
                 {
@@ -253,6 +273,7 @@ interface PendingReviewProps {
   comments: (ReviewComment & { mayBePosted: boolean })[];
   outdated: string[];
   undecided: number;
+  refusals: ReadonlyMap<string, { body: string; reason: string }>;
   remarks: Remarks;
   posting: boolean;
   problem: string | undefined;
@@ -264,6 +285,7 @@ function PendingReview({
   comments,
   outdated,
   undecided,
+  refusals,
   remarks,
   posting,
   problem,
@@ -332,15 +354,19 @@ function PendingReview({
       )}
       {groups.map(([name, group = []]) => (
         <Panel key={name} title={name}>
-          {group.map((comment) => (
-            <CommentToPost
-              key={comment.remarkId}
-              comment={comment}
-              remark={find(comment.remarkId)}
-              remarks={remarks}
-              fixed={posting}
-            />
-          ))}
+          {group.map((comment) => {
+            const refused = refusals.get(comment.remarkId);
+            return (
+              <CommentToPost
+                key={comment.remarkId}
+                comment={comment}
+                remark={find(comment.remarkId)}
+                refusal={refused?.body === comment.body ? refused.reason : undefined}
+                remarks={remarks}
+                fixed={posting}
+              />
+            );
+          })}
         </Panel>
       ))}
       <Panel title="Verdict">
@@ -390,11 +416,12 @@ function nameAction(verdict: Verdict, count: number): string {
 interface CommentToPostProps {
   comment: ReviewComment & { mayBePosted: boolean };
   remark: Remark | undefined;
+  refusal: string | undefined;
   remarks: Remarks;
   fixed: boolean;
 }
 
-function CommentToPost({ comment, remark, remarks, fixed }: CommentToPostProps) {
+function CommentToPost({ comment, remark, refusal, remarks, fixed }: CommentToPostProps) {
   const { typed, start } = useTyping();
   const name = `remark:${comment.remarkId}`;
   const isEditing = remark && typed.typed[name] !== undefined;
@@ -403,6 +430,7 @@ function CommentToPost({ comment, remark, remarks, fixed }: CommentToPostProps) 
       {comment.place.kind === 'lines' && (
         <p className={layout.muted}>{describePlace(comment.place)}</p>
       )}
+      {refusal && <Notice kind="error" title={refusal} />}
       {comment.mayBePosted && (
         <Notice kind="warning" title="This may already be posted">
           It was sent once and could not be found afterwards. Posting it again may repeat it.

@@ -529,10 +529,58 @@ test('a finding that someone raised meanwhile is skipped and listed', async () =
     'The user knew of the comment here',
     'My own',
   ]);
-  // It waits for the user, who now knows, and may post it all the same.
-  expect(unwrap(readPendingReview(hub.workspace, id)).comments).toHaveLength(1);
+  // A skipped finding leaves the pending list so retrying does not silently post it.
+  expect(unwrap(readPendingReview(hub.workspace, id)).comments).toEqual([]);
+  expect(await submitShown(hub, id)).toMatchObject({ ok: false, problem: { code: 'invalid' } });
+  // Only if the user explicitly accepts it again after seeing the other comment is it posted.
+  unwrap(changeRemark(hub.workspace, id, added[0]?.id ?? '', { decision: 'accepted' }));
   unwrap(await submitShown(hub, id));
   expect(publishedBy(hub.world, change).notes).toHaveLength(3);
+});
+
+test('when every finding is skipped, retrying submit does not post them', async () => {
+  const hub = start();
+  const { change, id } = await hub.openNew();
+  const { added } = unwrap(
+    addFindings(hub.workspace, hub.clock, id, change.headCommit, [
+      finding({ text: 'Already raised' }),
+    ]),
+  );
+  const [first] = added;
+  if (!first) throw new Error('No finding');
+  unwrap(changeRemark(hub.workspace, id, first.id, { decision: 'accepted' }));
+  const shown = unwrap(readPendingReview(hub.workspace, id));
+  addNote(change, { place: lines(2), author: 'ana', body: 'Watch out for empty lists.' });
+
+  const submission = unwrap(
+    await hub.submitter.submit(hub.workspace, id, {
+      commit: shown.commit,
+      comments: shown.comments,
+      verdict: 'comment',
+      summary: '',
+    }),
+  );
+  expect(submission).toMatchObject({
+    state: 'not_posted',
+    unfinished: false,
+    skipped: [{ remarkId: first.id, commentAuthor: 'ana' }],
+  });
+  expect(publishedBy(hub.world, change).notes).toEqual([]);
+
+  // Retrying with the list the page had shown or re-reading pending review posts nothing.
+  const retryOld = await hub.submitter.submit(hub.workspace, id, {
+    commit: shown.commit,
+    comments: shown.comments,
+    verdict: 'comment',
+    summary: '',
+  });
+  expect(retryOld).toMatchObject({ ok: false, problem: { code: 'conflict' } });
+  expect(unwrap(readPendingReview(hub.workspace, id))).toMatchObject({
+    comments: [],
+    counts: { accepted: 0, undecided: 1 },
+  });
+  expect(await submitShown(hub, id)).toMatchObject({ ok: false, problem: { code: 'invalid' } });
+  expect(publishedBy(hub.world, change).notes).toEqual([]);
 });
 
 test.each([true, false])(

@@ -60,10 +60,23 @@ test('reviews from both forges are listed, hidden and brought back', async ({
   github,
   gitlab,
   connected,
+  hasTouch,
 }) => {
   await addSamples(github, gitlab);
   expect(connected.github).not.toBe('');
   await openSection(page, 'Reviews');
+  const tablist = page.getByRole('tablist', { name: 'Changes' });
+  expect(await tablist.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const listBox = await tablist.boundingBox();
+  expect(listBox).not.toBeNull();
+  for (const tab of await tablist.getByRole('tab').all()) {
+    const box = await tab.boundingBox();
+    expect(box).not.toBeNull();
+    if (box && listBox) {
+      expect(box.x + box.width).toBeLessThanOrEqual(listBox.x + listBox.width + 0.5);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+  }
   const list = page.getByRole('list', { name: 'Changes', exact: true });
   await expect(list.getByRole('heading')).toHaveText([
     'company/mobile/ios-app 1',
@@ -79,6 +92,17 @@ test('reviews from both forges are listed, hidden and brought back', async ({
   await expect(page.getByText('Move the checkout address form')).toBeHidden();
 
   await page.getByRole('button', { name: 'Select', exact: true }).click();
+  if (hasTouch) {
+    const selectAll = page.locator('label', {
+      has: page.getByRole('checkbox', { name: 'Select all in company/mobile/ios-app' }),
+    });
+    const box = await selectAll.boundingBox();
+    expect(box).not.toBeNull();
+    if (box) {
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+  }
   await page.getByLabel('Select those older than').selectOption('1 month');
   const bar = page.getByRole('region', { name: 'Selected changes' });
   await expect(bar).toContainText('1 selected');

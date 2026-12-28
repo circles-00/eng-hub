@@ -185,6 +185,61 @@ describe('GitLab', () => {
     const change = addWorldChange(world, { files: [worldFile('run.sh', samplePatch, values)] });
     expect(await openGitlab(world).readDiff(change)).toMatchObject({ value: { files: [values] } });
   });
+
+  test.each([true, false])(
+    'stopping an interrupted verdict-only request for changes reports accurately (carried out: %p)',
+    async (carriedOut) => {
+      const world = createForgeWorld();
+      const change = addWorldChange(world);
+      requestReview(change, 'sam', '2026-01-03T09:00:00.000Z');
+      const review = toReview(change, { verdict: 'request_changes' });
+      const forge = openGitlab(world);
+      let saved: Record<string, string | number | boolean | null> | undefined;
+      world.loseAnswer = { step: 1, carriedOut, of: 'writes' };
+      const first = await forge.postReview(change, review, {
+        progress: undefined,
+        saveProgress(progress) {
+          saved = { ...progress };
+        },
+      });
+      expect(first.outcome).toBe('interrupted');
+      expect(saved).toBeDefined();
+      if (!saved) return;
+      const stopped = await forge.stopReview(change, review, saved);
+      expect(stopped.outcome).toBe(carriedOut ? 'posted' : 'not_posted');
+    },
+  );
+
+  test.each([
+    ['approve', true, 'posted'],
+    ['approve', false, 'partly_posted'],
+    ['request_changes', true, 'posted'],
+  ] as const)(
+    'stopping a %s review with comments after the verdict step (carried out: %p) reports %s',
+    async (verdict, carriedOut, expected) => {
+      const world = createForgeWorld();
+      const change = addWorldChange(world);
+      requestReview(change, 'sam', '2026-01-03T09:00:00.000Z');
+      const review = toReview(change, { verdict, comments: [line('Looks fine')] });
+      const forge = openGitlab(world);
+      let saved: Record<string, string | number | boolean | null> | undefined;
+      // Write 1: create draft, write 2: bulk_publish, write 3 (approve only): POST /approve.
+      const step = verdict === 'approve' ? 3 : 2;
+      world.loseAnswer = { step, carriedOut, of: 'writes' };
+      const first = await forge.postReview(change, review, {
+        progress: undefined,
+        saveProgress(progress) {
+          saved = { ...progress };
+        },
+      });
+      expect(first.outcome).toBe(verdict === 'approve' ? 'partly_posted' : 'interrupted');
+      expect(saved).toBeDefined();
+      if (!saved) return;
+      const stopped = await forge.stopReview(change, review, saved);
+      expect(stopped.outcome).toBe(expected);
+      expect(stopped.comments).toMatchObject({ c0: { state: 'posted' } });
+    },
+  );
 });
 
 test('a token never appears in a problem, and never goes to another address', async () => {
