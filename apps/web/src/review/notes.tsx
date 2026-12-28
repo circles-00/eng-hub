@@ -294,7 +294,7 @@ function FindingCard({ finding }: { finding: Remark }) {
                     : 'Ask follow-up'}
                 </Button>
               )}
-              {canEdit && <FixFinding changeId={open.change.id} finding={finding} />}
+              <FixFinding changeId={open.change.id} finding={finding} canStart={canEdit} />
             </div>
           )}
         </div>

@@ -247,6 +247,103 @@ test('a finding starts an agent in a worktree of its own', async ({
   await page.getByRole('link', { name: 'Its review' }).click();
   await finding.click();
   await expect(page.getByRole('link', { name: 'Open its agent' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View its diff' }).first()).toBeVisible();
+});
+
+test('multiple findings start one agent in a worktree and link to both agent and diff', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  const number = await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  await openReviews(page);
+  await page.getByRole('link', { name: 'Retry failed refunds' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Retry failed refunds' })).toBeVisible();
+
+  const first = 'A retry can refund twice.';
+  const second = 'Backoff delay is unbounded.';
+  const third = 'Rename helper variable for clarity.';
+  await github({
+    do: 'find',
+    number,
+    findings: [
+      { text: first, severity: 'critical', explanation: 'No idempotency key.' },
+      { text: second, severity: 'not_blocking', explanation: 'Cap the delay at 30 seconds.' },
+      { text: third, severity: 'nit' },
+    ],
+  });
+  await page.reload();
+
+  // Select two of the three findings from the comments sidebar / panel and edit the prompt.
+  await page.getByRole('button', { name: 'Fix findings' }).click();
+  await expectAccessible(page);
+  const fixList = page.getByRole('list', { name: 'Findings to fix' });
+  await fixList.getByRole('checkbox', { name: first }).check();
+  await fixList.getByRole('checkbox', { name: second }).check();
+  await page.getByRole('button', { name: 'Fix 2 findings' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Start an agent' });
+  const promptField = dialog.getByLabel('Prompt');
+  await expect(promptField).toHaveValue(/Fix 2 review findings in northwind\/storefront/);
+  await expect(promptField).toHaveValue(/A retry can refund twice/);
+  await expect(promptField).toHaveValue(/Backoff delay is unbounded/);
+  await expect(promptField).not.toHaveValue(/Rename helper variable/);
+  await expect(dialog.getByLabel('Work in a new worktree')).toBeDisabled();
+  await expect(dialog.getByLabel('Work in a new worktree')).toBeChecked();
+  await expectAccessible(page);
+
+  const edited = `${await promptField.inputValue()}\n\nAdd a unit test for the cap.`;
+  await promptField.fill(edited);
+  await dialog.getByRole('button', { name: 'Start agent' }).click();
+  await expect(page).toHaveURL(agentPage);
+  const id = agentIn(page);
+  await expect(terminal(page)).toContainText('Fix 2 review findings');
+  expect(await github({ do: 'agent_told', id })).toMatchObject({
+    prompts: [expect.stringContaining('Add a unit test for the cap.')],
+  });
+
+  // Give the agent a diff, hide the Changes panel on desktop, then follow "View its diff" from the finding.
+  const { folder } = await call('GET', `/api/w/${connected.workspaceId}/agents/${id}`);
+  await github({
+    do: 'agent_files',
+    folder,
+    work: {
+      diff: diffOf(
+        'src/retry.ts',
+        'await retry(id);',
+        'await retry(id, { key: idempotencyKey, maxDelayMs: 30_000 });',
+      ),
+      uncommitted: ['src/retry.ts'],
+    },
+  });
+  if (!isNarrow(page)) {
+    await page.getByRole('button', { name: 'Hide changes' }).click();
+    await expect(page.getByRole('region', { name: 'Changes of the agent' })).toBeHidden();
+  }
+
+  await page.getByRole('link', { name: 'Its review' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Retry failed refunds' })).toBeVisible();
+
+  // Both selected findings link to the agent and its resulting diff; the unselected one still offers Fix this.
+  await page.getByRole('button', { name: first }).first().click();
+  await expect(page.getByRole('link', { name: 'Open its agent' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View its diff' }).first()).toBeVisible();
+
+  await page.getByRole('button', { name: third }).first().click();
+  await expect(page.getByRole('button', { name: 'Fix this' }).first()).toBeVisible();
+
+  await page.getByRole('button', { name: second }).first().click();
+  await expect(page.getByRole('link', { name: 'Open its agent' }).first()).toBeVisible();
+  const diffLink = page.getByRole('link', { name: 'View its diff' }).first();
+  await expect(diffLink).toBeVisible();
+  await expectAccessible(page);
+
+  await diffLink.click();
+  await expect(page).toHaveURL(new RegExp(`/agents/${id}\\?show=changes$`));
+  const changes = page.getByRole('region', { name: 'Changes of the agent' });
+  await expect(changes).toContainText('maxDelayMs: 30_000');
 });
 
 const diffOf = (path: string, before: string, after: string) =>

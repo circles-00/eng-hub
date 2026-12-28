@@ -49,6 +49,13 @@
   padding: var(--space-4);
 }
 
+.changesFocus {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
 /* The terminal is dark in both themes, as Claude's own colours are made for that. */
 .terminal {
   position: relative;

@@ -13,7 +13,7 @@ import {
 } from '@eng/ui';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Ellipsis, FileDiff, PanelRight, Play, Square, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ticketLink } from '../day/ticket-link';
 import { Loaded } from '../hub/loaded';
 import { useHubMutation } from '../hub/queries';
@@ -77,6 +77,7 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const [shown, setShown] = useSetting(changesShown);
   const [width, setWidth] = useSetting(changesWidth);
   const [dialog, setDialog] = useState<'stop' | 'remove'>();
+  const changesBox = useRef<HTMLDivElement>(null);
   const closeDialog = () => setDialog(undefined);
   const params = { workspaceId, agentId: agent.id };
   const resume = useHubMutation(continueAgentRoute);
@@ -86,10 +87,29 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const isShowing = !isStopped && state !== 'starting';
   const { link, isLive } = useTerminalLink(workspaceId, agent.id, isShowing);
   const canEdit = !archived;
-  const isChangesPage = !isWide && show === 'changes' && folder !== null;
-  const changes = folder !== null && (
-    <AgentChanges workspaceId={workspaceId} agent={agent} canEdit={canEdit} />
-  );
+  const showsChanges = shown === 'yes' || show === 'changes';
+  const isChangesPage = !isWide && show === 'changes';
+  const changes =
+    folder !== null ? (
+      <AgentChanges workspaceId={workspaceId} agent={agent} canEdit={canEdit} />
+    ) : (
+      <div className={styles.instead}>
+        <EmptyState title="Starting">{agent.doing ?? 'Preparing its folder.'}</EmptyState>
+      </div>
+    );
+
+  function setChangesPanel(wanted: 'yes' | 'no') {
+    setShown(wanted);
+    if (wanted === 'no' && show === 'changes') {
+      void navigate({ to: '/w/$workspaceId/agents/$agentId', params, search: {}, replace: true });
+    }
+  }
+
+  useEffect(() => {
+    if (show === 'changes' && isWide) {
+      changesBox.current?.focus({ preventScroll: true });
+    }
+  }, [show, isWide]);
 
   if (isChangesPage) {
     return (
@@ -131,8 +151,8 @@ function OpenAgent({ agent }: { agent: Agent }) {
               <IconButton
                 label="Changes"
                 icon={PanelRight}
-                aria-pressed={shown === 'yes'}
-                onClick={() => setShown(shown === 'yes' ? 'no' : 'yes')}
+                aria-pressed={showsChanges}
+                onClick={() => setChangesPanel(showsChanges ? 'no' : 'yes')}
               />
             ) : (
               <ButtonLink
@@ -223,15 +243,19 @@ function OpenAgent({ agent }: { agent: Agent }) {
             </div>
           )}
         </div>
-        {isWide && shown === 'yes' && changes && (
+        {isWide && showsChanges && (folder !== null || show === 'changes') && (
           <SidePanel
             title="Changes"
             side="right"
             width={width}
             onWidthChange={setWidth}
-            action={<IconButton label="Hide changes" icon={X} onClick={() => setShown('no')} />}
+            action={
+              <IconButton label="Hide changes" icon={X} onClick={() => setChangesPanel('no')} />
+            }
           >
-            {changes}
+            <div ref={changesBox} tabIndex={-1} className={styles.changesFocus}>
+              {changes}
+            </div>
           </SidePanel>
         )}
       </div>
