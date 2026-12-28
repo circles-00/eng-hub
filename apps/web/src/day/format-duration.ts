@@ -67,3 +67,13 @@ export function entryElapsedSeconds(
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 0;
   return Math.round((endMs - startMs) / 1_000);
 }
+
+/** Formats a calendar date such as `2026-01-05`. */
+export function formatDay(date: string): string {
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${date}T00:00:00Z`));
+}

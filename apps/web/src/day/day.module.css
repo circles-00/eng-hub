@@ -110,38 +110,25 @@
   }
 }
 
-.mobileQuickAdd {
-  display: none;
-}
-
-/* Mobile topbar holds workspace switcher + running timer only; Quick add sits in thumb reach. */
+/* On phones it is in the coloured bar, where it covers nothing. */
 @media (max-width: 1023px) {
-  .statusBarDesktopOnly,
   .quickAddTrigger {
-    display: none;
-  }
-
-  .mobileQuickAdd {
-    position: fixed;
-    z-index: var(--layer-bar);
-    right: var(--space-3);
-    bottom: 72px;
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
+    justify-content: center;
+    min-width: 44px;
     min-height: 44px;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--fill-line);
-    border-radius: var(--panel-corner);
-    background: var(--panel);
-    color: var(--text);
-    box-shadow: var(--overlay-shadow);
-    font: var(--strong) var(--type-15) var(--sans);
-    cursor: pointer;
+    padding: 0;
+    border-color: rgb(255 255 255 / 0.28);
+    background: rgb(0 0 0 / 0.22);
+    color: var(--on-strong);
   }
 
-  .mobileQuickAdd:active {
-    background: var(--fill-pressed);
+  .quickAddTrigger:active {
+    background: rgb(0 0 0 / 0.4);
+  }
+
+  .quickAddLabel,
+  .shortcut {
+    display: none;
   }
 
   .timerGroup {
@@ -332,6 +319,7 @@
 
 .totalsGrid {
   display: grid;
+  padding-top: var(--space-4);
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
@@ -468,8 +456,8 @@
   background: var(--bg);
 }
 
-.selectCell {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+.previewLine {
+  flex-basis: 100%;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
 }

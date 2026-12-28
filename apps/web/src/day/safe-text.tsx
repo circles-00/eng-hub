@@ -1,4 +1,6 @@
+import { ExternalLink } from '@eng/ui';
 import styles from './day.module.css';
+import { splitLinks } from './split-links';
 
 interface SafeTextProps {
   text: string;
@@ -36,7 +38,7 @@ export function SafeText({ text, empty }: SafeTextProps) {
         if (block.kind === 'heading') {
           return (
             <h3 key={key} className={styles.proseHeading}>
-              {block.content}
+              <LinkedText text={block.content} />
             </h3>
           );
         }
@@ -45,18 +47,33 @@ export function SafeText({ text, empty }: SafeTextProps) {
             <ul key={key} className={styles.proseList}>
               {block.items.map((item, itemIndex) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: static split lines of a rendered text block.
-                <li key={itemIndex}>{item}</li>
+                <li key={itemIndex}>
+                  <LinkedText text={item} />
+                </li>
               ))}
             </ul>
           );
         }
         return (
           <p key={key} className={styles.prose}>
-            {block.content}
+            <LinkedText text={block.content} />
           </p>
         );
       })}
     </div>
+  );
+}
+
+function LinkedText({ text }: { text: string }) {
+  return splitLinks(text).map((part, index) =>
+    part.isLink ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never change places.
+      <ExternalLink key={index} href={part.text}>
+        {part.text}
+      </ExternalLink>
+    ) : (
+      part.text
+    ),
   );
 }
 

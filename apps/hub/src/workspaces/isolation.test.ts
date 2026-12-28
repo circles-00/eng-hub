@@ -108,8 +108,13 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     summary: '',
     comments: [{ remarkId, place, body: mark }],
   }),
-  'POST /api/w/:workspaceId/tickets/:ticketKey/transition': () => ({ transitionId: '31' }),
-  'POST /api/w/:workspaceId/timer/start': () => ({ ticketKey: 'WEB-1' }),
+  'POST /api/w/:workspaceId/jira/:jiraConnectionId/tickets/:ticketKey/transition': () => ({
+    transitionId: '31',
+  }),
+  'POST /api/w/:workspaceId/timer/start': ({ jiraConnectionId }) => ({
+    ticketKey: 'WEB-1',
+    connectionId: jiraConnectionId,
+  }),
   'POST /api/w/:workspaceId/time/entries': () => ({
     ticketKey: 'WEB-1',
     startedAt: '2026-01-05T09:00:00.000Z',
@@ -117,9 +122,18 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     comment: 'Added by the test',
   }),
   'PATCH /api/w/:workspaceId/time/entries/:entryId': () => ({ comment: 'Updated by the test' }),
-  'POST /api/w/:workspaceId/time/worklogs': ({ entryId, jiraConnectionId }) => ({
-    entryIds: [entryId],
-    connectionId: jiraConnectionId,
+  'POST /api/w/:workspaceId/time/worklogs': ({ entryId, jiraConnectionId, ticketKey }, mark) => ({
+    entries: [
+      {
+        entryId,
+        ticketKey,
+        startedAt: '2026-01-05T09:00:00.000Z',
+        endedAt: '2026-01-05T10:00:00.000Z',
+        comment: mark,
+        worklogId: null,
+        connectionId: jiraConnectionId,
+      },
+    ],
   }),
   'POST /api/w/:workspaceId/notes': () => ({
     kind: 'blocker',
@@ -129,6 +143,7 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
 };
 
 const queries: Record<string, string> = {
+  'GET /api/w/:workspaceId/ticket-record': 'ticketKey=WEB-1',
   'GET /api/w/:workspaceId/device-identity': 'device=spare',
   'DELETE /api/w/:workspaceId/library/:itemId/file': 'path=notes.md',
   'GET /api/w/:workspaceId/machines/:machineId/skills': 'folder=~/skills',

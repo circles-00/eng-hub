@@ -1,5 +1,5 @@
 import {
-  readTicketRoute,
+  readTicketRecordRoute,
   type TicketDetail,
   type TicketTransition,
   transitionTicketRoute,
@@ -10,16 +10,18 @@ import {
   EmptyState,
   ExternalLink,
   List,
+  ListPlaceholder,
   ListRow,
   PageHeader,
   Panel,
   Select,
   StatusMark,
 } from '@eng/ui';
-import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from '@tanstack/react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { ArrowRight, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import { HubError } from '../hub/call-hub';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import { formatDayAndTime } from '../shared/format-time';
@@ -27,146 +29,198 @@ import { useWorkspace, useWorkspacePage } from '../shell/workspace';
 import styles from './day.module.css';
 import { TimerToggleButton, useDayShell } from './day-shell-context';
 import { entryElapsedSeconds, formatTimeRange, formatTracked } from './format-duration';
+import { JiraFailure } from './jira-failure';
+import { ticketQuery, useTicket } from './jira-queries';
 import { NoteRow } from './note-row';
 import { SafeText } from './safe-text';
+import { SyncMark } from './sync-mark';
+import { ticketLink } from './ticket-link';
+
+const from = '/w/$workspaceId/data/tickets/$ticketKey';
 
 export function TicketPage() {
-  const { ticketKey } = useParams({ from: '/w/$workspaceId/data/tickets/$ticketKey' });
-  const workspace = useWorkspacePage(ticketKey.toUpperCase());
+  const key = useParams({ from }).ticketKey.toUpperCase();
+  const { site } = useSearch({ from });
+  const workspace = useWorkspacePage(key);
   const { openQuickAdd } = useDayShell();
+  const { connections, sites, loaded, loading, failed } = useTicket(workspace.id, key, site);
+  const [first, ...others] = loaded;
+  // The same key on two sites is two tickets, and only the user knows which one is meant.
+  const ticket = others.length === 0 ? first?.data : undefined;
+  const isMissing = ({ error }: { error: Error }) =>
+    error instanceof HubError && error.code === 'not_found';
   const query = useQuery(
-    hubQuery(readTicketRoute, {
-      params: { workspaceId: workspace.id, ticketKey: ticketKey.toUpperCase() },
+    hubQuery(readTicketRecordRoute, {
+      params: { workspaceId: workspace.id },
+      query: { ticketKey: key, connectionId: site },
     }),
   );
-
-  const back = {
-    label: 'Back to tickets',
-    link: <Link to="/w/$workspaceId/tickets" params={{ workspaceId: workspace.id }} />,
-  };
+  const connectionId = ticket?.connectionId ?? site;
+  const summary = ticket?.summary ?? query.data?.summary ?? undefined;
 
   return (
-    <Loaded query={query} label={`Loading ${ticketKey}`}>
-      {(ticket) => (
-        <>
-          <PageHeader
-            title={ticket.summary}
-            detail={
-              <span className={styles.inlineRow}>
-                <code className={styles.mono}>{ticket.key}</code>
-                <span>{ticket.projectName ? `in ${ticket.projectName}` : ticket.site}</span>
-                <ExternalLink href={ticket.url}>Open in Jira</ExternalLink>
-              </span>
-            }
-            back={back}
-          >
-            <TimerToggleButton ticketKey={ticket.key} ticketSummary={ticket.summary} main />
-          </PageHeader>
+    <>
+      <PageHeader
+        title={summary ?? key}
+        detail={
+          <span className={styles.inlineRow}>
+            <code className={styles.mono}>{key}</code>
+            {query.data?.projectName ? (
+              <span>in {query.data.projectName}</span>
+            ) : (
+              ticket && <span>{ticket.site}</span>
+            )}
+            {ticket && <ExternalLink href={ticket.url}>Open in Jira</ExternalLink>}
+          </span>
+        }
+        back={{
+          label: 'Back to tickets',
+          link: <Link to="/w/$workspaceId/tickets" params={{ workspaceId: workspace.id }} />,
+        }}
+      >
+        <TimerToggleButton
+          ticketKey={key}
+          ticketSummary={summary}
+          connectionId={connectionId}
+          main
+        />
+      </PageHeader>
+      {failed
+        .filter((failure) => !isMissing(failure))
+        .map((failure) => (
+          <JiraFailure key={failure.connection.id} failure={failure} />
+        ))}
+      {others.length > 0 && (
+        <Panel title={`${key} is on ${loaded.length} sites`} flush>
+          <List label="Sites with this ticket">
+            {loaded.map(({ connection, host, data }) => (
+              <ListRow
+                key={connection.id}
+                opener={<Link {...ticketLink(workspace.id, key, connection.id)} />}
+                title={data.summary}
+                detail={host}
+                meta={data.status}
+              />
+            ))}
+          </List>
+        </Panel>
+      )}
+      <div className={styles.ticketLayout}>
+        <div className={styles.column}>
+          <Loaded query={query} label={`Loading ${key}`}>
+            {(record) => (
+              <>
+                <Panel
+                  title="Blockers, risks and waiting on"
+                  flush
+                  action={
+                    !workspace.archived && (
+                      <Button icon={Plus} onClick={() => openQuickAdd(key)}>
+                        Add
+                      </Button>
+                    )
+                  }
+                >
+                  {record.notes.length === 0 ? (
+                    <EmptyState title="Nothing holding this ticket up" />
+                  ) : (
+                    <List label="Blockers, risks and waiting on">
+                      {record.notes.map((note) => (
+                        <NoteRow key={note.id} note={note} hideTicketLink />
+                      ))}
+                    </List>
+                  )}
+                </Panel>
 
-          <div className={styles.ticketLayout}>
-            <div className={styles.column}>
-              <Panel
-                title="Blockers, risks and waiting on"
-                flush
-                action={
-                  !workspace.archived && (
-                    <Button icon={Plus} onClick={() => openQuickAdd(ticket.key)}>
-                      Add
-                    </Button>
-                  )
-                }
-              >
-                {ticket.notes.length === 0 ? (
-                  <EmptyState title="Nothing holding this ticket up" />
-                ) : (
-                  <List label="Blockers, risks and waiting on">
-                    {ticket.notes.map((note) => (
-                      <NoteRow key={note.id} note={note} hideTicketLink />
-                    ))}
-                  </List>
-                )}
-              </Panel>
+                <Panel title="Linked changes" flush>
+                  {record.linkedChanges.length === 0 ? (
+                    <EmptyState title="No linked changes">
+                      Open pull requests or merge requests mentioning {key} in their title or branch
+                      appear here.
+                    </EmptyState>
+                  ) : (
+                    <List label="Linked changes">
+                      {record.linkedChanges.map((change) => (
+                        <ListRow
+                          key={change.id}
+                          opener={<a href={`/w/${workspace.id}/reviews/${change.id}`} />}
+                          title={change.title}
+                          detail={
+                            <>
+                              <code className={styles.mono}>
+                                {change.repository} #{change.number}
+                              </code>{' '}
+                              by {change.author}
+                            </>
+                          }
+                          meta={<ChecksMark checks={change.checks} />}
+                        />
+                      ))}
+                    </List>
+                  )}
+                </Panel>
 
+                <Panel title="Linked agents" flush>
+                  {record.linkedAgents.length === 0 ? (
+                    <EmptyState title="No agents on this ticket yet">
+                      Claude agents started for {key} will appear here.
+                    </EmptyState>
+                  ) : (
+                    <List label="Linked agents">
+                      {record.linkedAgents.map((agent) => (
+                        <ListRow key={agent.id} title={agent.title} meta={agent.state} />
+                      ))}
+                    </List>
+                  )}
+                </Panel>
+
+                <Panel
+                  title="Tracked time"
+                  flush
+                  action={
+                    <Link
+                      to="/w/$workspaceId/time"
+                      params={{ workspaceId: workspace.id }}
+                      className={styles.plainLink}
+                    >
+                      Manage time
+                    </Link>
+                  }
+                >
+                  {record.timeEntries.length === 0 ? (
+                    <EmptyState title="No time tracked on this ticket yet" />
+                  ) : (
+                    <List label="Tracked time">
+                      {record.timeEntries.map((entry) => (
+                        <ListRow
+                          key={entry.id}
+                          title={entry.comment || 'Tracked work'}
+                          detail={formatTimeRange(entry.startedAt, entry.endedAt)}
+                          meta={
+                            <span className={styles.inlineRow}>
+                              <span className={styles.tabular}>
+                                {formatTracked(entryElapsedSeconds(entry, Date.now()))}
+                              </span>
+                              <SyncMark entry={entry} />
+                            </span>
+                          }
+                        />
+                      ))}
+                    </List>
+                  )}
+                </Panel>
+              </>
+            )}
+          </Loaded>
+          {loading.length > 0 && (
+            <Panel title="Description" flush>
+              <ListPlaceholder label={`Loading ${key} from Jira`} rows={2} />
+            </Panel>
+          )}
+          {ticket && (
+            <>
               <Panel title="Description">
                 <SafeText text={ticket.description} empty="No description on this ticket." />
-              </Panel>
-
-              <Panel title="Linked changes" flush>
-                {ticket.linkedChanges.length === 0 ? (
-                  <EmptyState title="No linked changes">
-                    Open pull requests or merge requests mentioning {ticket.key} in their title or
-                    branch appear here.
-                  </EmptyState>
-                ) : (
-                  <List label="Linked changes">
-                    {ticket.linkedChanges.map((change) => (
-                      <ListRow
-                        key={change.id}
-                        opener={<a href={`/w/${workspace.id}/reviews/${change.id}`} />}
-                        title={change.title}
-                        detail={
-                          <>
-                            <code className={styles.mono}>
-                              {change.repository} #{change.number}
-                            </code>{' '}
-                            by {change.author}
-                          </>
-                        }
-                        meta={<ChecksMark checks={change.checks} />}
-                      />
-                    ))}
-                  </List>
-                )}
-              </Panel>
-
-              <Panel title="Linked agents" flush>
-                {ticket.linkedAgents.length === 0 ? (
-                  <EmptyState title="No agents on this ticket yet">
-                    Claude agents started for {ticket.key} will appear here.
-                  </EmptyState>
-                ) : (
-                  <List label="Linked agents">
-                    {ticket.linkedAgents.map((agent) => (
-                      <ListRow key={agent.id} title={agent.title} meta={agent.state} />
-                    ))}
-                  </List>
-                )}
-              </Panel>
-
-              <Panel
-                title="Tracked time"
-                flush
-                action={
-                  <Link
-                    to="/w/$workspaceId/time"
-                    params={{ workspaceId: workspace.id }}
-                    className={styles.plainLink}
-                  >
-                    Manage time
-                  </Link>
-                }
-              >
-                {ticket.timeEntries.length === 0 ? (
-                  <EmptyState title="No time tracked on this ticket yet" />
-                ) : (
-                  <List label="Tracked time">
-                    {ticket.timeEntries.map((entry) => (
-                      <ListRow
-                        key={entry.id}
-                        title={entry.comment || 'Tracked work'}
-                        detail={formatTimeRange(entry.startedAt, entry.endedAt)}
-                        meta={
-                          <span className={styles.inlineRow}>
-                            <span className={styles.tabular}>
-                              {formatTracked(entryElapsedSeconds(entry, Date.now()))}
-                            </span>
-                            <SyncMark status={entry.syncStatus} running={entry.endedAt === null} />
-                          </span>
-                        }
-                      />
-                    ))}
-                  </List>
-                )}
               </Panel>
 
               <Panel title={`Comments (${ticket.comments.length})`}>
@@ -188,56 +242,64 @@ export function TicketPage() {
                   </ul>
                 )}
               </Panel>
-            </div>
-
-            <Panel title="Details">
-              <div className={styles.column}>
-                <StatusControl ticket={ticket} />
-                <dl className={styles.facts}>
-                  <dt>Key</dt>
-                  <dd className={styles.mono}>{ticket.key}</dd>
-                  <dt>Tracked</dt>
-                  <dd className={styles.tabular}>{formatTracked(ticket.trackedSeconds)}</dd>
-                  {ticket.projectName && (
-                    <>
-                      <dt>Project</dt>
-                      <dd>{ticket.projectName}</dd>
-                    </>
-                  )}
-                  {ticket.priority && (
-                    <>
-                      <dt>Priority</dt>
-                      <dd>{ticket.priority}</dd>
-                    </>
-                  )}
-                  {ticket.issueType && (
-                    <>
-                      <dt>Type</dt>
-                      <dd>{ticket.issueType}</dd>
-                    </>
-                  )}
-                  {ticket.assignee && (
-                    <>
-                      <dt>Assignee</dt>
-                      <dd>{ticket.assignee}</dd>
-                    </>
-                  )}
-                  <dt>Jira site</dt>
-                  <dd>{ticket.site}</dd>
-                </dl>
-              </div>
+            </>
+          )}
+          {connections.data && failed.length === sites.length && failed.every(isMissing) && (
+            <Panel title="Description" flush>
+              <EmptyState title={sites.length === 0 ? 'No Jira site connected' : 'Not in Jira'}>
+                {sites.length === 0
+                  ? 'Connect one in Connections to see the ticket itself.'
+                  : `${key} does not exist on ${failed.map(({ host }) => host).join(' or ')}, or your account can’t see it.`}
+              </EmptyState>
             </Panel>
+          )}
+        </div>
+
+        <Panel title="Details">
+          <div className={styles.column}>
+            {ticket && <StatusControl ticket={ticket} />}
+            <dl className={styles.facts}>
+              <dt>Key</dt>
+              <dd className={styles.mono}>{key}</dd>
+              <dt>Tracked</dt>
+              <dd className={styles.tabular}>{formatTracked(query.data?.trackedSeconds ?? 0)}</dd>
+              {facts(query.data?.projectName, ticket).map(([name, value]) => (
+                <Fragment key={name}>
+                  <dt>{name}</dt>
+                  <dd>{value}</dd>
+                </Fragment>
+              ))}
+            </dl>
           </div>
-        </>
-      )}
-    </Loaded>
+        </Panel>
+      </div>
+    </>
   );
+}
+
+function facts(projectName: string | null | undefined, ticket: TicketDetail | undefined) {
+  const all = [
+    ['Project', projectName],
+    ['Priority', ticket?.priority],
+    ['Type', ticket?.issueType],
+    ['Assignee', ticket?.assignee],
+    ['Jira site', ticket?.site],
+  ] as const;
+  return all.filter(([, value]) => value);
 }
 
 function StatusControl({ ticket }: { ticket: TicketDetail }) {
   const workspace = useWorkspace();
   const [chosen, setChosen] = useState<TicketTransition>();
-  const transition = useHubMutation(transitionTicketRoute, () => setChosen(undefined));
+  const queryClient = useQueryClient();
+  const transition = useHubMutation(transitionTicketRoute, (moved) => {
+    // Jira is read again too, which can take a while.
+    queryClient.setQueryData(
+      ticketQuery(workspace.id, ticket.connectionId, ticket.key).queryKey,
+      (known) => known && { ...known, ...moved },
+    );
+    setChosen(undefined);
+  });
 
   const currentValue = '__current__';
   const options = [
@@ -275,7 +337,11 @@ function StatusControl({ ticket }: { ticket: TicketDetail }) {
         onConfirm={() => {
           if (!chosen) return;
           transition.mutate({
-            params: { workspaceId: workspace.id, ticketKey: ticket.key },
+            params: {
+              workspaceId: workspace.id,
+              jiraConnectionId: ticket.connectionId,
+              ticketKey: ticket.key,
+            },
             body: { transitionId: chosen.id },
           });
         }}
@@ -295,17 +361,4 @@ function ChecksMark({ checks }: { checks: 'passed' | 'failed' | 'running' | 'non
   if (checks === 'failed') return <StatusMark kind="failure">Checks failed</StatusMark>;
   if (checks === 'running') return <StatusMark kind="progress">Checks running</StatusMark>;
   return null;
-}
-
-function SyncMark({
-  status,
-  running,
-}: {
-  status: 'unsent' | 'synced' | 'modified';
-  running: boolean;
-}) {
-  if (running) return <StatusMark kind="progress">Running</StatusMark>;
-  if (status === 'synced') return <StatusMark kind="success">Sent to Jira</StatusMark>;
-  if (status === 'modified') return <StatusMark kind="attention">Edited since sync</StatusMark>;
-  return <StatusMark kind="idle">Not sent</StatusMark>;
 }

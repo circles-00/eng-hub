@@ -15,11 +15,19 @@ import { useWorkspace } from '../shell/workspace';
 import styles from './day.module.css';
 import { formatElapsed, formatTracked } from './format-duration';
 import { QuickAddDialog } from './quick-add-dialog';
+import { ticketLink } from './ticket-link';
+
+interface TimedTicket {
+  ticketKey: string;
+  ticketSummary?: string | undefined;
+  /** Which Jira site it is on, when that is known. */
+  connectionId?: string | undefined;
+}
 
 interface DayShellValue {
   timer: RunningTimer | null;
   isBusy: boolean;
-  startTimer(ticketKey: string, ticketSummary?: string): void;
+  startTimer(ticket: TimedTicket): void;
   stopTimer(): void;
   openQuickAdd(ticketKey?: string): void;
   stoppedNotice: string | null;
@@ -53,9 +61,7 @@ export function DayShellProvider({ children }: { children: ReactNode }) {
 
   const stopMutation = useHubMutation(stopRunningTimerRoute, ({ stopped }) => {
     if (stopped) {
-      setStoppedNotice(
-        `Stopped timer on ${stopped.ticketKey} in ${stopped.workspaceName} (${formatTracked(stopped.durationSeconds)}).`,
-      );
+      setStoppedNotice(describeStopped(stopped));
     }
   });
 
@@ -76,10 +82,10 @@ export function DayShellProvider({ children }: { children: ReactNode }) {
   const value: DayShellValue = {
     timer: timerQuery.data?.timer ?? null,
     isBusy: startMutation.isPending || stopMutation.isPending,
-    startTimer(ticketKey, ticketSummary) {
+    startTimer(ticket) {
       startMutation.mutate({
         params: { workspaceId: workspace.id },
-        body: { ticketKey, ...(ticketSummary ? { ticketSummary } : {}) },
+        body: { ...ticket, ticketSummary: ticket.ticketSummary?.slice(0, 300) },
       });
     },
     stopTimer() {
@@ -96,16 +102,6 @@ export function DayShellProvider({ children }: { children: ReactNode }) {
   return (
     <DayShellContext value={value}>
       {children}
-      {!workspace.archived && !workspace.damaged && (
-        <button
-          type="button"
-          className={styles.mobileQuickAdd}
-          onClick={() => setQuickAdd({ open: true })}
-        >
-          <Plus size={18} aria-hidden />
-          <span>Quick add</span>
-        </button>
-      )}
       {quickAdd && (
         <QuickAddDialog
           workspaceId={workspace.id}
@@ -131,23 +127,22 @@ export function DayShellStatus() {
   }, [timer]);
 
   const elapsed = timer ? Math.max(0, Math.floor((now - Date.parse(timer.startedAt)) / 1_000)) : 0;
-  const showDesktopQuickAdd = !workspace.archived && !workspace.damaged;
+  const canAdd = !workspace.archived && !workspace.damaged;
 
-  if (!showDesktopQuickAdd && !timer) return null;
+  if (!canAdd && !timer) return null;
 
   return (
-    <div
-      className={timer ? styles.statusBar : `${styles.statusBar} ${styles.statusBarDesktopOnly}`}
-    >
-      {showDesktopQuickAdd && (
+    <div className={styles.statusBar}>
+      {canAdd && (
         <button
           type="button"
           className={styles.quickAddTrigger}
+          aria-label="Quick add"
           title="Quick add blocker, risk, or waiting-on (⌘K)"
           onClick={() => openQuickAdd()}
         >
           <Plus size={16} aria-hidden />
-          <span>Quick add</span>
+          <span className={styles.quickAddLabel}>Quick add</span>
           <span className={styles.shortcut} aria-hidden>
             ⌘K
           </span>
@@ -156,8 +151,7 @@ export function DayShellStatus() {
       {timer && (
         <fieldset className={styles.timerGroup} aria-label="Running timer">
           <Link
-            to="/w/$workspaceId/tickets/$ticketKey"
-            params={{ workspaceId: timer.workspaceId, ticketKey: timer.ticketKey }}
+            {...ticketLink(timer.workspaceId, timer.ticketKey, timer.connectionId)}
             className={styles.timerLink}
             title={`Open ${timer.ticketKey} in ${timer.workspaceName}`}
           >
@@ -197,17 +191,16 @@ export function StoppedTimerBanner() {
 export function TimerToggleButton({
   ticketKey,
   ticketSummary,
+  connectionId,
   main = false,
-}: {
-  ticketKey: string;
-  ticketSummary?: string | undefined;
-  main?: boolean;
-}) {
+}: TimedTicket & { main?: boolean }) {
   const workspace = useWorkspace();
   const { timer, startTimer, stopTimer, isBusy } = useDayShell();
   if (workspace.archived) return null;
 
-  const isRunningHere = timer?.workspaceId === workspace.id && timer?.ticketKey === ticketKey;
+  const isSameSite = !connectionId || !timer?.connectionId || timer.connectionId === connectionId;
+  const isRunningHere =
+    timer?.workspaceId === workspace.id && timer.ticketKey === ticketKey && isSameSite;
   const variant = main ? 'main' : 'normal';
 
   return isRunningHere ? (
@@ -226,17 +219,21 @@ export function TimerToggleButton({
       icon={Play}
       disabled={isBusy}
       aria-label={`Start timer for ${ticketKey}`}
-      onClick={() => startTimer(ticketKey, ticketSummary)}
+      onClick={() => startTimer({ ticketKey, ticketSummary, connectionId })}
     >
       Start timer
     </Button>
   );
 }
 
-function describeStopped(stopped: StoppedTimerNotice, started: RunningTimer): string {
-  const duration = formatTracked(stopped.durationSeconds);
-  if (stopped.workspaceId !== started.workspaceId) {
-    return `Stopped timer on ${stopped.ticketKey} in ${stopped.workspaceName} (${duration}). Now timing ${started.ticketKey}.`;
+function describeStopped(
+  { workspaceId, workspaceName, entry }: StoppedTimerNotice,
+  started?: RunningTimer,
+) {
+  const now = started ? ` Now timing ${started.ticketKey}.` : '';
+  if (!entry) {
+    return `${workspaceName} can’t be opened. Its timer is stopped, and the time is kept for when the workspace is back.${now}`;
   }
-  return `Stopped timer on ${stopped.ticketKey} (${duration}). Now timing ${started.ticketKey}.`;
+  const where = started?.workspaceId === workspaceId ? '' : ` in ${workspaceName}`;
+  return `Stopped timer on ${entry.ticketKey}${where} (${formatTracked(entry.durationSeconds)}).${now}`;
 }

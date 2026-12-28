@@ -12,6 +12,7 @@ import {
   listTimeEntriesRoute,
   readAllWorkspacesTodayRoute,
   readRunningTimerRoute,
+  readTicketRecordRoute,
   readTicketRoute,
   readTodayRoute,
   removeDayNoteRoute,
@@ -20,6 +21,7 @@ import {
   sendWorklogsRoute,
   startTimerRoute,
   stopRunningTimerRoute,
+  type TimeEntry,
   transitionTicketRoute,
 } from '@eng/contracts';
 import { createJira } from '@eng/jira';
@@ -108,17 +110,25 @@ test('connects to Jira over HTTP, verifies account, lists/transitions tickets an
   );
   expect(checked).toEqual({ account: 'Sam Rivera (sam@acme.com)' });
 
-  const listed = await readAs(listTicketsRoute, await send('GET', `${inside}/tickets`));
+  const listed = await readAs(
+    listTicketsRoute,
+    await send('GET', `${inside}/jira/${connection.id}/tickets`),
+  );
   expect(listed.tickets).toHaveLength(1);
   expect(listed.tickets[0]?.key).toBe('WEB-101');
 
-  const detail = await readAs(readTicketRoute, await send('GET', `${inside}/tickets/WEB-101`));
+  const detail = await readAs(
+    readTicketRoute,
+    await send('GET', `${inside}/jira/${connection.id}/tickets/WEB-101`),
+  );
   expect(detail.description).toContain('Build Today screen.');
   expect(detail.transitions.some((item) => item.id === '31')).toBe(true);
 
   const moved = await readAs(
     transitionTicketRoute,
-    await send('POST', `${inside}/tickets/WEB-101/transition`, { transitionId: '31' }),
+    await send('POST', `${inside}/jira/${connection.id}/tickets/WEB-101/transition`, {
+      transitionId: '31',
+    }),
   );
   expect(moved.status).toBe('In Review');
 
@@ -158,8 +168,7 @@ test('single global running timer switches across workspaces, notifies, and surv
   expect(switched.stopped).toMatchObject({
     workspaceId: acme.id,
     workspaceName: 'Acme',
-    ticketKey: 'WEB-10',
-    durationSeconds: 1_200,
+    entry: { ticketKey: 'WEB-10', durationSeconds: 1_200 },
   });
   expect(switched.timer).toMatchObject({ workspaceId: side.id, ticketKey: 'BOX-7' });
 
@@ -168,8 +177,7 @@ test('single global running timer switches across workspaces, notifies, and surv
   const stopped = await readAs(stopRunningTimerRoute, await send('POST', '/api/timer/stop'));
   expect(stopped.stopped).toMatchObject({
     workspaceId: side.id,
-    ticketKey: 'BOX-7',
-    durationSeconds: 300,
+    entry: { ticketKey: 'BOX-7', durationSeconds: 300 },
   });
   expect((await readAs(readRunningTimerRoute, await send('GET', '/api/timer'))).timer).toBeNull();
 });
@@ -178,6 +186,16 @@ test('time entries CRUD and idempotent Jira worklog sync with edit-update and pa
   addWorldTicket(acmeWorld, { key: 'WEB-1', summary: 'One' });
   addWorldTicket(acmeWorld, { key: 'WEB-2', summary: 'Two' });
   const acme = await setupWorkspace('Acme', acmeSite);
+
+  const asShown = (entry: TimeEntry, worklogId: string | null = null) => ({
+    entryId: entry.id,
+    ticketKey: entry.ticketKey,
+    startedAt: entry.startedAt,
+    endedAt: entry.endedAt,
+    comment: entry.comment,
+    worklogId,
+    connectionId: acme.connection.id,
+  });
 
   const e1 = await readAs(
     addTimeEntryRoute,
@@ -202,17 +220,22 @@ test('time entries CRUD and idempotent Jira worklog sync with edit-update and pa
   acmeWorld.failWorklogForKey = 'WEB-2';
   const partial = await readAs(
     sendWorklogsRoute,
-    await send('POST', `${acme.inside}/time/worklogs`, { entryIds: [e1.id, e2.id] }),
+    await send('POST', `${acme.inside}/time/worklogs`, {
+      entries: [asShown(e1), asShown(e2)],
+    }),
   );
   expect(partial.results[0]?.outcome).toBe('created');
-  expect(partial.results[1]?.outcome).toBe('failed');
-  const wl1 = partial.results[0]?.worklogId;
+  expect(partial.results[1]?.outcome).toBe('unconfirmed');
+  const wl1 = partial.results[0]?.worklogId ?? null;
 
-  // Retry both: WEB-1 is skipped (never sent twice!), WEB-2 succeeds.
+  // Retry both once Jira can't be saving it any more: WEB-1 is skipped, WEB-2 succeeds.
+  clock.advance(2 * 60_000);
   acmeWorld.failWorklogForKey = undefined;
   const retried = await readAs(
     sendWorklogsRoute,
-    await send('POST', `${acme.inside}/time/worklogs`, { entryIds: [e1.id, e2.id] }),
+    await send('POST', `${acme.inside}/time/worklogs`, {
+      entries: [asShown(e1), asShown(e2)],
+    }),
   );
   expect(retried.results[0]).toMatchObject({ entryId: e1.id, outcome: 'skipped', worklogId: wl1 });
   expect(retried.results[1]).toMatchObject({ entryId: e2.id, outcome: 'created' });
@@ -229,7 +252,7 @@ test('time entries CRUD and idempotent Jira worklog sync with edit-update and pa
   expect(edited.syncStatus).toBe('modified');
   const updated = await readAs(
     sendWorklogsRoute,
-    await send('POST', `${acme.inside}/time/worklogs`, { entryIds: [e1.id] }),
+    await send('POST', `${acme.inside}/time/worklogs`, { entries: [asShown(edited, wl1)] }),
   );
   expect(updated.results[0]).toMatchObject({ entryId: e1.id, outcome: 'updated', worklogId: wl1 });
   expect(acmeWorld.tickets.get('WEB-1')?.worklogs).toHaveLength(1);
@@ -262,7 +285,7 @@ test('notes, Today partial Jira failure (SY-7), and read-only All Workspaces Tod
     statusCategory: 'in_progress',
   });
   const acme = await setupWorkspace('Acme', acmeSite);
-  const side = await setupWorkspace('Side', sideSite);
+  await setupWorkspace('Side', sideSite);
 
   const note = await readAs(
     addDayNoteRoute,
@@ -282,14 +305,13 @@ test('notes, Today partial Jira failure (SY-7), and read-only All Workspaces Tod
   acmeWorld.outage = 'down';
   const today = await readAs(readTodayRoute, await send('GET', `${acme.inside}/today?tz=UTC`));
   expect(today.needsYou.followUpsDue).toHaveLength(1);
-  expect(today.ticketsInProgress).toEqual([]);
-  expect(today.jiraSources[0]?.problem).toContain('503');
+  const tickets = await send('GET', `${acme.inside}/jira/${acme.connection.id}/tickets`);
+  expect(tickets.status).toBe(502);
+  expect(await tickets.text()).toContain('503');
 
-  // All Workspaces Today shows Side working cleanly and Acme reporting its Jira problem.
   const all = await readAs(readAllWorkspacesTodayRoute, await send('GET', '/api/today/all?tz=UTC'));
   expect(all.workspaces).toHaveLength(2);
-  expect(all.workspaces.find((w) => w.workspaceId === acme.id)?.problem).toContain('503');
-  expect(all.workspaces.find((w) => w.workspaceId === side.id)?.counts.inProgressTickets).toBe(1);
+  expect(all.workspaces.map(({ counts }) => counts.needsYou)).toEqual([1, 0]);
 
   // Resolve and delete note
   const resolved = await readAs(
@@ -300,4 +322,24 @@ test('notes, Today partial Jira failure (SY-7), and read-only All Workspaces Tod
   expect(
     await readAs(removeDayNoteRoute, await send('DELETE', `${acme.inside}/notes/${note.id}`)),
   ).toEqual({ done: true });
+});
+
+test('a slow Jira holds up neither Today nor a ticket’s own time and notes', async () => {
+  addWorldTicket(acmeWorld, { key: 'WEB-1', summary: 'Slow' });
+  const { inside, connection } = await setupWorkspace('Acme', acmeSite);
+  await send('POST', `${inside}/timer/start`, { ticketKey: 'WEB-1', connectionId: connection.id });
+  await send('POST', `${inside}/notes`, { kind: 'blocker', text: 'No access', ticketKey: 'WEB-1' });
+  acmeWorld.delayMs = 1_000;
+
+  const tickets = send('GET', `${inside}/jira/${connection.id}/tickets`);
+  const today = await readAs(readTodayRoute, await send('GET', `${inside}/today?tz=UTC`));
+  expect(today.runningTimer?.ticketKey).toBe('WEB-1');
+  const record = await readAs(
+    readTicketRecordRoute,
+    await send('GET', `${inside}/ticket-record?ticketKey=WEB-1`),
+  );
+  expect(record.notes.map(({ text }) => text)).toEqual(['No access']);
+  // Jira is still at it.
+  expect(await Promise.race([tickets, 'waiting'])).toBe('waiting');
+  expect((await tickets).status).toBe(200);
 });

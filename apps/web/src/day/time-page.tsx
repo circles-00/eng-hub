@@ -3,7 +3,6 @@ import {
   changeTimeEntryRoute,
   listTimeEntriesRoute,
   removeTimeEntryRoute,
-  sendWorklogsRoute,
   type TimeEntry,
   type TimeTotalsBucket,
   ticketKeySchema,
@@ -20,12 +19,10 @@ import {
   Notice,
   PageHeader,
   Panel,
-  Select,
-  StatusMark,
   Tabs,
   TextField,
 } from '@eng/ui';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronLeft, ChevronRight, Pencil, Plus, Send, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -37,12 +34,16 @@ import styles from './day.module.css';
 import {
   browserTimeZone,
   entryElapsedSeconds,
+  formatDay,
   formatTimeRange,
   formatTracked,
   fromDateTimeLocal,
   toDateTimeLocal,
 } from './format-duration';
 import { todayLocalIso } from './parse-quick-add';
+import { SendWorklogsDialog, WorklogOutcomeNotice } from './send-worklogs';
+import { SyncMark } from './sync-mark';
+import { ticketLink } from './ticket-link';
 
 type EntryModal = { mode: 'add' } | { mode: 'edit'; entry: TimeEntry };
 
@@ -54,16 +55,17 @@ export function TimePage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [entryModal, setEntryModal] = useState<EntryModal>();
   const [deleting, setDeleting] = useState<TimeEntry>();
-  const [confirmSend, setConfirmSend] = useState(false);
+  const [sending, setSending] = useState<TimeEntry[]>();
   const [sendResults, setSendResults] = useState<WorklogSendOutcome[] | null>(null);
   const [now, setNow] = useState(Date.now);
 
-  const query = useQuery(
-    hubQuery(listTimeEntriesRoute, {
+  const query = useQuery({
+    ...hubQuery(listTimeEntriesRoute, {
       params: { workspaceId: workspace.id },
       query: { tz: timeZone, date },
     }),
-  );
+    placeholderData: keepPreviousData,
+  });
 
   useEffect(() => {
     if (!query.data?.running) return;
@@ -73,7 +75,7 @@ export function TimePage() {
 
   const remove = useHubMutation(removeTimeEntryRoute, () => setDeleting(undefined));
 
-  const entries = query.data?.entries ?? [];
+  const entries = (period === 'day' ? query.data?.dayEntries : query.data?.weekEntries) ?? [];
   const jiraConnections = query.data?.jiraConnections ?? [];
   const sendableEntries = entries.filter(
     (entry) => entry.endedAt !== null && entry.syncStatus !== 'synced',
@@ -113,7 +115,7 @@ export function TimePage() {
                 disabled={chosenEntries.length === 0}
                 onClick={() => {
                   setSendResults(null);
-                  setConfirmSend(true);
+                  setSending(chosenEntries);
                 }}
               >
                 {chosenEntries.length > 0 ? `Send ${chosenEntries.length} to Jira` : 'Send to Jira'}
@@ -206,16 +208,20 @@ export function TimePage() {
             {sendResults && (
               <WorklogOutcomeNotice
                 results={sendResults}
-                onRetryFailed={(failedIds) => {
-                  setSelectedIds(failedIds);
-                  setConfirmSend(true);
+                onRetry={(ids) => {
+                  setSelectedIds(ids);
+                  setSending(entries.filter(({ id }) => ids.includes(id)));
                 }}
                 onDismiss={() => setSendResults(null)}
               />
             )}
 
             <Panel
-              title="Time entries"
+              title={`Time entries, ${
+                period === 'day'
+                  ? formatDay(summary.date)
+                  : `${formatDay(summary.weekStart)} to ${formatDay(summary.weekEnd)}`
+              }`}
               flush
               action={
                 !workspace.archived &&
@@ -237,9 +243,13 @@ export function TimePage() {
                 )
               }
             >
-              {summary.entries.length === 0 ? (
+              {entries.length === 0 ? (
                 <EmptyState
-                  title="No time tracked yet"
+                  title={
+                    period === 'day'
+                      ? 'No time tracked on this day'
+                      : 'No time tracked in this week'
+                  }
                   action={
                     !workspace.archived && (
                       <Button
@@ -256,7 +266,7 @@ export function TimePage() {
                 </EmptyState>
               ) : (
                 <List label="Time entries">
-                  {summary.entries.map((entry) => {
+                  {entries.map((entry) => {
                     const canSelect =
                       !workspace.archived &&
                       entry.endedAt !== null &&
@@ -279,14 +289,17 @@ export function TimePage() {
                         detail={
                           <span className={styles.inlineRow}>
                             <Link
-                              to="/w/$workspaceId/tickets/$ticketKey"
-                              params={{ workspaceId: workspace.id, ticketKey: entry.ticketKey }}
+                              {...ticketLink(
+                                workspace.id,
+                                entry.ticketKey,
+                                entry.site?.connectionId,
+                              )}
                               className={styles.mono}
                             >
                               {entry.ticketKey}
                             </Link>
                             <span>· {formatTimeRange(entry.startedAt, entry.endedAt)}</span>
-                            <EntrySyncStatus entry={entry} />
+                            <SyncMark entry={entry} />
                           </span>
                         }
                         meta={<span className={styles.tabular}>{formatTracked(elapsed)}</span>}
@@ -349,20 +362,18 @@ export function TimePage() {
         </p>
       </ConfirmDialog>
 
-      {confirmSend && chosenEntries.length > 0 && jiraConnections.length > 0 && (
+      {sending && (
         <SendWorklogsDialog
           workspaceId={workspace.id}
-          entries={chosenEntries}
+          entries={sending}
           connections={jiraConnections}
-          onClose={() => setConfirmSend(false)}
+          onClose={() => setSending(undefined)}
           onDone={(results) => {
-            setConfirmSend(false);
+            setSending(undefined);
             setSendResults(results);
-            const failedIds = results
-              .filter((item) => item.outcome === 'failed')
-              .map((item) => item.entryId);
-            setSelectedIds(failedIds);
+            setSelectedIds([]);
           }}
+          onProblem={query.refetch}
         />
       )}
     </>
@@ -403,11 +414,7 @@ function TotalsPanel({
                   <tr key={row.key}>
                     <td>
                       {mode === 'ticket' ? (
-                        <Link
-                          to="/w/$workspaceId/tickets/$ticketKey"
-                          params={{ workspaceId, ticketKey: row.key }}
-                          className={styles.plainLink}
-                        >
+                        <Link {...ticketLink(workspaceId, row.key)} className={styles.plainLink}>
                           <code className={styles.mono}>{row.key}</code>
                           {summaryPart ? ` — ${summaryPart}` : ''}
                         </Link>
@@ -431,15 +438,6 @@ function TotalsPanel({
   );
 }
 
-function EntrySyncStatus({ entry }: { entry: TimeEntry }) {
-  if (entry.endedAt === null) return <StatusMark kind="progress">Running</StatusMark>;
-  if (entry.syncStatus === 'synced') return <StatusMark kind="success">Sent to Jira</StatusMark>;
-  if (entry.syncStatus === 'modified') {
-    return <StatusMark kind="attention">Modified (will update worklog)</StatusMark>;
-  }
-  return <StatusMark kind="idle">Not sent</StatusMark>;
-}
-
 function TimeEntryDialog({
   workspaceId,
   modal,
@@ -453,6 +451,8 @@ function TimeEntryDialog({
   const defaultEnd = new Date();
   const defaultStart = new Date(defaultEnd.getTime() - 30 * 60_000);
 
+  // Once Jira may have it, it stays on that ticket.
+  const isSent = isEdit && ['synced', 'modified', 'unconfirmed'].includes(modal.entry.syncStatus);
   const [ticketKey, setTicketKey] = useState(isEdit ? modal.entry.ticketKey : '');
   const [startLocal, setStartLocal] = useState(
     isEdit ? toDateTimeLocal(modal.entry.startedAt) : toDateTimeLocal(defaultStart.toISOString()),
@@ -478,8 +478,11 @@ function TimeEntryDialog({
       setError(keyCheck.error.issues[0]?.message ?? 'Enter a valid ticket key.');
       return;
     }
-    const startedAt = fromDateTimeLocal(startLocal);
-    const endedAt = endLocal ? fromDateTimeLocal(endLocal) : null;
+    // The fields show no seconds, so a time that wasn't touched is kept as it is.
+    const read = (local: string, saved: string | null) =>
+      saved && local === toDateTimeLocal(saved) ? saved : fromDateTimeLocal(local);
+    const startedAt = read(startLocal, isEdit ? modal.entry.startedAt : null);
+    const endedAt = read(endLocal, isEdit ? modal.entry.endedAt : null);
     if (!startedAt) {
       setError('Enter a valid start time.');
       return;
@@ -498,7 +501,7 @@ function TimeEntryDialog({
       change.mutate({
         params: { workspaceId, entryId: modal.entry.id },
         body: {
-          ...(modal.entry.worklogId ? {} : { ticketKey: keyCheck.data }),
+          ...(isSent ? {} : { ticketKey: keyCheck.data }),
           startedAt,
           ...(endedAt ? { endedAt } : {}),
           comment,
@@ -535,10 +538,10 @@ function TimeEntryDialog({
           name="ticketKey"
           value={ticketKey}
           placeholder="WEB-123"
-          disabled={isEdit && Boolean(modal.entry.worklogId)}
+          disabled={isSent}
           hint={
-            isEdit && modal.entry.worklogId
-              ? 'Already logged to Jira on this ticket; editing duration or note will update that worklog.'
+            isSent
+              ? 'It was sent to Jira on this ticket. Send it again to update the worklog there.'
               : undefined
           }
           onChange={(event) => setTicketKey(event.target.value)}
@@ -567,127 +570,5 @@ function TimeEntryDialog({
         {(error || serverError) && <Notice kind="error" title={error ?? serverError ?? ''} />}
       </form>
     </Dialog>
-  );
-}
-
-function SendWorklogsDialog({
-  workspaceId,
-  entries,
-  connections,
-  onClose,
-  onDone,
-}: {
-  workspaceId: string;
-  entries: TimeEntry[];
-  connections: { id: string; label: string; site: string }[];
-  onClose: () => void;
-  onDone: (results: WorklogSendOutcome[]) => void;
-}) {
-  const [connectionId, setConnectionId] = useState(connections[0]?.id ?? '');
-  const send = useHubMutation(sendWorklogsRoute, ({ results }) => onDone(results));
-  const chosen = connections.find((c) => c.id === connectionId) ?? connections[0];
-  const label =
-    entries.length === 1 ? 'Send 1 worklog to Jira' : `Send ${entries.length} worklogs to Jira`;
-
-  return (
-    <ConfirmDialog
-      title={`Send ${entries.length} ${entries.length === 1 ? 'worklog' : 'worklogs'} to Jira?`}
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      confirm={{ label, icon: Send }}
-      pending={send.isPending}
-      problem={send.error?.message}
-      onConfirm={() =>
-        send.mutate({
-          params: { workspaceId },
-          body: { entryIds: entries.map((entry) => entry.id), connectionId },
-        })
-      }
-    >
-      <p>
-        These entries will be sent to Jira on <strong>{chosen?.site}</strong>. Already-sent entries
-        with edits update their existing Jira worklog rather than creating a second one.
-      </p>
-      {connections.length > 1 && (
-        <Select
-          label="Jira site"
-          options={connections.map((c) => ({ value: c.id, label: `${c.label} (${c.site})` }))}
-          value={connectionId}
-          onChange={setConnectionId}
-        />
-      )}
-      <ul className={styles.previewList}>
-        {entries.map((entry) => (
-          <li key={entry.id} className={styles.previewItem}>
-            <span>
-              <code className={styles.mono}>{entry.ticketKey}</code>{' '}
-              {entry.worklogId ? '(update existing worklog)' : '(new worklog)'}
-              {entry.comment ? ` — ${entry.comment}` : ''}
-            </span>
-            <strong className={styles.tabular}>
-              {formatTracked(entryElapsedSeconds(entry, Date.now()))}
-            </strong>
-          </li>
-        ))}
-      </ul>
-    </ConfirmDialog>
-  );
-}
-
-function WorklogOutcomeNotice({
-  results,
-  onRetryFailed,
-  onDismiss,
-}: {
-  results: WorklogSendOutcome[];
-  onRetryFailed: (failedIds: string[]) => void;
-  onDismiss: () => void;
-}) {
-  const succeeded = results.filter(
-    (item) =>
-      item.outcome === 'created' || item.outcome === 'updated' || item.outcome === 'skipped',
-  );
-  const failed = results.filter((item) => item.outcome === 'failed');
-
-  if (failed.length === 0) {
-    return (
-      <Notice
-        kind="info"
-        title={`Sent ${succeeded.length} ${succeeded.length === 1 ? 'worklog' : 'worklogs'} to Jira`}
-      >
-        <Button variant="quiet" onClick={onDismiss}>
-          Dismiss
-        </Button>
-      </Notice>
-    );
-  }
-
-  return (
-    <Notice
-      kind="warning"
-      title={
-        succeeded.length > 0
-          ? `${succeeded.length} sent to Jira, ${failed.length} failed`
-          : `${failed.length} ${failed.length === 1 ? 'worklog' : 'worklogs'} could not be sent`
-      }
-    >
-      <ul className={styles.readOnlyList}>
-        {failed.map((item) => (
-          <li key={item.entryId}>
-            <code className={styles.mono}>{item.ticketKey || item.entryId}</code>: {item.problem}
-          </li>
-        ))}
-      </ul>
-      <div className={layout.actions}>
-        <Button onClick={() => onRetryFailed(failed.map((item) => item.entryId))}>
-          Retry failed ({failed.length})
-        </Button>
-        <Button variant="quiet" onClick={onDismiss}>
-          Dismiss
-        </Button>
-      </div>
-    </Notice>
   );
 }

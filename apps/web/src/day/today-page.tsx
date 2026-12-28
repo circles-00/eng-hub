@@ -9,6 +9,7 @@ import {
   ColourSwatch,
   EmptyState,
   List,
+  ListPlaceholder,
   ListRow,
   Notice,
   PageHeader,
@@ -26,8 +27,12 @@ import { formatAgo } from '../shared/format-time';
 import { useWorkspacePage } from '../shell/workspace';
 import styles from './day.module.css';
 import { TimerToggleButton, useDayShell } from './day-shell-context';
-import { browserTimeZone, formatElapsed, formatTracked } from './format-duration';
+import { browserTimeZone, formatElapsed } from './format-duration';
+import { JiraFailure } from './jira-failure';
+import { useJiraTickets } from './jira-queries';
 import { NoteRow } from './note-row';
+import { ticketLink } from './ticket-link';
+import { TicketRow } from './ticket-row';
 
 export function TodayPage() {
   const workspace = useWorkspacePage('Today');
@@ -63,6 +68,10 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
     }),
   );
 
+  const jira = useJiraTickets(workspaceId);
+  const { inProgress, next } = sortTickets(jira);
+  const isJiraKnown = Boolean(jira.connections.data) && jira.loading.length === 0;
+
   useEffect(() => {
     if (!query.data?.runningTimer) return;
     const id = setInterval(() => setNow(Date.now()), 1_000);
@@ -76,15 +85,15 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
           today.needsYou.agents.length +
           today.needsYou.followUpsDue.length +
           today.needsYou.blockers.length;
-        const failedJira = today.jiraSources.filter((source) => source.problem !== null);
         const failedForges = today.forgeSources.filter((source) => source.problem !== null);
 
         const isClear =
           needsYouCount === 0 &&
           today.runningTimer === null &&
-          today.ticketsInProgress.length === 0 &&
+          inProgress.length === 0 &&
           today.reviewsAwaiting.length === 0 &&
-          failedJira.length === 0;
+          isJiraKnown &&
+          jira.failed.length === 0;
 
         const needsYouIds = new Set([
           ...today.needsYou.followUpsDue.map((n) => n.id),
@@ -99,25 +108,21 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
                 <EmptyState
                   title="You are clear"
                   action={
-                    today.nextTicket ? (
+                    next ? (
                       <div className={styles.inlineRow}>
                         <ButtonLink
                           variant="main"
-                          link={
-                            <Link
-                              to="/w/$workspaceId/tickets/$ticketKey"
-                              params={{ workspaceId, ticketKey: today.nextTicket.key }}
-                            />
-                          }
+                          link={<Link {...ticketLink(workspaceId, next.key, next.connectionId)} />}
                         >
-                          Open {today.nextTicket.key}
+                          Open {next.key}
                         </ButtonLink>
                         <TimerToggleButton
-                          ticketKey={today.nextTicket.key}
-                          ticketSummary={today.nextTicket.summary}
+                          ticketKey={next.key}
+                          ticketSummary={next.summary}
+                          connectionId={next.connectionId}
                         />
                       </div>
-                    ) : today.jiraSources.length === 0 ? (
+                    ) : jira.sites.length === 0 ? (
                       <ButtonLink
                         variant="main"
                         link={<Link to="/w/$workspaceId/connections" params={{ workspaceId }} />}
@@ -127,11 +132,10 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
                     ) : undefined
                   }
                 >
-                  {today.nextTicket ? (
+                  {next ? (
                     <>
                       Nothing needs you right now. Next assigned ticket:{' '}
-                      <code className={styles.mono}>{today.nextTicket.key}</code> —{' '}
-                      {today.nextTicket.summary}.
+                      <code className={styles.mono}>{next.key}</code> — {next.summary}.
                     </>
                   ) : (
                     'Nothing needs you right now. Use Quick add (⌘K) whenever a blocker, risk, or waiting-on item comes up.'
@@ -177,11 +181,11 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
                       <ListRow
                         opener={
                           <Link
-                            to="/w/$workspaceId/tickets/$ticketKey"
-                            params={{
-                              workspaceId: today.runningTimer.workspaceId,
-                              ticketKey: today.runningTimer.ticketKey,
-                            }}
+                            {...ticketLink(
+                              today.runningTimer.workspaceId,
+                              today.runningTimer.ticketKey,
+                              today.runningTimer.connectionId,
+                            )}
                           />
                         }
                         mark={<StatusMark kind="progress">Running</StatusMark>}
@@ -220,78 +224,50 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
                 <section className={styles.group}>
                   <h2>
                     Tickets in progress{' '}
-                    <span className={styles.groupCount}>{today.ticketsInProgress.length}</span>
+                    {isJiraKnown && <span className={styles.groupCount}>{inProgress.length}</span>}
                   </h2>
-                  {failedJira.map((source) => (
-                    <div key={source.connectionId} className={styles.groupNotice}>
-                      <Notice kind="error" title={`Jira (${source.site}) did not respond`}>
-                        <p>{source.problem}</p>
-                        <Button icon={RefreshCw} onClick={() => query.refetch()}>
-                          Retry
-                        </Button>
-                      </Notice>
+                  {jira.failed.map((failure) => (
+                    <div key={failure.connection.id} className={styles.groupNotice}>
+                      <JiraFailure failure={failure} />
                     </div>
                   ))}
-                  {today.ticketsInProgress.length === 0 ? (
-                    failedJira.length === 0 && (
-                      <EmptyState
-                        title="No tickets in progress"
-                        action={
-                          today.nextTicket ? (
-                            <ButtonLink
-                              link={
-                                <Link
-                                  to="/w/$workspaceId/tickets/$ticketKey"
-                                  params={{ workspaceId, ticketKey: today.nextTicket.key }}
-                                />
-                              }
-                            >
-                              Open {today.nextTicket.key}
-                            </ButtonLink>
-                          ) : undefined
-                        }
-                      >
-                        {today.nextTicket
-                          ? `Next assigned ticket: ${today.nextTicket.key} — ${today.nextTicket.summary}.`
-                          : 'Assigned in-progress Jira tickets appear here.'}
-                      </EmptyState>
-                    )
-                  ) : (
+                  {inProgress.length > 0 && (
                     <List label="Tickets in progress">
-                      {today.ticketsInProgress.map((ticket) => (
-                        <ListRow
+                      {inProgress.map((ticket) => (
+                        <TicketRow
                           key={`${ticket.connectionId}-${ticket.key}`}
-                          opener={
-                            <Link
-                              to="/w/$workspaceId/tickets/$ticketKey"
-                              params={{ workspaceId, ticketKey: ticket.key }}
-                            />
-                          }
-                          title={ticket.summary}
-                          detail={
-                            <>
-                              <code className={styles.mono}>{ticket.key}</code>
-                              {ticket.projectName
-                                ? ` in ${ticket.projectName}`
-                                : ` · ${ticket.site}`}
-                            </>
-                          }
-                          meta={
-                            ticket.trackedSeconds > 0 ? (
-                              <span className={styles.tabular}>
-                                {formatTracked(ticket.trackedSeconds)}
-                              </span>
-                            ) : undefined
-                          }
-                          action={
-                            <TimerToggleButton
-                              ticketKey={ticket.key}
-                              ticketSummary={ticket.summary}
-                            />
-                          }
+                          workspaceId={workspaceId}
+                          ticket={ticket}
                         />
                       ))}
                     </List>
+                  )}
+                  {jira.loading.map(({ connection, host }) => (
+                    <ListPlaceholder
+                      key={connection.id}
+                      label={`Loading tickets from ${host}`}
+                      rows={1}
+                    />
+                  ))}
+                  {inProgress.length === 0 && isJiraKnown && jira.failed.length === 0 && (
+                    <EmptyState
+                      title="No tickets in progress"
+                      action={
+                        next && (
+                          <ButtonLink
+                            link={
+                              <Link {...ticketLink(workspaceId, next.key, next.connectionId)} />
+                            }
+                          >
+                            Open {next.key}
+                          </ButtonLink>
+                        )
+                      }
+                    >
+                      {next
+                        ? `Next assigned ticket: ${next.key}, ${next.summary}.`
+                        : 'Assigned in-progress Jira tickets appear here.'}
+                    </EmptyState>
                   )}
                 </section>
 
@@ -353,6 +329,14 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
   );
 }
 
+function sortTickets({ loaded }: Pick<ReturnType<typeof useJiraTickets>, 'loaded'>) {
+  const tickets = loaded.flatMap(({ data }) => data.tickets);
+  return {
+    inProgress: tickets.filter(({ statusCategory }) => statusCategory === 'in_progress'),
+    next: tickets.find(({ statusCategory }) => statusCategory === 'todo'),
+  };
+}
+
 /** Strictly read-only overview showing ONLY counts and titles grouped by workspace (DY-8). */
 function AllWorkspacesTodayView({ timeZone }: { timeZone: string }) {
   const query = useQuery(hubQuery(readAllWorkspacesTodayRoute, { query: { tz: timeZone } }));
@@ -384,6 +368,8 @@ function AllWorkspacesTodayView({ timeZone }: { timeZone: string }) {
 
 function ReadOnlyWorkspacePanel({ item }: { item: AllWorkspacesTodayItem }) {
   const params = { workspaceId: item.workspaceId };
+  const jira = useJiraTickets(item.workspaceId);
+  const { inProgress } = sortTickets(jira);
   return (
     <Panel>
       <div className={styles.column}>
@@ -416,16 +402,23 @@ function ReadOnlyWorkspacePanel({ item }: { item: AllWorkspacesTodayItem }) {
                 </ul>
               )}
             </dd>
-            <dt>In progress ({item.counts.inProgressTickets})</dt>
+            <dt>In progress{jira.loading.length === 0 && ` (${inProgress.length})`}</dt>
             <dd>
-              {item.titles.inProgressTickets.length === 0 ? (
-                <span className={styles.muted}>None</span>
-              ) : (
+              {inProgress.length > 0 && (
                 <ul className={styles.readOnlyList}>
-                  {item.titles.inProgressTickets.map((title) => (
-                    <li key={title}>{title}</li>
+                  {inProgress.map(({ connectionId, key, summary }) => (
+                    <li key={`${connectionId}-${key}`}>{`${key}: ${summary}`}</li>
                   ))}
                 </ul>
+              )}
+              {jira.failed.map(({ connection, error }) => (
+                <StatusMark key={connection.id} kind="failure">
+                  {error.message}
+                </StatusMark>
+              ))}
+              {jira.loading.length > 0 && <span className={styles.muted}>Asking Jira</span>}
+              {inProgress.length + jira.failed.length + jira.loading.length === 0 && (
+                <span className={styles.muted}>None</span>
               )}
             </dd>
             <dt>Awaiting review ({item.counts.reviewsAwaiting})</dt>

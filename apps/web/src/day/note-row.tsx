@@ -7,6 +7,7 @@ import { useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useWorkspace } from '../shell/workspace';
 import styles from './day.module.css';
+import { ticketLink } from './ticket-link';
 
 export function NoteMark({ kind, resolved }: Pick<DayNote, 'kind'> & { resolved: boolean }) {
   if (resolved) return <StatusMark kind="success">Done</StatusMark>;
@@ -35,12 +36,7 @@ export function NoteRow({ note, todayDate, hideTicketLink = false }: NoteRowProp
   if (dueText) detailParts.push(dueText);
   if (note.ticketKey && !hideTicketLink) {
     detailParts.push(
-      <Link
-        key="ticket"
-        to="/w/$workspaceId/tickets/$ticketKey"
-        params={{ workspaceId: workspace.id, ticketKey: note.ticketKey }}
-        className={styles.mono}
-      >
+      <Link key="ticket" {...ticketLink(workspace.id, note.ticketKey)} className={styles.mono}>
         {note.ticketKey}
       </Link>,
     );

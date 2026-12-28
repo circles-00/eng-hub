@@ -58,6 +58,8 @@ const loginSearch = z.object({ back: z.string().startsWith('/w/').optional().cat
 
 const librarySearch = z.object({ shared: z.literal(true).optional().catch(undefined) });
 
+const ticketSearch = z.object({ site: z.string().optional().catch(undefined) });
+
 const reviewsSearch = z.object({ list: changeListSchema.optional().catch(undefined) });
 
 const reviewSearch = reviewsSearch.extend({
@@ -98,7 +100,12 @@ const routeTree = rootRoute.addChildren([
     dataRoute.addChildren([
       createRoute({ ...insideData, path: 'today', component: TodayPage }),
       createRoute({ ...insideData, path: 'tickets', component: TicketsPage }),
-      createRoute({ ...insideData, path: 'tickets/$ticketKey', component: TicketPage }),
+      createRoute({
+        ...insideData,
+        path: 'tickets/$ticketKey',
+        component: TicketPage,
+        validateSearch: ticketSearch,
+      }),
       createRoute({ ...insideData, path: 'time', component: TimePage }),
       createRoute({ ...insideData, path: 'connections', component: ConnectionsPage }),
       createRoute({

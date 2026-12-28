@@ -149,4 +149,13 @@ export function testRunningTimerRepository(create: () => RunningTimerRepository)
     timer.clear();
     expect(timer.read()).toBeUndefined();
   });
+
+  test('RunningTimerRepository keeps the stops it owes', () => {
+    const { owedStops } = create();
+    const stop = { id: 'e1', workspaceId: 'acme', endedAt: '2026-01-05T09:00:00.000Z' };
+    owedStops.save(stop);
+    expect(owedStops.list()).toEqual([stop]);
+    owedStops.remove('e1');
+    expect(owedStops.list()).toEqual([]);
+  });
 }
