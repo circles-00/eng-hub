@@ -19,7 +19,7 @@
     "lint": "biome check --error-on-warnings .",
     "format": "biome check --write .",
     "typecheck": "tsc && bun run --filter '*' typecheck",
-    "deps": "depcruise apps packages scripts e2e",
+    "deps": "depcruise apps packages scripts e2e && bun scripts/check-references.ts",
     "test": "bun test ./apps ./packages ./scripts",
     "e2e": "bun run build && playwright test"
   },

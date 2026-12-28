@@ -1,0 +1,60 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { createApp } from './app';
+import { internalError } from './internal-error';
+import { serve } from './serve';
+
+let folder: string;
+let server: ReturnType<typeof serve>;
+let lines: string[];
+const logger = pino({}, { write: (line) => lines.push(line) });
+
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'eng-hub-serve-'));
+  lines = [];
+});
+
+afterEach(async () => {
+  await server.stop(true);
+  await rm(folder, { recursive: true });
+});
+
+function start(fetch: Parameters<typeof serve>[0]['fetch']) {
+  server = serve({ host: '127.0.0.1', port: 0, logger, fetch });
+}
+
+async function expectLoggedInternalError(path: string, cause: string) {
+  const response = await fetch(new URL(path, server.url));
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual(internalError);
+  expect(lines).toHaveLength(1);
+  expect(JSON.parse(lines[0] ?? '')).toMatchObject({
+    level: 50,
+    err: { message: expect.stringContaining(cause) },
+  });
+}
+
+test.each(['/index.html', '/assets/index-abc.js'])(
+  'an unreadable %s is a logged failure',
+  async (path) => {
+    await Bun.write(join(folder, path), 'content');
+    await chmod(join(folder, path), 0o000);
+    start(createApp({ logger, webRoot: folder }).fetch);
+    await expectLoggedInternalError(path, 'EACCES');
+  },
+);
+
+test('a body that fails while it is being sent is a logged failure', async () => {
+  start(() => new Response(Bun.file(folder)));
+  await expectLoggedInternalError('/', 'Cannot stream a directory');
+});
+
+test('a failure outside the app is a logged failure', async () => {
+  start(() => {
+    throw new Error('disk on fire');
+  });
+  await expectLoggedInternalError('/', 'disk on fire');
+});

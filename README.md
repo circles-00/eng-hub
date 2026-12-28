@@ -19,7 +19,7 @@ Run from the root, after `bun install`.
 | `bun run start` | Runs the hub, serving that build at http://127.0.0.1:4400 |
 | `bun run check` | Format, lint, types, dependency rules, unit and contract tests |
 | `bun run format` | Fixes formatting, import order and simple lint problems |
-| `bun run e2e` | Builds, then runs Playwright at phone, tablet and desktop sizes |
+| `bun run e2e` | Builds, then runs Playwright at phone, tablet and desktop sizes. A skipped test fails it. |
 
 Bun runs the hub's TypeScript directly, so the hub has no build step.
 
@@ -37,6 +37,6 @@ Environment variables. A wrong value stops the hub at start and names the settin
 
 - `apps/hub`: server. `apps/web`: browser app. `packages/*`: everything they share. `docs/ARCHITECTURE.md` describes each one.
 - Endpoints shared by hub and web: `packages/contracts`
-- Which package may import which: `.dependency-cruiser.mjs`, tested by `scripts/dependency-rules.test.ts`
+- Which package may import which: `scripts/package-boundaries.ts`. dependency-cruiser applies it to imports, `scripts/check-references.ts` to every other path
 - Unit and contract tests: `*.test.ts` beside the code. Browser tests: `e2e/*.e2e.ts`
 - Why things are the way they are: `docs/decisions/`

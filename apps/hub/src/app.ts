@@ -1,6 +1,7 @@
 import { type ApiError, type Health, healthRoute } from '@eng/contracts';
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
+import { internalError } from './internal-error';
 import type { Logger } from './logger';
 import { webApp } from './web-app';
 
@@ -41,10 +42,7 @@ export function createApp({ logger, webRoot }: { logger: Logger; webRoot: string
 
   app.onError((error, c) => {
     logger.error({ err: error, method: c.req.method, path: c.req.path }, 'request failed');
-    return c.json<ApiError>(
-      { error: { code: 'internal', message: 'The hub failed to handle this request.' } },
-      500,
-    );
+    return c.json(internalError, 500);
   });
 
   return app;

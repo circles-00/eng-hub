@@ -1,26 +1,5 @@
-// The table under "Dependency rules" in docs/ARCHITECTURE.md, as code.
-const adapters = ['db', 'machines', 'agent-runtime', 'claude', 'forge', 'jira'].map(
-  (name) => `packages/${name}`,
-);
-const contracts = 'packages/contracts';
-const core = 'packages/core';
-const diff = 'packages/diff';
-const testing = 'packages/testing';
-const ui = 'packages/ui';
+import { mayImport, testFile, testing, usesFakesInTests } from './scripts/package-boundaries.ts';
 
-const mayImport = {
-  [contracts]: [],
-  [diff]: [],
-  [ui]: [],
-  [core]: [contracts, diff],
-  ...Object.fromEntries(adapters.map((adapter) => [adapter, [contracts, core]])),
-  [testing]: [contracts, core, diff],
-  'apps/hub': [contracts, core, diff, ...adapters],
-  'apps/web': [contracts, diff, ui],
-};
-
-const usesFakesInTests = [core, ...adapters, 'apps/hub'];
-const testFile = '\\.test\\.tsx?$';
 const anyOurs = '^(apps|packages)/[^/]+/';
 
 function boundary(folder, allowed, from) {

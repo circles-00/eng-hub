@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
 import { readConfig } from './config';
 import { createLogger } from './logger';
+import { serve } from './serve';
 import { stopServer } from './stop-server';
 
 const shutdownGraceMs = 5_000;
@@ -27,7 +28,7 @@ process.once('SIGTERM', shutDown);
 
 function listen() {
   try {
-    return Bun.serve({ hostname: host, port, fetch: app.fetch });
+    return serve({ host, port, logger, fetch: app.fetch });
   } catch (error) {
     logger.error({ err: error, host, port }, 'could not listen');
     process.exit(1);

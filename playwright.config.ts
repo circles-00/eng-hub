@@ -1,4 +1,7 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
+
+const everyTestRan = fileURLToPath(new URL('./e2e/every-test-ran-reporter.ts', import.meta.url));
 
 export default defineConfig({
   testDir: 'e2e',
@@ -6,7 +9,7 @@ export default defineConfig({
   testMatch: '**/*.e2e.ts',
   fullyParallel: true,
   forbidOnly: true,
-  reporter: [['list']],
+  reporter: [['list'], [everyTestRan]],
   use: {
     browserName: 'chromium',
     launchOptions: { executablePath: '/usr/bin/chromium' },
