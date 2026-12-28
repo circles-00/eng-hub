@@ -38,6 +38,14 @@ export interface WorkspaceContext extends ReviewStores {
 }
 
 export interface WorkspaceContexts {
-  /** Creates the workspace's storage on first use. */
+  /** Makes the storage of a new workspace. */
+  create(workspaceId: string): WorkspaceContext;
+  /** Never makes storage. Throws `WorkspaceDamaged` when it is missing or can't be opened. */
   open(workspaceId: string): WorkspaceContext;
+}
+
+export class WorkspaceDamaged extends Error {
+  constructor(workspaceId: string, cause: unknown) {
+    super(`The database of workspace ${workspaceId} is missing or damaged`, { cause });
+  }
 }

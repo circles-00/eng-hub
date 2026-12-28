@@ -7,7 +7,7 @@ import type {
   RouteBody,
   RouteResponse,
 } from '@eng/contracts';
-import { type Clock, done, type PasskeyRepository, type Result, refused } from '@eng/core';
+import { type Clock, done, type LoginStore, type Result, refused, startSession } from '@eng/core';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -23,12 +23,13 @@ const logInPurpose = 'log in';
 const userId = new TextEncoder().encode(hubName);
 
 interface Options {
-  passkeys: PasskeyRepository;
+  login: LoginStore;
   clock: Clock;
   logger: Logger;
 }
 
-export function createPasskeyLogin({ passkeys, clock, logger }: Options) {
+export function createPasskeyLogin({ login, clock, logger }: Options) {
+  const { passkeys, sessions } = login;
   const challenges = createChallenges(clock);
   const addPurpose = (sessionId: string) => `add in ${sessionId}`;
   const madeFor = (host: string) => passkeys.list().filter((passkey) => passkey.host === host);
@@ -95,17 +96,23 @@ export function createPasskeyLogin({ passkeys, clock, logger }: Options) {
         return refused('invalid', 'The passkey could not be confirmed. Try adding it again.');
       }
       const { id, publicKey, counter } = verification.registrationInfo.credential;
-      if (passkeys.find(id)) return refused('conflict', 'This passkey was added before.');
-      passkeys.add({
-        id,
-        name: from.device,
-        host: from.host,
-        publicKey,
-        counter,
-        createdAt: clock.now().toISOString(),
-        lastUsedAt: null,
+      return login.atomically(() => {
+        if (passkeys.find(id)) return refused('conflict', 'This passkey was added before.');
+        // It would outlive a session that was ended while the browser made it.
+        if (!sessions.list().some((session) => session.id === from.sessionId)) {
+          return refused('signed_out', 'This device was signed out. Sign in first.');
+        }
+        passkeys.add({
+          id,
+          name: from.device,
+          host: from.host,
+          publicKey,
+          counter,
+          createdAt: clock.now().toISOString(),
+          lastUsedAt: null,
+        });
+        return done({ done: true });
       });
-      return done({ done: true });
     },
 
     async startLogIn(host: string): Promise<Result<RouteResponse<typeof passkeyRequestRoute>>> {
@@ -121,8 +128,8 @@ export function createPasskeyLogin({ passkeys, clock, logger }: Options) {
 
     async finishLogIn(
       response: RouteBody<typeof logInWithPasskeyRoute>,
-      from: { host: string; origin: string },
-    ): Promise<Result<{ done: true }>> {
+      from: { host: string; origin: string; device: string },
+    ): Promise<Result<{ token: string }>> {
       const passkey = passkeys.find(response.id);
       if (!passkey) return passkeyRefused();
       const verification = await verified(() =>
@@ -135,11 +142,13 @@ export function createPasskeyLogin({ passkeys, clock, logger }: Options) {
         }),
       );
       if (!verification?.verified) return passkeyRefused();
-      passkeys.markUsed(passkey.id, {
-        counter: verification.authenticationInfo.newCounter,
-        at: clock.now().toISOString(),
+      const counter = verification.authenticationInfo.newCounter;
+      return login.atomically(() => {
+        // It can be removed while its answer is checked.
+        if (!passkeys.find(passkey.id)) return passkeyRefused();
+        passkeys.markUsed(passkey.id, { counter, at: clock.now().toISOString() });
+        return done({ token: startSession({ sessions, clock }, from.device) });
       });
-      return done({ done: true });
     },
   };
 }

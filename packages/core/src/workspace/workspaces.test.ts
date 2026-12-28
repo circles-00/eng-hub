@@ -21,12 +21,13 @@ test('every change is in the log of that workspace', () => {
   expectValue(createWorkspace(stores, { name: 'Side project', colour: 'cobalt' }));
   expectValue(changeWorkspace(stores, id, { name: 'Acme Corp', colour: 'plum' }));
   expectValue(changeWorkspace(stores, id, { archived: true }));
-  expectValue(changeWorkspace(stores, id, { name: 'Acme Corp' }));
+  expect(changeWorkspace(stores, id, { name: 'Other' }).ok).toBe(false);
   expect(expectValue(changeWorkspace(stores, id, { archived: false }))).toEqual({
     id,
     name: 'Acme Corp',
     colour: 'plum',
     archived: false,
+    damaged: false,
   });
 
   const { entries } = stores.contexts.open(id).audit.page({ size: 10 });

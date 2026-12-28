@@ -5,12 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { test as base } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 
 const main = fileURLToPath(new URL('../apps/hub/src/main.ts', import.meta.url));
+const galleryServer = fileURLToPath(new URL('./gallery-server.ts', import.meta.url));
 
 interface Hub {
   url: string;
+  setupCode: () => Promise<string>;
+  /** What is in the hub's environment, for commands run beside it. */
+  environment: Record<string, string>;
   stop: () => Promise<void>;
   /** Starts it again at the same address. */
   restart: () => Promise<void>;
@@ -21,13 +25,19 @@ export const test = base.extend<{ hub: Hub }>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
   hub: async ({}, use) => {
     const folder = await mkdtemp(join(tmpdir(), 'eng-e2e-'));
-    let running = await startHub('0', folder);
+    const ownData = {
+      HUB_DATA_DIR: join(folder, 'data'),
+      HUB_KEY_FILE: join(folder, 'hub.key'),
+    };
+    let running = await startHub('0', main, ownData);
     const { url } = running;
     await use({
       url,
+      setupCode: () => running.setupCode,
+      environment: ownData,
       stop: () => stopHub(running.process),
       restart: async () => {
-        running = await startHub(new URL(url).port, folder);
+        running = await startHub(new URL(url).port, main, ownData);
       },
     });
     await stopHub(running.process);
@@ -36,28 +46,60 @@ export const test = base.extend<{ hub: Hub }>({
   baseURL: async ({ hub }, use) => use(hub.url),
 });
 
+/** Serves the sample app, and fails if the browser reported any problem. */
+export const galleryTest = base.extend<{ gallery: Page }, { galleryUrl: string }>({
+  galleryUrl: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
+    async ({}, use) => {
+      const { url, process } = await startHub('0', galleryServer);
+      await use(url);
+      await stopHub(process);
+    },
+    { scope: 'worker' },
+  ],
+  baseURL: async ({ galleryUrl }, use) => use(galleryUrl),
+  gallery: async ({ page }, use) => {
+    const problems: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') problems.push(message.text());
+    });
+    page.on('pageerror', (error) => problems.push(error.message));
+    await use(page);
+    expect(problems).toEqual([]);
+  },
+});
+
+interface Started {
+  url: string;
+  process: ChildProcess;
+  /** Logged while the hub has no password. */
+  setupCode: Promise<string>;
+}
+
 async function startHub(
   port: string,
-  folder: string,
-): Promise<{ url: string; process: ChildProcess }> {
-  const hub = spawn('bun', [main], {
-    env: {
-      ...process.env,
-      HUB_HOST: '127.0.0.1',
-      HUB_PORT: port,
-      HUB_DATA_DIR: join(folder, 'data'),
-      HUB_KEY_FILE: join(folder, 'hub.key'),
-    },
+  script: string,
+  environment: Record<string, string> = {},
+): Promise<Started> {
+  const hub = spawn('bun', [script], {
+    env: { ...process.env, HUB_HOST: '127.0.0.1', HUB_PORT: port, ...environment },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  for await (const line of createInterface({ input: hub.stdout })) {
-    const { msg, url } = JSON.parse(line);
-    if (msg !== 'hub listening') throw new Error(`The hub did not start: ${line}`);
-    // Keep reading, or a full pipe would block the hub.
-    hub.stdout.resume();
-    return { url, process: hub };
-  }
-  throw new Error('The hub stopped before it was listening');
+  const listening = Promise.withResolvers<string>();
+  const setupCode = Promise.withResolvers<string>();
+  let problem = 'it logged no error';
+  // Reading to the end also keeps a full pipe from blocking the hub.
+  createInterface({ input: hub.stdout })
+    .on('line', (line) => {
+      const log = JSON.parse(line);
+      if (log.msg === 'hub listening') listening.resolve(log.url);
+      else if (log.setupCode) setupCode.resolve(log.setupCode);
+      if (log.level === 'error') problem = line;
+    })
+    .on('close', () =>
+      listening.reject(new Error(`The hub stopped before it was listening: ${problem}`)),
+    );
+  return { url: await listening.promise, process: hub, setupCode: setupCode.promise };
 }
 
 async function stopHub(hub: ChildProcess): Promise<void> {

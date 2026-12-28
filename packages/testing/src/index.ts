@@ -30,6 +30,7 @@ export {
 export { serveGithub } from './fakes/http/github';
 export { serveGitlab } from './fakes/http/gitlab';
 export {
+  createFakeLoginStore,
   createFakePasskeys,
   createFakePasswords,
   createFakeSessions,

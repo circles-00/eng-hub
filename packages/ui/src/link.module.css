@@ -1,0 +1,26 @@
+.link {
+  border-radius: 2px;
+  color: var(--link);
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+.link > svg {
+  display: inline-block;
+  margin-left: 2px;
+  vertical-align: -2px;
+}
+
+.standalone {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+}

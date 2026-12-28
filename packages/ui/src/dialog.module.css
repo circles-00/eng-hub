@@ -1,0 +1,103 @@
+/* The page behind stays where it is. */
+:root:has(.scrim) {
+  overflow: hidden;
+}
+
+.scrim {
+  position: fixed;
+  z-index: var(--layer-overlay);
+  inset: 0;
+  background: var(--scrim);
+  touch-action: none;
+  animation: appear var(--motion) ease-out;
+}
+
+.dialog {
+  position: fixed;
+  z-index: var(--layer-overlay);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-corner);
+  background: var(--panel);
+  box-shadow: var(--overlay-shadow);
+}
+
+.header {
+  padding: var(--space-4) 56px var(--space-2) var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.title {
+  font: var(--strong) var(--type-18) var(--sans);
+}
+
+.description {
+  color: var(--text-muted);
+}
+
+/* Its icon is centred on the title's line, as far from the right edge as the text is from the left. */
+.close {
+  position: absolute;
+  top: calc(28px - var(--control-height) / 2);
+  right: calc(24px - var(--control-height) / 2);
+}
+
+.body {
+  display: grid;
+  gap: var(--space-4);
+  min-height: 0;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+/* A sheet along the bottom, with its actions where the thumb is. */
+@media (max-width: 639px) {
+  .dialog {
+    inset: auto 0 0;
+    max-height: calc(100dvh - 48px);
+    border-width: 1px 0 0;
+    border-radius: var(--panel-corner) var(--panel-corner) 0 0;
+    animation: rise var(--motion) ease-out;
+  }
+
+  .actions > * {
+    flex: 1 1 0;
+    min-width: fit-content;
+  }
+}
+
+@media (min-width: 640px) {
+  .dialog {
+    top: 50%;
+    left: 50%;
+    width: min(480px, 100vw - 32px);
+    max-height: min(640px, 100dvh - 64px);
+    translate: -50% -50%;
+    animation: appear var(--motion) ease-out;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    translate: 0 100%;
+  }
+}

@@ -1,0 +1,170 @@
+/* docs/DESIGN.md, Foundations. contrast.test.ts reads the colours from here. */
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#f3f3f0, #131413);
+  --panel: light-dark(#ffffff, #1d1f1e);
+  --pressed: light-dark(#e8e9e4, #303432);
+  /* Hairlines only separate. A control's edge uses --control, which can be seen on its own. */
+  --line: light-dark(#dedfda, #343735);
+  --control: light-dark(#7d827f, #7e8480);
+
+  /* The normal button. */
+  --fill: light-dark(#eaebe6, #2e312f);
+  --fill-hover: light-dark(#dfe1da, #393d3a);
+  --fill-pressed: light-dark(#d3d6ce, #444946);
+  --fill-line: light-dark(#c3c6bf, #505552);
+  --fill-line-hover: light-dark(#a6aaa1, #686e6a);
+
+  --text: light-dark(#191b1a, #eef0ed);
+  --text-body: light-dark(#303432, #d5d9d5);
+  --text-muted: light-dark(#565b58, #abb1ad);
+  --link: light-dark(#1d5fbf, #8ab8f7);
+  /* Ticket keys, file names and branches. */
+  --code: light-dark(#30566c, #9fc4d9);
+  --on-strong: light-dark(#fcfdfc, #fcfdfc);
+
+  /*
+   * Strong fills the last button of a confirmation. Soft is a state that waits for the user, or an
+   * action on the page.
+   */
+  --danger: light-dark(#a8221b, #f2938c);
+  --danger-soft: light-dark(#fbe7e5, #3f2320);
+  --danger-soft-hover: light-dark(#f7d7d4, #542c28);
+  --danger-soft-pressed: light-dark(#f1c5c1, #5f312c);
+  --danger-line: light-dark(#e3aaa5, #70403b);
+  --danger-strong: light-dark(#b3261e, #a63d36);
+  --danger-strong-hover: light-dark(#96201a, #8f332d);
+  --danger-strong-pressed: light-dark(#7a1a15, #7a2b26);
+  --ok: light-dark(#1b663c, #7cc79a);
+  --ok-soft: light-dark(#e2f2e7, #1d3427);
+  --ok-soft-hover: light-dark(#cfe8d8, #264533);
+  --ok-soft-pressed: light-dark(#bcdec8, #2a4c39);
+  --ok-line: light-dark(#97c6aa, #3d6650);
+  --warn: light-dark(#855600, #e3b45c);
+  --warn-soft: light-dark(#fbefd6, #3d3017);
+  --info: light-dark(#1d5fbf, #7db0f5);
+
+  --focus: var(--info);
+  --scrim: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.6));
+  --overlay-shadow: 0 8px 24px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.5));
+
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  /* Size and line height, for the `font` shorthand. */
+  --type-13: 0.8125rem / 1.25rem;
+  --type-15: 0.9375rem / 1.5;
+  --type-16: 1rem / 1.5;
+  --type-18: 1.125rem / 1.5rem;
+  --type-24: 1.5rem / 2rem;
+  --regular: 400;
+  --medium: 500;
+  --strong: 600;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --corner: 6px;
+  --panel-corner: 10px;
+
+  /* Bars stay above the page, and overlays above the bars. */
+  --layer-bar: 1;
+  --layer-overlay: 2;
+
+  --motion-fast: 120ms;
+  --motion: 180ms;
+
+  /* These follow the device. */
+  --type-body: var(--type-16);
+  --control-height: 44px;
+}
+
+@media (pointer: fine) {
+  :root {
+    --control-height: 36px;
+  }
+}
+
+@media (pointer: fine) and (min-width: 1024px) {
+  :root {
+    --type-body: var(--type-15);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion: 0ms;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/*
+ * A workspace's colour. In the dark, the sidebar is deeper than the main button: it is large, and
+ * the button has to stand out from its panel.
+ */
+:root,
+[data-workspace-colour="cobalt"] {
+  --sidebar: light-dark(#234b9f, #1c3260);
+  --accent: light-dark(#234b9f, #3f70d1);
+  --accent-hover: light-dark(#1b3c82, #3462bd);
+  --accent-pressed: light-dark(#142e66, #2a53a6);
+  --accent-soft: light-dark(#e4ebf9, #22314f);
+  --accent-tint: light-dark(#f0f4fc, #212937);
+}
+
+[data-workspace-colour="teal"] {
+  --sidebar: light-dark(#0f5f63, #123f42);
+  --accent: light-dark(#0f5f63, #1c7f84);
+  --accent-hover: light-dark(#0b4b4e, #176c70);
+  --accent-pressed: light-dark(#083a3d, #11585b);
+  --accent-soft: light-dark(#dceeee, #183739);
+  --accent-tint: light-dark(#eaf5f5, #1e2c2d);
+}
+
+[data-workspace-colour="indigo"] {
+  --sidebar: light-dark(#403d94, #2b2a5a);
+  --accent: light-dark(#403d94, #6863c8);
+  --accent-hover: light-dark(#322f78, #5a55b5);
+  --accent-pressed: light-dark(#26245e, #4c479f);
+  --accent-soft: light-dark(#e9e8f8, #2d2c4c);
+  --accent-tint: light-dark(#f2f1fb, #282839);
+}
+
+[data-workspace-colour="plum"] {
+  --sidebar: light-dark(#663b78, #432b4e);
+  --accent: light-dark(#663b78, #9560a9);
+  --accent-hover: light-dark(#522e61, #825096);
+  --accent-pressed: light-dark(#3f234b, #6f4282);
+  --accent-soft: light-dark(#f0e6f4, #392b41);
+  --accent-tint: light-dark(#f7f1f9, #2c2730);
+}
+
+[data-workspace-colour="magenta"] {
+  --sidebar: light-dark(#942a62, #58243f);
+  --accent: light-dark(#942a62, #bf4a84);
+  --accent-hover: light-dark(#79204f, #a83d72);
+  --accent-pressed: light-dark(#5e183d, #90315f);
+  --accent-soft: light-dark(#f9e4ee, #452739);
+  --accent-tint: light-dark(#fcf0f5, #32262d);
+}
+
+[data-workspace-colour="graphite"] {
+  --sidebar: light-dark(#414b54, #2d343a);
+  --accent: light-dark(#414b54, #67747f);
+  --accent-hover: light-dark(#323b42, #57636d);
+  --accent-pressed: light-dark(#252c32, #48535c);
+  --accent-soft: light-dark(#e6eaed, #2c3338);
+  --accent-tint: light-dark(#f0f3f5, #262b2f);
+}

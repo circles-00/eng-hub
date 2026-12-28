@@ -5,7 +5,7 @@ import { listConnections, removeConnection, replaceToken, saveConnection } from 
 const token = 'token-1234567890';
 
 function openWorkspace() {
-  return createFakeWorkspaceContexts(createFakeClock()).open('acme');
+  return createFakeWorkspaceContexts(createFakeClock()).create('acme');
 }
 
 function save(workspace: ReturnType<typeof openWorkspace>, label = 'Work account') {

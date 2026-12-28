@@ -1,5 +1,6 @@
 export { createPasswordLogin } from './login/password-login';
 export {
+  endSessions,
   findSession,
   listSessions,
   revokeSession,
@@ -31,11 +32,13 @@ export type {
   ReviewToPost,
 } from './ports/forge';
 export type {
+  LoginStore,
   PasskeyRepository,
   PasswordRepository,
   SessionRepository,
   StoredPasskey,
   StoredSession,
+  StoredWorkspace,
   WorkspaceRepository,
 } from './ports/hub-repositories';
 export type { PasswordHasher } from './ports/password-hasher';
@@ -60,6 +63,7 @@ export type {
   WorkspaceContext,
   WorkspaceContexts,
 } from './ports/workspace-context';
+export { WorkspaceDamaged } from './ports/workspace-context';
 export { done, type Problem, type Result, refused } from './result';
 export { checkConnection } from './reviews/account';
 export { hideChanges, unhideChanges } from './reviews/hide';
@@ -90,4 +94,10 @@ export {
   replaceToken,
   saveConnection,
 } from './workspace/connections';
-export { changeWorkspace, createWorkspace } from './workspace/workspaces';
+export {
+  changeWorkspace,
+  createWorkspace,
+  listWorkspaces,
+  openWorkspace,
+  workspaceArchived,
+} from './workspace/workspaces';

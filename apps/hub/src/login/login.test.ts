@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import { join } from 'node:path';
 import { listSessionsRoute, loginStatusRoute } from '@eng/contracts';
 import { createFakeClock } from '@eng/testing';
 import {
@@ -116,6 +118,68 @@ test('a session can be ended from another one', async () => {
   expect(await loginState(second)).toBe('signed_out');
   expect(await loginState(first)).toBe('signed_in');
   expect((await hub.request('DELETE', path, { session: first })).status).toBe(404);
+});
+
+test('changing the password signs every other device out', async () => {
+  const session = await hub.setUp();
+  const other = sessionFrom(await logIn(testPassword));
+  const body = { current: testPassword, password: 'a new long password' };
+  expect((await hub.request('POST', '/api/password', { session, body })).status).toBe(200);
+  expect(await loginState(session)).toBe('signed_in');
+  expect(await loginState(other)).toBe('signed_out');
+  expect((await logIn(testPassword)).status).toBe(403);
+  expect((await logIn(body.password)).status).toBe(200);
+});
+
+/** Runs `meanwhile` after the password was found right, and before the hub acts on that. */
+function afterNextCheck(meanwhile: () => Promise<unknown>) {
+  const { verify } = Bun.password;
+  const check = spyOn(Bun.password, 'verify').mockImplementationOnce(async (...input) => {
+    const right = await verify(...input);
+    await meanwhile();
+    return right;
+  });
+  return check;
+}
+
+test('a login with the old password does not survive a change made meanwhile', async () => {
+  const session = await hub.setUp();
+  const body = { current: testPassword, password: 'a new long password' };
+  const check = afterNextCheck(() => hub.request('POST', '/api/password', { session, body }));
+  const late = await logIn(testPassword);
+  check.mockRestore();
+  expect(late.status).toBe(409);
+  expect(late.headers.get('set-cookie')).toBeNull();
+  expect(hub.storage.login.sessions.list()).toHaveLength(1);
+});
+
+test('of two changes at once, the late one is refused', async () => {
+  const session = await hub.setUp();
+  const change = (password: string) =>
+    hub.request('POST', '/api/password', { session, body: { current: testPassword, password } });
+  const check = afterNextCheck(() => change('the first new password'));
+  expect((await change('the second new password')).status).toBe(409);
+  check.mockRestore();
+  expect((await logIn('the first new password')).status).toBe(200);
+});
+
+test('no other process can change the password while a login starts its session', async () => {
+  await hub.setUp();
+  using other = new Database(join(hub.folder, 'data/hub.sqlite'));
+  const { read } = hub.storage.login.passwords;
+  const attempts: string[] = [];
+  const reading = spyOn(hub.storage.login.passwords, 'read').mockImplementation(() => {
+    try {
+      other.run('UPDATE passwords SET hash = hash');
+      attempts.push('possible');
+    } catch (error) {
+      attempts.push(String(error));
+    }
+    return read();
+  });
+  expect((await logIn(testPassword)).status).toBe(200);
+  reading.mockRestore();
+  expect(attempts.at(-1)).toContain('database is locked');
 });
 
 test.each([

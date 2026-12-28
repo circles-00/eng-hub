@@ -1,0 +1,78 @@
+.field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.label {
+  font-weight: var(--medium);
+}
+
+.hint {
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
+.error {
+  display: flex;
+  gap: 6px;
+  color: var(--danger);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
+.error > svg {
+  flex: none;
+  height: 1lh;
+}
+
+.control {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 10px;
+  border: 1px solid var(--control);
+  border-radius: var(--corner);
+  background: var(--panel);
+}
+
+.control::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .control:hover {
+    border-color: var(--text-muted);
+  }
+}
+
+.control:focus-visible {
+  outline-offset: -1px;
+}
+
+.control[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.control:disabled {
+  border-color: var(--line);
+  background: var(--bg);
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.area {
+  display: block;
+  field-sizing: content;
+  min-height: calc(3lh + var(--space-4) + 2px);
+  max-height: 40dvh;
+  padding-block: var(--space-2);
+  resize: none;
+}
+
+/* Where it can't grow by itself, the user can pull it. */
+@supports not (field-sizing: content) {
+  .area {
+    resize: vertical;
+  }
+}

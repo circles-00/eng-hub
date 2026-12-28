@@ -7,13 +7,13 @@ import {
 } from '@eng/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { secureHeaders } from 'hono/secure-headers';
 import { refuse } from './http/add-route';
 import { checkOrigin } from './http/check-origin';
 import type { HubEnv } from './http/hub-env';
 import { requireSession } from './http/session-cookie';
 import { internalError } from './internal-error';
 import { createLoginRoutes, type LoginOptions } from './login/routes';
+import { securityHeaders } from './security-headers';
 import { webApp } from './web-app';
 import { auditRoutes } from './workspaces/audit-routes';
 import { changeRoutes } from './workspaces/change-routes';
@@ -21,7 +21,7 @@ import { connectionRoutes } from './workspaces/connection-routes';
 import { addWorkspaceListRoutes } from './workspaces/list-routes';
 import { projectRoutes } from './workspaces/project-routes';
 import { reviewRoutes } from './workspaces/review-routes';
-import { openWorkspace, workspacePath } from './workspaces/workspace-route';
+import { enterWorkspace, workspacePath } from './workspaces/workspace-route';
 
 const largestBody = 256 * 1024;
 
@@ -50,18 +50,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
       'request',
     );
   });
-  app.use(
-    secureHeaders({
-      contentSecurityPolicy: {
-        defaultSrc: ["'self'"],
-        baseUri: ["'none'"],
-        formAction: ["'self'"],
-        frameAncestors: ["'none'"],
-        objectSrc: ["'none'"],
-      },
-    }),
-  );
-
+  app.use('/api/*', securityHeaders);
   app.use('/api/*', async (c, next) => {
     await next();
     c.header('Cache-Control', 'no-store');
@@ -75,15 +64,15 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     }),
   );
 
-  const login = createLoginRoutes(options);
+  const loginRoutes = createLoginRoutes(options);
   app.get(healthRoute.path, (c) => c.json<Health>({ status: 'ok' }));
-  login.addOpen(app);
+  loginRoutes.addOpen(app);
 
   // Everything registered from here on needs a session.
-  app.use('/api/*', requireSession(options));
-  login.addSignedIn(app);
+  app.use('/api/*', requireSession({ sessions: options.login.sessions, clock: options.clock }));
+  loginRoutes.addSignedIn(app);
   addWorkspaceListRoutes(app, options);
-  app.use(workspacePath, openWorkspace(options));
+  app.use(workspacePath, enterWorkspace(options));
   for (const add of [
     ...connectionRoutes(options.openForge),
     ...auditRoutes,

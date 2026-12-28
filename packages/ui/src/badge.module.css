@@ -1,0 +1,10 @@
+.badge {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--pressed);
+  color: var(--text-body);
+  font: var(--medium) var(--type-13) var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

@@ -42,7 +42,7 @@ const server = listen();
 process.once('SIGINT', shutDown);
 process.once('SIGTERM', shutDown);
 logger.info({ url: server.url.origin }, 'hub listening');
-if (storage.passwords.read() === undefined) {
+if (storage.login.passwords.read() === undefined) {
   logger.warn({ setupCode }, 'open the hub in a browser and enter this setup code');
 }
 

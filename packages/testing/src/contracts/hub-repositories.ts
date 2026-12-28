@@ -1,18 +1,23 @@
 import { describe, expect, test } from 'bun:test';
-import type { Workspace } from '@eng/contracts';
 import type {
   PasskeyRepository,
   PasswordRepository,
   SessionRepository,
   StoredPasskey,
   StoredSession,
+  StoredWorkspace,
   WorkspaceRepository,
 } from '@eng/core';
 
 export function testWorkspaceRepository(create: () => WorkspaceRepository) {
   describe('WorkspaceRepository', () => {
-    const acme: Workspace = { id: 'b', name: 'Acme', colour: 'teal', archived: false };
-    const side: Workspace = { id: 'a', name: 'Side project', colour: 'cobalt', archived: false };
+    const acme: StoredWorkspace = { id: 'b', name: 'Acme', colour: 'teal', archived: false };
+    const side: StoredWorkspace = {
+      id: 'a',
+      name: 'Side project',
+      colour: 'cobalt',
+      archived: false,
+    };
 
     test('keeps workspaces in the order they were created', () => {
       const workspaces = create();
@@ -28,7 +33,12 @@ export function testWorkspaceRepository(create: () => WorkspaceRepository) {
       const workspaces = create();
       workspaces.add(acme);
       workspaces.add(side);
-      const changed: Workspace = { id: 'b', name: 'Acme Corp', colour: 'plum', archived: true };
+      const changed: StoredWorkspace = {
+        id: 'b',
+        name: 'Acme Corp',
+        colour: 'plum',
+        archived: true,
+      };
       workspaces.update(changed);
       expect(workspaces.list()).toEqual([changed, side]);
     });
@@ -36,12 +46,14 @@ export function testWorkspaceRepository(create: () => WorkspaceRepository) {
 }
 
 export function testPasswordRepository(create: () => PasswordRepository) {
-  test('PasswordRepository keeps the first password only', () => {
+  test('PasswordRepository keeps the first password until it is replaced', () => {
     const passwords = create();
     expect(passwords.read()).toBeUndefined();
     expect(passwords.saveFirst('first')).toBe(true);
     expect(passwords.saveFirst('second')).toBe(false);
     expect(passwords.read()).toBe('first');
+    passwords.replace('third');
+    expect(passwords.read()).toBe('third');
   });
 }
 

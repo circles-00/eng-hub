@@ -33,7 +33,7 @@ function unwrap<Value>(result: Result<Value>): Value {
 
 function start(wrap: (forge: Forge) => Forge = (forge) => forge) {
   const clock = createFakeClock();
-  const workspace = createFakeWorkspaceContexts(clock).open('acme');
+  const workspace = createFakeWorkspaceContexts(clock).create('acme');
   const world = createForgeWorld();
   const opened: string[] = [];
   const openForge: OpenForge = ({ token }) => {

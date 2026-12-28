@@ -1,0 +1,62 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page } from '@playwright/test';
+import { test as hubTest } from './hub';
+
+export const password = 'correct horse battery';
+
+/** Fails if the browser reported an error in the code or something its content policy refused. */
+export const test = hubTest.extend<{ app: { page: Page } }>({
+  // Passkeys need a host name, and the hub logs the address with an IP.
+  baseURL: async ({ hub }, use) => use(hub.url.replace('127.0.0.1', 'localhost')),
+  /** The page, with the hub set up and a workspace called Acme open. */
+  app: async ({ page, hub }, use) => {
+    const problems: string[] = [];
+    page.on('pageerror', (error) => problems.push(error.message));
+    page.on('console', (message) => {
+      if (message.text().includes('Content Security Policy')) problems.push(message.text());
+    });
+    await setUp(page, await hub.setupCode());
+    await createWorkspace(page, 'Acme');
+    await use({ page });
+    expect(problems).toEqual([]);
+  },
+});
+
+export async function setUp(page: Page, code: string): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('Setup code').fill(code);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Repeat the password').fill(password);
+  await page.getByRole('button', { name: 'Save password and sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Create a workspace' })).toBeVisible();
+}
+
+export async function createWorkspace(page: Page, name: string): Promise<void> {
+  await page.getByLabel('Name').fill(name);
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible();
+}
+
+/** Opens a section from the sidebar, or on phones from the tabs or More. */
+export async function openSection(page: Page, name: string): Promise<void> {
+  const link = page.getByRole('link', { name, exact: true });
+  if (!(await link.isVisible())) await page.getByRole('button', { name: 'More' }).click();
+  await page
+    .getByRole('link', { name, exact: true })
+    .or(page.getByRole('menuitem', { name, exact: true }))
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+}
+
+export async function expectAccessible(page: Page): Promise<void> {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(violations.flatMap(({ id, nodes }) => nodes.map((node) => `${id}: ${node.html}`))).toEqual(
+    [],
+  );
+  const tooWide = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+  expect(tooWide).toBe(false);
+}

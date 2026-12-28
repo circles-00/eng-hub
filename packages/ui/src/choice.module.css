@@ -1,0 +1,108 @@
+.choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+  width: fit-content;
+  max-width: 100%;
+  padding-block: calc((var(--control-height) - 1lh) / 2);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.choice:has(:disabled) {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+/* As tall as the first line, so the control stays beside it when the label wraps. */
+.control {
+  display: grid;
+  place-items: center;
+  height: 1lh;
+}
+
+.control > * {
+  grid-area: 1 / 1;
+}
+
+.control input {
+  margin: 0;
+  border: 1px solid var(--control);
+  background: var(--panel);
+  appearance: none;
+  cursor: inherit;
+}
+
+.control input:disabled {
+  border-color: var(--line);
+  background: var(--bg);
+}
+
+@media (hover: hover) {
+  .choice:hover input:enabled {
+    border-color: var(--text-muted);
+  }
+}
+
+.control input:checked:enabled {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+@media (hover: hover) {
+  .choice:hover input:checked:enabled {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+  }
+}
+
+.checkbox {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+
+.check {
+  visibility: hidden;
+  color: var(--on-strong);
+  pointer-events: none;
+}
+
+.checkbox:checked + .check {
+  visibility: visible;
+}
+
+.checkbox:disabled + .check {
+  color: var(--text-muted);
+}
+
+.switch {
+  width: 30px;
+  height: 18px;
+  border-radius: 9px;
+}
+
+.thumb {
+  justify-self: start;
+  width: 12px;
+  height: 12px;
+  margin-left: 3px;
+  border-radius: 6px;
+  background: var(--control);
+  pointer-events: none;
+  transition: translate var(--motion-fast) ease-out;
+}
+
+.switch:checked + .thumb {
+  translate: 12px;
+}
+
+.switch:checked:enabled + .thumb {
+  background: var(--on-strong);
+}
+
+.hint {
+  grid-column: 2;
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}

@@ -1,20 +1,19 @@
 import './zod-csp';
-import '@eng/ui';
-import '@fontsource/ibm-plex-sans/400.css';
-import '@fontsource/ibm-plex-sans/500.css';
-import './global.css';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { applyTheme } from '@eng/ui';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createQueryClient } from './hub/query-client';
 import { router } from './router';
+import { readTheme } from './shared/browser-memory';
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    // The hub can be reachable while the browser believes it is offline.
-    queries: { networkMode: 'always' },
-    mutations: { networkMode: 'always' },
-  },
+applyTheme(readTheme());
+
+const queryClient = createQueryClient(() => {
+  const { pathname, href } = router.state.location;
+  if (pathname === '/login') return;
+  void router.navigate({ to: '/login', search: { back: href }, replace: true });
 });
 
 const root = document.getElementById('root');

@@ -1,10 +1,12 @@
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { serveStatic } from 'hono/serve-static';
+import { securityHeaders } from './security-headers';
 
 /** Serves the built web app. Any path that is not a file gets the page, which does its own routing. */
 export function webApp(root: string): Hono {
   const app = new Hono();
+  app.use(securityHeaders);
 
   app.get(
     '/assets/*',

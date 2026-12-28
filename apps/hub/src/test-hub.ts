@@ -31,21 +31,25 @@ export async function createTestHub(
   const logLines: string[] = [];
   const logger = pino({ level: 'debug' }, { write: (line) => logLines.push(line) });
   const clock = options.clock ?? { now: () => new Date() };
-  const storage = await openStorage({
-    dataFolder: join(folder, 'data'),
-    keyFile: join(folder, 'hub.key'),
-    clock,
-    logger,
-  });
-  const app = createApp({
-    ...storage,
-    clock,
-    logger,
-    openForge: options.openForge ?? noForge,
-    setupCode,
-    publicOrigin: options.publicOrigin,
-    webRoot: options.webRoot ?? join(folder, 'web'),
-  });
+  const start = async () => {
+    const storage = await openStorage({
+      dataFolder: join(folder, 'data'),
+      keyFile: join(folder, 'hub.key'),
+      clock,
+      logger,
+    });
+    const app = createApp({
+      ...storage,
+      clock,
+      logger,
+      openForge: options.openForge ?? noForge,
+      setupCode,
+      publicOrigin: options.publicOrigin,
+      webRoot: options.webRoot ?? join(folder, 'web'),
+    });
+    return { storage, app };
+  };
+  let running = await start();
 
   /** Sends what a browser on the hub's own page would. */
   async function request(
@@ -55,7 +59,7 @@ export async function createTestHub(
   ): Promise<Response> {
     const headers = new Headers({ host: 'localhost', origin });
     if (session) headers.set('cookie', `__Host-eng-session=${session}`);
-    return app.request(path, {
+    return running.app.request(path, {
       method,
       headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -63,8 +67,12 @@ export async function createTestHub(
   }
 
   return {
-    app,
-    storage,
+    get app() {
+      return running.app;
+    },
+    get storage() {
+      return running.storage;
+    },
     folder,
     logLines,
     request,
@@ -73,8 +81,14 @@ export async function createTestHub(
       const body = { code: setupCode, password: testPassword };
       return sessionFrom(await request('POST', '/api/setup', { body }));
     },
+    /** `whileStopped` can change the files the hub finds when it starts again. */
+    async restart(whileStopped: () => Promise<unknown>) {
+      running.storage.close();
+      await whileStopped();
+      running = await start();
+    },
     async close() {
-      storage.close();
+      running.storage.close();
       await rm(folder, { recursive: true });
     },
   };

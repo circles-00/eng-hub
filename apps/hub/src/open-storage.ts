@@ -24,7 +24,7 @@ export async function openStorage({ dataFolder, keyFile, clock, logger }: Option
     try {
       contexts.open(id);
     } catch (error) {
-      // The others still work, and using this one reports the error again.
+      // The others still work, and the app shows this one as damaged.
       logger.error({ err: error, workspace: id }, 'could not open a workspace');
     }
   }
