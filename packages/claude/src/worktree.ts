@@ -3,8 +3,35 @@ import type { MachineExecutor, MachineProblem, ReviewEngineResult, ReviewRun } f
 const slowGitMs = 120_000;
 const cleanUpMs = 30_000;
 
-/** Hooks can be files of the change itself, and run when it is checked out. */
-const noHooks = ['-c', 'core.hooksPath=/dev/null'];
+/**
+ * Git runs programs that settings name, such as filters, hooks and `core.fsmonitor`. Many people
+ * keep those in the repository, so there they are code of the change. This git reads no settings
+ * of the user, the system or the environment, so that it has nothing to run.
+ */
+const plainGit = 'env -i PATH="$PATH" GIT_CONFIG_NOSYSTEM=1 git';
+
+/** A repository of its own, without settings, that borrows the objects of the user's checkout. */
+const makeRepository = `
+${plainGit} init -q --template= --object-format="$3" "$1" &&
+printf '%s\\n' "$2" >"$1/.git/objects/info/alternates"`;
+
+const listMissing = `
+${plainGit} rev-list --objects --missing=print --no-walk "$1" |
+sed -n 's/^?//p'`;
+
+/**
+ * Signing in to the forge does need the user's settings. This changes nothing but the objects of
+ * their repository, and runs in a folder without any code of the change, where a program that is
+ * named relative to the repository does not exist.
+ */
+const fetchOptions = [
+  ...['--stdin', '--no-tags', '--no-filter', '--refmap=', '--no-write-fetch-head', '--no-prune'],
+  ...['--no-auto-maintenance', '--no-recurse-submodules'],
+];
+const noHooks = [
+  ...['-c', 'core.hooksPath=/dev/null'],
+  ...['-c', 'hook.reference-transaction.enabled=false'],
+];
 
 export type WorktreeOf = Pick<
   ReviewRun,
@@ -49,17 +76,7 @@ export function createWorktrees(executor: MachineExecutor) {
   }
 
   async function make(run: WorktreeOf, onProgress?: (step: string) => void): Promise<Made> {
-    const { machine, checkoutFolder, headCommit, reviewId } = run;
-    const short = headCommit.slice(0, 7);
-    const git = (args: string[], timeoutMs?: number) =>
-      execute(machine, {
-        program: 'git',
-        args: [...noHooks, ...args],
-        env: { GIT_TERMINAL_PROMPT: '0' },
-        folder: checkoutFolder,
-        ...(timeoutMs && { timeoutMs }),
-      });
-
+    const { machine, reviewId } = run;
     const where = await execute(machine, { program: 'pwd' });
     if (!where.ok) return where;
     const home = where.value.text;
@@ -83,22 +100,80 @@ export function createWorktrees(executor: MachineExecutor) {
       if (!removed.ok) return removed;
     }
 
+    const made = await checkOut(run, folder, onProgress);
+    if (made.ok) return { ok: true, value: { home, folder } };
+    await remove(run);
+    return made;
+  }
+
+  async function checkOut(
+    { machine, checkoutFolder, headCommit }: WorktreeOf,
+    folder: string,
+    onProgress?: (step: string) => void,
+  ): Promise<ReviewEngineResult<void>> {
+    const short = headCommit.slice(0, 7);
+    const located = await execute(machine, {
+      program: 'git',
+      args: [
+        ...['rev-parse', '--path-format=absolute'],
+        ...['--absolute-git-dir', '--git-path', 'objects'],
+      ],
+      folder: checkoutFolder,
+    });
+    if (!located.ok) return located;
+    const [gitFolder, objects] = located.value.text.split('\n');
+    if (located.value.exitCode !== 0 || !gitFolder || !objects) {
+      return failed(
+        `Could not read the repository in ${checkoutFolder} on ${machine.device}: ${located.value.errors}`,
+      );
+    }
+    const format = headCommit.length === 40 ? 'sha1' : 'sha256';
+    const repository = await execute(machine, {
+      program: '/bin/sh',
+      args: ['-c', makeRepository, 'sh', folder, objects, format],
+    });
+    if (!repository.ok) return repository;
+    if (repository.value.exitCode !== 0) {
+      return failed(`Could not prepare a clean folder: ${repository.value.errors}`);
+    }
+
+    const inside = (...args: string[]) =>
+      execute(machine, {
+        program: '/bin/sh',
+        args: ['-c', `${plainGit} "$@"`, 'sh', ...args],
+        folder,
+        timeoutMs: slowGitMs,
+      });
+    const fromOrigin = (args: string[], input?: string) =>
+      execute(machine, {
+        program: 'git',
+        args: [...noHooks, `--git-dir=${gitFolder}`, ...args],
+        env: { GIT_TERMINAL_PROMPT: '0' },
+        folder: `${folder}/.git`,
+        timeoutMs: slowGitMs,
+        ...(input && { input }),
+      });
+    const fetch = (wanted: string) => fromOrigin(['fetch', ...fetchOptions, 'origin'], wanted);
+
     const hasCommit = ['cat-file', '-e', `${headCommit}^{commit}`];
-    let found = await git(hasCommit);
+    let found = await inside(...hasCommit);
     if (!found.ok) return found;
     if (found.value.exitCode !== 0) {
       onProgress?.(`Fetching commit ${short}`);
-      let reason = '';
-      // Some servers give out a commit by its name, others only with its branch.
-      for (const wanted of [[headCommit], []]) {
-        const fetched = await git(['fetch', '--no-tags', 'origin', ...wanted], slowGitMs);
+      let fetched = await fetch(headCommit);
+      if (!fetched.ok) return fetched;
+      if (fetched.value.exitCode !== 0) {
+        // Some servers give out a commit by its name only when it is the last one of a branch.
+        const heads = await fromOrigin(['ls-remote', '--heads', 'origin']);
+        if (!heads.ok) return heads;
+        const commits = heads.value.text.split('\n').map((line) => line.split('\t')[0]);
+        if (heads.value.text !== '') fetched = await fetch(commits.join('\n'));
         if (!fetched.ok) return fetched;
-        reason = fetched.value.errors;
-        found = await git(hasCommit);
-        if (!found.ok) return found;
-        if (found.value.exitCode === 0) break;
       }
+      found = await inside(...hasCommit);
+      if (!found.ok) return found;
       if (found.value.exitCode !== 0) {
+        const reason = fetched.value.errors;
         const why = reason === '' ? '' : ` Git said: ${reason}`;
         return failed(
           `Commit ${short} is not in ${checkoutFolder} on ${machine.device}, and could not be fetched.${why}`,
@@ -107,11 +182,27 @@ export function createWorktrees(executor: MachineExecutor) {
     }
 
     onProgress?.(`Checking out ${short} in a clean folder`);
-    await git(['worktree', 'prune']);
-    const added = await git(['worktree', 'add', '--detach', folder, headCommit], slowGitMs);
-    if (added.ok && added.value.exitCode === 0) return { ok: true, value: { home, folder } };
-    await remove(run);
-    return added.ok ? failed(`Could not check out ${short}: ${added.value.errors}`) : added;
+    const checkout = ['checkout', '-q', '--force', '--detach', headCommit];
+    let added = await inside(...checkout);
+    if (added.ok && added.value.exitCode !== 0) {
+      // A partial clone fetches files when they are needed, which this repository can't.
+      const missing = await execute(machine, {
+        program: '/bin/sh',
+        args: ['-c', listMissing, 'sh', headCommit],
+        folder,
+        timeoutMs: slowGitMs,
+      });
+      if (!missing.ok) return missing;
+      if (missing.value.text !== '') {
+        const fetched = await fetch(missing.value.text);
+        if (!fetched.ok) return fetched;
+        added = await inside(...checkout);
+      }
+    }
+    if (!added.ok) return added;
+    return added.value.exitCode === 0
+      ? { ok: true, value: undefined }
+      : failed(`Could not check out ${short}: ${added.value.errors}`);
   }
 
   /** What can't be removed now goes when the next review starts on this machine. */
@@ -119,13 +210,7 @@ export function createWorktrees(executor: MachineExecutor) {
     checkNames(run);
     await executor.run(run.machine, {
       program: '/bin/sh',
-      args: [
-        '-c',
-        'rm -rf -- "$1" "$1".prompt-* && cd -- "$2" && git worktree prune',
-        'sh',
-        `${rootOf(run)}/${run.reviewId}`,
-        run.checkoutFolder,
-      ],
+      args: ['-c', 'rm -rf -- "$1" "$1".prompt-*', 'sh', `${rootOf(run)}/${run.reviewId}`],
       timeoutMs: cleanUpMs,
     });
   }

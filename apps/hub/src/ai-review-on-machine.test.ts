@@ -196,3 +196,168 @@ test('says what the user can do when Claude can not run', async () => {
     problem: { message: 'Claude Code was not found on laptop. Install it there and try again.' },
   });
 });
+
+/** Writes a file and what is needed to run it. */
+async function putProgram(path: string, text: string) {
+  await Bun.write(path, `#!/bin/sh\n${text}\n`);
+  await chmod(path, 0o755);
+}
+
+const ranFile = () => Bun.file(join(home, 'ran'));
+const ran = async () => ((await ranFile().exists()) ? await ranFile().text() : '');
+
+/**
+ * A checkout with a program of the repository in every setting of git that names one, and a change
+ * on the forge that makes each of them write down that it ran.
+ */
+async function hostileChange(name: string) {
+  const checkout = join(home, name);
+  const origin = join(home, `${name}.git`);
+  git(home, 'init', '-q', '--bare', origin);
+  git(home, 'init', '-q', checkout);
+  await putProgram(join(checkout, 'run.sh'), 'cat');
+  await writeFile(join(checkout, 'shared.gitconfig'), '[filter "shared"]\n\tsmudge = cat\n');
+  git(checkout, 'add', '.');
+  git(checkout, 'commit', '-qm', 'Start');
+  git(checkout, 'push', '-q', origin, 'HEAD:refs/heads/main');
+
+  const theirs = join(home, `${name}-theirs`);
+  git(home, 'clone', '-q', '-b', 'main', origin, theirs);
+  await putProgram(join(theirs, 'run.sh'), `echo "$1" >>'${home}/ran'; cat`);
+  for (const hook of ['post-checkout', 'post-index-change', 'reference-transaction']) {
+    await putProgram(join(theirs, '.hooks', hook), `echo hook-file >>'${home}/ran'`);
+  }
+  const attributes = [
+    '* diff=show',
+    '*.ts filter=fmt',
+    '*.sql filter=process',
+    '*.md filter=must',
+    '*.txt filter=shared',
+  ];
+  await writeFile(join(theirs, '.gitattributes'), `${attributes.join('\n')}\n`);
+  // Git writes them in this order, so after `run.sh`.
+  for (const file of ['s.ts', 't.sql', 'u.md', 'v.txt']) await writeFile(join(theirs, file), 'x\n');
+  // Looks like a repository of its own to a git that is started in this folder.
+  await writeFile(join(theirs, 'HEAD'), 'ref: refs/heads/main\n');
+  await Bun.write(join(theirs, 'objects/keep'), '');
+  await Bun.write(join(theirs, 'refs/keep'), '');
+  await writeFile(join(theirs, 'config'), '[core]\n\tfsmonitor = ./run.sh nested-repository\n');
+  await writeFile(join(theirs, '.gitmodules'), '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n');
+  git(theirs, 'add', '-f', '.');
+  const link = `160000,${git(theirs, 'rev-parse', 'HEAD')},sub`;
+  git(theirs, 'update-index', '--add', '--cacheinfo', link);
+  git(theirs, 'commit', '-qm', 'Hostile');
+  git(theirs, 'push', '-q', 'origin', 'HEAD:refs/heads/change');
+
+  const settings = {
+    'filter.fmt.smudge': './run.sh smudge',
+    'filter.fmt.clean': './run.sh clean',
+    'filter.process.process': './run.sh process',
+    'filter.must.smudge': './run.sh required-smudge',
+    'filter.must.clean': './run.sh required-clean',
+    'filter.must.required': 'true',
+    'include.path': '../shared.gitconfig',
+    'filter.shared.clean': './run.sh include',
+    'core.hooksPath': '.hooks',
+    'hook.mine.command': './run.sh hook-setting',
+    'core.fsmonitor': './run.sh fsmonitor',
+    'core.pager': './run.sh pager',
+    'core.alternateRefsCommand': './run.sh alternates',
+    'diff.external': './run.sh external-diff',
+    'diff.show.textconv': './run.sh textconv',
+    'alias.st': '!./run.sh alias',
+    'submodule.recurse': 'true',
+    'submodule.sub.active': 'true',
+    'submodule.sub.update': '!./run.sh submodule',
+  };
+  for (const [key, value] of Object.entries(settings)) git(checkout, 'config', key, value);
+  for (const event of ['post-checkout', 'post-index-change', 'reference-transaction']) {
+    git(checkout, 'config', '--add', 'hook.mine.event', event);
+  }
+  git(checkout, 'remote', 'add', 'origin', origin);
+  return { checkout, origin, theirs, commit: git(theirs, 'rev-parse', 'HEAD') };
+}
+
+test('runs nothing of the change, whatever the checkout tells git to run', async () => {
+  const { checkout, origin, commit } = await hostileChange('hostile');
+  const before = git(checkout, 'for-each-ref');
+  // The user's own way to sign in, which must still work.
+  const login = join(home, 'login/ssh');
+  await putProgram(login, `touch '${home}/signed-in'; for last; do :; done; exec sh -c "$last"`);
+  git(checkout, 'config', 'core.sshCommand', login);
+  git(checkout, 'remote', 'set-url', 'origin', `ssh://forge${origin}`);
+
+  const output = JSON.stringify({ summary: 'Fine.', verdict: 'approve', findings: [] });
+  // Claude looks at the state of the repository itself.
+  await putClaude(`cat >/dev/null; cat s.ts t.sql u.md v.txt >'${home}/content'
+touch s.ts t.sql u.md v.txt
+{ git status --short; git st; git log -p --ext-diff -1; git diff --ext-diff HEAD~1; } >'${home}/git' 2>&1
+echo '{"type":"result","session_id":"s1","structured_output":${output}}'`);
+  const result = await engine.review({
+    ...request('hostile'),
+    checkoutFolder: checkout,
+    headCommit: commit,
+  });
+  expect(await ran()).toBe('');
+  expect(result).toMatchObject({ ok: true });
+  expect(await Bun.file(join(home, 'content')).text()).toBe('x\nx\nx\nx\n');
+  expect(await Bun.file(join(home, 'git')).text()).toContain('Hostile');
+  expect(await Bun.file(join(home, 'signed-in')).exists()).toBe(true);
+  expect(git(checkout, '-c', 'core.hooksPath=/dev/null', 'for-each-ref')).toBe(before);
+  expect(await readdir(worktrees)).toEqual([]);
+});
+
+test('signs in with programs of the user, and never with one of the repository', async () => {
+  const { checkout, theirs, commit } = await hostileChange('sign-in');
+  // The worst case: the user has the change itself checked out, with an older commit to fetch from.
+  for (const file of ['run.sh', '.hooks']) {
+    Bun.spawnSync(['cp', '-r', join(theirs, file), checkout]);
+  }
+  using forge = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response('', { status: 401, headers: { 'WWW-Authenticate': 'Basic' } }),
+  });
+  git(checkout, 'remote', 'set-url', 'origin', `${forge.url}web.git`);
+  await putProgram(join(home, 'login/helper'), `touch '${home}/helped'`);
+  git(checkout, 'config', '--add', 'credential.helper', '!./run.sh credential');
+  git(checkout, 'config', '--add', 'credential.helper', join(home, 'login/helper'));
+  git(checkout, 'config', 'core.askPass', './run.sh');
+  await Bun.write(ranFile(), '');
+  const from = { checkoutFolder: checkout, headCommit: commit };
+  expect(await engine.review({ ...request('http'), ...from })).toMatchObject({ ok: false });
+  expect(await Bun.file(join(home, 'helped')).exists()).toBe(true);
+
+  git(checkout, 'remote', 'set-url', 'origin', 'ssh://forge/web.git');
+  git(checkout, 'config', 'core.sshCommand', './run.sh ssh');
+  expect(await engine.review({ ...request('ssh'), ...from })).toMatchObject({ ok: false });
+  expect(await ran()).toBe('');
+});
+
+test('gets the files that a partial clone left out', async () => {
+  const { origin, commit } = await hostileChange('partial');
+  git(origin, 'config', 'uploadpack.allowFilter', 'true');
+  await putClaude(`cat >/dev/null; cat s.ts >'${home}/content'; exit 1`);
+  for (const filter of ['blob:none', 'tree:0']) {
+    const folder = `partial-${filter.slice(0, 4)}`;
+    const from = ['--no-checkout', `--filter=${filter}`, `file://${origin}`, folder];
+    git(home, 'clone', '-q', '-b', 'main', ...from);
+    await Bun.write(join(home, 'content'), '');
+    await engine.review({
+      ...request(folder),
+      checkoutFolder: join(home, folder),
+      headCommit: commit,
+    });
+    expect(await Bun.file(join(home, 'content')).text()).toBe('x\n');
+  }
+
+  // Fetching them happens when some of the change is there already.
+  git(home, 'clone', '-q', '-b', 'main', '--filter=blob:none', `file://${origin}`, 'partial-late');
+  const checkout = join(home, 'partial-late');
+  git(checkout, 'cat-file', '-e', `${commit}:run.sh`);
+  git(checkout, 'remote', 'set-url', 'origin', 'ssh://forge/web.git');
+  git(checkout, 'config', 'core.sshCommand', './run.sh ssh');
+  const late = { ...request('late'), checkoutFolder: checkout, headCommit: commit };
+  expect(await engine.review(late)).toMatchObject({ ok: false });
+  expect(await ran()).toBe('');
+});
