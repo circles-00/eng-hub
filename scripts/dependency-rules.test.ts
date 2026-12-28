@@ -3,6 +3,7 @@ import { access, mkdir, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mayImport } from './package-boundaries';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
 
@@ -177,8 +178,8 @@ test('every workspace has rules, even while it imports nothing', async () => {
       if (isWorkspace) workspaces.push(`${parent}/${folder}`);
     }
   }
-  // The first test proves that each folder in this table has its rule.
-  expect(workspaces.sort()).toEqual(names.map(folderOf).sort());
+  expect(Object.keys(mayImport).sort()).toEqual(workspaces.sort());
+  expect(names.map(folderOf).sort()).toEqual(workspaces);
 });
 
 test.each([
@@ -241,4 +242,26 @@ test('an npm package has to be declared by the package that uses it', async () =
       'packages/core/src/a.ts': "import 'library';\n",
     }),
   ).toEqual(['no-undeclared-dependency']);
+});
+
+test.each([
+  ['packages/diff/src/fixtures/sample.ts', './fixtures/sample'],
+  ['packages/diff/fixtures/sample.ts', '../fixtures/sample'],
+  ['packages/diff/dist/sample.js', '../dist/sample.js'],
+  ['packages/diff/coverage/sample.js', '../coverage/sample.js'],
+])('only tests can import %s, which the reference check does not read', async (target, path) => {
+  const source = `import '${path}';\n`;
+  expect(await rulesBrokenBy({ [target]: '', 'packages/diff/src/a.ts': source })).toEqual([
+    'no-import-of-unread-file',
+  ]);
+  expect(await rulesBrokenBy({ [target]: '', 'packages/diff/src/a.test.ts': source })).toEqual([]);
+});
+
+test('the testing package can use its own fixtures', async () => {
+  expect(
+    await rulesBrokenBy({
+      'packages/testing/src/fixtures/sample.ts': '',
+      'packages/testing/src/a.ts': "import './fixtures/sample';\n",
+    }),
+  ).toEqual([]);
 });

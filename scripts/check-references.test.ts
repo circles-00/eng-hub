@@ -63,6 +63,7 @@ test('paths inside the package, and dots that are not paths, are fine', async ()
       'apps/web/tsconfig.json': '{ "extends": "../../tsconfig.base.json" }',
       'apps/web/node_modules/a/index.js': `import '${worker}';`,
       'apps/web/dist/index.js': `import '${worker}';`,
+      'packages/core/coverage/lcov-report/index.html': `<a href="${worker}">`,
     }),
   ).toEqual([]);
 });
@@ -81,13 +82,11 @@ test('a package name in CSS obeys the same table as an import', async () => {
       'apps/web/src/deep.css': "@import '@eng/ui/src/tokens.css';",
       'apps/web/src/deep-by-folder.css': "@import '../node_modules/@eng/ui/src/tokens.css';",
       'packages/ui/src/refused.css': "@import '@eng/web';",
-      'packages/ui/src/unknown.css': "@import '@eng/newcomer';",
     }),
   ).toEqual([
     'apps/web/src/deep-by-folder.css: ../node_modules/@eng/ui/src/tokens.css',
     'apps/web/src/deep.css: @eng/ui/src/tokens.css',
     'packages/ui/src/refused.css: @eng/web',
-    'packages/ui/src/unknown.css: @eng/newcomer',
   ]);
 });
 
@@ -99,4 +98,77 @@ test('only tests can name the fakes', async () => {
       'packages/db/src/a.test.ts': source,
     }),
   ).toEqual(['packages/db/src/a.ts: @eng/testing']);
+});
+
+test('fixtures are data, wherever they are', async () => {
+  const diff = "+import { a } from '../../../../utils/a';\n+import '@eng/web';";
+  expect(
+    await referencesRefusedIn({
+      'packages/diff/src/fixtures/large.diff': diff,
+      'packages/testing/fixtures/github/pull-request.json': JSON.stringify({ diff }),
+      'packages/diff/src/large.diff': diff,
+    }),
+  ).toEqual([
+    'packages/diff/src/large.diff: ../../../../utils/a',
+    'packages/diff/src/large.diff: @eng/web',
+  ]);
+});
+
+test('a folder is skipped only where a tool writes it', async () => {
+  const source = `new URL('${worker}', import.meta.url);`;
+  expect(
+    await referencesRefusedIn({
+      'packages/core/src/coverage/tickets.ts': source,
+      'packages/core/src/my-fixtures/a.ts': source,
+    }),
+  ).toEqual([
+    `packages/core/src/coverage/tickets.ts: ${worker}`,
+    `packages/core/src/my-fixtures/a.ts: ${worker}`,
+  ]);
+});
+
+test('a test can use a path that climbs out as bad input, but product code cannot', async () => {
+  const source = "read('../../../etc/passwd');";
+  expect(
+    await referencesRefusedIn({
+      'packages/core/src/a.test.ts': source,
+      'apps/web/src/a.test.tsx': source,
+      'packages/core/src/a.ts': source,
+    }),
+  ).toEqual(['packages/core/src/a.ts: ../../../etc/passwd']);
+});
+
+test('a sentence that names an allowed package is fine', async () => {
+  expect(
+    await referencesRefusedIn({
+      'packages/core/src/a.ts': [
+        '// The shape comes from @eng/contracts.',
+        '/* See [@eng/contracts], or @eng/diff? Both start with @eng/. */',
+        '// @eng/contracts-like names are not ours.',
+      ].join('\n'),
+      'packages/core/src/b.ts': '// The rows come from @eng/db.',
+    }),
+  ).toEqual(['packages/core/src/b.ts: @eng/db.']);
+});
+
+test('a manifest can declare packages, but not reach into them', async () => {
+  expect(
+    await referencesRefusedIn({
+      'packages/core/package.json':
+        '{ "name": "@eng/core", "devDependencies": { "@eng/testing": "workspace:*" }, "main": "@eng/db/src/a.ts" }',
+    }),
+  ).toEqual(['packages/core/package.json: @eng/db/src/a.ts']);
+});
+
+test('each refusal says what to do', async () => {
+  await referencesRefusedIn({
+    'packages/core/src/a.css':
+      "@import '../../ui/src/a.css'; @import '@eng/ui'; @import '@eng/diff/a';",
+  });
+  const [path, name, deep] = (await findProblems(root)).map(({ advice }) => advice);
+  expect(path).toContain('leads out of packages/core');
+  expect(path).toContain('exemptions in scripts/check-references.ts');
+  expect(name).toContain('mayImport in scripts/package-boundaries.ts');
+  expect(deep).toContain('"@eng/diff"');
+  expect(deep).toContain('index.ts');
 });

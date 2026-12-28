@@ -1,4 +1,10 @@
-import { mayImport, testFile, testing, usesFakesInTests } from './scripts/package-boundaries.ts';
+import {
+  mayImport,
+  testFile,
+  testing,
+  unreadFolder,
+  usesFakesInTests,
+} from './scripts/package-boundaries.ts';
 
 const anyOurs = '^(apps|packages)/[^/]+/';
 
@@ -27,7 +33,7 @@ export default {
     ...boundaries,
     {
       name: 'package-without-boundary',
-      comment: 'Add the new package to mayImport in this file.',
+      comment: 'Add the new package to mayImport in scripts/package-boundaries.ts.',
       severity: 'error',
       from: { path: '^(apps|packages)/', pathNot: `^(${Object.keys(mayImport).join('|')})/` },
       to: {},
@@ -51,6 +57,13 @@ export default {
       to: { path: testFile, pathNot: '(^|/)node_modules/' },
     },
     {
+      name: 'no-import-of-unread-file',
+      comment: 'Fixtures are data for tests, and dist and coverage are tool output.',
+      severity: 'error',
+      from: { path: anyOurs, pathNot: [testFile, `^${testing}/`, unreadFolder] },
+      to: { path: unreadFolder, pathNot: 'node_modules/' },
+    },
+    {
       name: 'no-relative-import-between-packages',
       severity: 'error',
       from: { path: '^((?:apps|packages)/[^/]+)/' },
@@ -67,7 +80,7 @@ export default {
   ],
   options: {
     // Not `exclude`: that would also hide imports of these files from the rules.
-    doNotFollow: { path: ['node_modules', '^apps/web/dist/'] },
+    doNotFollow: { path: ['node_modules', '^(apps|packages)/[^/]+/(dist|coverage)/'] },
     tsPreCompilationDeps: true,
     builtInModules: { add: ['bun', 'bun:test', 'bun:sqlite'] },
     enhancedResolveOptions: {

@@ -27,3 +27,6 @@ export const mayImport: Readonly<Record<string, readonly string[]>> = {
 export const usesFakesInTests: readonly string[] = [core, ...adapters, 'apps/hub'];
 
 export const testFile = '\\.test\\.tsx?$';
+
+/** Data and tool output. check-references.ts does not read these, so product code can't import them. */
+export const unreadFolder = '^(apps|packages)/[^/]+/(dist/|coverage/|fixtures/|.*/fixtures/)';
