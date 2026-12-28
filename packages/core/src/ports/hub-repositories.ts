@@ -15,6 +15,7 @@ export interface PasswordRepository {
   read(): string | undefined;
   /** Returns false, and changes nothing, when there is one already. */
   saveFirst(hash: string): boolean;
+  replace(hash: string): void;
 }
 
 export interface StoredSession {

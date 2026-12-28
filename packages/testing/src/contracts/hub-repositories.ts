@@ -36,12 +36,14 @@ export function testWorkspaceRepository(create: () => WorkspaceRepository) {
 }
 
 export function testPasswordRepository(create: () => PasswordRepository) {
-  test('PasswordRepository keeps the first password only', () => {
+  test('PasswordRepository keeps the first password until it is replaced', () => {
     const passwords = create();
     expect(passwords.read()).toBeUndefined();
     expect(passwords.saveFirst('first')).toBe(true);
     expect(passwords.saveFirst('second')).toBe(false);
     expect(passwords.read()).toBe('first');
+    passwords.replace('third');
+    expect(passwords.read()).toBe('third');
   });
 }
 

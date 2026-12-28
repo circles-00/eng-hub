@@ -1,5 +1,6 @@
 import {
   addPasskeyRoute,
+  changePasswordRoute,
   listPasskeysRoute,
   listSessionsRoute,
   logInRoute,
@@ -16,6 +17,7 @@ import {
   type Clock,
   createPasswordLogin,
   done,
+  endSessions,
   listSessions,
   type PasskeyRepository,
   type PasswordRepository,
@@ -88,6 +90,11 @@ export function createLoginRoutes(options: LoginOptions) {
         sessions.remove(c.get('session').id);
         deleteSessionCookie(c);
         return done({ done: true });
+      });
+      addRoute(app, changePasswordRoute, async ({ body }, c) => {
+        const result = await passwordLogin.change(body.current, body.password);
+        if (result.ok) endSessions(sessions, c.get('session').id);
+        return result;
       });
       addRoute(app, listSessionsRoute, (_, c) =>
         done({ sessions: listSessions({ sessions, clock }, c.get('session').id) }),

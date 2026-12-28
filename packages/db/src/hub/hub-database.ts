@@ -47,6 +47,7 @@ function passwordRepository(db: OpenDatabase): PasswordRepository {
     saveFirst: (hash) =>
       db.insert(passwords).values({ id: 1, hash }).onConflictDoNothing().returning().all().length >
       0,
+    replace: (hash) => void db.update(passwords).set({ hash }).run(),
   };
 }
 

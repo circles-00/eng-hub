@@ -26,6 +26,9 @@ export function createFakePasswords(): PasswordRepository {
       saved = hash;
       return true;
     },
+    replace(hash) {
+      saved = hash;
+    },
   };
 }
 

@@ -15,10 +15,19 @@ interface Options {
 
 export function createPasswordLogin({ passwords, hasher, clock, setupCode }: Options) {
   const limit = createAttemptLimit(clock);
+  let guessedHash: string | undefined;
 
   function whenAllowed(attempt: () => Promise<Result<{ done: true }>>) {
     const start = limit.begin();
     return start.allowed ? attempt() : Promise.resolve(tooManyAttempts(start.waitSeconds));
+  }
+
+  function readHash(): string | undefined {
+    const hash = passwords.read();
+    // Failures against a password that was reset meanwhile say nothing about the new one.
+    if (hash !== guessedHash) limit.succeed();
+    guessedHash = hash;
+    return hash;
   }
 
   return {
@@ -40,9 +49,9 @@ export function createPasswordLogin({ passwords, hasher, clock, setupCode }: Opt
     },
 
     logIn(password: string): Promise<Result<{ done: true }>> {
-      const hash = passwords.read();
+      const hash = readHash();
       if (hash === undefined) {
-        return Promise.resolve(refused('conflict', 'The hub has not been set up yet.'));
+        return Promise.resolve(notSetUp());
       }
       return whenAllowed(async () => {
         if (!(await hasher.verify(password, hash))) {
@@ -52,11 +61,28 @@ export function createPasswordLogin({ passwords, hasher, clock, setupCode }: Opt
         return done({ done: true });
       });
     },
+
+    change(current: string, password: string): Promise<Result<{ done: true }>> {
+      const hash = readHash();
+      if (hash === undefined) return Promise.resolve(notSetUp());
+      return whenAllowed(async () => {
+        if (!(await hasher.verify(current, hash))) {
+          return refused('forbidden', 'The current password is wrong.');
+        }
+        passwords.replace(await hasher.hash(password));
+        limit.succeed();
+        return done({ done: true });
+      });
+    },
   };
 }
 
 function alreadySetUp() {
   return refused('conflict', 'The hub is already set up. Sign in instead.');
+}
+
+function notSetUp() {
+  return refused('conflict', 'The hub has not been set up yet.');
 }
 
 function tooManyAttempts(waitSeconds: number) {

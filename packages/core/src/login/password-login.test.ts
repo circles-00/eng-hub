@@ -6,19 +6,20 @@ const password = 'correct horse battery';
 
 function createLogin() {
   const clock = createFakeClock();
+  const passwords = createFakePasswords();
   const login = createPasswordLogin({
-    passwords: createFakePasswords(),
+    passwords,
     hasher: fakePasswordHasher,
     clock,
     setupCode: 'the-code',
   });
-  return { login, clock };
+  return { login, clock, passwords };
 }
 
 async function createReadyLogin() {
-  const { login, clock } = createLogin();
+  const { login, ...rest } = createLogin();
   expect((await login.setUp('the-code', password)).ok).toBe(true);
-  return { login, clock };
+  return { login, ...rest };
 }
 
 function problemOf(result: Awaited<ReturnType<ReturnType<typeof createPasswordLogin>['logIn']>>) {
@@ -85,6 +86,29 @@ test('guesses sent all at once are limited too', async () => {
   const results = await Promise.all(Array.from({ length: 50 }, () => login.logIn('wrong')));
   const checked = results.filter((result) => problemOf(result)?.code === 'forbidden');
   expect(checked).toHaveLength(5);
+});
+
+test('changing the password needs the current one', async () => {
+  const { login } = await createReadyLogin();
+  expect(problemOf(await login.change('wrong', 'a new long password'))?.code).toBe('forbidden');
+  expect((await login.logIn(password)).ok).toBe(true);
+
+  expect((await login.change(password, 'a new long password')).ok).toBe(true);
+  expect((await login.logIn(password)).ok).toBe(false);
+  expect((await login.logIn('a new long password')).ok).toBe(true);
+});
+
+test('guessing the current password is limited too', async () => {
+  const { login } = await createReadyLogin();
+  for (let attempt = 0; attempt < 5; attempt += 1) await login.change('wrong', password);
+  expect(problemOf(await login.change(password, password))?.code).toBe('too_many_attempts');
+});
+
+test('a password reset from outside works at once, even after too many attempts', async () => {
+  const { login, passwords } = await createReadyLogin();
+  for (let attempt = 0; attempt < 5; attempt += 1) await login.logIn('wrong');
+  passwords.replace(await fakePasswordHasher.hash('reset password'));
+  expect((await login.logIn('reset password')).ok).toBe(true);
 });
 
 test('guesses of the setup code are limited', async () => {

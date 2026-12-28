@@ -40,6 +40,16 @@ export const logInRoute = {
   response: doneSchema,
 } as const satisfies RouteContract;
 
+export const changePasswordRoute = {
+  method: 'POST',
+  path: '/api/password',
+  body: z.object({
+    current: z.string().min(1, 'Enter your current password.').max(200),
+    password: newPasswordSchema,
+  }),
+  response: doneSchema,
+} as const satisfies RouteContract;
+
 export const logOutRoute = {
   method: 'POST',
   path: '/api/logout',

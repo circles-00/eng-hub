@@ -1,5 +1,6 @@
 export { createPasswordLogin } from './login/password-login';
 export {
+  endSessions,
   findSession,
   listSessions,
   revokeSession,

@@ -118,6 +118,17 @@ test('a session can be ended from another one', async () => {
   expect((await hub.request('DELETE', path, { session: first })).status).toBe(404);
 });
 
+test('changing the password signs every other device out', async () => {
+  const session = await hub.setUp();
+  const other = sessionFrom(await logIn(testPassword));
+  const body = { current: testPassword, password: 'a new long password' };
+  expect((await hub.request('POST', '/api/password', { session, body })).status).toBe(200);
+  expect(await loginState(session)).toBe('signed_in');
+  expect(await loginState(other)).toBe('signed_out');
+  expect((await logIn(testPassword)).status).toBe(403);
+  expect((await logIn(body.password)).status).toBe(200);
+});
+
 test.each([
   ['another site', 'https://evil.example'],
   ['another port', 'http://localhost:3000'],
