@@ -104,6 +104,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 - **SY-7** One failing machine, forge or Jira site affects only its own parts of the screen, which say what is wrong and offer a retry.
 - **SY-8** Every main flow meets WCAG 2.2 AA, works by keyboard, and works in light and dark.
 - **SY-9** Setup, daily use, moving hosts and recovery are documented, and the setup guide has been followed from scratch on a clean container.
+- **SY-10** Accepting or dismissing a finding, every write to GitHub, GitLab or Jira, every deletion, and stopping or removing anything asks for confirmation first, naming exactly what will happen and where. Agents and background jobs cannot trigger these writes.
 
 ## Done
 
