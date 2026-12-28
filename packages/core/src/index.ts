@@ -1,1 +1,36 @@
-export {};
+export { createPasswordLogin } from './login/password-login';
+export {
+  findSession,
+  listSessions,
+  revokeSession,
+  sessionLengthMs,
+  startSession,
+} from './login/sessions';
+export { newId } from './new-id';
+export type { Clock } from './ports/clock';
+export type {
+  PasskeyRepository,
+  PasswordRepository,
+  SessionRepository,
+  StoredPasskey,
+  StoredSession,
+  WorkspaceRepository,
+} from './ports/hub-repositories';
+export type { PasswordHasher } from './ports/password-hasher';
+export type {
+  AuditLog,
+  ConnectionRepository,
+  SecretReading,
+  SecretStore,
+  StoredConnection,
+  WorkspaceContext,
+  WorkspaceContexts,
+} from './ports/workspace-context';
+export { done, type Problem, type Result, refused } from './result';
+export {
+  listConnections,
+  removeConnection,
+  replaceToken,
+  saveConnection,
+} from './workspace/connections';
+export { changeWorkspace, createWorkspace } from './workspace/workspaces';
