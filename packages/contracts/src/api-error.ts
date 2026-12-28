@@ -3,7 +3,15 @@ import { z } from 'zod';
 /** The body of every failed `/api` response. */
 export const apiErrorSchema = z.object({
   error: z.object({
-    code: z.enum(['not_found', 'internal']),
+    code: z.enum([
+      'invalid',
+      'signed_out',
+      'forbidden',
+      'not_found',
+      'conflict',
+      'too_many_attempts',
+      'internal',
+    ]),
     message: z.string(),
   }),
 });

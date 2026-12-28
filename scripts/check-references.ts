@@ -10,6 +10,8 @@ const exemptions: readonly { file: RegExp; target: RegExp }[] = [
   { file: /^[^/]+\/[^/]+\/tsconfig\.json$/, target: /^tsconfig\.base\.json$/ },
   // The hub serves the built web app. It never imports it.
   { file: /^apps\/hub\/src\/main\.ts$/, target: /^apps\/web\/dist$/ },
+  // Where the hub keeps its data unless told otherwise. Nothing there is code.
+  { file: /^apps\/hub\/src\/config\.ts$/, target: /^data$/ },
   // A manifest declares packages. What the code does with them is checked in the code.
   { file: /^[^/]+\/[^/]+\/package\.json$/, target: /^@eng\/[^/]+$/ },
   // Tests need paths like '../../../etc/passwd' as input. dependency-cruiser checks their imports.

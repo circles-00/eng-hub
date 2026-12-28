@@ -3,23 +3,27 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiErrorSchema, healthRoute } from '@eng/contracts';
-import pino from 'pino';
-import { createApp } from './app';
-import { createLogger } from './logger';
+import { createTestHub, type TestHub } from './test-hub';
 
 const page = '<!doctype html><title>eng-system</title>';
-const logger = createLogger('error');
 let webRoot: string;
-let app: ReturnType<typeof createApp>;
+let hub: TestHub;
+let app: TestHub['app'];
+let session: string;
 
 beforeAll(async () => {
   webRoot = await mkdtemp(join(tmpdir(), 'eng-hub-web-'));
   await Bun.write(join(webRoot, 'index.html'), page);
   await Bun.write(join(webRoot, 'assets/index-abc.js'), 'export {};');
-  app = createApp({ logger, webRoot });
+  hub = await createTestHub({ webRoot });
+  app = hub.app;
+  session = await hub.setUp();
 });
 
-afterAll(() => rm(webRoot, { recursive: true }));
+afterAll(async () => {
+  await hub.close();
+  await rm(webRoot, { recursive: true });
+});
 
 test('health answers what its contract says', async () => {
   const response = await app.request(healthRoute.path);
@@ -34,7 +38,7 @@ test.each([
   ['GET', '/api/health/deeper'],
   ['POST', '/api/health'],
 ])('%s %s is a JSON 404', async (method, path) => {
-  const response = await app.request(path, { method });
+  const response = await hub.request(method, path, { session });
   expect(response.status).toBe(404);
   expect(apiErrorSchema.parse(await response.json()).error.code).toBe('not_found');
 });
@@ -77,13 +81,14 @@ test.each([
 });
 
 test('an unexpected error is logged, and its details stay out of the answer', async () => {
-  const lines: string[] = [];
-  const failing = createApp({ logger: pino({}, { write: (line) => lines.push(line) }), webRoot });
-  failing.post('/broken', () => {
+  const failing = await createTestHub({ webRoot });
+  failing.app.post('/broken', () => {
     throw new Error('disk on fire');
   });
 
-  const response = await failing.request('/broken?token=hunter2', { method: 'POST' });
+  const response = await failing.app.request('/broken?token=hunter2', { method: 'POST' });
+  await failing.close();
+  const lines = failing.logLines.filter((line) => JSON.parse(line).level === 50);
 
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({
@@ -105,7 +110,9 @@ test('scripts can only come from the hub', async () => {
 });
 
 test('says so when the web app has not been built', async () => {
-  const response = await createApp({ logger, webRoot: join(webRoot, 'missing') }).request('/');
+  const unbuilt = await createTestHub();
+  const response = await unbuilt.app.request('/');
+  await unbuilt.close();
   expect(response.status).toBe(503);
   expect(await response.text()).toContain('bun run build');
 });

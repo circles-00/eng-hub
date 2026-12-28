@@ -1,0 +1,183 @@
+import { Database } from 'bun:sqlite';
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { randomBytes } from 'node:crypto';
+import { cp, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  createFakeClock,
+  testPasskeyRepository,
+  testPasswordRepository,
+  testSessionRepository,
+  testWorkspaceContexts,
+  testWorkspaceRepository,
+} from '@eng/testing';
+import { openHubDatabase, openWorkspaceDatabases } from './index';
+import { openDatabase } from './open-database';
+
+let folder: string;
+let toClose: { close(): void }[];
+const key = randomBytes(32);
+const clock = createFakeClock();
+
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'eng-db-'));
+  toClose = [];
+});
+
+afterEach(async () => {
+  for (const database of toClose) database.close();
+  await rm(folder, { recursive: true });
+});
+
+function closing<Closable extends { close(): void }>(database: Closable): Closable {
+  toClose.push(database);
+  return database;
+}
+
+function close(database: { close(): void }) {
+  toClose = toClose.filter((other) => other !== database);
+  database.close();
+}
+
+const openHub = () => closing(openHubDatabase({ dataFolder: folder, clock }));
+const openWorkspaces = (options = {}) =>
+  closing(openWorkspaceDatabases({ dataFolder: folder, key, clock, ...options }));
+
+testWorkspaceRepository(() => openHub().workspaces);
+testPasswordRepository(() => openHub().passwords);
+testSessionRepository(() => openHub().sessions);
+testPasskeyRepository(() => openHub().passkeys);
+testWorkspaceContexts((contextClock) => openWorkspaces({ clock: contextClock }));
+
+test('what was saved is there after a restart', () => {
+  const hub = openHub();
+  hub.passwords.saveFirst('hash');
+  close(hub);
+  expect(openHub().passwords.read()).toBe('hash');
+
+  const workspaces = openWorkspaces();
+  workspaces.open('acme').secrets.save('a', 'token');
+  close(workspaces);
+  expect(openWorkspaces().open('acme').secrets.read('a')).toEqual({ ok: true, secret: 'token' });
+});
+
+test('after closing, the database file alone holds everything', async () => {
+  const hub = openHub();
+  hub.passwords.saveFirst('hash');
+  close(hub);
+  await cp(join(folder, 'hub.sqlite'), join(folder, 'moved/hub.sqlite'));
+  const moved = closing(openHubDatabase({ dataFolder: join(folder, 'moved'), clock }));
+  expect(moved.passwords.read()).toBe('hash');
+});
+
+test('each workspace has its own file, and nobody else can read the folder', async () => {
+  const workspaces = openWorkspaces();
+  workspaces.open('acme');
+  workspaces.open('side');
+  expect((await readdir(join(folder, 'workspaces'))).sort()).toEqual(['acme', 'side']);
+  const { mode } = await stat(join(folder, 'workspaces', 'acme'));
+  expect(mode & 0o777).toBe(0o700);
+});
+
+test('an ID that is not one never becomes a path', () => {
+  expect(() => openWorkspaces().open('../../etc')).toThrow('Not a workspace ID');
+});
+
+test('a secret is encrypted on disk', async () => {
+  const token = 'glpat-very-secret-token';
+  const workspaces = openWorkspaces();
+  workspaces.open('acme').secrets.save('a', token);
+  for (const file of await readdir(join(folder, 'workspaces', 'acme'))) {
+    const bytes = Buffer.from(await Bun.file(join(folder, 'workspaces', 'acme', file)).bytes());
+    expect(bytes.includes(token)).toBe(false);
+  }
+});
+
+test('a secret cannot be read with another key, or after moving to another workspace', async () => {
+  const workspaces = openWorkspaces();
+  workspaces.open('acme').secrets.save('a', 'token');
+  close(workspaces);
+  const unreadable = { ok: false, reason: 'unreadable' } as const;
+
+  const otherKey = openWorkspaces({ key: randomBytes(32) });
+  expect(otherKey.open('acme').secrets.read('a')).toEqual(unreadable);
+
+  await cp(join(folder, 'workspaces', 'acme'), join(folder, 'workspaces', 'side'), {
+    recursive: true,
+  });
+  expect(openWorkspaces().open('side').secrets.read('a')).toEqual(unreadable);
+});
+
+test('a key of the wrong length is refused', () => {
+  expect(() => openWorkspaces({ key: randomBytes(16) })).toThrow('32 bytes');
+});
+
+/** Writes a migrations folder as drizzle-kit does. */
+async function writeMigrations(name: string, statements: string[]) {
+  const migrationsFolder = join(folder, name);
+  const entries = statements.map((_, idx) => ({
+    idx,
+    version: '6',
+    when: idx + 1,
+    tag: `000${idx}`,
+    breakpoints: true,
+  }));
+  await Bun.write(
+    join(migrationsFolder, 'meta/_journal.json'),
+    JSON.stringify({ version: '7', dialect: 'sqlite', entries }),
+  );
+  for (const [index, sql] of statements.entries()) {
+    await Bun.write(join(migrationsFolder, `000${index}.sql`), sql);
+  }
+  return migrationsFolder;
+}
+
+const create = 'CREATE TABLE notes (body text NOT NULL)';
+const backupsFolder = () => join(folder, 'backups');
+
+function openNotes(migrationsFolder: string) {
+  const file = join(folder, 'notes.sqlite');
+  const db = openDatabase({
+    file,
+    migrationsFolder,
+    backupsFolder: backupsFolder(),
+    name: 'notes',
+    clock,
+  });
+  return closing(db.$client);
+}
+
+test('a migration keeps the data, and the backup holds the state before it', async () => {
+  const before = openNotes(await writeMigrations('v1', [create]));
+  before.run("INSERT INTO notes VALUES ('keep me')");
+  close(before);
+
+  const v2 = await writeMigrations('v2', [create, 'ALTER TABLE notes ADD COLUMN pinned integer']);
+  const after = openNotes(v2);
+  expect(after.query('SELECT * FROM notes').all()).toEqual([{ body: 'keep me', pinned: null }]);
+  close(after);
+  openNotes(v2);
+
+  const backups = await readdir(backupsFolder());
+  expect(backups).toEqual(['notes-2026-01-05T09-00-00.000Z.sqlite']);
+  const backup = closing(new Database(join(backupsFolder(), backups[0] ?? ''), { readonly: true }));
+  expect(backup.query('SELECT * FROM notes').all()).toEqual([{ body: 'keep me' }]);
+});
+
+test('a migration that fails halfway changes nothing', async () => {
+  const v1 = await writeMigrations('v1', [create]);
+  openNotes(v1).run("INSERT INTO notes VALUES ('keep me')");
+  const broken = await writeMigrations('v2', [
+    create,
+    'DELETE FROM notes;--> statement-breakpoint\nINSERT INTO nowhere VALUES (1)',
+  ]);
+  expect(() => openNotes(broken)).toThrow();
+  expect(openNotes(v1).query('SELECT * FROM notes').all()).toEqual([{ body: 'keep me' }]);
+});
+
+test('a database from a newer hub is refused and left alone', async () => {
+  const v1 = await writeMigrations('v1', [create]);
+  openNotes(await writeMigrations('v2', [create, 'ALTER TABLE notes ADD COLUMN pinned integer']));
+  expect(() => openNotes(v1)).toThrow('newer version of the hub');
+});

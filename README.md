@@ -31,7 +31,20 @@ Environment variables. A wrong value stops the hub at start and names the settin
 | --- | --- | --- |
 | `HUB_HOST` | `127.0.0.1` | An IP address or `localhost` |
 | `HUB_PORT` | `4400` | `0` picks a free port, printed in the log |
+| `HUB_ORIGIN` | none | The `https://` address browsers use, when they are not on this computer |
+| `HUB_DATA_DIR` | `data` in this repository | The folder for databases and backups |
+| `HUB_KEY_FILE` | `~/.config/eng-system/hub.key` | The key that encrypts saved tokens. Made on the first start. Must be outside the data folder |
 | `LOG_LEVEL` | `info` | `debug` (adds every request), `info`, `warn`, `error` |
+
+Copying the data folder does not copy the key. Without the key everything else still works, but each saved token must be replaced.
+
+## First start
+
+While no password is set, each start prints a `setupCode` in the log (not when `LOG_LEVEL` is `error`). Open the hub, enter the code and choose a password. Use `http://localhost:4400` instead of `127.0.0.1` if you want a passkey, because passkeys need an address with a name.
+
+## Changing a database
+
+Edit `packages/db/src/hub/schema.ts` or `packages/db/src/workspace/schema.ts`, then run `bun run --filter @eng/db migrations` and commit what it writes. The hub applies it at the next start, after saving a copy of each database in `backups/`.
 
 ## Where things live
 

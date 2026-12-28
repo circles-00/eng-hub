@@ -1,0 +1,74 @@
+import { Database } from 'bun:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { Clock } from '@eng/core';
+import { drizzle } from 'drizzle-orm/bun-sqlite';
+import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
+
+export interface DatabaseOptions {
+  file: string;
+  migrationsFolder: string;
+  backupsFolder: string;
+  /** Starts the names of its backups. */
+  name: string;
+  clock: Clock;
+}
+
+/** Opens or creates a database and brings it up to date, after a backup if it held anything. */
+export function openDatabase(options: DatabaseOptions) {
+  makePrivateFolder(dirname(options.file));
+  const client = new Database(options.file, { create: true, readwrite: true, strict: true });
+  try {
+    client.run('PRAGMA journal_mode = WAL');
+    client.run('PRAGMA busy_timeout = 5000');
+    const db = drizzle(client);
+    if (needsMigration(client, options)) {
+      if (lastMigration(client) !== undefined) backUp(client, options);
+      migrate(db, { migrationsFolder: options.migrationsFolder });
+    }
+    return db;
+  } catch (error) {
+    client.close();
+    throw error;
+  }
+}
+
+export type OpenDatabase = ReturnType<typeof openDatabase>;
+
+/** Leaves everything in the one file, so that copying only that file loses nothing. */
+export function closeDatabase({ $client: client }: OpenDatabase): void {
+  client.run('PRAGMA wal_checkpoint(TRUNCATE)');
+  client.close();
+}
+
+export function makePrivateFolder(folder: string): void {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+}
+
+function needsMigration(client: Database, { file, migrationsFolder }: DatabaseOptions): boolean {
+  const newest = Math.max(
+    ...readMigrationFiles({ migrationsFolder }).map(({ folderMillis }) => folderMillis),
+  );
+  const last = lastMigration(client) ?? 0;
+  if (last > newest) throw new Error(`${file} was written by a newer version of the hub`);
+  return last < newest;
+}
+
+/** When the last migration that was applied here was made. That is how Drizzle orders them. */
+function lastMigration(client: Database): number | undefined {
+  const table = client
+    .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'")
+    .get();
+  if (!table) return undefined;
+  const row = client
+    .query<{ last: number | null }, []>('SELECT max(created_at) AS last FROM __drizzle_migrations')
+    .get();
+  return row?.last ?? undefined;
+}
+
+function backUp(client: Database, { backupsFolder, name, clock }: DatabaseOptions): void {
+  makePrivateFolder(backupsFolder);
+  const time = clock.now().toISOString().replaceAll(':', '-');
+  client.query('VACUUM INTO ?').run(join(backupsFolder, `${name}-${time}.sqlite`));
+}

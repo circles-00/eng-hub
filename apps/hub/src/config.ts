@@ -1,19 +1,43 @@
+import { homedir } from 'node:os';
+import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
-const environmentSchema = z.object({
-  HUB_HOST: z.union([z.ipv4(), z.ipv6(), z.literal('localhost')]).default('127.0.0.1'),
-  HUB_PORT: z
-    .string()
-    .regex(/^\d+$/, 'Expected a port number')
-    .transform(Number)
-    .pipe(z.number().max(65535))
-    .default(4400),
-  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
-});
+const defaultDataFolder = fileURLToPath(new URL('../../../data', import.meta.url));
+const folder = z
+  .string()
+  .min(1, 'Expected a path')
+  .transform((path) => resolve(path));
+
+const environmentSchema = z
+  .object({
+    HUB_HOST: z.union([z.ipv4(), z.ipv6(), z.literal('localhost')]).default('127.0.0.1'),
+    HUB_PORT: z
+      .string()
+      .regex(/^\d+$/, 'Expected a port number')
+      .transform(Number)
+      .pipe(z.number().max(65535))
+      .default(4400),
+    HUB_ORIGIN: z
+      .string()
+      .refine(isHttpsOrigin, 'Expected an address such as https://hub.example.ts.net')
+      .optional(),
+    HUB_DATA_DIR: folder.default(defaultDataFolder),
+    HUB_KEY_FILE: folder.default(join(homedir(), '.config/eng-system/hub.key')),
+    LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  })
+  .refine(({ HUB_DATA_DIR, HUB_KEY_FILE }) => isOutside(HUB_DATA_DIR, HUB_KEY_FILE), {
+    path: ['HUB_KEY_FILE'],
+    message: 'Must be outside HUB_DATA_DIR, so that a copy of the data does not include the key',
+  });
 
 export interface Config {
   host: string;
   port: number;
+  /** Where browsers reach the hub, when that is not directly on this computer. */
+  publicOrigin: string | undefined;
+  dataFolder: string;
+  keyFile: string;
   logLevel: 'debug' | 'info' | 'warn' | 'error';
 }
 
@@ -27,6 +51,24 @@ export function readConfig(environment: Record<string, string | undefined>): Con
       problems: parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`),
     };
   }
-  const { HUB_HOST, HUB_PORT, LOG_LEVEL } = parsed.data;
-  return { ok: true, config: { host: HUB_HOST, port: HUB_PORT, logLevel: LOG_LEVEL } };
+  const { data } = parsed;
+  return {
+    ok: true,
+    config: {
+      host: data.HUB_HOST,
+      port: data.HUB_PORT,
+      publicOrigin: data.HUB_ORIGIN,
+      dataFolder: data.HUB_DATA_DIR,
+      keyFile: data.HUB_KEY_FILE,
+      logLevel: data.LOG_LEVEL,
+    },
+  };
+}
+
+function isHttpsOrigin(text: string): boolean {
+  return URL.canParse(text) && text.startsWith('https://') && new URL(text).origin === text;
+}
+
+function isOutside(parent: string, path: string): boolean {
+  return relative(parent, path).split('/')[0] === '..';
 }

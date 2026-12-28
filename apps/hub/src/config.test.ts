@@ -1,17 +1,42 @@
 import { expect, test } from 'bun:test';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { readConfig } from './config';
 
-test('listens on loopback unless told otherwise', () => {
+test('listens on loopback and keeps its data in the project unless told otherwise', () => {
   expect(readConfig({})).toEqual({
     ok: true,
-    config: { host: '127.0.0.1', port: 4400, logLevel: 'info' },
+    config: {
+      host: '127.0.0.1',
+      port: 4400,
+      publicOrigin: undefined,
+      dataFolder: resolve(import.meta.dir, '../../..', 'data'),
+      keyFile: join(homedir(), '.config/eng-system/hub.key'),
+      logLevel: 'info',
+    },
   });
 });
 
 test('reads every setting', () => {
-  expect(readConfig({ HUB_HOST: '::1', HUB_PORT: '0', LOG_LEVEL: 'debug' })).toEqual({
+  expect(
+    readConfig({
+      HUB_HOST: '::1',
+      HUB_PORT: '0',
+      HUB_ORIGIN: 'https://hub.example.ts.net',
+      HUB_DATA_DIR: '/srv/hub/data',
+      HUB_KEY_FILE: '/srv/hub/key',
+      LOG_LEVEL: 'debug',
+    }),
+  ).toEqual({
     ok: true,
-    config: { host: '::1', port: 0, logLevel: 'debug' },
+    config: {
+      host: '::1',
+      port: 0,
+      publicOrigin: 'https://hub.example.ts.net',
+      dataFolder: '/srv/hub/data',
+      keyFile: '/srv/hub/key',
+      logLevel: 'debug',
+    },
   });
 });
 
@@ -26,4 +51,17 @@ test('names every wrong setting without repeating its value', () => {
   expect(result.problems[0]).toStartWith('HUB_HOST: ');
   expect(result.problems[1]).toStartWith('HUB_PORT: ');
   expect(result.problems.join()).not.toContain('hunter2');
+});
+
+test.each(['http://hub.example', 'https://hub.example/', 'https://hub.example/path', 'hub'])(
+  'refuses %p as the public address',
+  (origin) => {
+    expect(readConfig({ HUB_ORIGIN: origin }).ok).toBe(false);
+  },
+);
+
+test('the key is never kept with the data', () => {
+  const result = readConfig({ HUB_DATA_DIR: '/srv/data', HUB_KEY_FILE: '/srv/data/deep/hub.key' });
+  expect(result).toEqual({ ok: false, problems: [expect.stringContaining('HUB_KEY_FILE')] });
+  expect(readConfig({ HUB_DATA_DIR: '/srv/data', HUB_KEY_FILE: '/srv/data-key' }).ok).toBe(true);
 });

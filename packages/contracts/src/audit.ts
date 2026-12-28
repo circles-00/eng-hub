@@ -1,0 +1,46 @@
+import { z } from 'zod';
+import type { RouteContract } from './route';
+
+const auditActionSchema = z.enum([
+  'workspace_created',
+  'workspace_renamed',
+  'workspace_recoloured',
+  'workspace_archived',
+  'workspace_restored',
+  'connection_saved',
+  'connection_replaced',
+  'connection_removed',
+]);
+
+export type AuditAction = z.infer<typeof auditActionSchema>;
+
+const auditEntrySchema = z.object({
+  id: z.string(),
+  at: z.iso.datetime(),
+  action: auditActionSchema,
+  /** What it was done to, in words the user knows. Never a secret. */
+  subject: z.string(),
+});
+
+export type AuditEntry = z.infer<typeof auditEntrySchema>;
+
+const auditPageSchema = z.object({
+  /** Newest first. */
+  entries: z.array(auditEntrySchema),
+  /** Pass it as `before` to get older entries. Null when there are none. */
+  older: z.string().nullable(),
+});
+
+export type AuditPage = z.infer<typeof auditPageSchema>;
+
+export const listAuditRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/audit',
+  query: z.object({
+    before: z
+      .string()
+      .regex(/^\d{1,15}$/, 'Not a place in the log.')
+      .optional(),
+  }),
+  response: auditPageSchema,
+} as const satisfies RouteContract;
