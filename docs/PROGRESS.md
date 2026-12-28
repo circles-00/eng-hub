@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** nothing, handed over. **Last pass:** 2026-12-28.
+**Now running:** Antigravity orchestrating. S2 fix round (builder, worktree agent-a4410dfc88d8fb9fe) and S3 verification (verifier, worktree agent-a9f170591da40b597, read-only). **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -113,3 +113,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S2 finished at bc6493c, sent to its one verification. When merging with S3 screens: the Projects page needs a Jira keys field (WS-5), conflicts expected in router, shell, call-hub, queries, e2e/hub.ts and forge-hub.ts. For Later: shared-library edits have no audit entry.
 - 2026-12-28: S3 screens finished at c5cd31f, waiting for verification. Not started at 94% usage, so it isn't cut off halfway.
 - 2026-12-28: S2 verification: three blocking problems, listed under Next steps. Claude stopped at its usage limit with no agents running.
+- 2026-12-28: Antigravity took over per HANDOFF.md. All worktrees were clean. Started the S2 fix round and the S3 verification together. Git writes need the sandbox off (.git is read-only inside it).
