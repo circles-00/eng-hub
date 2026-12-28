@@ -1,5 +1,6 @@
 import { Button, Panel, Select, Switch, TextField } from '@eng/ui';
 import styles from './day.module.css';
+import { statusId } from './status-order';
 import type { TicketFilters } from './ticket-filters';
 
 interface Option {
@@ -51,9 +52,11 @@ export function TicketFilterBar({
         <Select
           label="Status"
           hideLabel
-          options={withAll('All statuses', statuses, filters.status)}
-          value={filters.status ?? ''}
-          onChange={(status) => onChange({ status: status || null })}
+          options={withAll('All statuses', statuses, filters.status, statusId)}
+          value={filters.status === null ? '' : statusId(filters.status)}
+          onChange={(chosen) =>
+            onChange({ status: statuses.find(({ value }) => value === chosen)?.label ?? null })
+          }
         />
         {(projects.length > 1 || filters.project) && (
           <Select
@@ -81,12 +84,17 @@ export function TicketFilterBar({
 }
 
 /** What was chosen earlier stays visible, also when no ticket has it now. */
-function withAll(all: string, options: readonly Option[], chosen: string | null): Option[] {
-  const isGone = chosen !== null && !options.some(({ value }) => value === chosen);
+function withAll(
+  all: string,
+  options: readonly Option[],
+  chosen: string | null,
+  idOf = (name: string) => name,
+): Option[] {
+  const isGone = chosen !== null && !options.some(({ value }) => value === idOf(chosen));
   return [
     { value: '', label: all },
     ...options,
-    ...(isGone ? [{ value: chosen, label: `${chosen} (no tickets)` }] : []),
+    ...(isGone ? [{ value: idOf(chosen), label: `${chosen} (no tickets)` }] : []),
   ];
 }
 

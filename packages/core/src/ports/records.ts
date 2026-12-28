@@ -192,5 +192,7 @@ export interface StoredDayNote {
 /** Everything about Day (time entries, blockers/risks/waiting-on) in a workspace. */
 export interface DayStores {
   readonly timeEntries: Records<StoredTimeEntry>;
+  /** The IDs of deleted ones, so that a late request can't bring one back. */
+  readonly removedTimeEntries: Records<{ id: string }>;
   readonly dayNotes: Records<StoredDayNote>;
 }

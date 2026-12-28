@@ -33,6 +33,7 @@ export async function listTickets(
   workspace: WorkspaceContext,
   { openIssueTracker, clock, workflows }: TicketServices & { workflows: Workflows },
   connectionId: string,
+  readWorkflowsAgain = false,
 ): Promise<Result<RouteResponse<typeof listTicketsRoute>>> {
   const account = openJiraAccount(workspace, openIssueTracker, connectionId);
   if (!account.ok) return account;
@@ -44,13 +45,17 @@ export async function listTickets(
     .map(({ inCurrentSprint, ...ticket }) => ({ ...summarise(ticket), inCurrentSprint }))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const projectKeys = [...new Set(tickets.map(({ projectKey }) => projectKey))];
+  const read = await Promise.all(
+    projectKeys.map((key) =>
+      workflows.read(workspace, connectionId, tracker, key, readWorkflowsAgain),
+    ),
+  );
   return done({
     tickets,
     complete: listed.value.complete,
     sprintsRead: listed.value.sprintsRead,
-    workflows: await Promise.all(
-      projectKeys.map((key) => workflows.read(workspace, connectionId, tracker, key)),
-    ),
+    workflows: read.map(({ workflow }) => workflow),
+    workflowsPending: read.some(({ pending }) => pending),
   });
 }
 

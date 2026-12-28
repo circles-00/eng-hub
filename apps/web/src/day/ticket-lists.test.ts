@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { ListedTicket, RecentTicket } from '@eng/contracts';
 import { ticketChoices } from './ticket-choices';
-import { filterTickets, noFilters } from './ticket-filters';
+import { filterTickets, noFilters, projectsWithoutSprints } from './ticket-filters';
 
 const ticket = (key: string, rest: Partial<ListedTicket> = {}): ListedTicket => ({
   key,
@@ -47,10 +47,34 @@ test('filters combine, and the sprint hides nothing from a site that didn’t sa
     );
   expect(shown({})).toEqual(['WEB-1', 'WEB-2', 'API-1']);
   expect(shown({ sprint: true })).toEqual(['WEB-1', 'API-1']);
-  expect(shown({ status: 'code review' })).toEqual(['WEB-1', 'WEB-2']);
+  expect(shown({ status: 'Code Review' })).toEqual(['WEB-1', 'WEB-2']);
   expect(shown({ project: 'API' })).toEqual(['API-1']);
   expect(shown({ text: 'nav  web-2' })).toEqual(['WEB-2']);
   expect(shown({ sprint: true, text: 'keyboard' })).toEqual([]);
+});
+
+test('names projects without sprints only when the sprint hides their tickets, per site', () => {
+  const site = (connectionId: string, tickets: ListedTicket[], ...withoutSprints: string[]) => ({
+    tickets: tickets.map((item) => ({ ...item, connectionId, site: `${connectionId}.example` })),
+    workflows: [...new Set(tickets.map(({ projectKey }) => projectKey))].map((projectKey) => ({
+      projectKey,
+      statuses: [],
+      hasSprints: !withoutSprints.includes(projectKey),
+    })),
+  });
+  const named = (...sites: ReturnType<typeof site>[]) =>
+    projectsWithoutSprints(
+      sites,
+      sites.flatMap(({ tickets }) => tickets.filter((item) => !item.inCurrentSprint)),
+    );
+  const inSprint = { inCurrentSprint: true };
+  expect(named(site('acme', [ticket('WEB-1'), ticket('OPS-1')], 'OPS'))).toEqual(['OPS']);
+  // Its board has no sprint, but a ticket of it is in one of another board.
+  expect(named(site('acme', [ticket('OPS-1', inSprint), ticket('OPS-2')], 'OPS'))).toEqual([]);
+  const scrum = site('acme', [ticket('WEB-1')]);
+  expect(named(scrum, site('side', [ticket('WEB-1')], 'WEB'))).toEqual(['WEB on side.example']);
+  const kanban = site('side', [ticket('OPS-1')], 'OPS');
+  expect(projectsWithoutSprints([scrum, kanban], scrum.tickets)).toEqual([]);
 });
 
 test('offers recent tickets, then the current sprint, then the rest, each once', () => {

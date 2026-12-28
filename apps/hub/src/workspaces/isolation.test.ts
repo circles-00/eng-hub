@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { livePath } from '@eng/contracts';
-import type { OpenForge, OpenIssueTracker } from '@eng/core';
+import { newId, type OpenForge, type OpenIssueTracker } from '@eng/core';
 import {
   addWorldChange,
   addWorldTicket,
@@ -129,6 +129,7 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     connectionId: jiraConnectionId,
   }),
   'POST /api/w/:workspaceId/time/entries': () => ({
+    entryId: 'addedbythetest',
     ticketKey: 'WEB-1',
     spent: { kind: 'day', day: '2026-01-05', seconds: 3_600 },
     comment: 'Added by the test',
@@ -236,6 +237,7 @@ async function createFull(mark: string) {
     basedOn: item.changedAt,
   });
   const timeEntry = await make('POST', '/time/entries', {
+    entryId: newId(),
     ticketKey,
     spent: { kind: 'day', day: '2026-01-05', seconds: 3_600 },
     comment: mark,

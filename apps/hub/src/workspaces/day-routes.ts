@@ -62,8 +62,8 @@ export function addHubDayRoutes(app: Hono<HubEnv>, services: TimerServices): voi
 export function dayRoutes(services: DayServices) {
   const ticketServices = { ...services, workflows: createWorkflows(services.clock) };
   return [
-    workspaceRoute(listTicketsRoute, (workspace, { params }) =>
-      listTickets(workspace, ticketServices, params.jiraConnectionId),
+    workspaceRoute(listTicketsRoute, (workspace, { params, query }) =>
+      listTickets(workspace, ticketServices, params.jiraConnectionId, query.workflows === 'again'),
     ),
     workspaceRoute(readTicketRoute, (workspace, { params }) =>
       readTicket(workspace, services, params.jiraConnectionId, params.ticketKey),

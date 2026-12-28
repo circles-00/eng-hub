@@ -345,6 +345,10 @@ export const listTicketsRoute = {
   method: 'GET',
   path: '/api/w/:workspaceId/jira/:jiraConnectionId/tickets',
   slow: true,
+  query: z.object({
+    /** Asks Jira again how the projects work, instead of using what the hub remembers. */
+    workflows: z.enum(['again']).optional(),
+  }),
   response: z.object({
     tickets: z.array(listedTicketSchema),
     /** False when there are more than the hub reads. */
@@ -352,6 +356,8 @@ export const listTicketsRoute = {
     /** False when Jira didn't say which tickets are in a current sprint. */
     sprintsRead: z.boolean(),
     workflows: z.array(projectWorkflowSchema),
+    /** True while Jira is still being asked for them, so they can soon be better. */
+    workflowsPending: z.boolean(),
   }),
 } as const satisfies RouteContract;
 
@@ -429,6 +435,8 @@ export const addTimeEntryRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/time/entries',
   body: z.object({
+    /** Made by the page, so that asking again after a lost answer adds nothing. */
+    entryId: z.string().regex(/^[a-z0-9]{12,64}$/),
     ticketKey: ticketKeySchema,
     ticketSummary: z.string().trim().max(300).optional(),
     /** The Jira site the ticket is on. */
@@ -436,6 +444,7 @@ export const addTimeEntryRoute = {
     spent: timeSpentInputSchema,
     comment: timeCommentSchema.optional(),
   }),
+  /** An entry that was already there is answered as it is, also when the rest differs from it. */
   response: timeEntrySchema,
 } as const satisfies RouteContract;
 

@@ -57,6 +57,7 @@ export type DayCommand =
       statuses: WorldJiraStatus[];
     }
   | { do: 'delay'; site: 'acme' | 'side'; ms: number }
+  | { do: 'delayBoards'; site: 'acme' | 'side'; ms: number }
   | { do: 'seedSentTime'; workspaceId: string; ticketKey: string }
   | { do: 'seedProject'; workspaceId: string; repository: string; jiraKeys: string[] }
   | {
@@ -139,6 +140,7 @@ function handleCommand(command: DayCommand): unknown {
       const world = worldOf(command.site);
       // Jira lists them in an order of its own.
       world.statuses.set(projectKey, statuses.toReversed());
+      world.boards = world.boards.filter((board) => board.projectKey !== projectKey);
       world.boards.push({
         id: world.boards.length + 1,
         type,
@@ -150,6 +152,9 @@ function handleCommand(command: DayCommand): unknown {
     }
     case 'delay':
       worldOf(command.site).delayMs = command.ms;
+      return { ok: true };
+    case 'delayBoards':
+      worldOf(command.site).boardDelayMs = command.ms;
       return { ok: true };
     // As it was saved while time could still be sent to Jira.
     case 'seedSentTime': {

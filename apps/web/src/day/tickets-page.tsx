@@ -15,15 +15,21 @@ import { Loaded } from '../hub/loaded';
 import { useWorkspacePage } from '../shell/workspace';
 import styles from './day.module.css';
 import { JiraFailure } from './jira-failure';
-import { useJiraTickets } from './jira-queries';
+import { useJiraTickets, useRefreshTickets } from './jira-queries';
 import { orderStatuses, statusId } from './status-order';
 import { describeWithoutSprints, TicketFilterBar } from './ticket-filter-bar';
-import { filterTickets, noFilters, useTicketFilters } from './ticket-filters';
+import {
+  filterTickets,
+  noFilters,
+  projectsWithoutSprints,
+  useTicketFilters,
+} from './ticket-filters';
 import { TicketRow } from './ticket-row';
 
 export function TicketsPage() {
   const workspace = useWorkspacePage('Tickets');
   const { connections, sites, loaded, loading, failed } = useJiraTickets(workspace.id);
+  const refresh = useRefreshTickets(workspace.id);
 
   return (
     <>
@@ -32,9 +38,7 @@ export function TicketsPage() {
           <Button
             icon={RefreshCw}
             pending={loaded.some(({ isFetching }) => isFetching)}
-            onClick={() => {
-              for (const { refetch } of [...loaded, ...failed]) refetch();
-            }}
+            onClick={() => refresh(sites)}
           >
             Refresh
           </Button>
@@ -143,14 +147,10 @@ function TicketGroups({
     ...new Map(tickets.map(({ projectKey, projectName }) => [projectKey, projectName])),
   ].sort(([a], [b]) => (a < b ? -1 : 1));
   const inAnySprint = filterTickets(tickets, { ...filters, sprint: false }, () => true);
-  const withoutSprints = projects
-    .map(([key]) => key)
-    .filter(
-      (key) =>
-        filters.sprint &&
-        workflows.some((item) => item.projectKey === key && item.hasSprints === false) &&
-        inAnySprint.some((ticket) => ticket.projectKey === key),
-    );
+  const withoutSprints = projectsWithoutSprints(
+    loaded.map(({ data }) => data),
+    inAnySprint.filter((ticket) => !shown.includes(ticket)),
+  );
   const showAll = () => change(noFilters);
 
   return (

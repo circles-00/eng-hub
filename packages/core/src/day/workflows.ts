@@ -46,13 +46,18 @@ export function createWorkflows(clock: Clock, patienceMs = 3_000) {
       connectionId: string,
       tracker: IssueTracker,
       projectKey: string,
-    ): Promise<ProjectWorkflow> {
+      again: boolean,
+    ): Promise<{ workflow: ProjectWorkflow; pending: boolean }> {
       const known = knownIn(workspace, `${connectionId}/${projectKey}`);
-      if (clock.now().getTime() >= known.staleAt) {
+      if (again || clock.now().getTime() >= known.staleAt) {
         known.reading ??= refresh(known, tracker, projectKey);
       }
-      if (!known.workflow && known.reading) await settledWithin(known.reading, patienceMs);
-      return { projectKey, ...(known.workflow ?? { statuses: [], hasSprints: null }) };
+      if ((again || !known.workflow) && known.reading)
+        await settledWithin(known.reading, patienceMs);
+      return {
+        workflow: { projectKey, ...(known.workflow ?? { statuses: [], hasSprints: null }) },
+        pending: known.reading !== undefined,
+      };
     },
   };
 }

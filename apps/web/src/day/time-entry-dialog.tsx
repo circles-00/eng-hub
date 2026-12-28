@@ -6,6 +6,7 @@ import {
   timeCommentSchema,
 } from '@eng/contracts';
 import { Button, Dialog, Notice, TextField } from '@eng/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 import { useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
@@ -62,15 +63,24 @@ export function TimeEntryDialog({
   const [comment, setComment] = useState(entry?.comment ?? '');
   const [errors, setErrors] = useState<Partial<Record<'ticket' | 'duration' | 'day', string>>>({});
 
+  // The same for every try, so that one whose answer got lost doesn't add the time twice.
+  const [entryId, setEntryId] = useState(createEntryId);
+  const queryClient = useQueryClient();
   const durationField = useRef<HTMLInputElement>(null);
 
   function finish(answer: TimeEntry) {
     onSaved?.(answer);
     onClose();
   }
-  const add = useHubMutation(addTimeEntryRoute, finish);
+  const add = useHubMutation(addTimeEntryRoute);
   const change = useHubMutation(changeTimeEntryRoute, finish);
   const problem = add.error ?? change.error;
+
+  function close() {
+    // A try whose answer got lost can have been saved.
+    if (add.error) void queryClient.invalidateQueries();
+    onClose();
+  }
 
   function readSpent(): TimeSpent | undefined {
     const isSame = duration === savedDuration && day === saved.day && start === saved.start;
@@ -107,7 +117,24 @@ export function TimeEntryDialog({
       ...(ticket.connectionId ? { connectionId: ticket.connectionId } : {}),
     };
     if (!entry) {
-      add.mutate({ params: { workspaceId }, body: { ...chosen, spent, comment } });
+      add.mutate(
+        { params: { workspaceId }, body: { entryId, ...chosen, spent, comment } },
+        {
+          onSuccess(answer) {
+            // An earlier try was saved after all, and the form was changed since.
+            if (isAsEntered(answer, ticket, spent, comment)) finish(answer);
+            else {
+              change.mutate({
+                params: { workspaceId, entryId },
+                body: { ...chosen, spent, comment },
+              });
+            }
+          },
+          onError({ code }) {
+            if (code === 'conflict') setEntryId(createEntryId());
+          },
+        },
+      );
       return;
     }
     const isSameTicket =
@@ -126,10 +153,10 @@ export function TimeEntryDialog({
     <Dialog
       title={entry ? 'Edit time' : 'Log time'}
       open
-      onOpenChange={onClose}
+      onOpenChange={close}
       actions={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={close}>Cancel</Button>
           <Button
             variant="main"
             type="submit"
@@ -214,6 +241,22 @@ export function TimeEntryDialog({
         {problem && <Notice kind="error" title={problem.message} />}
       </form>
     </Dialog>
+  );
+}
+
+const createEntryId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+
+function isAsEntered(saved: TimeEntry, ticket: LoggedTicket, spent: TimeSpent, comment: string) {
+  const partsOf = (time: TimeSpent) =>
+    time.kind === 'day' ? [time.day, time.seconds] : [time.startedAt, time.endedAt];
+  return (
+    saved.ticketKey === ticket.key &&
+    saved.connectionId === ticket.connectionId &&
+    saved.comment === comment.trim() &&
+    partsOf(saved.spent).join() === partsOf(spent).join()
   );
 }
 

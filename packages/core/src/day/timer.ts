@@ -295,9 +295,11 @@ function readSpent(spent: TimeSpent, mayRun: boolean): Result<ClockTime | DayTim
   return done({ startedAt, endedAt });
 }
 
+/** Adds an entry once. Asking again with its ID answers with the entry as it is now. */
 export function addTimeEntry(
   workspace: WorkspaceContext,
   input: {
+    entryId: string;
     ticketKey: string;
     ticketSummary?: string | undefined;
     connectionId?: string | undefined;
@@ -305,12 +307,20 @@ export function addTimeEntry(
     comment?: string | undefined;
   },
 ): Result<TimeEntry> {
+  const existing = workspace.timeEntries.find(input.entryId);
+  if (existing) return done(toTimeEntry(workspace, existing));
+  if (workspace.removedTimeEntries.find(input.entryId)) {
+    return refused(
+      'conflict',
+      'This was already logged, and then deleted. Try again to log it anew.',
+    );
+  }
   const site = siteOf(workspace, input.connectionId);
   if (!site.ok) return site;
   const spent = readSpent(input.spent, false);
   if (!spent.ok) return spent;
   const entry: StoredTimeEntry = {
-    id: newId(),
+    id: input.entryId,
     ticketKey: input.ticketKey.trim().toUpperCase(),
     ticketSummary: input.ticketSummary?.trim() || null,
     comment: input.comment?.trim() ?? '',
@@ -380,7 +390,10 @@ export function removeTimeEntry(
   const existing = workspace.timeEntries.find(entryId);
   if (!existing) return refused('not_found', 'This time entry does not exist in this workspace.');
 
-  workspace.timeEntries.remove(entryId);
+  workspace.atomically(() => {
+    workspace.timeEntries.remove(entryId);
+    workspace.removedTimeEntries.save({ id: entryId });
+  });
   const pointer = runningTimer.read();
   if (pointer && pointer.workspaceId === workspace.id && pointer.entryId === entryId) {
     runningTimer.clear();

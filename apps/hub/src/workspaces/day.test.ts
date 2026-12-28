@@ -23,6 +23,7 @@ import {
   stopRunningTimerRoute,
   transitionTicketRoute,
 } from '@eng/contracts';
+import { newId } from '@eng/core';
 import { createJira } from '@eng/jira';
 import { addWorldTicket, createFakeClock, createJiraWorld, serveJira } from '@eng/testing';
 import { createTestHub, readAs, type TestHub } from '../test-hub';
@@ -184,7 +185,12 @@ test('single global running timer switches across workspaces, notifies, and surv
 test('time logged by hand is kept as entered, totalled, edited and deleted, and Jira never hears of it', async () => {
   const { inside, connection } = await setupWorkspace('Acme', acmeSite);
   const log = (spent: unknown, rest = {}) =>
-    send('POST', `${inside}/time/entries`, { ticketKey: 'WEB-1', spent, ...rest });
+    send('POST', `${inside}/time/entries`, {
+      entryId: newId(),
+      ticketKey: 'WEB-1',
+      spent,
+      ...rest,
+    });
   const onDay = { kind: 'day', day: '2026-01-05', seconds: 5_400 } as const;
   const added = await readAs(
     addTimeEntryRoute,
@@ -229,6 +235,9 @@ test('time logged by hand is kept as entered, totalled, edited and deleted, and 
   expect(
     await readAs(removeTimeEntryRoute, await send('DELETE', `${inside}/time/entries/${second.id}`)),
   ).toEqual({ done: true });
+  // A late request brings a deleted one back neither now nor after a restart.
+  await hub.restart(async () => undefined);
+  expect((await log(timed, { entryId: second.id })).status).toBe(409);
   expect((await read()).dayEntries.map(({ id }) => id)).toEqual([added.id]);
   expect(acmeWorld.requests).toBe(0);
   const audit = await readAs(listAuditRoute, await send('GET', `${inside}/audit`));

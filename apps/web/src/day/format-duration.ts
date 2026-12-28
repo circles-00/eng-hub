@@ -68,12 +68,13 @@ export function entryElapsedSeconds({ spent }: Pick<TimeEntry, 'spent'>, nowMs: 
   return Math.max(0, Math.round((endMs - Date.parse(spent.startedAt)) / 1_000));
 }
 
-/** Formats a calendar date such as `2026-01-05`. */
-export function formatDay(date: string): string {
+/** Formats a calendar date such as `2026-01-05`, with its year when that is another one. */
+export function formatDay(date: string, today = todayLocalIso()): string {
   return new Intl.DateTimeFormat(undefined, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
+    ...(date.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' as const }),
     timeZone: 'UTC',
   }).format(new Date(`${date}T00:00:00Z`));
 }

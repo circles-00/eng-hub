@@ -276,6 +276,103 @@ test('logs time on any key while Jira is down, on the day that is shown (DY-3, S
   await expect(page.getByRole('list', { name: 'Time entries' })).toContainText('OPS-12');
 });
 
+test('trying again after a lost answer logs the time once, as the form shows it (DY-3)', async ({
+  app: { page },
+}) => {
+  let isLost = true;
+  await page.route('**/time/entries', async (route) => {
+    if (isLost) {
+      await route.fetch();
+      await route.abort();
+    } else await route.continue();
+  });
+  await openSection(page, 'Time');
+  const dialog = page.getByRole('dialog', { name: 'Log time' });
+  const log = async (key: string) => {
+    await page.getByRole('button', { name: 'Log time', exact: true }).click();
+    await dialog.getByRole('combobox', { name: 'Ticket' }).fill(key);
+    await dialog.getByRole('option', { name: new RegExp(key) }).click();
+    await dialog.getByRole('button', { name: '1h', exact: true }).click();
+  };
+  const save = dialog.getByRole('button', { name: 'Log time' });
+  const entries = page.getByRole('list', { name: 'Time entries' }).getByRole('listitem');
+
+  await log('OPS-1');
+  await save.click();
+  await expect(dialog.getByText("The hub didn't answer.")).toBeVisible();
+  isLost = false;
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(entries).toHaveCount(1);
+
+  // What was typed after the lost answer is kept too.
+  isLost = true;
+  await log('OPS-2');
+  await save.click();
+  await expect(dialog.getByText("The hub didn't answer.")).toBeVisible();
+  await dialog.getByRole('button', { name: '2h', exact: true }).click();
+  await dialog.getByLabel('Note (optional)').fill('Longer than thought');
+  isLost = false;
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(entries).toHaveCount(2);
+  await expect(entries.first()).toContainText('Longer than thought');
+  await expect(entries.first()).toContainText('2h');
+
+  // Closing the form after a lost answer shows what was saved, and the next one is a new entry.
+  isLost = true;
+  await log('OPS-3');
+  await save.click();
+  await expect(dialog.getByText("The hub didn't answer.")).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(entries).toHaveCount(3);
+  isLost = false;
+  await log('OPS-3');
+  await save.click();
+  await expect(entries).toHaveCount(4);
+});
+
+test('a long note shows in full, and a day of another year shows its year (DY-4)', async ({
+  app: { page },
+}) => {
+  await openSection(page, 'Time');
+  const day = page.getByLabel('Day', { exact: true }).and(page.locator('input'));
+  await day.fill('2024-02-29');
+  await page.getByRole('button', { name: 'Log time', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Log time' });
+  await dialog.getByRole('combobox', { name: 'Ticket' }).fill('OPS-12');
+  await dialog.getByRole('option', { name: /OPS-12/ }).click();
+  await dialog.getByRole('button', { name: '1h', exact: true }).click();
+  const note = `${'Looked into the retry queue and the vendor calls. '.repeat(12)}The end`;
+  await dialog.getByLabel('Note (optional)').fill(note);
+  await dialog.getByRole('button', { name: 'Log time' }).click();
+  await expect(dialog).toBeHidden();
+
+  const isInFull = () =>
+    page.getByText(note).evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const text = range.getBoundingClientRect();
+      for (let box = element.parentElement; box; box = box.parentElement) {
+        if (getComputedStyle(box).overflow === 'visible') continue;
+        const { right, bottom } = box.getBoundingClientRect();
+        if (text.right > right + 1 || text.bottom > bottom + 1) return false;
+        if (box.matches('li')) break;
+      }
+      return text.right <= window.innerWidth;
+    });
+  expect(await isInFull()).toBe(true);
+  await expect(page.getByRole('heading', { name: /2024/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Delete OPS-12 entry' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete time entry for OPS-12?' });
+  await expect(confirm).toContainText('2024');
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.getByRole('link', { name: 'OPS-12' }).first().click();
+  await expect(page.getByRole('list', { name: 'Tracked time' })).toContainText('2024');
+  expect(await isInFull()).toBe(true);
+});
+
 test('time that was once sent to Jira stays, as do its lines in the audit log (DY-5)', async ({
   app: { page },
   act,
@@ -330,6 +427,20 @@ test('tickets follow the workflow, and the filters last (DY-1)', async ({ app: {
   await expect(page.getByText('2 of 6 hidden')).toBeVisible();
   await expectAccessible(page);
 
+  // What to type fits, whatever the size of the screen.
+  const search = page.getByLabel('Search tickets');
+  const placeholderRoom = await search.evaluate((input: HTMLInputElement) => {
+    const { font, paddingLeft, paddingRight } = getComputedStyle(input);
+    const pen = document.createElement('canvas').getContext('2d');
+    if (!pen) return 0;
+    pen.font = font;
+    const text = pen.measureText(input.placeholder).width;
+    return (
+      input.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight) - text
+    );
+  });
+  expect(placeholderRoom).toBeGreaterThan(0);
+
   // The filters leave the list on the screen, also on a phone.
   const firstRow = await page.getByRole('link', { name: 'To do number 2' }).boundingBox();
   expect(firstRow?.y).toBeLessThan((page.viewportSize()?.height ?? 0) / 2);
@@ -351,6 +462,53 @@ test('tickets follow the workflow, and the filters last (DY-1)', async ({ app: {
   await expect(page.getByText(/hidden/)).toHaveCount(0);
 });
 
+test('takes over the order of a slow board by itself, and a new one with Refresh (DY-1)', async ({
+  app: { page },
+  act,
+}) => {
+  const setWorkflow = (statuses: (typeof workflow)[number][]) =>
+    act({ do: 'setWorkflow', site: 'acme', projectKey: 'WEB', type: 'scrum', statuses });
+  const [todo, progress, review] = workflow;
+  await setWorkflow([todo, review, progress]);
+  await act({ do: 'delayBoards', site: 'acme', ms: 5_000 });
+  for (const [index, { name, category }] of [progress, review].entries()) {
+    await act({
+      do: 'addTicket',
+      site: 'acme',
+      key: `WEB-${index + 1}`,
+      summary: name,
+      status: name,
+      statusCategory: category,
+    });
+  }
+  await connectJira(page, 'Acme Jira', acmeSite);
+  await openSection(page, 'Tickets');
+  const groups = page.getByRole('main').getByRole('heading', { level: 2 });
+  await expect(groups).toHaveCount(2, { timeout: 10_000 });
+  await expect(groups).toHaveText(['Code review (1)', 'In progress (1)'], { timeout: 20_000 });
+
+  await act({ do: 'delayBoards', site: 'acme', ms: 0 });
+  await setWorkflow([todo, progress, review]);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(groups).toHaveText(['In progress (1)', 'Code review (1)']);
+
+  // A remembered status keeps its name when no ticket has it any more.
+  await page.getByLabel('Status').selectOption('Code review');
+  await act({
+    do: 'addTicket',
+    site: 'acme',
+    key: 'WEB-2',
+    summary: 'Moved on',
+    status: progress.name,
+    statusCategory: progress.category,
+  });
+  await page.reload();
+  await expect(page.getByText('No tickets match these filters')).toBeVisible();
+  await expect(page.getByLabel('Status').locator('option:checked')).toHaveText(
+    'Code review (no tickets)',
+  );
+});
+
 test('says so when a project has no sprints (DY-1)', async ({ app: { page }, act }) => {
   await act({
     do: 'setWorkflow',
@@ -367,6 +525,39 @@ test('says so when a project has no sprints (DY-1)', async ({ app: { page }, act
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Show 1 ticket', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Rotate keys' })).toBeVisible();
+
+  // Only projects that lose tickets to the sprint are named, and that leaves the button whole.
+  await act({ do: 'addTicket', site: 'acme', key: 'WEB-1', summary: 'In the sprint' });
+  await act({ do: 'addTicket', site: 'acme', key: 'WEB-2', summary: 'Not yet', sprint: null });
+  for (const projectKey of ['PLATFORM', 'INFRASTRUCTURE']) {
+    await act({
+      do: 'setWorkflow',
+      site: 'acme',
+      projectKey,
+      type: 'kanban',
+      statuses: [...workflow],
+    });
+    await act({
+      do: 'addTicket',
+      site: 'acme',
+      key: `${projectKey}-1`,
+      summary: `On ${projectKey}`,
+      sprint: null,
+    });
+  }
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('switch', { name: 'Current sprint' }).click();
+  await expect(
+    page.getByText('4 of 5 hidden. INFRASTRUCTURE, OPS, and PLATFORM have no sprints'),
+  ).toBeVisible();
+  const showAll = page.getByRole('button', { name: 'Show all', exact: true });
+  const lines = await showAll.evaluate((button) => {
+    const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode();
+    const range = document.createRange();
+    if (text) range.selectNodeContents(text);
+    return range.getClientRects().length;
+  });
+  expect(lines).toBe(1);
 });
 
 test('Quick add, Today order, partial Jira outage (SY-7), and read-only All workspaces view (DY-6, DY-7, DY-8)', async ({

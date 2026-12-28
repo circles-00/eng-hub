@@ -5,8 +5,8 @@ import {
   type RouteContract,
   readTicketRoute,
 } from '@eng/contracts';
-import { useQueries, useQuery } from '@tanstack/react-query';
-import type { RouteInput } from '../hub/call-hub';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { callHub, type RouteInput } from '../hub/call-hub';
 import { hubQuery } from '../hub/queries';
 
 /** What Jira says. Changes made on the hub itself don't wait for it to be read again. */
@@ -25,15 +25,41 @@ function useJiraSites(workspaceId: string) {
 
 const isJira = ({ service }: Connection) => service === 'jira';
 
+const ticketsInput = (workspaceId: string, jiraConnectionId: string) => ({
+  params: { workspaceId, jiraConnectionId },
+  query: {},
+});
+
 /** The user's open tickets, with each site loading and failing on its own. */
 export function useJiraTickets(workspaceId: string) {
   const { query, sites } = useJiraSites(workspaceId);
   const answers = useQueries({
-    queries: sites.map(({ id }) =>
-      jiraQuery(listTicketsRoute, { params: { workspaceId, jiraConnectionId: id } }),
-    ),
+    queries: sites.map(({ id }) => ({
+      ...jiraQuery(listTicketsRoute, ticketsInput(workspaceId, id)),
+      // The order of a slow board is taken over once Jira has answered.
+      refetchInterval: ({
+        state,
+      }: {
+        state: { data?: { workflowsPending: boolean } | undefined };
+      }) => (state.data?.workflowsPending ? 2_000 : false),
+    })),
   });
   return { connections: query, ...sortAnswers(sites, answers) };
+}
+
+/** Reads the tickets of these sites again, and also how their projects work. */
+export function useRefreshTickets(workspaceId: string) {
+  const queryClient = useQueryClient();
+  return (sites: readonly Connection[]) => {
+    for (const { id } of sites) {
+      const input = ticketsInput(workspaceId, id);
+      void queryClient.prefetchQuery({
+        ...jiraQuery(listTicketsRoute, input),
+        queryFn: ({ signal }) =>
+          callHub(listTicketsRoute, { ...input, query: { workflows: 'again' } }, signal),
+      });
+    }
+  };
 }
 
 /** A ticket on the given site, or without one on every site that has its key. */

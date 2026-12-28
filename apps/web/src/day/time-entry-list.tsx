@@ -41,7 +41,7 @@ export function TimeEntryList({ label, entries, hideTicket = false, day }: TimeE
           return (
             <ListRow
               key={entry.id}
-              title={hideTicket ? comment || 'No note' : (ticketSummary ?? ticketKey)}
+              title={hideTicket ? formatSpent(spent) : (ticketSummary ?? ticketKey)}
               detail={
                 <span className={styles.entryDetail}>
                   {!hideTicket && (
@@ -52,8 +52,8 @@ export function TimeEntryList({ label, entries, hideTicket = false, day }: TimeE
                       {ticketKey}
                     </Link>
                   )}
-                  {formatSpent(spent, day) && <span>{formatSpent(spent, day)}</span>}
-                  {!hideTicket && comment && <span className={styles.entryNote}>{comment}</span>}
+                  {!hideTicket && formatSpent(spent, day) && <span>{formatSpent(spent, day)}</span>}
+                  {comment && <span className={styles.entryNote}>{comment}</span>}
                 </span>
               }
               meta={

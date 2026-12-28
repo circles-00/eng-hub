@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { TimeSpent } from '@eng/contracts';
 import { addWorldTicket, setUpDay } from '@eng/testing';
+import { newId } from '../new-id';
 import type { OpenForge } from '../ports/forge';
 import type { IssueTracker, IssueTrackerResult, TrackerWorkflow } from '../ports/issue-tracker';
 import { checkConnection } from '../reviews/account';
@@ -188,6 +189,15 @@ describe('How projects work (DY-1)', () => {
     clock.advance(60 * 60_000);
     expect(await firstStatus()).toBe('To Do');
     expect(await firstStatus()).toBe('Ready');
+
+    // Refresh doesn't wait for the hour to end.
+    world.statuses.set('WEB', [{ name: 'Backlog', category: 'todo' }]);
+    expect(await firstStatus()).toBe('Ready');
+    const again = await listTickets(context, { ...services, workflows }, connection.id, true);
+    expect(again).toMatchObject({
+      ok: true,
+      value: { workflows: [{ statuses: [{ name: 'Backlog' }] }], workflowsPending: false },
+    });
   });
 
   test('holds the tickets up only briefly when Jira is slow, and is asked again after a failure', async () => {
@@ -207,8 +217,11 @@ describe('How projects work (DY-1)', () => {
         return answer.promise;
       },
     };
-    const read = () => workflows.read(context, connection.id, tracker, 'WEB');
-    const unknown = { projectKey: 'WEB', statuses: [], hasSprints: null };
+    const read = () => workflows.read(context, connection.id, tracker, 'WEB', false);
+    const unknown = {
+      workflow: { projectKey: 'WEB', statuses: [], hasSprints: null },
+      pending: true,
+    };
     expect(await read()).toEqual(unknown);
     expect(await read()).toEqual(unknown);
     expect(asked).toBe(1);
@@ -228,6 +241,7 @@ describe('Time logged by hand (DY-3, DY-4)', () => {
     const { context, connection } = makeWorkspace('Acme', 'https://acme.atlassian.net');
     const spent = { kind: 'day', day: '2026-01-04', seconds: 5_400 } as const;
     const added = addTimeEntry(context, {
+      entryId: newId(),
       ticketKey: 'web-1',
       ticketSummary: 'Fix auth',
       connectionId: connection.id,
@@ -256,6 +270,35 @@ describe('Time logged by hand (DY-3, DY-4)', () => {
       ok: false,
       problem: { code: 'invalid' },
     });
+  });
+
+  test('an entry is added once per ID, and a deleted one stays deleted', () => {
+    const { services, makeWorkspace } = setUpDay();
+    const { context } = makeWorkspace('Acme', 'https://acme.atlassian.net');
+    const other = makeWorkspace('Other', 'https://other.atlassian.net').context;
+    const entryId = newId();
+    const log = (workspace: typeof context, comment: string) =>
+      addTimeEntry(workspace, {
+        entryId,
+        ticketKey: 'WEB-1',
+        spent: { kind: 'day', day: '2026-01-05', seconds: 3_600 },
+        comment,
+      });
+    const total = (workspace: typeof context) =>
+      listTimeSummary(services, workspace, { tz: 'UTC' }).dayTotals.totalSeconds;
+
+    const first = log(context, 'First');
+    expect(log(context, 'Late')).toEqual(first);
+    expect(total(context)).toBe(3_600);
+
+    // Workspaces know nothing of each other's IDs.
+    expect(log(other, 'Elsewhere')).toMatchObject({ ok: true, value: { comment: 'Elsewhere' } });
+    expect(removeTimeEntry(services.runningTimer, other, entryId).ok).toBe(true);
+    expect(log(context, 'Late')).toEqual(first);
+
+    expect(removeTimeEntry(services.runningTimer, context, entryId).ok).toBe(true);
+    expect(log(context, 'Back')).toMatchObject({ ok: false, problem: { code: 'conflict' } });
+    expect(total(context)).toBe(0);
   });
 
   test('a running entry stays running until it gets a duration', () => {
@@ -310,6 +353,7 @@ describe('Time logged by hand (DY-3, DY-4)', () => {
     const { context } = makeWorkspace('Acme', 'https://acme.atlassian.net');
     const log = (ticketKey: string, ticketSummary?: string) =>
       addTimeEntry(context, {
+        entryId: newId(),
         ticketKey,
         ticketSummary,
         spent: { kind: 'day', day: '2026-01-05', seconds: 60 },
@@ -426,7 +470,11 @@ describe('Global single running timer across workspaces (DY-3)', () => {
     const { services, makeWorkspace } = setUpDay();
     const { context } = makeWorkspace('Acme', 'https://acme.atlassian.net');
     const add = (ticketKey: string, startedAt: string, endedAt: string) =>
-      addTimeEntry(context, { ticketKey, spent: { kind: 'clock', startedAt, endedAt } });
+      addTimeEntry(context, {
+        entryId: newId(),
+        ticketKey,
+        spent: { kind: 'clock', startedAt, endedAt },
+      });
     add('WEB-1', '2026-01-04T10:00:00.000Z', '2026-01-04T11:00:00.000Z');
     add('WEB-2', '2026-01-05T23:30:00.000Z', '2026-01-06T00:30:00.000Z');
     add('WEB-3', '2026-01-07T10:00:00.000Z', '2026-01-07T11:00:00.000Z');
@@ -444,6 +492,7 @@ describe('Global single running timer across workspaces (DY-3)', () => {
     const acme = makeWorkspace('Acme', 'https://acme.atlassian.net');
 
     const added = addTimeEntry(acme.context, {
+      entryId: newId(),
       ticketKey: 'WEB-5',
       spent: clock9to('2026-01-05T10:30:00.000Z'),
       comment: 'Pair programming',
