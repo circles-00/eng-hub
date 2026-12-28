@@ -11,6 +11,7 @@ export { ColourField, ColourSwatch } from './colour-field';
 export { Command } from './command';
 export { ConfirmDialog } from './confirm-dialog';
 export { Dialog } from './dialog';
+export { Disclosure } from './disclosure';
 export { EmptyState } from './empty-state';
 export { IconButton } from './icon-button';
 export { ExternalLink, Link } from './link';

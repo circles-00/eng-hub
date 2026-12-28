@@ -2,12 +2,15 @@ import type {
   LoginStore,
   PasskeyRepository,
   PasswordRepository,
+  RunningTimerPointer,
+  RunningTimerRepository,
   SessionRepository,
   StoredPasskey,
   StoredSession,
   StoredWorkspace,
   WorkspaceRepository,
 } from '@eng/core';
+import { createFakeRecords } from './workspace-contexts';
 
 export function createFakeWorkspaces(): WorkspaceRepository {
   const rows = new Map<string, StoredWorkspace>();
@@ -72,5 +75,19 @@ export function createFakeLoginStore(): LoginStore {
     sessions: createFakeSessions(),
     passkeys: createFakePasskeys(),
     atomically: (work) => work(),
+  };
+}
+
+export function createFakeRunningTimer(): RunningTimerRepository {
+  let pointer: RunningTimerPointer | undefined;
+  return {
+    read: () => (pointer ? { ...pointer } : undefined),
+    set: (next) => {
+      pointer = { ...next };
+    },
+    clear: () => {
+      pointer = undefined;
+    },
+    owedStops: createFakeRecords(),
   };
 }

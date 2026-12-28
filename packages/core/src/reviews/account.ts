@@ -1,5 +1,8 @@
 import type { ForgeName } from '@eng/contracts';
+import { fromIssueTracker, openJiraAccount } from '../day/jira-account';
+import type { Clock } from '../ports/clock';
 import type { Forge, ForgeProblem, OpenForge } from '../ports/forge';
+import type { OpenIssueTracker } from '../ports/issue-tracker';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 
@@ -33,11 +36,55 @@ export function fromForge({ kind, message }: ForgeProblem) {
   return refused(kind === 'refused' ? 'conflict' : 'unavailable', message);
 }
 
+/** Asks the service who the token belongs to, and remembers the answer. */
 export async function checkConnection(
   workspace: WorkspaceContext,
   openForge: OpenForge,
   connectionId: string,
+  clock: Clock,
+  openIssueTracker?: OpenIssueTracker,
 ): Promise<Result<{ account: string }>> {
+  const tokenNow = () => {
+    const reading = workspace.secrets.read(connectionId);
+    return reading.ok ? reading.secret : undefined;
+  };
+  const checked = tokenNow();
+  const answer = await askWho(workspace, openForge, connectionId, openIssueTracker);
+  // The token may have been replaced or removed in the meantime, and this says nothing of a new one.
+  if (checked !== undefined && checked === tokenNow()) {
+    workspace.connections.saveCheck(connectionId, {
+      at: clock.now().toISOString(),
+      account: answer.ok ? answer.value.account : null,
+    });
+  }
+  return answer;
+}
+
+async function askWho(
+  workspace: WorkspaceContext,
+  openForge: OpenForge,
+  connectionId: string,
+  openIssueTracker?: OpenIssueTracker,
+): Promise<Result<{ account: string }>> {
+  const connection = workspace.connections.find(connectionId);
+  if (!connection) {
+    return refused('not_found', 'This connection does not exist in this workspace.');
+  }
+  if (connection.service === 'jira') {
+    if (!openIssueTracker) {
+      return refused('unavailable', 'Jira checks are not configured on this hub.');
+    }
+    const jira = openJiraAccount(workspace, openIssueTracker, connectionId);
+    if (!jira.ok) return jira;
+    const who = await jira.value.tracker.whoAmI();
+    return who.ok
+      ? done({
+          account: who.value.email
+            ? `${who.value.displayName} (${who.value.email})`
+            : who.value.displayName,
+        })
+      : fromIssueTracker(who.problem);
+  }
   const forge = openAccount(workspace, openForge, connectionId);
   if (!forge.ok) return forge;
   const account = await forge.value.whoAmI();

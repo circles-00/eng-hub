@@ -1,19 +1,23 @@
 import {
   createFakeForge,
+  createFakeIssueTracker,
   createFakeMachines,
   createFakePasskeys,
   createFakePasswords,
   createFakeReviewEngine,
+  createFakeRunningTimer,
   createFakeSessions,
   createFakeWorkspaceContexts,
   createFakeWorkspaces,
   fakePasswordHasher,
   testForge,
+  testIssueTracker,
   testMachines,
   testPasskeyRepository,
   testPasswordHasher,
   testPasswordRepository,
   testReviewEngine,
+  testRunningTimerRepository,
   testSessionRepository,
   testWorkspaceContexts,
   testWorkspaceRepository,
@@ -23,9 +27,11 @@ testWorkspaceRepository(createFakeWorkspaces);
 testPasswordRepository(createFakePasswords);
 testSessionRepository(createFakeSessions);
 testPasskeyRepository(createFakePasskeys);
+testRunningTimerRepository(createFakeRunningTimer);
 testWorkspaceContexts(createFakeWorkspaceContexts);
 testPasswordHasher(fakePasswordHasher);
 testForge('fake forge', createFakeForge);
+testIssueTracker('fake issue tracker', createFakeIssueTracker);
 testMachines(async () => {
   const { machines, device } = createFakeMachines();
   const laptop = device('laptop');

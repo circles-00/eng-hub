@@ -47,6 +47,11 @@ const actions: Record<AuditAction, string> = {
   ai_review_interrupted: 'AI review stopped when the hub restarted',
   follow_up_asked: 'Asked Claude about a review',
   follow_up_stopped: 'Stopped an answer about a review',
+  ticket_status_changed: 'Changed ticket status in Jira',
+  worklog_sent: 'Sent a worklog to Jira',
+  worklog_updated: 'Updated a worklog in Jira',
+  worklog_not_sent: 'Did not send a worklog to Jira',
+  worklog_unconfirmed: 'Jira did not confirm a worklog',
 };
 
 export function AuditPage() {

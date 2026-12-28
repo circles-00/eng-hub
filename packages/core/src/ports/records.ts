@@ -1,5 +1,6 @@
 import type {
   AiReview,
+  DayNoteKind,
   FollowUpThread,
   LibraryKind,
   MachineCheck,
@@ -151,4 +152,50 @@ export interface ReviewStores {
   readonly submissions: ChangeRecords<StoredSubmission>;
   readonly aiReviews: ChangeRecords<StoredAiReview>;
   readonly followUps: ChangeRecords<StoredFollowUpThread>;
+}
+
+export interface StoredWorklog {
+  /** In Jira. */
+  id: string;
+  syncedAt: string;
+  /** What Jira has. Null while an update is under way, or when its outcome is unknown. */
+  fingerprint: string | null;
+}
+
+/** Saved before a worklog is added, and kept until it is known whether Jira saved it. */
+export interface StoredWorklogAttempt {
+  /** The marker the worklog has in Jira. */
+  id: string;
+  at: string;
+  fingerprint: string;
+}
+
+export interface StoredTimeEntry {
+  id: string;
+  ticketKey: string;
+  ticketSummary: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  comment: string;
+  /** The Jira site the ticket is on, once that is known. */
+  site: { connectionId: string; address: string } | null;
+  worklog: StoredWorklog | null;
+  attempt: StoredWorklogAttempt | null;
+}
+
+export interface StoredDayNote {
+  id: string;
+  kind: DayNoteKind;
+  text: string;
+  ticketKey: string | null;
+  person: string | null;
+  followUpDate: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+/** Everything about Day (time entries, worklog sync, blockers/risks/waiting-on) in a workspace. */
+export interface DayStores {
+  readonly timeEntries: Records<StoredTimeEntry>;
+  readonly dayNotes: Records<StoredDayNote>;
 }

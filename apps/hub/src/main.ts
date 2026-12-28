@@ -5,6 +5,7 @@ import { agentProgram } from '@eng/agent-runtime';
 import { createClaudeReviewEngine } from '@eng/claude';
 import { newId } from '@eng/core';
 import { openForge } from '@eng/forge';
+import { openIssueTracker } from '@eng/jira';
 import { openMachines } from '@eng/machines';
 import { createApp } from './app';
 import { readConfig } from './config';
@@ -61,6 +62,7 @@ const app = createApp({
   clock,
   logger,
   openForge,
+  openIssueTracker,
   publicOrigin,
   setupCode,
   webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)),

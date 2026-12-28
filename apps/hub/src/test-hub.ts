@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiErrorSchema, type RouteContract, type RouteResponse } from '@eng/contracts';
-import type { Clock, Machines, OpenForge, ReviewEngine } from '@eng/core';
+import type { Clock, Machines, OpenForge, OpenIssueTracker, ReviewEngine } from '@eng/core';
 import pino from 'pino';
 import { type AppOptions, createApp } from './app';
 import { openStorage } from './open-storage';
@@ -19,6 +19,10 @@ interface RequestOptions {
 
 const noForge: OpenForge = () => {
   throw new Error('This test did not expect the hub to use GitHub or GitLab');
+};
+
+const noIssueTracker: OpenIssueTracker = () => {
+  throw new Error('This test did not expect the hub to use Jira');
 };
 
 const noMachines: Machines = {
@@ -53,6 +57,7 @@ export async function createTestHub(
       | 'publicOrigin'
       | 'webRoot'
       | 'openForge'
+      | 'openIssueTracker'
       | 'machines'
       | 'reviewEngine'
       | 'ticketReader'
@@ -79,6 +84,7 @@ export async function createTestHub(
       clock,
       logger,
       openForge: options.openForge ?? noForge,
+      openIssueTracker: options.openIssueTracker ?? noIssueTracker,
       machines: options.machines ?? noMachines,
       reviewEngine: options.reviewEngine ?? noReviewEngine,
       ticketReader: options.ticketReader,

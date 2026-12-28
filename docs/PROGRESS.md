@@ -4,16 +4,15 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** Claude orchestrating. S4 (verifier, at ff60260), S6 (fix round, worktree s6-day). **Last pass:** 2026-12-28.
+**Now running:** Claude orchestrating. S4 (fix round, worktree s4-ai-review). S5 (agents) starts next. **Last pass:** 2026-12-28.
 
 ## Next steps
 
 Kept current for whoever continues.
 
-1. **S2** merged into `build` (`68749a6`, `bun run check` 683 pass, `bun run e2e` 105 pass). `ARCHITECTURE.md` updated for decision 0011.
-2. **S3** merged into `build` (`8772226`, `bun run check` 792 pass, `bun run e2e` 141 pass). All 4 verification blockers + 2 extras fixed and verified on the merged tree.
-3. Now building **S4 (AI review, findings, follow-ups, ticket coverage, plus WS-5 Jira keys field on Projects page)** and **S6 (Day + Jira)** in parallel on separate worktrees (`task/S4-ai-review` and `task/S6-day`).
-4. When S4 and S6 finish, verify each once, merge (renumbering workspace migration `0003`/`0004` cleanly and wiring S6's Jira ticket reader into S4's review engine), then build **S5 (Agents, decision 0003 is required reading)**, **S7**, and **S8**.
+1. **S4** (AI review): fix round running on `task/S4-ai-review`. Then the orchestrator rechecks it, mainly that nothing from a reviewed change can run on the machine, and merges: renumber its workspace migration to 0005, pass S6's ticket reader to the reviews, keep one copy of the lock in `one-at-a-time.ts`.
+2. **S5** (agents, decision 0003 is required reading), then **S7**, then **S8**.
+3. The user has real data in `data/` since 2026-12-28. Before merging a migration: stop the app, copy `data/`, try the migration on the copy with a throwaway key, and only then restart.
 
 Look at the user's design preferences in the log and in DESIGN.md before building any screen.
 
@@ -49,7 +48,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | merged |
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | verifying |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
-| S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | building |
+| S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | merged |
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | waiting |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
@@ -127,3 +126,5 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S6 verification failed at a205b7a. Passed: DY-4, DY-6, DY-8, WS-2, WS-3, SY-6; DY-1 on the fake. Blocking, in its one fix round: (1) worklogs sent twice after a lost answer, two sends at once or a killed hub; (2) edits and deletes during a send are undone; (3) an entry changed while the preview is open is sent unseen; (4) with two Jira sites an update goes to the wrong one; (5) slow Jira blanks Today; (6) Jira down blanks the ticket page; (7) a damaged workspace can lead to two running timers; (8) the same key on two sites opens the wrong ticket. The orchestrator rechecks these, 1 to 3 by attacking a running hub, then merges.
 - 2026-12-28: For the user's Jira check after the merge, on a sandbox ticket: add the connection and press Check; compare Tickets with Jira; change a status; send a 30 minute entry; edit it to 45 minutes and send again, still one worklog; clear its note and send, the comment clears.
 - 2026-12-28: e2e (141) passes on build with the new readiness check. S4 finished at ff60260, build merged in; its builder reports check (826) and e2e (153) passing and three real Claude runs. It found and fixed that a reviewed change's own Claude hooks ran on the machine (decision 0014). Sent to its one verification. When merging after S6: renumber one workspace migration, pass S6's `TicketReader` to `createApp`. Reviews need Claude Code 2.1.259 or later.
+- 2026-12-28: S6 merged with build, after its fix round. The orchestrator attacked a running hub: 36 sends at once, 16 kills during a send, edits, deletes and an unseen change; one worklog each time and nothing lost. check (893, then affected tests after the last change) and e2e (171) pass. At the user's request: passwords need 8 characters, connection dialogs have a guide to create each token, and connections remember their last check. ARCHITECTURE.md should mention `owed_stops` in the hub database (S8).
+- 2026-12-28: `playwright test` alone tests the last build. Use `bun run e2e`, or `bun run build` first.

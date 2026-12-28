@@ -35,6 +35,10 @@ const SetupPage = lazyRouteComponent(() => import('./login/setup-page'), 'SetupP
 const SharedItemPage = lazyRouteComponent(() => import('./library/item-page'), 'SharedItemPage');
 const SubmitPage = lazyRouteComponent(() => import('./review/submit-page'), 'SubmitPage');
 const SignInPage = lazyRouteComponent(() => import('./login/sign-in-page'), 'SignInPage');
+const TicketPage = lazyRouteComponent(() => import('./day/ticket-page'), 'TicketPage');
+const TicketsPage = lazyRouteComponent(() => import('./day/tickets-page'), 'TicketsPage');
+const TimePage = lazyRouteComponent(() => import('./day/time-page'), 'TimePage');
+const TodayPage = lazyRouteComponent(() => import('./day/today-page'), 'TodayPage');
 const WelcomePage = lazyRouteComponent(() => import('./workspaces/welcome-page'), 'WelcomePage');
 const WorkspaceItemPage = lazyRouteComponent(
   () => import('./library/item-page'),
@@ -53,6 +57,8 @@ const outside = { getParentRoute: () => rootRoute };
 const loginSearch = z.object({ back: z.string().startsWith('/w/').optional().catch(undefined) });
 
 const librarySearch = z.object({ shared: z.literal(true).optional().catch(undefined) });
+
+const ticketSearch = z.object({ site: z.string().optional().catch(undefined) });
 
 const reviewsSearch = z.object({ list: changeListSchema.optional().catch(undefined) });
 
@@ -88,10 +94,19 @@ const routeTree = rootRoute.addChildren([
       ...inside,
       path: '/',
       beforeLoad: ({ params }) => {
-        throw redirect({ to: '/w/$workspaceId/connections', params, replace: true });
+        throw redirect({ to: '/w/$workspaceId/today', params, replace: true });
       },
     }),
     dataRoute.addChildren([
+      createRoute({ ...insideData, path: 'today', component: TodayPage }),
+      createRoute({ ...insideData, path: 'tickets', component: TicketsPage }),
+      createRoute({
+        ...insideData,
+        path: 'tickets/$ticketKey',
+        component: TicketPage,
+        validateSearch: ticketSearch,
+      }),
+      createRoute({ ...insideData, path: 'time', component: TimePage }),
       createRoute({ ...insideData, path: 'connections', component: ConnectionsPage }),
       createRoute({
         ...insideData,

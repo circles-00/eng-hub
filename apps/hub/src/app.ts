@@ -1,12 +1,15 @@
 import { type Health, healthRoute } from '@eng/contracts';
 import {
   createAiReviewRunner,
+  createTicketReader,
   currentLibrary,
   type MachineServices,
   type Machines,
   type OpenForge,
+  type OpenIssueTracker,
   type Records,
   type ReviewEngine,
+  type RunningTimerRepository,
   refused,
   type StoredItem,
   sharedLibrary,
@@ -31,6 +34,7 @@ import { aiReviewRoutes } from './workspaces/ai-review-routes';
 import { auditRoutes } from './workspaces/audit-routes';
 import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
+import { addHubDayRoutes, dayRoutes } from './workspaces/day-routes';
 import { addSharedLibraryRoutes, libraryRoutes } from './workspaces/library-routes';
 import { addWorkspaceListRoutes } from './workspaces/list-routes';
 import { machineRoutes } from './workspaces/machine-routes';
@@ -43,7 +47,9 @@ const largestBody = 256 * 1024;
 export interface AppOptions extends LoginOptions {
   workspaces: WorkspaceRepository;
   contexts: WorkspaceContexts;
+  runningTimer: RunningTimerRepository;
   openForge: OpenForge;
+  openIssueTracker: OpenIssueTracker;
   machines: Machines;
   reviewEngine: ReviewEngine;
   ticketReader?: TicketReader | undefined;
@@ -105,7 +111,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     engine: options.reviewEngine,
     library: services,
     openForge: options.openForge,
-    ticketReader: options.ticketReader,
+    ticketReader: options.ticketReader ?? createTicketReader(options.openIssueTracker),
     publish: (workspaceId, event) => options.live?.send(workspaceId, event),
     onError: (error) => logger.error({ err: error }, 'ai review failed'),
   });
@@ -117,9 +123,10 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     }
   }
   addSharedLibraryRoutes(app, services);
+  addHubDayRoutes(app, services);
   app.use(workspacePath, enterWorkspace(options));
   for (const add of [
-    ...connectionRoutes(options.openForge),
+    ...connectionRoutes(options.openForge, options.openIssueTracker, options.clock),
     ...auditRoutes,
     ...projectRoutes(options),
     ...changeRoutes(options),
@@ -127,6 +134,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...libraryRoutes(services),
     ...reviewRoutes(options),
     ...aiReviewRoutes(aiReviews),
+    ...dayRoutes(services),
   ]) {
     add(app);
   }

@@ -77,7 +77,14 @@ async function setupWorkspace({ others = 0 } = {}) {
   const forge = createFakeForge(world);
   const openForge = () => forge;
 
-  workspace.connections.add({ id: 'c1', service: 'github', label: 'GitHub', address: null });
+  workspace.connections.add({
+    id: 'c1',
+    service: 'github',
+    label: 'GitHub',
+    address: null,
+    email: null,
+    lastCheck: null,
+  });
   workspace.secrets.save('c1', 'tok');
   const proj = await addProject(workspace, openForge, {
     connectionId: 'c1',

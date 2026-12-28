@@ -41,6 +41,11 @@ const auditActionSchema = z.enum([
   'ai_review_interrupted',
   'follow_up_asked',
   'follow_up_stopped',
+  'ticket_status_changed',
+  'worklog_sent',
+  'worklog_updated',
+  'worklog_not_sent',
+  'worklog_unconfirmed',
 ]);
 
 export type AuditAction = z.infer<typeof auditActionSchema>;

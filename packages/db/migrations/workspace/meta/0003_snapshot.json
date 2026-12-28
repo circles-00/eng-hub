@@ -1,62 +1,9 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "caf08601-a49a-4839-a1c4-140b22ce3f81",
+  "id": "07a54180-21cd-4a5b-9385-b574988f88b6",
   "prevId": "c3c6f421-ed65-4ef2-9ef9-84afe892a772",
   "tables": {
-    "ai_reviews": {
-      "name": "ai_reviews",
-      "columns": {
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "item": {
-          "name": "item",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "change_id": {
-          "name": "change_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "ai_reviews_id_unique": {
-          "name": "ai_reviews_id_unique",
-          "columns": [
-            "id"
-          ],
-          "isUnique": true
-        },
-        "ai_reviews_change": {
-          "name": "ai_reviews_change",
-          "columns": [
-            "change_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "audit_entries": {
       "name": "audit_entries",
       "columns": {
@@ -210,11 +157,57 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
         "connections_id_unique": {
           "name": "connections_id_unique",
+          "columns": [
+            "id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "day_notes": {
+      "name": "day_notes",
+      "columns": {
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "item": {
+          "name": "item",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "day_notes_id_unique": {
+          "name": "day_notes_id_unique",
           "columns": [
             "id"
           ],
@@ -321,59 +314,6 @@
         },
         "diffs_change": {
           "name": "diffs_change",
-          "columns": [
-            "change_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "follow_ups": {
-      "name": "follow_ups",
-      "columns": {
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "item": {
-          "name": "item",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "change_id": {
-          "name": "change_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "follow_ups_id_unique": {
-          "name": "follow_ups_id_unique",
-          "columns": [
-            "id"
-          ],
-          "isUnique": true
-        },
-        "follow_ups_change": {
-          "name": "follow_ups_change",
           "columns": [
             "change_id"
           ],
@@ -664,6 +604,45 @@
             "change_id"
           ],
           "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "time_entries": {
+      "name": "time_entries",
+      "columns": {
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "item": {
+          "name": "item",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "time_entries_id_unique": {
+          "name": "time_entries_id_unique",
+          "columns": [
+            "id"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {},

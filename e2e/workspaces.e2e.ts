@@ -32,7 +32,7 @@ test('switching keeps the section and changes colour, title and address', async 
   await page.goto(address);
   await expect(page).toHaveTitle('Audit log · Side projects · eng-system');
   await page.goto('/');
-  await expect(page).toHaveTitle('Connections · Side projects · eng-system');
+  await expect(page).toHaveTitle('Today · Side projects · eng-system');
 });
 
 async function addWorkspace(page: Page, name: string) {
@@ -110,7 +110,7 @@ test('a workspace that lost its data says so, and the others work', async ({
   await openSection(page, 'Workspaces');
   await expect(page.getByRole('listitem').filter({ hasText: 'Acme' })).toContainText('Damaged');
   await page.getByRole('link', { name: 'Side projects' }).click();
-  await expect(page.getByText('Nothing is connected yet')).toBeVisible();
+  await expect(page.getByText('You are clear')).toBeVisible();
 });
 
 test('a workspace is renamed, archived after asking, and restored', async ({ app: { page } }) => {
@@ -150,6 +150,7 @@ test('a workspace is renamed, archived after asking, and restored', async ({ app
 test('a connection is added, replaced and removed, and never shows its token', async ({
   app: { page },
 }) => {
+  await openSection(page, 'Connections');
   await page.getByRole('button', { name: 'Add connection' }).click();
   const add = page.getByRole('dialog', { name: 'Add connection' });
   await add.getByLabel('Service').selectOption('GitLab');
@@ -180,6 +181,39 @@ test('a connection is added, replaced and removed, and never shows its token', a
   }
 });
 
+test('a guide leads to the page where each token is made', async ({ app: { page } }) => {
+  await openSection(page, 'Connections');
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  const add = page.getByRole('dialog', { name: 'Add connection' });
+  const create = add.getByRole('link', { name: 'Create a token on' });
+  await expect(create).toBeHidden();
+  await add.getByText('How to get a GitHub token').focus();
+  await page.keyboard.press('Enter');
+  await expect(create).toHaveAttribute('href', /^https:\/\/github\.com\/.+pull_requests=write/);
+  await expect(create).toHaveAttribute('target', '_blank');
+  await expectAccessible(page);
+
+  await add.getByLabel('Service').selectOption('GitLab');
+  await add.getByText('How to get a GitLab token').click();
+  await expect(create).toHaveAttribute('href', /^https:\/\/gitlab\.com\/.+scopes=api/);
+  await add.getByLabel('Address').fill('git.example');
+  await expect(create).toBeHidden();
+  await add.getByLabel('Address').fill('https://git.example.com');
+  await expect(create).toHaveAttribute('href', /^https:\/\/git\.example\.com\/.+scopes=api/);
+  await expectAccessible(page);
+  await add.getByLabel('Label').fill('Own GitLab');
+  await add.getByLabel('Token').fill('glpat-secret');
+  await add.getByRole('button', { name: 'Save connection' }).click();
+
+  await page.getByRole('button', { name: 'Replace token of Own GitLab' }).click();
+  const replace = page.getByRole('dialog', { name: 'Replace the token of Own GitLab' });
+  await replace.getByText('How to get a GitLab token').click();
+  await expect(replace.getByRole('link', { name: 'Create a token on' })).toHaveAttribute(
+    'href',
+    /^https:\/\/git\.example\.com\//,
+  );
+});
+
 test('losing the hub keeps what was typed, and it recovers by itself', async ({
   app: { page },
   hub,
@@ -205,7 +239,7 @@ test('opening the app without the hub waits for it', async ({ app: { page } }) =
   await page.goto('/');
   await expect(page.getByText("Can't reach the hub")).toBeVisible();
   await page.unroute('**/api/**');
-  await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible({ timeout: 10_000 });
 });
 
 test('unknown addresses lead back', async ({ app: { page } }) => {
@@ -214,7 +248,7 @@ test('unknown addresses lead back', async ({ app: { page } }) => {
   await page.goto('/no/such/page');
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await page.getByRole('link', { name: 'Go to the start page' }).click();
-  await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -223,6 +257,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.reload();
     await expectAccessible(page);
+    await openSection(page, 'Connections');
     await page.getByRole('button', { name: 'Add connection' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expectAccessible(page);

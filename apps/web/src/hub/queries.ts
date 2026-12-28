@@ -1,5 +1,5 @@
 import type { RouteContract, RouteResponse } from '@eng/contracts';
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { type Query, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { callHub, type HubError, type RouteInput } from './call-hub';
 
 /** What the hub first has to ask GitHub or GitLab for, or send there. */
@@ -17,7 +17,12 @@ export function hubQuery<Route extends RouteContract>(
   });
 }
 
-/** A change. Whatever is on the screen is read again before it counts as done. */
+const isBackground = ({ meta }: Query) => meta?.isBackground === true;
+
+/**
+ * A change. Whatever is on the screen is read again before it counts as done, except what is marked
+ * as background, because that waits for a service that may be slow.
+ */
 export function useHubMutation<Route extends RouteContract>(
   route: Route,
   onDone?: (answer: RouteResponse<Route>) => void,
@@ -27,7 +32,8 @@ export function useHubMutation<Route extends RouteContract>(
   return useMutation<RouteResponse<Route>, HubError, RouteInput<Route>>({
     mutationFn: (input) => callHub(route, input, undefined, timeoutMs),
     onSuccess: async (answer) => {
-      await queryClient.invalidateQueries();
+      void queryClient.invalidateQueries({ predicate: isBackground });
+      await queryClient.invalidateQueries({ predicate: (query) => !isBackground(query) });
       onDone?.(answer);
     },
   });

@@ -62,6 +62,9 @@ const app = createApp({
     connection.service === 'github'
       ? createGithub({ token: connection.token, baseUrl: github.url.origin, pauseMs: 0 })
       : createGitlab({ token: connection.token, address: gitlab.url.origin, settleMs: 0 }),
+  openIssueTracker() {
+    throw new Error('Jira is not used here');
+  },
 });
 
 type Service = keyof typeof worlds;

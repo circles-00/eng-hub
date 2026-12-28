@@ -1,7 +1,8 @@
-import type { AuditAction, ConnectionService, Project } from '@eng/contracts';
+import type { AuditAction, ConnectionCheck, ConnectionService, Project } from '@eng/contracts';
 import type {
   StoredAiReview,
   StoredChange,
+  StoredDayNote,
   StoredDetail,
   StoredDiff,
   StoredFollowUpThread,
@@ -10,6 +11,7 @@ import type {
   StoredMachine,
   StoredRemark,
   StoredSubmission,
+  StoredTimeEntry,
   StoredViewedFile,
 } from '@eng/core';
 import { blob, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
@@ -21,6 +23,8 @@ export const connections = sqliteTable('connections', {
   service: text().$type<ConnectionService>().notNull(),
   label: text().notNull(),
   address: text(),
+  email: text(),
+  lastCheck: text('last_check', { mode: 'json' }).$type<ConnectionCheck>(),
 });
 
 export const secrets = sqliteTable('secrets', {
@@ -72,3 +76,5 @@ export const followUps = sqliteTable(
   changeRecords<StoredFollowUpThread>(),
   (table) => [index('follow_ups_change').on(table.changeId)],
 );
+export const timeEntries = sqliteTable('time_entries', records<StoredTimeEntry>());
+export const dayNotes = sqliteTable('day_notes', records<StoredDayNote>());

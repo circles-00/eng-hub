@@ -3,6 +3,7 @@ export { type ApiError, apiErrorSchema } from './api-error';
 export * from './audit';
 export * from './changes';
 export * from './connections';
+export * from './day';
 export * from './forges';
 export { type Health, healthRoute } from './health';
 export * from './library';

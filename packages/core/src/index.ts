@@ -1,3 +1,39 @@
+export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
+export { createTicketReader } from './day/ticket-reader';
+export {
+  listTickets,
+  readTicket,
+  readTicketRecord,
+  type TicketServices,
+  transitionTicket,
+} from './day/tickets';
+export {
+  addCalendarDays,
+  computeTotals,
+  dayWindowUtcMs,
+  entryDurationSeconds,
+  formatDurationWords,
+  localDateString,
+  localMidnightToUtcMs,
+  normalizeTimeZone,
+  projectForTicket,
+  weekWindowUtcMs,
+} from './day/time-math';
+export {
+  addTimeEntry,
+  changeTimeEntry,
+  listTimeSummary,
+  readRunningTimer,
+  removeTimeEntry,
+  startTimer,
+  stopRunningTimer,
+  syncStatusOf,
+  type TimerServices,
+  toTimeEntry,
+  worklogFingerprint,
+} from './day/timer';
+export { readAllWorkspacesToday, readToday } from './day/today';
+export { createWorklogSender, type WorklogSender } from './day/worklogs';
 export {
   createItem,
   type Library,
@@ -58,14 +94,31 @@ export type {
 } from './ports/forge';
 export type {
   LoginStore,
+  OwedStop,
   PasskeyRepository,
   PasswordRepository,
+  RunningTimerPointer,
+  RunningTimerRepository,
   SessionRepository,
   StoredPasskey,
   StoredSession,
   StoredWorkspace,
   WorkspaceRepository,
 } from './ports/hub-repositories';
+export type {
+  IssueTracker,
+  IssueTrackerProblem,
+  IssueTrackerResult,
+  MarkedWorklog,
+  OpenIssueTracker,
+  TrackerComment,
+  TrackerTicket,
+  TrackerTicketDetail,
+  TrackerTransition,
+  TrackerUser,
+  TrackerWorklog,
+  WorklogInput,
+} from './ports/issue-tracker';
 export type {
   Command,
   CommandResult,
@@ -84,10 +137,12 @@ export type {
 export type { PasswordHasher } from './ports/password-hasher';
 export type {
   ChangeRecords,
+  DayStores,
   Records,
   ReviewStores,
   StoredAiReview,
   StoredChange,
+  StoredDayNote,
   StoredDetail,
   StoredDiff,
   StoredFollowUpThread,
@@ -97,7 +152,10 @@ export type {
   StoredMachine,
   StoredRemark,
   StoredSubmission,
+  StoredTimeEntry,
   StoredViewedFile,
+  StoredWorklog,
+  StoredWorklogAttempt,
 } from './ports/records';
 export type {
   FollowUpOutput,
