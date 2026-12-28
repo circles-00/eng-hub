@@ -5,7 +5,7 @@ import {
   startTimerRoute,
   stopRunningTimerRoute,
 } from '@eng/contracts';
-import { Button, Notice } from '@eng/ui';
+import { Button, IconButton, Notice } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Play, Plus, Square } from 'lucide-react';
@@ -30,8 +30,10 @@ interface DayShellValue {
   startTimer(ticket: TimedTicket): void;
   stopTimer(): void;
   openQuickAdd(ticketKey?: string): void;
-  stoppedNotice: string | null;
-  dismissStoppedNotice(): void;
+  /** What was just done somewhere the page doesn't show it. */
+  notice: string | null;
+  tell(notice: string): void;
+  dismissNotice(): void;
 }
 
 const DayShellContext = createContext<DayShellValue | null>(null);
@@ -48,20 +50,20 @@ export function DayShellProvider({ children }: { children: ReactNode }) {
     ...hubQuery(readRunningTimerRoute, {}),
     refetchInterval: 30_000,
   });
-  const [stoppedNotice, setStoppedNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [quickAdd, setQuickAdd] = useState<{ open: true; ticketKey?: string } | null>(null);
 
   const startMutation = useHubMutation(startTimerRoute, ({ timer, stopped }) => {
     if (stopped) {
-      setStoppedNotice(describeStopped(stopped, timer));
+      setNotice(describeStopped(stopped, timer));
     } else {
-      setStoppedNotice(null);
+      setNotice(null);
     }
   });
 
   const stopMutation = useHubMutation(stopRunningTimerRoute, ({ stopped }) => {
     if (stopped) {
-      setStoppedNotice(describeStopped(stopped));
+      setNotice(describeStopped(stopped));
     }
   });
 
@@ -95,8 +97,9 @@ export function DayShellProvider({ children }: { children: ReactNode }) {
       if (workspace.archived || workspace.damaged) return;
       setQuickAdd(ticketKey ? { open: true, ticketKey } : { open: true });
     },
-    stoppedNotice,
-    dismissStoppedNotice: () => setStoppedNotice(null),
+    notice,
+    tell: setNotice,
+    dismissNotice: () => setNotice(null),
   };
 
   return (
@@ -174,25 +177,25 @@ export function DayShellStatus() {
   );
 }
 
-export function StoppedTimerBanner() {
-  const { stoppedNotice, dismissStoppedNotice } = useDayShell();
-  if (!stoppedNotice) return null;
+export function DayNotice() {
+  const { notice, dismissNotice } = useDayShell();
+  if (!notice) return null;
   return (
-    <Notice kind="info" title={stoppedNotice}>
-      <Button variant="quiet" onClick={dismissStoppedNotice}>
+    <Notice kind="info" title={notice}>
+      <Button variant="quiet" onClick={dismissNotice}>
         Dismiss
       </Button>
     </Notice>
   );
 }
 
-/** One-tap Start/Stop timer control with no confirmation dialog (DY-3). */
+/** Starts or stops at once. An extra beside logging time by hand, so it never stands out. */
 export function TimerToggleButton({
   ticketKey,
   ticketSummary,
   connectionId,
-  main = false,
-}: TimedTicket & { main?: boolean }) {
+  iconOnly = false,
+}: TimedTicket & { iconOnly?: boolean }) {
   const workspace = useWorkspace();
   const { timer, startTimer, stopTimer, isBusy } = useDayShell();
   if (workspace.archived) return null;
@@ -200,27 +203,15 @@ export function TimerToggleButton({
   const isSameSite = !connectionId || !timer?.connectionId || timer.connectionId === connectionId;
   const isRunningHere =
     timer?.workspaceId === workspace.id && timer.ticketKey === ticketKey && isSameSite;
-  const variant = main ? 'main' : 'normal';
+  const icon = isRunningHere ? Square : Play;
+  const label = `${isRunningHere ? 'Stop' : 'Start'} timer for ${ticketKey}`;
+  const toggle = () =>
+    isRunningHere ? stopTimer() : startTimer({ ticketKey, ticketSummary, connectionId });
 
-  return isRunningHere ? (
-    <Button
-      variant={variant}
-      icon={Square}
-      disabled={isBusy}
-      aria-label={`Stop timer for ${ticketKey}`}
-      onClick={stopTimer}
-    >
-      Stop timer
-    </Button>
-  ) : (
-    <Button
-      variant={variant}
-      icon={Play}
-      disabled={isBusy}
-      aria-label={`Start timer for ${ticketKey}`}
-      onClick={() => startTimer({ ticketKey, ticketSummary, connectionId })}
-    >
-      Start timer
+  if (iconOnly) return <IconButton label={label} icon={icon} disabled={isBusy} onClick={toggle} />;
+  return (
+    <Button variant="quiet" icon={icon} disabled={isBusy} aria-label={label} onClick={toggle}>
+      {isRunningHere ? 'Stop timer' : 'Start timer'}
     </Button>
   );
 }

@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import type { IssueTracker } from '@eng/core';
-import { addWorldTicket, createJiraWorld, type JiraWorld } from '../fakes/jira-world';
+import type { IssueTracker, IssueTrackerResult, TrackerWorkflow } from '@eng/core';
+import {
+  addWorldTicket,
+  createJiraWorld,
+  type JiraWorld,
+  type WorldJiraTicket,
+} from '../fakes/jira-world';
 
 /** Runs one contract test suite against both the in-memory fake and the Jira adapter over HTTP. */
 export function testIssueTracker(name: string, open: (world: JiraWorld) => IssueTracker) {
@@ -59,6 +64,7 @@ export function testIssueTracker(name: string, open: (world: JiraWorld) => Issue
         status: 'In Progress',
         statusCategory: 'in_progress',
         projectKey: 'WEB',
+        inCurrentSprint: false,
         url: 'https://acme.atlassian.net/browse/WEB-2',
       });
     });
@@ -109,115 +115,124 @@ export function testIssueTracker(name: string, open: (world: JiraWorld) => Issue
       expect(bad).toMatchObject({ ok: false, problem: { kind: 'refused' } });
     });
 
-    test('creates and updates a worklog without duplicating it', async () => {
+    test('marks the tickets of a current sprint, and lists its finished ones too', async () => {
       const world = createJiraWorld();
-      addWorldTicket(world, { key: 'WEB-20', summary: 'Track work' });
+      const at = (minute: number) => `2026-01-05T09:0${minute}:00.000Z`;
+      const add = (key: string, rest: Partial<WorldJiraTicket>) =>
+        addWorldTicket(world, { key, summary: key, ...rest });
+      add('WEB-1', { sprint: 'active', updatedAt: at(4) });
+      add('WEB-2', { sprint: 'future', updatedAt: at(3) });
+      add('WEB-3', { sprint: 'active', status: 'Done', statusCategory: 'done', updatedAt: at(2) });
+      add('WEB-4', { status: 'Done', statusCategory: 'done', updatedAt: at(1) });
       const tracker = open(world);
-
-      const input = {
-        startedAt: '2026-01-05T09:00:00.000Z',
-        timeSpentSeconds: 1800,
-        comment: 'Initial implementation',
+      const read = async () => {
+        const listed = await tracker.listAssigned();
+        if (!listed.ok) throw new Error(listed.problem.message);
+        const { tickets, sprintsRead } = listed.value;
+        return {
+          sprintsRead,
+          tickets: tickets.map(({ key, inCurrentSprint }) => [key, inCurrentSprint]),
+        };
       };
-      const created = await tracker.addWorklog('WEB-20', input, 'try-1');
-      expect(created.ok).toBe(true);
-      if (!created.ok) return;
-      expect(created.value.timeSpentSeconds).toBe(1800);
-      expect(created.value.comment).toBe('Initial implementation');
-      expect(world.tickets.get('WEB-20')?.worklogs).toHaveLength(1);
-
-      const updated = await tracker.updateWorklog('WEB-20', created.value.id, {
-        startedAt: '2026-01-05T09:00:00.000Z',
-        timeSpentSeconds: 3600,
-        comment: 'Updated with tests',
-      });
-      expect(updated).toEqual({
-        ok: true,
-        value: {
-          id: created.value.id,
-          startedAt: '2026-01-05T09:00:00.000Z',
-          timeSpentSeconds: 3600,
-          comment: 'Updated with tests',
-        },
-      });
-      expect(world.tickets.get('WEB-20')?.worklogs).toHaveLength(1);
-
-      const missingWorklog = await tracker.updateWorklog('WEB-20', 'no-such-id', {
-        startedAt: '2026-01-05T09:00:00.000Z',
-        timeSpentSeconds: 600,
-        comment: 'Missing',
-      });
-      expect(missingWorklog).toMatchObject({ ok: false, problem: { kind: 'not_found' } });
-    });
-
-    test('lists worklogs with the marker each was added with', async () => {
-      const world = createJiraWorld();
-      const byHand = {
-        id: '1',
-        startedAt: '2026-01-04T09:00:00.000Z',
-        timeSpentSeconds: 600,
-        comment: 'By hand',
-      };
-      addWorldTicket(world, {
-        key: 'WEB-21',
-        summary: 'Track work',
-        worklogs: [{ ...byHand, marker: null }],
-      });
-      const tracker = open(world);
-      const input = {
-        startedAt: '2026-01-05T09:00:00.000Z',
-        timeSpentSeconds: 1800,
-        comment: '',
-      };
-      const created = await tracker.addWorklog('WEB-21', input, 'try-1');
-      if (!created.ok) throw new Error(created.problem.message);
-
-      expect(await tracker.listWorklogs('WEB-21')).toEqual({
-        ok: true,
-        value: [
-          { ...byHand, marker: null },
-          { ...input, id: created.value.id, marker: 'try-1' },
+      expect(await read()).toEqual({
+        sprintsRead: true,
+        tickets: [
+          ['WEB-1', true],
+          ['WEB-2', false],
+          ['WEB-3', true],
         ],
       });
-      expect(await tracker.listWorklogs('NOPE-1')).toMatchObject({
-        ok: false,
-        problem: { kind: 'not_found' },
+
+      // A site without Jira Software still shows its tickets.
+      world.hasSprintField = false;
+      expect(await read()).toEqual({
+        sprintsRead: false,
+        tickets: [
+          ['WEB-1', false],
+          ['WEB-2', false],
+        ],
       });
     });
 
-    test('finds a worklog that was saved although the answer was lost', async () => {
+    test('gives the statuses of a project in the order of its board', async () => {
       const world = createJiraWorld();
-      addWorldTicket(world, { key: 'WEB-22', summary: 'Track work' });
-      world.loseAnswerForKey = 'WEB-22';
+      world.statuses.set('WEB', [
+        { name: 'Code review', category: 'in_progress' },
+        { name: 'Done', category: 'done' },
+        { name: 'In progress', category: 'in_progress' },
+        { name: 'To do', category: 'todo' },
+        { name: 'QA', category: 'in_progress' },
+      ]);
+      const columns = [
+        { name: 'To do', statuses: ['To do'] },
+        { name: 'Doing', statuses: ['In progress'] },
+        { name: 'Check', statuses: ['Code review', 'QA', 'Of another project'] },
+        { name: 'Done', statuses: ['Done'] },
+      ];
+      world.boards.push(
+        {
+          id: 1,
+          type: 'scrum',
+          projectKey: 'API',
+          alsoShows: ['WEB'],
+          columns: [...columns].reverse(),
+          sprints: 'some',
+        },
+        { id: 2, type: 'scrum', projectKey: 'WEB', columns, sprints: 'some' },
+      );
+      expect(await open(world).readWorkflow('WEB')).toEqual({
+        ok: true,
+        value: {
+          statuses: [
+            { name: 'To do', category: 'todo' },
+            { name: 'In progress', category: 'in_progress' },
+            { name: 'Code review', category: 'in_progress' },
+            { name: 'QA', category: 'in_progress' },
+            { name: 'Done', category: 'done' },
+          ],
+          hasSprints: true,
+        },
+      });
+    });
+
+    test.each([
+      { type: 'kanban', sprints: 'none' },
+      { type: 'simple', sprints: 'none' },
+      { type: 'simple', sprints: 'unsupported' },
+    ] as const)('knows that a $type board with sprints $sprints has none', async (board) => {
+      const world = createJiraWorld();
+      const columns = [{ name: 'To Do', statuses: ['To Do'] }];
+      world.boards.push({ id: 1, projectKey: 'OPS', columns, ...board });
+      expect(await open(world).readWorkflow('OPS')).toMatchObject({
+        ok: true,
+        value: { hasSprints: false },
+      });
+    });
+
+    test('without a board, or without permission to see it, orders by category and then as Jira does', async () => {
+      const world = createJiraWorld();
       const tracker = open(world);
-      const input = {
-        startedAt: '2026-01-05T09:00:00.000Z',
-        timeSpentSeconds: 1800,
-        comment: 'Note',
+      const fallback: IssueTrackerResult<TrackerWorkflow> = {
+        ok: true,
+        value: {
+          statuses: [
+            { name: 'To Do', category: 'todo' },
+            { name: 'In Review', category: 'in_progress' },
+            { name: 'In Progress', category: 'in_progress' },
+            { name: 'Done', category: 'done' },
+          ],
+          hasSprints: null,
+        },
       };
-      expect(await tracker.addWorklog('WEB-22', input, 'try-1')).toMatchObject({
+      expect(await tracker.readWorkflow('WEB')).toEqual(fallback);
+      world.boards.push({ id: 1, type: 'scrum', projectKey: 'WEB', columns: [], sprints: 'some' });
+      world.boardAccess = 'forbidden';
+      expect(await tracker.readWorkflow('WEB')).toEqual(fallback);
+      world.boardAccess = 'down';
+      expect(await tracker.readWorkflow('WEB')).toMatchObject({
         ok: false,
         problem: { kind: 'unreachable' },
       });
-      expect(await tracker.listWorklogs('WEB-22')).toMatchObject({
-        ok: true,
-        value: [{ ...input, marker: 'try-1' }],
-      });
-    });
-
-    test('clears the comment of a worklog', async () => {
-      const world = createJiraWorld();
-      addWorldTicket(world, { key: 'WEB-23', summary: 'Track work' });
-      const tracker = open(world);
-      const input = { startedAt: '2026-01-05T09:00:00.000Z', timeSpentSeconds: 1800 };
-      const created = await tracker.addWorklog('WEB-23', { ...input, comment: 'Note' }, 'try-1');
-      if (!created.ok) throw new Error(created.problem.message);
-      const cleared = await tracker.updateWorklog('WEB-23', created.value.id, {
-        ...input,
-        comment: '',
-      });
-      expect(cleared).toMatchObject({ ok: true, value: { comment: '' } });
-      expect(world.tickets.get('WEB-23')?.worklogs[0]?.comment).toBe('');
     });
 
     test('reports auth failures, rate limits, outages, and unexpected payloads cleanly', async () => {

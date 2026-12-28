@@ -93,7 +93,7 @@ function JiraGuide() {
       </ol>
       <p>
         There are no permissions to choose: the token can do what your account can. To use
-        everything here, your account needs to see tickets, change their status and log work.
+        everything here, your account needs to see tickets and their board, and change their status.
       </p>
     </>
   );

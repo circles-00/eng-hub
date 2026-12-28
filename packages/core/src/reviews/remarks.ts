@@ -18,12 +18,6 @@ export function toRemark({
   return remark;
 }
 
-/** What the forge gets, following the user's own rules for review comments. */
-export function postedText({ severity, text }: Pick<Remark, 'severity' | 'text'>): string {
-  if (severity === 'not_blocking') return `[not blocking] ${text}`;
-  return severity === 'nit' ? `[nit] ${text}` : text;
-}
-
 /** The newest diff the hub has of a change. */
 function currentFiles(workspace: WorkspaceContext, changeId: string) {
   const commit = workspace.details.find(changeId)?.detail.headCommit;

@@ -400,7 +400,7 @@ test('findings are decided, edited and undone, and only accepted ones are pendin
   decide(second.id, { decision: 'dismissed' });
   expect(decide(first.id, { text: 'Rename this.' }).originalText).toBe('Name this better.');
   expect(unwrap(readPendingReview(hub.workspace, id))).toMatchObject({
-    comments: [{ remarkId: first.id, body: '[not blocking] Rename this.' }],
+    comments: [{ remarkId: first.id, body: '[not blocking]\n\n\nRename this.' }],
     counts: { accepted: 1, dismissed: 1, undecided: 2 },
   });
   decide(first.id, { decision: 'undecided' });

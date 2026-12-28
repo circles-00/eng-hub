@@ -1,4 +1,10 @@
-import type { OpenChange, Remark, Severity, Thread } from '@eng/contracts';
+import {
+  type OpenChange,
+  postedText,
+  type Remark,
+  type Severity,
+  type Thread,
+} from '@eng/contracts';
 import { Badge, Button, ConfirmDialog, ExternalLink, StatusMark } from '@eng/ui';
 import {
   Check,
@@ -8,6 +14,7 @@ import {
   MessageSquare,
   Pencil,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
@@ -205,6 +212,7 @@ function FindingCard({ finding }: { finding: Remark }) {
   const canChange = canEdit && !posted && !isBeingPosted(open, id);
   const existingThread = followUpOn(finding, open.followUps);
   const canFollowUp = open.aiReview?.canFollowUp === true || existingThread !== undefined;
+  const hasNotes = [finding.explanation, finding.evidence, finding.suggestion].some(Boolean);
   const Arrow = isOpen ? ChevronDown : ChevronRight;
 
   return (
@@ -231,6 +239,15 @@ function FindingCard({ finding }: { finding: Remark }) {
             <EditForm remark={finding} remarks={remarks} />
           ) : (
             <>
+              <div>
+                <p className={styles.label}>
+                  {posted ? 'Posted comment' : 'Comment to post if you accept it'}
+                </p>
+                <div className={styles.toPost}>
+                  <Markdown>{postedText(finding)}</Markdown>
+                </div>
+              </div>
+              {hasNotes && <p className={styles.label}>Only you see what is below.</p>}
               <Detail title="Why" text={finding.explanation} />
               <Detail title="Evidence" text={finding.evidence} />
               <Detail title="Suggestion" text={finding.suggestion} />
@@ -251,9 +268,15 @@ function FindingCard({ finding }: { finding: Remark }) {
                   >
                     {decision === 'accepted' ? 'Undo accept' : 'Accept'}
                   </Button>
-                  <Button variant="danger" icon={X} onClick={() => decide(finding, 'dismissed')}>
-                    {decision === 'dismissed' ? 'Undo dismiss' : 'Dismiss'}
-                  </Button>
+                  {decision === 'dismissed' ? (
+                    <Button icon={Undo2} onClick={() => decide(finding, 'dismissed')}>
+                      Undo dismiss
+                    </Button>
+                  ) : (
+                    <Button variant="danger" icon={X} onClick={() => decide(finding, 'dismissed')}>
+                      Dismiss
+                    </Button>
+                  )}
                   <Button icon={Pencil} onClick={() => start(name, text)}>
                     Edit
                   </Button>

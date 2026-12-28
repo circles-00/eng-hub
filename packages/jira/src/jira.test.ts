@@ -6,7 +6,7 @@ import {
   serveJira,
   testIssueTracker,
 } from '@eng/testing';
-import { adfToText, createJira, formatJiraTimestamp, textToAdf } from './index';
+import { adfToText, createJira } from './index';
 
 const email = 'sam@acme.com';
 const token = 'jira-secret-api-token';
@@ -88,15 +88,6 @@ describe('ADF conversion and XSS safety', () => {
     expect(rendered).toContain('- First step\n- Second step');
     expect(rendered).toContain('```ts\nconst x = 1;\n```');
   });
-
-  test('round-trips plain text through textToAdf and adfToText', () => {
-    const original = 'First paragraph.\nLine two.\n\nSecond paragraph.';
-    expect(adfToText(textToAdf(original))).toBe(original);
-  });
-
-  test('formats timestamps with +0000 for Jira Cloud worklogs', () => {
-    expect(formatJiraTimestamp('2026-03-08T06:30:00.000Z')).toBe('2026-03-08T06:30:00.000+0000');
-  });
 });
 
 test('credentials never appear in errors and never follow cross-origin redirects', async () => {
@@ -130,7 +121,7 @@ test('credentials never appear in errors and never follow cross-origin redirects
   }).whoAmI();
   expect(unreachable).toMatchObject({
     ok: false,
-    problem: { kind: 'unreachable', neverSent: true },
+    problem: { kind: 'unreachable' },
   });
   expect(JSON.stringify([redirected, unreachable])).not.toContain(token);
 });
@@ -149,17 +140,16 @@ test.each([
   expect(listed.value.complete).toBe(complete);
 });
 
-test('reads every page of worklogs', async () => {
-  const worklogs = Array.from({ length: 5_001 }, (_, index) => ({
-    id: String(index),
-    startedAt: '2026-01-05T09:00:00.000Z',
-    timeSpentSeconds: 60,
-    comment: '',
-    marker: null,
-  }));
+test('columns that name none of the project’s statuses don’t count as its order', async () => {
   const world = createJiraWorld();
-  addWorldTicket(world, { key: 'WEB-1', summary: 'Busy', worklogs });
-  const listed = await openJira(world).listWorklogs('WEB-1');
-  if (!listed.ok) throw new Error(listed.problem.message);
-  expect(listed.value).toHaveLength(5_001);
+  const columns = [{ name: 'To do', statuses: ['Of another project'] }];
+  world.boards.push({ id: 1, type: 'kanban', projectKey: 'WEB', columns, sprints: 'none' });
+  const answer = await openJira(world).readWorkflow('WEB');
+  if (!answer.ok) throw new Error(answer.problem.message);
+  expect(answer.value.statuses.map(({ category }) => category)).toEqual([
+    'todo',
+    'in_progress',
+    'in_progress',
+    'done',
+  ]);
 });

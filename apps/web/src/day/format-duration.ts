@@ -1,3 +1,6 @@
+import type { TimeEntry, TimeSpent } from '@eng/contracts';
+import { todayLocalIso } from './parse-quick-add';
+
 /** Formats a live timer elapsed time with tabular numerals: `0:42` or `1:05:12`. */
 export function formatElapsed(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
@@ -43,37 +46,35 @@ export function fromDateTimeLocal(localValue: string): string | null {
   return date.toISOString();
 }
 
-export function formatTimeRange(startedAt: string, endedAt: string | null): string {
-  const fmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
-  const dayFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-  const start = new Date(startedAt);
-  if (!endedAt) return `${dayFmt.format(start)}, ${fmt.format(start)} – running`;
-  const end = new Date(endedAt);
-  const sameDay =
-    start.getFullYear() === end.getFullYear() &&
-    start.getMonth() === end.getMonth() &&
-    start.getDate() === end.getDate();
-  return sameDay
-    ? `${dayFmt.format(start)}, ${fmt.format(start)}–${fmt.format(end)}`
-    : `${dayFmt.format(start)} ${fmt.format(start)} – ${dayFmt.format(end)} ${fmt.format(end)}`;
+/**
+ * The day, and the times when they are known: `Mon, Jan 5, 09:00–10:30`. Leaves out the day that
+ * the place already names.
+ */
+export function formatSpent(spent: TimeSpent, namedDay?: string): string {
+  if (spent.kind === 'day') return spent.day === namedDay ? '' : formatDay(spent.day);
+  const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+  const start = new Date(spent.startedAt);
+  const day = todayLocalIso(start);
+  const from = `${day === namedDay ? '' : `${formatDay(day)}, `}${time.format(start)}`;
+  if (!spent.endedAt) return `${from} – now`;
+  const end = new Date(spent.endedAt);
+  if (day === todayLocalIso(end)) return `${from}–${time.format(end)}`;
+  return `${from} – ${formatDay(todayLocalIso(end))}, ${time.format(end)}`;
 }
 
-export function entryElapsedSeconds(
-  entry: { startedAt: string; endedAt: string | null },
-  nowMs: number,
-): number {
-  const startMs = Date.parse(entry.startedAt);
-  const endMs = entry.endedAt ? Date.parse(entry.endedAt) : nowMs;
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 0;
-  return Math.round((endMs - startMs) / 1_000);
+export function entryElapsedSeconds({ spent }: Pick<TimeEntry, 'spent'>, nowMs: number): number {
+  if (spent.kind === 'day') return spent.seconds;
+  const endMs = spent.endedAt ? Date.parse(spent.endedAt) : nowMs;
+  return Math.max(0, Math.round((endMs - Date.parse(spent.startedAt)) / 1_000));
 }
 
-/** Formats a calendar date such as `2026-01-05`. */
-export function formatDay(date: string): string {
+/** Formats a calendar date such as `2026-01-05`, with its year when that is another one. */
+export function formatDay(date: string, today = todayLocalIso()): string {
   return new Intl.DateTimeFormat(undefined, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
+    ...(date.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' as const }),
     timeZone: 'UTC',
   }).format(new Date(`${date}T00:00:00Z`));
 }

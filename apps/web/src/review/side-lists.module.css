@@ -40,6 +40,12 @@
   background: var(--accent-soft);
 }
 
+.where {
+  padding: var(--space-2) var(--space-4) 0;
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
 .name {
   color: var(--text);
   font-weight: var(--strong);

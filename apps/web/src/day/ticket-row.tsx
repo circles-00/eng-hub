@@ -2,8 +2,9 @@ import type { TicketSummary } from '@eng/contracts';
 import { ListRow } from '@eng/ui';
 import { Link } from '@tanstack/react-router';
 import styles from './day.module.css';
-import { TimerToggleButton } from './day-shell-context';
-import { formatTracked } from './format-duration';
+import { TimerToggleButton, useDayShell } from './day-shell-context';
+import { entryElapsedSeconds, formatSpent, formatTracked } from './format-duration';
+import { LogTimeButton } from './log-time-button';
 import { ticketLink } from './ticket-link';
 
 interface TicketRowProps {
@@ -14,6 +15,7 @@ interface TicketRowProps {
 }
 
 export function TicketRow({ workspaceId, ticket, showSite }: TicketRowProps) {
+  const { tell } = useDayShell();
   const { key, summary, connectionId, projectName, site, priority, trackedSeconds } = ticket;
   return (
     <ListRow
@@ -33,7 +35,22 @@ export function TicketRow({ workspaceId, ticket, showSite }: TicketRowProps) {
         ) : undefined
       }
       action={
-        <TimerToggleButton ticketKey={key} ticketSummary={summary} connectionId={connectionId} />
+        <div className={styles.ticketActions}>
+          <TimerToggleButton
+            ticketKey={key}
+            ticketSummary={summary}
+            connectionId={connectionId}
+            iconOnly
+          />
+          <LogTimeButton
+            ticket={{ key, summary, connectionId }}
+            onSaved={(entry) =>
+              tell(
+                `Logged ${formatTracked(entryElapsedSeconds(entry, 0))} on ${key} for ${formatSpent(entry.spent)}.`,
+              )
+            }
+          />
+        </div>
       }
     />
   );

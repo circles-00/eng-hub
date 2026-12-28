@@ -19,7 +19,7 @@ import {
   Ticket,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { DayShellProvider, DayShellStatus, StoppedTimerBanner } from '../day/day-shell-context';
+import { DayNotice, DayShellProvider, DayShellStatus } from '../day/day-shell-context';
 import { browserTimeZone } from '../day/format-duration';
 import { HubNotice } from '../hub/hub-notice';
 import { Loaded } from '../hub/loaded';
@@ -185,7 +185,7 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
           ]}
         >
           <HubNotice />
-          <StoppedTimerBanner />
+          <DayNotice />
           {workspace.archived && !workspace.damaged && <ArchivedNotice workspace={workspace} />}
           {/* Nothing typed for one workspace may end up in another. */}
           <Outlet key={workspace.id} />

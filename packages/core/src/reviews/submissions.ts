@@ -1,4 +1,5 @@
 import type { ForgeName, Place, ReviewComment, Submission, Verdict } from '@eng/contracts';
+import { postedText } from '@eng/contracts';
 import { findLine, parseHunks } from '@eng/diff';
 import { newId } from '../new-id';
 import { createOneAtATime } from '../one-at-a-time';
@@ -17,7 +18,6 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { fromForge, openAccount } from './account';
 import { findChange, latestSubmission } from './change-state';
-import { postedText } from './remarks';
 import { findDiff } from './versions';
 
 const forgeNames: Record<ForgeName, string> = { github: 'GitHub', gitlab: 'GitLab' };
