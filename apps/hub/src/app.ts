@@ -1,9 +1,14 @@
 import { type Health, healthRoute } from '@eng/contracts';
 import {
+  currentLibrary,
   type MachineServices,
   type Machines,
   type OpenForge,
+  type Records,
   refused,
+  type StoredItem,
+  sharedLibrary,
+  type WorkspaceContext,
   type WorkspaceContexts,
   type WorkspaceRepository,
 } from '@eng/core';
@@ -21,6 +26,7 @@ import { webApp } from './web-app';
 import { auditRoutes } from './workspaces/audit-routes';
 import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
+import { addSharedLibraryRoutes, libraryRoutes } from './workspaces/library-routes';
 import { addWorkspaceListRoutes } from './workspaces/list-routes';
 import { machineRoutes } from './workspaces/machine-routes';
 import { projectRoutes } from './workspaces/project-routes';
@@ -35,6 +41,7 @@ export interface AppOptions extends LoginOptions {
   openForge: OpenForge;
   machines: Machines;
   isOnline: MachineServices['isOnline'];
+  sharedItems: Records<StoredItem>;
   /** Who the hub runs as. */
   hubUser: string;
   webRoot: string;
@@ -80,13 +87,21 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   app.use('/api/*', requireSession({ sessions: options.login.sessions, clock: options.clock }));
   loginRoutes.addSignedIn(app);
   addWorkspaceListRoutes(app, options);
+  const shared = sharedLibrary(options.sharedItems);
+  const services = {
+    ...options,
+    shared,
+    currentLibrary: (workspace: WorkspaceContext) => currentLibrary(workspace, shared),
+  };
+  addSharedLibraryRoutes(app, services);
   app.use(workspacePath, enterWorkspace(options));
   for (const add of [
     ...connectionRoutes(options.openForge),
     ...auditRoutes,
     ...projectRoutes(options.openForge),
     ...changeRoutes(options),
-    ...machineRoutes(options),
+    ...machineRoutes(services),
+    ...libraryRoutes(services),
     ...reviewRoutes(options),
   ]) {
     add(app);

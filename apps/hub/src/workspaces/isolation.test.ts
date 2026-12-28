@@ -18,7 +18,9 @@ import { createTestHub } from '../test-hub';
 
 /** Each token has a forge of its own, so whatever one workspace shows of the other's is a leak. */
 const forges = new Map<string, ReturnType<OpenForge>>();
-const { machines } = createFakeMachines(['laptop', 'spare']);
+const { machines, device } = createFakeMachines(['laptop', 'spare']);
+device('laptop').files.set('skills/review/SKILL.md', new TextEncoder().encode('Review'));
+let sharedItemId: string;
 const hub = await createTestHub({
   machines,
   openForge({ token }) {
@@ -31,6 +33,8 @@ let session: string;
 
 beforeAll(async () => {
   session = await hub.setUp();
+  const item = { kind: 'rule', name: 'shared', description: 'For everyone' };
+  sharedItemId = JSON.parse((await send('POST', '/api/shared-library', item)).text).id;
 });
 
 afterAll(() => hub.close());
@@ -62,6 +66,23 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
   'PUT /api/w/:workspaceId/machines/:machineId/identity': () => ({
     fingerprint: fakeFingerprint('laptop'),
   }),
+  'POST /api/w/:workspaceId/library': (_, mark) => ({
+    kind: 'rule',
+    name: `added-by-${mark}`,
+    description: 'Added by the test',
+  }),
+  'PUT /api/w/:workspaceId/library/:itemId/file': ({ changedAt }) => ({
+    path: 'SKILL.md',
+    text: 'Changed by the test',
+    basedOn: changedAt,
+  }),
+  // The same item for both, because the shared library belongs to no workspace.
+  'PUT /api/w/:workspaceId/shared-library': () => ({ itemId: sharedItemId, on: true }),
+  'POST /api/w/:workspaceId/library-import': ({ machineId }) => ({
+    machineId,
+    folder: '~/skills/review',
+    to: 'workspace',
+  }),
   [`PUT ${change}/look`]: () => ({ commit }),
   [`PUT ${change}/viewed`]: () => ({ commit, path: 'src/total.ts', viewed: true }),
   [`POST ${change}/remarks`]: () => ({ commit, place, text: 'Added by the test' }),
@@ -76,6 +97,8 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
 
 const queries: Record<string, string> = {
   'GET /api/w/:workspaceId/device-identity': 'device=spare',
+  'DELETE /api/w/:workspaceId/library/:itemId/file': 'path=notes.md',
+  'GET /api/w/:workspaceId/machines/:machineId/skills': 'folder=~/skills',
   [`GET ${change}/patches`]: `commit=${commit}`,
   [`GET ${change}/lines`]: `commit=${commit}&path=src/total.ts&start=1&end=2`,
 };
@@ -125,7 +148,15 @@ async function createFull(mark: string) {
     device: 'laptop',
     login: { user: mark, fingerprint: fakeFingerprint('laptop') },
   });
+  const item = await make('POST', '/library', { kind: 'skill', name: mark, description: mark });
+  const { changedAt } = await make('PUT', `/library/${item.id}/file`, {
+    path: 'notes.md',
+    text: mark,
+    basedOn: item.changedAt,
+  });
   const ids: Ids = {
+    itemId: item.id,
+    changedAt,
     workspaceId: workspace.id,
     // Nothing uses this one, so it can be removed.
     connectionId: (await connect()).id,

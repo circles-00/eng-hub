@@ -1,4 +1,4 @@
-import type { MachineCheck, Project, Remark, Submission } from '@eng/contracts';
+import type { LibraryKind, MachineCheck, Project, Remark, Submission } from '@eng/contracts';
 import type { Anchor } from '@eng/diff';
 import type {
   ForgeChange,
@@ -103,6 +103,23 @@ export interface StoredMachine {
   /** Claude has a sign-in and settings of its own for this workspace there. */
   ownClaude: boolean;
   check: MachineCheck | null;
+  /** Identifies the rules and skills that were last sent there. */
+  library: { at: string; fingerprint: string } | null;
+}
+
+export interface StoredItemFile {
+  path: string;
+  content: string;
+  encoding: 'utf8' | 'base64';
+}
+
+/** A rule, a skill or an agent profile. */
+export interface StoredItem {
+  id: string;
+  kind: LibraryKind;
+  name: string;
+  files: StoredItemFile[];
+  changedAt: string;
 }
 
 /** Everything about projects and reviews that a workspace keeps. */

@@ -1,3 +1,16 @@
+export {
+  createItem,
+  type Library,
+  listLibrary,
+  readItem,
+  removeItem,
+  removeItemFile,
+  saveItemFile,
+  sharedLibrary,
+  switchSharedItem,
+  workspaceLibrary,
+} from './library/items';
+export { currentLibrary, importSkill, type LibraryServices, syncLibrary } from './library/sync';
 export { createPasswordLogin } from './login/password-login';
 export {
   endSessions,
@@ -13,6 +26,7 @@ export {
   describeMachine,
   isClaudeTaken,
   type MachineServices,
+  noSuchMachine,
   placeOnMachine,
   removeMachine,
   trustMachine,
@@ -75,6 +89,8 @@ export type {
   StoredChange,
   StoredDetail,
   StoredDiff,
+  StoredItem,
+  StoredItemFile,
   StoredLists,
   StoredMachine,
   StoredRemark,

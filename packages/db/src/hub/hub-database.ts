@@ -10,7 +10,8 @@ import type {
 } from '@eng/core';
 import { asc, getTableColumns as columnsOf, desc, eq, lte } from 'drizzle-orm';
 import { closeDatabase, type OpenDatabase, openDatabase } from '../open-database';
-import { passkeys, passwords, sessions, workspaces } from './schema';
+import { openRecords } from '../workspace/records';
+import { passkeys, passwords, sessions, sharedItems, workspaces } from './schema';
 
 const migrationsFolder = fileURLToPath(new URL('../../migrations/hub', import.meta.url));
 
@@ -30,7 +31,12 @@ export function openHubDatabase({ dataFolder, clock }: { dataFolder: string; clo
     // Immediate: takes the write lock before the first read, and not at the first change.
     atomically: (work) => db.$client.transaction(work).immediate(),
   };
-  return { workspaces: workspaceRepository(db), login, close: () => closeDatabase(db) };
+  return {
+    workspaces: workspaceRepository(db),
+    sharedItems: openRecords(db, sharedItems),
+    login,
+    close: () => closeDatabase(db),
+  };
 }
 
 function workspaceRepository(db: OpenDatabase): WorkspaceRepository {

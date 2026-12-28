@@ -63,7 +63,7 @@ const machineCheckSchema = z.object({ at: z.iso.datetime(), parts: z.array(partS
 export type MachineCheck = z.infer<typeof machineCheckSchema>;
 export type MachinePart = z.infer<typeof partSchema>;
 
-const machineSchema = z.object({
+export const machineSchema = z.object({
   id: z.string(),
   device: z.string(),
   system: z.string(),
@@ -76,6 +76,8 @@ const machineSchema = z.object({
   /** Where Claude keeps its sign-in and settings for this workspace. */
   claudeFolder: z.string(),
   check: machineCheckSchema.nullable(),
+  /** When its copy of the rules and skills was made, and whether that is still what they are. */
+  library: z.object({ at: z.iso.datetime(), current: z.boolean() }).nullable(),
 });
 
 export type Machine = z.infer<typeof machineSchema>;

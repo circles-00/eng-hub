@@ -8,6 +8,13 @@
       "when": 1798431118546,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798435349028,
+      "tag": "0001_shared_library",
+      "breakpoints": true
     }
   ]
 }

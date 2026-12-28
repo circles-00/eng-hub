@@ -14,6 +14,8 @@ export interface MachineServices {
   clock: Clock;
   /** Null while it isn't known. */
   isOnline: (device: string) => boolean | null;
+  /** Identifies the rules and skills that this workspace uses now. */
+  currentLibrary: (workspace: WorkspaceContext) => string;
 }
 
 /** What belongs to this workspace on a machine. Folders are relative to the home folder. */
@@ -33,10 +35,10 @@ export function placeOnMachine(
 
 export function describeMachine(
   workspace: WorkspaceContext,
-  { isOnline }: Pick<MachineServices, 'isOnline'>,
+  { isOnline, currentLibrary }: Pick<MachineServices, 'isOnline' | 'currentLibrary'>,
   machine: StoredMachine,
 ): Machine {
-  const { id, device, system, login, check } = machine;
+  const { id, device, system, login, check, library } = machine;
   const { folder, claudeFolder } = placeOnMachine(workspace, machine);
   return {
     id,
@@ -47,6 +49,10 @@ export function describeMachine(
     folder: `~/${folder}`,
     claudeFolder: claudeFolder ? `~/${claudeFolder}` : '~/.claude',
     check,
+    library: library && {
+      at: library.at,
+      current: library.fingerprint === currentLibrary(workspace),
+    },
   };
 }
 
@@ -111,6 +117,7 @@ export async function addMachine(
     login,
     ownClaude: services.isClaudeTaken(workspace.id, { device: name, login }),
     check: null,
+    library: null,
   };
   workspace.atomically(() => {
     workspace.machines.save(machine);

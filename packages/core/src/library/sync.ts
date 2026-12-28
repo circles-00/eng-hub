@@ -1,0 +1,142 @@
+import { createHash } from 'node:crypto';
+import {
+  itemNameSchema,
+  itemPathSchema,
+  type LibraryItemDetail,
+  type Machine,
+} from '@eng/contracts';
+import { describeMachine, type MachineServices, noSuchMachine } from '../machines/machines';
+import { refusedByMachine } from '../machines/problems';
+import type { FolderFile } from '../ports/machines';
+import type { StoredItemFile, StoredMachine } from '../ports/records';
+import type { WorkspaceContext } from '../ports/workspace-context';
+import { done, type Result, refused } from '../result';
+import { addItem, bytesOf, itemLimits, itemsInUse, type Library, workspaceLibrary } from './items';
+
+export interface LibraryServices extends MachineServices {
+  shared: Library;
+}
+
+/**
+ * What a machine gets: a folder that Claude loads as a plugin. Claude reads no rules from
+ * plugins, so they are in `rules.md`, for its system prompt.
+ */
+function libraryFiles(workspace: WorkspaceContext, shared: Library): FolderFile[] {
+  const items = itemsInUse(workspace, shared);
+  const encode = (text: string) => new Uint8Array(Buffer.from(text));
+  const manifest = {
+    name: 'eng-system',
+    version: '1.0.0',
+    description: 'Skills and agent profiles of one workspace. Written by the hub.',
+    author: { name: 'eng-system' },
+  };
+  const rules = items
+    .filter(({ kind }) => kind === 'rule')
+    .map(({ name, files: [file] }) => `# Rule: ${name}\n\n${file?.content.trim() ?? ''}\n`);
+  return [
+    {
+      path: '.claude-plugin/plugin.json',
+      content: encode(`${JSON.stringify(manifest, null, 2)}\n`),
+    },
+    { path: 'rules.md', content: encode(rules.join('\n')) },
+    ...items.flatMap(({ kind, name, files }) =>
+      kind === 'rule'
+        ? []
+        : files.map((file) => ({
+            path: kind === 'skill' ? `skills/${name}/${file.path}` : `agents/${file.path}`,
+            content: bytesOf(file),
+          })),
+    ),
+  ];
+}
+
+export async function syncLibrary(
+  workspace: WorkspaceContext,
+  services: LibraryServices,
+  machineId: string,
+): Promise<Result<Machine>> {
+  const machine = workspace.machines.find(machineId);
+  if (!machine) return noSuchMachine();
+  const files = libraryFiles(workspace, services.shared);
+  const written = await services.machines.executor.writeFolder(
+    machine,
+    `${workspace.id}/library`,
+    files,
+  );
+  if (!written.ok) return refusedByMachine(written.problem, machine);
+  const now = workspace.machines.find(machineId);
+  if (!now) return noSuchMachine();
+  const library = { at: services.clock.now().toISOString(), fingerprint: fingerprintOf(files) };
+  const after: StoredMachine = { ...now, library };
+  workspace.atomically(() => {
+    workspace.machines.save(after);
+    workspace.audit.record('library_synced', now.device);
+  });
+  return done(describeMachine(workspace, services, after));
+}
+
+/** Identifies what a machine would get now, to compare with what it has. */
+export function currentLibrary(workspace: WorkspaceContext, shared: Library): string {
+  return fingerprintOf(libraryFiles(workspace, shared));
+}
+
+export async function importSkill(
+  workspace: WorkspaceContext,
+  { machines, shared, clock }: LibraryServices,
+  { machineId, folder, to }: { machineId: string; folder: string; to: 'workspace' | 'shared' },
+): Promise<Result<{ item: LibraryItemDetail; leftOut: number }>> {
+  const machine = workspace.machines.find(machineId);
+  if (!machine) return noSuchMachine();
+  const read = await machines.executor.readFolder(machine, folder, itemLimits);
+  if (!read.ok) {
+    return read.problem === 'too_much_output'
+      ? refused('invalid', 'This folder is too large. A skill can hold up to 100 files and 1 MB.')
+      : refusedByMachine(read.problem, machine);
+  }
+  const { files, leftOut } = read.value;
+  if (!files.some(({ path }) => path === 'SKILL.md')) {
+    return refused(
+      'invalid',
+      'This folder is not a skill. It has no SKILL.md, or only a link to one.',
+    );
+  }
+  const unusable = files.find(({ path }) => itemPathSchema.safeParse(path).data !== path);
+  if (unusable)
+    return refused('invalid', `Rename this file first: ${JSON.stringify(unusable.path)}`);
+  const name = itemNameSchema.safeParse(nameFrom(folder));
+  if (!name.success)
+    return refused('invalid', 'Give the folder a name with letters or digits first.');
+
+  const library = to === 'shared' ? shared : workspaceLibrary(workspace);
+  const added = addItem(library, clock, {
+    kind: 'skill',
+    name: name.data,
+    files: files.map(toStoredFile),
+  });
+  if (!added.ok) return added;
+  workspace.audit.record('skill_imported', `${name.data} from ${machine.device}`);
+  return done({ item: added.value, leftOut });
+}
+
+const nameFrom = (folder: string) =>
+  (folder.replace(/\/+$/, '').split('/').at(-1) ?? '')
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, '-')
+    .replaceAll(/^-|-$/g, '')
+    .slice(0, 64);
+
+function toStoredFile({ path, content }: FolderFile): StoredItemFile {
+  const bytes = Buffer.from(content);
+  const text = bytes.toString('utf8');
+  // Text is only what comes back the same.
+  return !text.includes('\0') && Buffer.from(text).equals(bytes)
+    ? { path, content: text, encoding: 'utf8' }
+    : { path, content: bytes.toString('base64'), encoding: 'base64' };
+}
+
+function fingerprintOf(files: readonly FolderFile[]): string {
+  const hash = createHash('sha256');
+  for (const { path, content } of files)
+    hash.update(`${path}\0${content.length}\0`).update(content);
+  return hash.digest('hex');
+}
