@@ -13,7 +13,8 @@ import { done, type Result, refused } from '../result';
 import { connectionAt, fromIssueTracker, openJiraAccount } from './jira-account';
 import { listDayNotes } from './notes';
 import { entryDurationSeconds, projectForTicket } from './time-math';
-import { settleStrayTimers, type TimerServices, toTimeEntry } from './timer';
+import { settleStrayTimers, toTimeEntry } from './timer';
+import type { TodayServices } from './today';
 
 export interface TicketServices {
   openIssueTracker: OpenIssueTracker;
@@ -66,7 +67,7 @@ export async function readTicket(
 
 /** What the hub itself knows about a ticket, which it can show without Jira. */
 export function readTicketRecord(
-  services: TimerServices,
+  services: TodayServices,
   workspace: WorkspaceContext,
   { ticketKey, connectionId }: { ticketKey: string; connectionId?: string | undefined },
 ): TicketRecord {
@@ -80,8 +81,10 @@ export function readTicketRecord(
     projectName: projectForTicket(ticketKey, workspace.projects.list())?.repository ?? null,
     trackedSeconds: entries.reduce((sum, entry) => sum + entryDurationSeconds(entry, nowMs), 0),
     linkedChanges: findLinkedChanges(workspace, ticketKey),
-    // Ready for S5 (Agents) to attach linked agents to tickets.
-    linkedAgents: [],
+    linkedAgents: services
+      .listAgents(workspace)
+      .filter(({ source }) => source.kind === 'ticket' && source.ticketKey === ticketKey)
+      .map(({ id, title, state }) => ({ id, title, state })),
     timeEntries: entries.map((entry) => toTimeEntry(workspace, entry)),
     notes: listDayNotes(workspace, { includeResolved: true }).filter(
       (note) => note.ticketKey === ticketKey,

@@ -13,6 +13,7 @@ import { openForge } from '../packages/forge/src/index';
 import { createJira } from '../packages/jira/src/index';
 import {
   addWorldTicket,
+  createFakeAgentRuntime,
   createJiraWorld,
   type JiraOutage,
   serveJira,
@@ -83,11 +84,16 @@ const noMachines: Machines = {
   get survey(): never {
     throw new Error('Machines not used in day e2e');
   },
+  get workingCopies(): never {
+    throw new Error('Machines not used in day e2e');
+  },
 };
 
 const app = createApp({
   ...storage,
   machines: noMachines,
+  agentRuntime: createFakeAgentRuntime().runtime,
+  stopping: new AbortController().signal,
   isOnline: () => null,
   hubUser: 'sam',
   clock,

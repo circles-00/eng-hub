@@ -1,3 +1,4 @@
+export * from './agents';
 export { type ApiError, apiErrorSchema } from './api-error';
 export * from './audit';
 export * from './changes';
@@ -20,4 +21,5 @@ export type {
   RouteQuery,
   RouteResponse,
 } from './route';
+export * from './tickets';
 export * from './workspaces';

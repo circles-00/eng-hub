@@ -1,4 +1,6 @@
 import type {
+  Agent,
+  AgentState,
   AllWorkspacesTodayItem,
   AllWorkspacesTodayResponse,
   TodayResponse,
@@ -9,9 +11,13 @@ import { listDayNotes } from './notes';
 import { localDateString, normalizeTimeZone } from './time-math';
 import { readRunningTimer, type TimerServices } from './timer';
 
+export interface TodayServices extends TimerServices {
+  listAgents: (workspace: WorkspaceContext) => Agent[];
+}
+
 /** Only what the hub knows itself. The browser asks for each Jira site's tickets on its own. */
 export function readToday(
-  services: TimerServices,
+  services: TodayServices,
   workspace: WorkspaceContext,
   query: { tz?: string | undefined },
 ): TodayResponse {
@@ -32,8 +38,7 @@ export function readToday(
   return {
     date: todayDate,
     needsYou: {
-      // Ready for S5 (Agents) to surface agents waiting for user input.
-      agents: [],
+      agents: agentsThatNeedYou(services, workspace),
       followUpsDue,
       blockers,
     },
@@ -49,7 +54,7 @@ export function readToday(
  * Returns ONLY counts and titles grouped by workspace; no write actions or bodies are exposed.
  */
 export function readAllWorkspacesToday(
-  services: TimerServices,
+  services: TodayServices,
   query: { tz?: string | undefined },
 ): AllWorkspacesTodayResponse {
   const timeZone = normalizeTimeZone(query.tz);
@@ -92,7 +97,11 @@ export function readAllWorkspacesToday(
     );
     const dueIds = new Set(followUpsDue.map((note) => note.id));
     const blockers = openNotes.filter((note) => note.kind === 'blocker' && !dueIds.has(note.id));
-    const needsYouItems = [...followUpsDue, ...blockers];
+    const agents = agentsThatNeedYou(services, context);
+    const needsYouItems = [
+      ...agents.map(({ title }) => title),
+      ...[...followUpsDue, ...blockers].map(({ text }) => text),
+    ];
 
     const { reviewsAwaiting, forgeSources } = readReviewsAwaiting(context);
     const timerHere = runningTimer?.workspaceId === workspace.id ? runningTimer : null;
@@ -110,7 +119,7 @@ export function readAllWorkspacesToday(
         timerRunning: timerHere !== null,
       },
       titles: {
-        needsYou: needsYouItems.map((note) => note.text),
+        needsYou: needsYouItems,
         reviewsAwaiting: reviewsAwaiting.map(
           (review) => `${review.repository} #${review.number}: ${review.title}`,
         ),
@@ -121,6 +130,19 @@ export function readAllWorkspacesToday(
   });
 
   return { date: todayDate, workspaces: items };
+}
+
+const reasons: Partial<Record<AgentState, string>> = {
+  needs_you: 'It asks you something',
+  unclear: 'Look at its terminal',
+  done: 'It finished, and you have not looked yet',
+};
+
+function agentsThatNeedYou({ listAgents }: TodayServices, workspace: WorkspaceContext) {
+  return listAgents(workspace).flatMap(({ id, title, state, device }) => {
+    const reason = reasons[state];
+    return reason ? [{ id, title, state, why: `${reason}, on ${device}` }] : [];
+  });
 }
 
 function readReviewsAwaiting(workspace: WorkspaceContext): {

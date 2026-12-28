@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiErrorSchema, type RouteContract, type RouteResponse } from '@eng/contracts';
 import type { Clock, Machines, OpenForge, OpenIssueTracker } from '@eng/core';
+import { createFakeAgentRuntime } from '@eng/testing';
 import pino from 'pino';
 import { type AppOptions, createApp } from './app';
 import { openStorage } from './open-storage';
@@ -36,6 +37,9 @@ const noMachines: Machines = {
   get survey(): never {
     throw new Error('This test did not expect the hub to look at a machine');
   },
+  get workingCopies(): never {
+    throw new Error('This test did not expect the hub to use Git on a machine');
+  },
 };
 
 /** The whole hub on real files in a folder of its own, for tests. */
@@ -43,7 +47,14 @@ export async function createTestHub(
   options: Partial<
     Pick<
       AppOptions,
-      'publicOrigin' | 'webRoot' | 'openForge' | 'openIssueTracker' | 'machines' | 'isOnline'
+      | 'publicOrigin'
+      | 'webRoot'
+      | 'openForge'
+      | 'openIssueTracker'
+      | 'machines'
+      | 'agentRuntime'
+      | 'live'
+      | 'isOnline'
     >
   > & {
     clock?: Clock;
@@ -53,7 +64,9 @@ export async function createTestHub(
   const logLines: string[] = [];
   const logger = pino({ level: 'debug' }, { write: (line) => logLines.push(line) });
   const clock = options.clock ?? { now: () => new Date() };
+  const agentRuntime = options.agentRuntime ?? createFakeAgentRuntime().runtime;
   const start = async () => {
+    const stopping = new AbortController();
     const storage = await openStorage({
       dataFolder: join(folder, 'data'),
       keyFile: join(folder, 'hub.key'),
@@ -67,13 +80,20 @@ export async function createTestHub(
       openForge: options.openForge ?? noForge,
       openIssueTracker: options.openIssueTracker ?? noIssueTracker,
       machines: options.machines ?? noMachines,
+      agentRuntime,
+      live: options.live,
+      stopping: stopping.signal,
       isOnline: options.isOnline ?? (() => null),
       hubUser: 'sam',
       setupCode,
       publicOrigin: options.publicOrigin,
       webRoot: options.webRoot ?? join(folder, 'web'),
     });
-    return { storage, app };
+    const stop = () => {
+      stopping.abort();
+      storage.close();
+    };
+    return { storage, app, stop };
   };
   let running = await start();
 
@@ -109,12 +129,12 @@ export async function createTestHub(
     },
     /** `whileStopped` can change the files the hub finds when it starts again. */
     async restart(whileStopped: () => Promise<unknown>) {
-      running.storage.close();
+      running.stop();
       await whileStopped();
       running = await start();
     },
     async close() {
-      running.storage.close();
+      running.stop();
       await rm(folder, { recursive: true });
     },
   };

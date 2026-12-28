@@ -1,11 +1,12 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { livePath } from '@eng/contracts';
+import { livePath, terminalPath } from '@eng/contracts';
 import type { OpenForge, OpenIssueTracker } from '@eng/core';
 import {
   addWorldChange,
   addWorldTicket,
+  createFakeAgentRuntime,
   createFakeForge,
   createFakeIssueTracker,
   createFakeMachines,
@@ -22,7 +23,8 @@ import { createTestHub } from '../test-hub';
 /** Each token has a forge of its own, so whatever one workspace shows of the other's is a leak. */
 const forges = new Map<string, ReturnType<OpenForge>>();
 const trackers = new Map<string, ReturnType<OpenIssueTracker>>();
-const { machines, device } = createFakeMachines(['laptop', 'spare']);
+const { machines, device, copies } = createFakeMachines(['laptop', 'spare', 'unused']);
+const fakeAgents = createFakeAgentRuntime();
 device('laptop').files.set('skills/review/SKILL.md', new TextEncoder().encode('Review'));
 device('laptop').repositories.push({
   path: '/home/sam/web',
@@ -32,6 +34,7 @@ device('laptop').repositories.push({
 let sharedItemId: string;
 const hub = await createTestHub({
   machines,
+  agentRuntime: fakeAgents.runtime,
   openForge({ token }) {
     const forge = forges.get(token);
     if (!forge) throw new Error('No forge for this token');
@@ -57,6 +60,7 @@ type Ids = Record<string, string>;
 const commit = 'a'.repeat(40);
 const place = { kind: 'change' };
 const change = '/api/w/:workspaceId/changes/:changeId';
+const agent = '/api/w/:workspaceId/agents/:agentId';
 
 /** Something valid to send, for each route that takes a body. */
 const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
@@ -140,6 +144,20 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     text: 'Added by the test',
   }),
   'PATCH /api/w/:workspaceId/notes/:noteId': () => ({ resolved: true }),
+  'POST /api/w/:workspaceId/agent-proposal': ({ changeId, remarkId }) => ({
+    source: { kind: 'findings', changeId, remarkIds: [remarkId] },
+  }),
+  'POST /api/w/:workspaceId/agents': ({ projectId, machineId }, mark) => ({
+    source: { kind: 'project', projectId },
+    projectId,
+    machineId,
+    worktree: false,
+    permissions: 'manual',
+    prompt: mark,
+  }),
+  [`POST ${agent}/prompt`]: () => ({ text: 'Sent by the test' }),
+  [`POST ${agent}/answer`]: () => ({ questionId: 'question', key: '1' }),
+  [`POST ${agent}/remove`]: ({ lossId }) => ({ lossId }),
 };
 
 const queries: Record<string, string> = {
@@ -149,6 +167,8 @@ const queries: Record<string, string> = {
   'GET /api/w/:workspaceId/machines/:machineId/skills': 'folder=~/skills',
   'GET /api/w/:workspaceId/machines/:machineId/repositories': 'folder=~/',
   [`GET ${change}/patches`]: `commit=${commit}`,
+  [`GET ${agent}/patches`]: 'commit=VERSION',
+  [`GET ${agent}/lines`]: 'commit=VERSION&path=a.txt&start=1&end=1',
   [`GET ${change}/lines`]: `commit=${commit}&path=src/total.ts&start=1&end=2`,
 };
 
@@ -227,7 +247,43 @@ async function createFull(mark: string) {
     text: mark,
     ticketKey,
   });
+  await make('PUT', `/projects/${project.id}/checkouts/${machine.id}`, { folder: '~/web' });
+  const startAgent = async () => {
+    const started = await make('POST', '/agents', {
+      source: { kind: 'project', projectId: project.id },
+      projectId: project.id,
+      machineId: machine.id,
+      worktree: true,
+      permissions: 'manual',
+      prompt: mark,
+    });
+    while (!fakeAgents.isRunning(started.id)) await Bun.sleep(1);
+    await Bun.sleep(1);
+    return started.id;
+  };
+  const agentId = await startAgent();
+  fakeAgents.set(agentId, { activity: 'asking' }, { id: 'question', text: mark, options });
+  // One that asks nothing, for telling it something.
+  const talkingId = await startAgent();
+  const { folder } = await make('GET', `/agents/${agentId}`);
+  Object.assign(copies.work(folder), {
+    diff: `diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+${mark}\n`,
+    files: new Map([['a.txt', `${mark}\n`]]),
+    uncommitted: [`${mark}.txt`],
+  });
+  const { version } = await make('GET', `/agents/${agentId}/changes`);
+  const loss = await make('GET', `/agents/${agentId}/loss`);
+  // Neither can be removed while an agent runs there or nothing uses it.
+  const unused = await make('POST', '/machines', {
+    device: 'unused',
+    login: { user: mark, fingerprint: fakeFingerprint('unused') },
+  });
   const ids: Ids = {
+    agentId,
+    talkingId,
+    version,
+    lossId: loss.id,
+    unusedMachineId: unused.id,
     itemId: item.id,
     changedAt,
     workspaceId: workspace.id,
@@ -245,6 +301,8 @@ async function createFull(mark: string) {
   };
   return { mark, ids };
 }
+
+const options = [{ key: '1', label: 'Yes' }];
 
 function addressOf(path: string, ids: Ids): string {
   return path.replaceAll(/:(\w+)/g, (_, name) => {
@@ -264,6 +322,17 @@ function contentsOf({ ids }: { ids: Ids }) {
   return tables.map(({ name }) => [name, database.query(`SELECT * FROM "${name}"`).all()]);
 }
 
+/** Some things can't be done to the same one. */
+function suited({ mark, ids }: { mark: string; ids: Ids }, name: string) {
+  const { talkingId = '', unusedMachineId = '' } = ids;
+  if (name.endsWith('/continue')) fakeAgents.end(talkingId);
+  if (/\/(prompt|continue)$/.test(name)) return { mark, ids: { ...ids, agentId: talkingId } };
+  if (name === 'DELETE /api/w/:workspaceId/machines/:machineId') {
+    return { mark, ids: { ...ids, machineId: unusedMachineId } };
+  }
+  return { mark, ids };
+}
+
 let count = 0;
 
 test('there are routes to try', () => {
@@ -274,22 +343,24 @@ test('there are routes to try', () => {
   expect(outside.map(({ path }) => path)).toEqual(['/api/workspaces/:workspaceId']);
 });
 
-const isSocket = ({ path }: { path: string }) => path === livePath;
+const isSocket = ({ path }: { path: string }) => path === livePath || path === terminalPath;
 
-test('the socket is the only route that this file does not try', () => {
-  expect(routes.filter(isSocket)).toHaveLength(1);
+test('the sockets are the only routes that this file does not try', () => {
+  expect(routes.filter(isSocket)).toHaveLength(2);
 });
 
 test.each(routes.filter((route) => !isSocket(route)))(
   '$name reaches only its own workspace',
   async ({ method, path, name }) => {
     count += 1;
-    const mine = await createFull(`mine-${count}`);
-    const theirs = await createFull(`theirs-${count}`);
+    const mine = suited(await createFull(`mine-${count}`), name);
+    const theirs = suited(await createFull(`theirs-${count}`), name);
     const before = contentsOf(theirs);
     const bodyFor = (ids: Ids) => bodies[name]?.(ids, mine.mark);
     const body = bodyFor(mine.ids);
-    const search = queries[name] ? `?${queries[name]}` : '';
+    const search = queries[name]
+      ? `?${queries[name].replace('VERSION', mine.ids.version ?? '')}`
+      : '';
     const { workspaceId, ...theirThings } = theirs.ids;
     const namesOneThing = path.slice(inWorkspace.length).includes(':');
     if (namesOneThing) {

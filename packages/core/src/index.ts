@@ -1,3 +1,6 @@
+export { type AgentWork, createAgentWork } from './agents/agent-work';
+export { type AgentServices, type Agents, createAgents } from './agents/agents';
+export { type ProposalServices, proposeAgent } from './agents/propose-agent';
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
 export {
   listTickets,
@@ -31,7 +34,7 @@ export {
   toTimeEntry,
   worklogFingerprint,
 } from './day/timer';
-export { readAllWorkspacesToday, readToday } from './day/today';
+export { readAllWorkspacesToday, readToday, type TodayServices } from './day/today';
 export { createWorklogSender, type WorklogSender } from './day/worklogs';
 export {
   createItem,
@@ -68,6 +71,19 @@ export {
 } from './machines/machines';
 export { machineProblemText, noSuchMachine, refusedByMachine } from './machines/problems';
 export { newId } from './new-id';
+export type {
+  AgentActivity,
+  AgentHost,
+  AgentLaunch,
+  AgentProblem,
+  AgentResult,
+  AgentRuntime,
+  AgentSighting,
+  AgentTerminal,
+  SeenAgent,
+  TerminalScreen,
+  TerminalSize,
+} from './ports/agent-runtime';
 export type { Clock } from './ports/clock';
 export type {
   ChangeRef,
@@ -139,6 +155,7 @@ export type {
   DayStores,
   Records,
   ReviewStores,
+  StoredAgent,
   StoredChange,
   StoredDayNote,
   StoredDetail,
@@ -154,6 +171,15 @@ export type {
   StoredWorklog,
   StoredWorklogAttempt,
 } from './ports/records';
+export type {
+  CommitLine,
+  GitProblem,
+  GitResult,
+  WorkingCopies,
+  WorkState,
+  Worktree,
+  WorktreeLoss,
+} from './ports/working-copies';
 export type {
   AuditLog,
   ConnectionRepository,

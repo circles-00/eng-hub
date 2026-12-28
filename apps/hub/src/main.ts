@@ -1,7 +1,7 @@
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentProgram } from '@eng/agent-runtime';
+import { agentProgram, createAgentRuntime } from '@eng/agent-runtime';
 import { newId } from '@eng/core';
 import { openForge } from '@eng/forge';
 import { openIssueTracker } from '@eng/jira';
@@ -50,9 +50,13 @@ const machines = await openMachines({
 });
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
 const presence = watchMachines({ machines, contexts: storage.contexts, live, logger });
+const stopping = new AbortController();
 const app = createApp({
   ...storage,
   machines,
+  agentRuntime: createAgentRuntime(machines.executor),
+  live,
+  stopping: stopping.signal,
   isOnline: presence.isOnline,
   hubUser: userInfo().username,
   clock,
@@ -83,6 +87,7 @@ function listen() {
 
 async function shutDown(signal: NodeJS.Signals) {
   logger.info({ signal }, 'hub stopping');
+  stopping.abort();
   presence.stop();
   live.close();
   if (!(await stopServer(server, shutdownGraceMs))) {

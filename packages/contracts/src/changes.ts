@@ -137,7 +137,7 @@ const threadSchema = z.object({
 
 export type Thread = z.infer<typeof threadSchema>;
 
-const changedFileSchema = z.object({
+export const changedFileSchema = z.object({
   path: z.string(),
   oldPath: z.string(),
   status: z.enum(['added', 'removed', 'modified', 'renamed', 'copied']),

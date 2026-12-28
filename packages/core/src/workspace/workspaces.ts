@@ -65,6 +65,12 @@ export function changeWorkspace(
 
   const opened = openWorkspace(contexts, id);
   if (!opened.ok) return opened;
+  if (after.archived && opened.value.agents.list().some(({ phase }) => phase !== 'stopped')) {
+    return refused(
+      'conflict',
+      'Agents still run in this workspace, and an archived one can only be read. Stop them first.',
+    );
+  }
   workspaces.update(after);
   for (const [action, subject] of changesBetween(before, after)) {
     opened.value.audit.record(action, subject);

@@ -10,6 +10,7 @@ import { createGitlab } from '../packages/forge/src/gitlab/gitlab';
 import {
   addNote,
   addWorldChange,
+  createFakeAgentRuntime,
   createFakeMachines,
   createForgeWorld,
   type ForgeWorld,
@@ -43,6 +44,8 @@ const app = createApp({
   setupCode,
   publicOrigin: undefined,
   machines: createFakeMachines().machines,
+  agentRuntime: createFakeAgentRuntime().runtime,
+  stopping: new AbortController().signal,
   isOnline: () => null,
   hubUser: 'sam',
   webRoot: new URL('../apps/web/dist', import.meta.url).pathname,

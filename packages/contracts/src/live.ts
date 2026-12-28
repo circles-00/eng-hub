@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { agentEvents } from './agents';
 
 /**
  * What happens in one workspace while a page is open, over a WebSocket. Every event carries the
@@ -12,6 +13,6 @@ const machinesOnlineSchema = z.object({
   online: z.record(z.string(), z.boolean()),
 });
 
-export const liveEventSchema = z.discriminatedUnion('type', [machinesOnlineSchema]);
+export const liveEventSchema = z.discriminatedUnion('type', [machinesOnlineSchema, ...agentEvents]);
 
 export type LiveEvent = z.infer<typeof liveEventSchema>;

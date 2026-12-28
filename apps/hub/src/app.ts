@@ -1,10 +1,14 @@
 import { type Health, healthRoute } from '@eng/contracts';
 import {
+  type AgentRuntime,
+  createAgents,
+  createAgentWork,
   currentLibrary,
   type MachineServices,
   type Machines,
   type OpenForge,
   type OpenIssueTracker,
+  openWorkspace,
   type Records,
   type RunningTimerRepository,
   refused,
@@ -16,15 +20,18 @@ import {
 } from '@eng/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { createAgentTerminals } from './agents/agent-terminals';
 import { refuse } from './http/add-route';
 import { checkOrigin } from './http/check-origin';
 import type { HubEnv } from './http/hub-env';
 import { requireSession } from './http/session-cookie';
 import { internalError } from './internal-error';
-import { addLiveRoute } from './live/live-route';
+import { addSocketRoutes } from './live/live-route';
+import type { LiveSockets } from './live/live-sockets';
 import { createLoginRoutes, type LoginOptions } from './login/routes';
 import { securityHeaders } from './security-headers';
 import { webApp } from './web-app';
+import { agentRoutes } from './workspaces/agent-routes';
 import { auditRoutes } from './workspaces/audit-routes';
 import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
@@ -45,6 +52,10 @@ export interface AppOptions extends LoginOptions {
   openForge: OpenForge;
   openIssueTracker: OpenIssueTracker;
   machines: Machines;
+  agentRuntime: AgentRuntime;
+  live?: Pick<LiveSockets, 'send'> | undefined;
+  /** Ends what the hub keeps doing by itself. */
+  stopping: AbortSignal;
   isOnline: MachineServices['isOnline'];
   sharedItems: Records<StoredItem>;
   /** Who the hub runs as. */
@@ -93,11 +104,26 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   loginRoutes.addSignedIn(app);
   addWorkspaceListRoutes(app, options);
   const shared = sharedLibrary(options.sharedItems);
-  const services = {
+  const libraryServices = {
     ...options,
     shared,
     currentLibrary: (workspace: WorkspaceContext) => currentLibrary(workspace, shared),
   };
+  const onError = (error: unknown) =>
+    logger.error({ err: error }, 'an agent could not be followed');
+  const agents = createAgents({
+    ...libraryServices,
+    runtime: options.agentRuntime,
+    publish: (workspaceId, event) => options.live?.send(workspaceId, event),
+    onError,
+  });
+  for (const { id } of options.workspaces.list()) {
+    // A damaged workspace is reported when the user opens it.
+    const workspace = openWorkspace(options.contexts, id);
+    if (workspace.ok) agents.settle(workspace.value);
+  }
+  options.stopping.addEventListener('abort', agents.close);
+  const services = { ...libraryServices, agents, listAgents: agents.list };
   addSharedLibraryRoutes(app, services);
   addHubDayRoutes(app, services);
   app.use(workspacePath, enterWorkspace(options));
@@ -110,10 +136,11 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...libraryRoutes(services),
     ...reviewRoutes(options),
     ...dayRoutes(services),
+    ...agentRoutes({ ...services, work: createAgentWork(services) }),
   ]) {
     add(app);
   }
-  addLiveRoute(app);
+  addSocketRoutes(app, { agents, terminals: createAgentTerminals(agents, onError) });
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
 
   app.route('/', webApp(webRoot));

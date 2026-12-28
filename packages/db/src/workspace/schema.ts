@@ -1,5 +1,6 @@
 import type { AuditAction, ConnectionCheck, ConnectionService, Project } from '@eng/contracts';
 import type {
+  StoredAgent,
   StoredChange,
   StoredDayNote,
   StoredDetail,
@@ -68,3 +69,4 @@ export const submissions = sqliteTable(
 );
 export const timeEntries = sqliteTable('time_entries', records<StoredTimeEntry>());
 export const dayNotes = sqliteTable('day_notes', records<StoredDayNote>());
+export const agents = sqliteTable('agents', records<StoredAgent>());

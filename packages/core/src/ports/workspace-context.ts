@@ -1,5 +1,12 @@
 import type { AuditAction, AuditPage, Connection, ConnectionCheck } from '@eng/contracts';
-import type { DayStores, Records, ReviewStores, StoredItem, StoredMachine } from './records';
+import type {
+  DayStores,
+  Records,
+  ReviewStores,
+  StoredAgent,
+  StoredItem,
+  StoredMachine,
+} from './records';
 
 export type StoredConnection = Omit<Connection, 'status'>;
 
@@ -35,6 +42,7 @@ export interface WorkspaceContext extends ReviewStores, DayStores {
   readonly id: string;
   readonly connections: ConnectionRepository;
   readonly machines: Records<StoredMachine>;
+  readonly agents: Records<StoredAgent>;
   /** Its own rules, skills and agent profiles. */
   readonly library: Records<StoredItem>;
   /** IDs of the items of the shared library that it uses. */

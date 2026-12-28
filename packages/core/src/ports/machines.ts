@@ -1,4 +1,5 @@
 import type { Device, MachineCheck } from '@eng/contracts';
+import type { WorkingCopies } from './working-copies';
 
 /** Why a machine did not do what it was asked. The words for the user are made in `core`. */
 export type MachineProblem =
@@ -139,6 +140,7 @@ export interface Machines {
   readonly directory: MachineDirectory;
   readonly executor: MachineExecutor;
   readonly survey: MachineSurvey;
+  readonly workingCopies: WorkingCopies;
   /** For the user to run on a new machine, so that it lets the hub in. */
   readonly setupScript: string;
 }

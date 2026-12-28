@@ -1,4 +1,6 @@
 import type {
+  AgentPermissions,
+  AgentSource,
   DayNoteKind,
   LibraryKind,
   MachineCheck,
@@ -7,6 +9,7 @@ import type {
   Submission,
 } from '@eng/contracts';
 import type { Anchor } from '@eng/diff';
+import type { AgentActivity } from './agent-runtime';
 import type {
   ForgeChange,
   ForgeChangeDetail,
@@ -185,4 +188,41 @@ export interface StoredDayNote {
 export interface DayStores {
   readonly timeEntries: Records<StoredTimeEntry>;
   readonly dayNotes: Records<StoredDayNote>;
+}
+
+export interface StoredAgent {
+  id: string;
+  title: string;
+  prompt: string;
+  permissions: AgentPermissions;
+  source: AgentSource;
+  machineId: string;
+  device: string;
+  repository: string;
+  /** The user's own checkout, as a full path. */
+  checkout: string;
+  /** Set when the hub made a worktree for it, or is about to. */
+  worktree: {
+    branch: string;
+    place: string;
+    from: { branch: string; commit: string | null };
+  } | null;
+  /** Where it works, as a full path, and the commit that was there when it started. */
+  work: { folder: string; base: string } | null;
+  /** Claude's own name for the conversation. */
+  conversation: string;
+  /**
+   * - `starting`: the hub is at one of the steps of starting it.
+   * - `running`: it was started, and was still there when last seen.
+   * - `stopped`: it ended, or could not start.
+   */
+  phase: 'starting' | 'running' | 'stopped';
+  step: string | null;
+  problem: string | null;
+  /** What it was last seen doing. Null until it is seen. */
+  seen: { activity: AgentActivity; turn: number; doing: string | null } | null;
+  startedAt: string;
+  changedAt: string;
+  /** It finished something, and the user has not looked at it since. */
+  unread: boolean;
 }
