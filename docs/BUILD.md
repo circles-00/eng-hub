@@ -20,6 +20,9 @@ The user has a limited usage allowance. Spend it on features, not on repeated ch
 - **One verification per slice, one round of fixes.** The orchestrator checks the fixes itself by running them, then merges. No second verifier.
 - Only these block a merge: a criterion that doesn't work, a security or data-loss problem, a broken main flow, or a "not allowed" design item. Everything else goes to "Later" in `PROGRESS.md` and is handled in the last slice.
 - Tests cover behaviour that matters. Don't build tooling to guard against unlikely mistakes.
+- Smaller process, same quality: the result is production code. "Later" must be empty before the build is done.
+- No guessing. Check an API, flag or library in its docs, types or help output before using it. A claim in a report counts only with the command that was run and what it showed; otherwise write "not tested". The orchestrator reruns the checks itself before merging.
+- No loops. Never retry something without new information about why it failed.
 - Briefs and reports are short. Verifiers check the slice's criteria and main risks, not every variation.
 - If the allowance runs out, `PROGRESS.md` and commits must be enough to continue.
 
