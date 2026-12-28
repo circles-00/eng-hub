@@ -8,7 +8,7 @@ import type {
   OpenIssueTracker,
   WorklogInput,
 } from '../ports/issue-tracker';
-import type { StoredTimeEntry } from '../ports/records';
+import type { StoredTimeEntry, StoredWorklogAttempt } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { connectionAt, openJiraAccount, siteHostOf } from './jira-account';
@@ -95,11 +95,11 @@ export function createWorklogSender({
   /** Finds out what became of an earlier try before anything is sent again. */
   async function settle(
     sending: Sending,
-    attempt: NonNullable<StoredTimeEntry['attempt']>,
+    attempt: StoredWorklogAttempt,
     sendAgain: boolean,
   ): Promise<Outcome> {
     const { workspace, entry } = sending;
-    const looked = await lookFor(sending, attempt.id);
+    const looked = await lookFor(sending, attempt);
     if (!looked.ok) {
       return unconfirmed(
         sending,
@@ -132,21 +132,19 @@ export function createWorklogSender({
 
   async function add(sending: Sending, marker: string): Promise<Outcome> {
     const { workspace, tracker, entry, content, site } = sending;
-    patch(workspace, entry.id, {
-      site,
-      attempt: {
-        id: marker,
-        at: clock.now().toISOString(),
-        fingerprint: worklogFingerprint(entry),
-      },
-    });
+    const attempt = {
+      id: marker,
+      at: clock.now().toISOString(),
+      fingerprint: worklogFingerprint(entry),
+    };
+    patch(workspace, entry.id, { site, attempt });
     const response = await tracker.addWorklog(entry.ticketKey, content, marker);
     if (response.ok) return added(sending, response.value.id);
     if (isRefusal(response.problem)) {
       patch(workspace, entry.id, { site: entry.site, attempt: entry.attempt });
       return notSent(sending, response.problem.message);
     }
-    const looked = await lookFor(sending, marker);
+    const looked = await lookFor(sending, attempt);
     if (looked.ok && looked.value.ours) return added(sending, looked.value.ours);
     return unconfirmed(
       sending,
@@ -252,24 +250,26 @@ function isRefusal({ kind, neverSent }: IssueTrackerProblem): boolean {
 }
 
 async function lookFor(
-  { tracker, entry, content }: Sending,
-  marker: string,
+  { tracker, entry }: Sending,
+  attempt: StoredWorklogAttempt,
 ): Promise<
   | { ok: true; value: { ours: string | null; alike: boolean } }
   | { ok: false; problem: IssueTrackerProblem }
 > {
   const listed = await tracker.listWorklogs(entry.ticketKey);
   if (!listed.ok) return listed;
+  // The entry may have been edited since that try.
+  const tried = JSON.parse(attempt.fingerprint);
   const second = (iso: string) => Math.floor(Date.parse(iso) / 1_000);
   return {
     ok: true,
     value: {
-      ours: listed.value.find((worklog) => worklog.marker === marker)?.id ?? null,
+      ours: listed.value.find((worklog) => worklog.marker === attempt.id)?.id ?? null,
       alike: listed.value.some(
         (worklog) =>
           worklog.marker === null &&
-          worklog.timeSpentSeconds === content.timeSpentSeconds &&
-          second(worklog.startedAt) === second(content.startedAt),
+          worklog.timeSpentSeconds === tried.durationSeconds &&
+          second(worklog.startedAt) === second(tried.startedAt),
       ),
     },
   };

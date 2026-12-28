@@ -126,7 +126,16 @@
     background: rgb(0 0 0 / 0.4);
   }
 
-  .quickAddLabel,
+  /* Still the name of the button for screen readers. */
+  .quickAddLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .shortcut {
     display: none;
   }

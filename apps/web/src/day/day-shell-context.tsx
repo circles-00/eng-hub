@@ -137,7 +137,6 @@ export function DayShellStatus() {
         <button
           type="button"
           className={styles.quickAddTrigger}
-          aria-label="Quick add"
           title="Quick add blocker, risk, or waiting-on (⌘K)"
           onClick={() => openQuickAdd()}
         >

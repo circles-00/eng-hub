@@ -44,6 +44,8 @@ export type DayCommand =
     }
   | { do: 'setOutage'; site: 'acme' | 'side'; outage: JiraOutage | null }
   | { do: 'failWorklog'; site: 'acme' | 'side'; key: string | null }
+  | { do: 'loseAnswer'; site: 'acme' | 'side'; key: string | null }
+  | { do: 'delay'; site: 'acme' | 'side'; ms: number }
   | { do: 'worklogs'; site: 'acme' | 'side'; key: string }
   | { do: 'seedProject'; workspaceId: string; repository: string; jiraKeys: string[] }
   | {
@@ -121,6 +123,12 @@ function handleCommand(command: DayCommand): unknown {
       return { ok: true };
     case 'failWorklog':
       worldOf(command.site).failWorklogForKey = command.key ?? undefined;
+      return { ok: true };
+    case 'loseAnswer':
+      worldOf(command.site).loseAnswerForKey = command.key ?? undefined;
+      return { ok: true };
+    case 'delay':
+      worldOf(command.site).delayMs = command.ms;
       return { ok: true };
     case 'worklogs':
       return worldOf(command.site).tickets.get(command.key)?.worklogs ?? [];

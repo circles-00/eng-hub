@@ -158,9 +158,9 @@ test('the user can have it sent again at once, and even then it is not added twi
   expect(worklogs()).toHaveLength(1);
 });
 
-test('a worklog in Jira that may be the one is left for the user to decide', async () => {
+test('an unmarked worklog in Jira that may be the one is left for the user to decide', async () => {
   let isAnswering = false;
-  const { world, send, show, clock, worklogs } = setUp((tracker) => ({
+  const { world, send, show, change, clock, worklogs } = setUp((tracker) => ({
     listWorklogs: async (key) =>
       isAnswering
         ? tracker.listWorklogs(key)
@@ -173,6 +173,7 @@ test('a worklog in Jira that may be the one is left for the user to decide', asy
   const [worklog] = worklogs();
   if (worklog) worklog.marker = null;
   clock.advance(60 * minute);
+  change({ endedAt: '2026-01-05T11:00:00.000Z' });
   expect(await send()).toMatchObject([
     { outcome: 'unconfirmed', problem: expect.stringContaining('same start and length') },
   ]);

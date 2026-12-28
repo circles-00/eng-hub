@@ -90,10 +90,15 @@ export function TimePage() {
     );
   }
 
+  function showDate(next: string) {
+    setDate(next);
+    setSendResults(null);
+  }
+
   function shiftDate(deltaDays: number) {
     const [y, m, d] = date.split('-').map(Number);
     const next = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + deltaDays));
-    setDate(
+    showDate(
       `${String(next.getUTCFullYear()).padStart(4, '0')}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`,
     );
   }
@@ -144,13 +149,13 @@ export function TimePage() {
                     className={styles.dateInput}
                     value={date}
                     onChange={(event) => {
-                      if (event.target.value) setDate(event.target.value);
+                      if (event.target.value) showDate(event.target.value);
                     }}
                   />
                   <Button icon={ChevronRight} onClick={() => shiftDate(1)}>
                     Next day
                   </Button>
-                  <Button variant="quiet" onClick={() => setDate(todayLocalIso())}>
+                  <Button variant="quiet" onClick={() => showDate(todayLocalIso())}>
                     Today
                   </Button>
                 </div>
@@ -210,7 +215,7 @@ export function TimePage() {
                 results={sendResults}
                 onRetry={(ids) => {
                   setSelectedIds(ids);
-                  setSending(entries.filter(({ id }) => ids.includes(id)));
+                  setSending(summary.weekEntries.filter(({ id }) => ids.includes(id)));
                 }}
                 onDismiss={() => setSendResults(null)}
               />
