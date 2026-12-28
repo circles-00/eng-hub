@@ -8,11 +8,14 @@ import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { callHub, HubError } from '../hub/call-hub';
 
+// The hub asks for no extensions, so browsers have nothing to say about them.
+const noExtensions = { type: 'public-key', clientExtensionResults: {} } as const;
+
 export function useLogInWithPasskey() {
   return usePasskeyMutation('No passkey was used.', async () => {
     const optionsJSON = await callHub(passkeyRequestRoute, {});
     const answer = await startAuthentication({ optionsJSON });
-    await callHub(logInWithPasskeyRoute, { body: asPlainObject(answer) });
+    await callHub(logInWithPasskeyRoute, { body: { ...answer, ...noExtensions } });
   });
 }
 
@@ -20,7 +23,7 @@ export function useAddPasskey() {
   return usePasskeyMutation('No passkey was added.', async () => {
     const optionsJSON = await callHub(passkeyCreationRoute, {});
     const answer = await startRegistration({ optionsJSON });
-    await callHub(addPasskeyRoute, { body: asPlainObject(answer) });
+    await callHub(addPasskeyRoute, { body: { ...answer, ...noExtensions } });
   });
 }
 
@@ -48,13 +51,4 @@ function explain(error: unknown, cancelled: string): string {
     return `${cancelled} It was cancelled or took too long.`;
   }
   return `${cancelled} This browser or device can't do it here.`;
-}
-
-/** The library's types allow any extension, but as an interface they don't fit the contract. */
-function asPlainObject<Answer extends { clientExtensionResults: object }>(answer: Answer) {
-  return {
-    ...answer,
-    type: 'public-key' as const,
-    clientExtensionResults: { ...answer.clientExtensionResults },
-  };
 }

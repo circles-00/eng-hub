@@ -28,13 +28,12 @@
   grid-template-areas: "mark text meta action";
   align-items: center;
   min-height: 44px;
-  padding: 0 var(--space-4);
+  padding: 6px var(--space-4);
   transition: background-color var(--motion-fast);
 }
 
 .line:has(.detail) {
   min-height: 56px;
-  padding-block: 6px;
 }
 
 .openable:has(.title :focus-visible) {
@@ -150,6 +149,11 @@
   /* Nothing needs the second line. */
   .line:not(:has(.mark, .action)) {
     grid-template-areas: "text text meta";
+  }
+
+  .line:has(.icon) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "mark text meta action";
   }
 
   .title,

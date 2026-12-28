@@ -18,6 +18,8 @@ interface ListRowProps {
   /** The whole row can be pressed. */
   opener?: Opener;
   mark?: ReactNode;
+  /** Instead of `mark`: something small that stays beside the title on phones too. */
+  icon?: ReactNode;
   detail?: ReactNode;
   meta?: ReactNode;
   action?: ReactNode;
@@ -30,6 +32,7 @@ export function ListRow({
   title,
   opener,
   mark,
+  icon,
   detail,
   meta,
   action,
@@ -41,6 +44,7 @@ export function ListRow({
     <li className={styles.row}>
       <div className={classes.filter(Boolean).join(' ')}>
         {mark && <div className={styles.mark}>{mark}</div>}
+        {icon && <div className={`${styles.mark} ${styles.icon}`}>{icon}</div>}
         <div className={styles.text}>
           <div className={styles.title}>
             {opener ? cloneElement(opener, undefined, title) : title}

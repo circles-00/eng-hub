@@ -36,7 +36,7 @@ export function WorkspacesPage() {
                       <ListRow
                         key={id}
                         opener={<Link to="/w/$workspaceId" params={{ workspaceId: id }} />}
-                        mark={<ColourSwatch colour={colour} />}
+                        icon={<ColourSwatch colour={colour} />}
                         title={name}
                         meta={id === current.id ? 'Open now' : undefined}
                       />
@@ -79,7 +79,7 @@ function ArchivedPanel({ workspaces }: { workspaces: Workspace[] }) {
           {workspaces.map(({ id, name, colour }) => (
             <ListRow
               key={id}
-              mark={<ColourSwatch colour={colour} />}
+              icon={<ColourSwatch colour={colour} />}
               title={name}
               action={
                 <Button

@@ -17,6 +17,7 @@ import { hubQuery, useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useWorkspacePage } from '../shell/workspace';
 import { AddConnectionDialog } from './add-connection-dialog';
+import styles from './connections-page.module.css';
 import { ReplaceTokenDialog } from './replace-token-dialog';
 import { serviceNames } from './services';
 
@@ -52,8 +53,12 @@ export function ConnectionsPage() {
                   <ListRow
                     key={connection.id}
                     title={connection.label}
-                    detail={serviceNames[connection.service]}
-                    meta={<ConnectionStatus status={connection.status} />}
+                    detail={
+                      <span className={styles.detail}>
+                        {serviceNames[connection.service]}
+                        <ConnectionStatus status={connection.status} />
+                      </span>
+                    }
                     action={
                       <div className={layout.actions}>
                         <Button
