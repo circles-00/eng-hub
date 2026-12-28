@@ -117,12 +117,23 @@ test('a change is reviewed by hand and with findings, and posted as one review',
   await expect(bar(page)).toContainText('1 accepted, 0 dismissed, 1 undecided');
   await page.getByRole('button', { name: 'Dismiss' }).click();
   await expect(bar(page)).toContainText('1 accepted, 1 dismissed, 0 undecided');
-  await page.getByRole('button', { name: 'Undo dismiss' }).click();
+
+  // A dismissed finding leaves the code, and can be brought back from its own tab.
+  const code = page.getByRole('region', { name: /^Changes/ });
+  await expect(code.getByText('Say how long')).toBeHidden();
+  if (isNarrow(page)) await page.getByRole('link', { name: 'Back to the overview' }).click();
+  await page.getByRole('tab', { name: 'Dismissed 1' }).click();
+  const dismissed = page.getByRole('list', { name: 'Dismissed comments' });
+  await expect(dismissed).toContainText('refunds.md, whole file');
+  await expect(dismissed).toContainText('Comment to post if you accept it');
+  await expect(dismissed.getByText('[nit]')).toBeVisible();
+  await expectAccessible(page);
+  await dismissed.getByRole('button', { name: 'Undo dismiss' }).click();
   await expect(bar(page)).toContainText('1 accepted, 0 dismissed, 1 undecided');
+  await expect(page.getByText('Nothing dismissed')).toBeVisible();
 
   // A comment on one line, and one on several.
-  if (isNarrow(page)) await page.getByRole('button', { name: 'Previous file' }).click();
-  else await openFile(page, 'retry.ts');
+  await openFile(page, 'retry.ts');
   if (hasTouch) await page.getByText('if (amount <= 0) return;').tap();
   else await line(page, 10).click();
   await page.getByRole('textbox', { name: 'Comment on line 10' }).fill('Log this?');

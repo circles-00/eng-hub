@@ -84,7 +84,7 @@ Mobile screens are designed for the phone, not squeezed from desktop. Details op
 
 **Review, mobile.** Starts with a summary: verdict, ticket coverage, findings by severity. Then one file at a time, unified, wrapping by default with a toggle. Tap a line to comment, long-press and drag for a range. A bottom bar moves between findings and files, and shows the draft count. Accept and dismiss are buttons; swipes may duplicate them but are never the only way.
 
-**Pending review.** Accept and dismiss act at once, mark the finding, and move to the next one; pressing again undoes it. Nothing leaves the hub yet. A bar that is always visible shows the state ("6 accepted, 2 dismissed, 3 undecided") and holds the one main button, "Review and submit".
+**Pending review.** Accept and dismiss act at once and move to the next finding; pressing again undoes it. An accepted one stays marked at its line. A dismissed one leaves the code and moves to the "Dismissed" tab of the comments. Nothing leaves the hub yet. A bar that is always visible shows the state ("6 accepted, 2 dismissed, 3 undecided") and holds the one main button, "Review and submit".
 
 **Submit.** This screen is the confirmation for a review, so no second dialog follows. A plain list of exactly what will be posted, grouped by file, each editable or removable, then the verdict and one submit button.
 
