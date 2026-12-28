@@ -310,7 +310,7 @@ export function TimePage() {
                         meta={<span className={styles.tabular}>{formatTracked(elapsed)}</span>}
                         action={
                           !workspace.archived && (
-                            <div className={layout.actions}>
+                            <div className={styles.rowActions}>
                               <Button
                                 icon={Pencil}
                                 aria-label={`Edit ${entry.ticketKey} entry`}

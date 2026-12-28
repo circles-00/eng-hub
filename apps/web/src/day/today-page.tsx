@@ -238,6 +238,7 @@ function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; ti
                           key={`${ticket.connectionId}-${ticket.key}`}
                           workspaceId={workspaceId}
                           ticket={ticket}
+                          showSite={jira.sites.length > 1}
                         />
                       ))}
                     </List>

@@ -6,7 +6,14 @@ import { TimerToggleButton } from './day-shell-context';
 import { formatTracked } from './format-duration';
 import { ticketLink } from './ticket-link';
 
-export function TicketRow({ workspaceId, ticket }: { workspaceId: string; ticket: TicketSummary }) {
+interface TicketRowProps {
+  workspaceId: string;
+  ticket: TicketSummary;
+  /** With several sites, two tickets can have the same key. */
+  showSite: boolean;
+}
+
+export function TicketRow({ workspaceId, ticket, showSite }: TicketRowProps) {
   const { key, summary, connectionId, projectName, site, priority, trackedSeconds } = ticket;
   return (
     <ListRow
@@ -15,7 +22,8 @@ export function TicketRow({ workspaceId, ticket }: { workspaceId: string; ticket
       detail={
         <>
           <code className={styles.mono}>{key}</code>
-          {projectName ? ` in ${projectName}` : ` · ${site}`}
+          {projectName && ` in ${projectName}`}
+          {(showSite || !projectName) && ` · ${site}`}
           {priority ? ` · ${priority}` : ''}
         </>
       }

@@ -84,6 +84,7 @@ export function TicketsPage() {
                         key={`${ticket.connectionId}-${ticket.key}`}
                         workspaceId={workspace.id}
                         ticket={ticket}
+                        showSite={sites.length > 1}
                       />
                     ))}
                   </List>

@@ -4,7 +4,6 @@ import { Link } from '@tanstack/react-router';
 import { Check, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useHubMutation } from '../hub/queries';
-import layout from '../shared/layout.module.css';
 import { useWorkspace } from '../shell/workspace';
 import styles from './day.module.css';
 import { ticketLink } from './ticket-link';
@@ -62,7 +61,7 @@ export function NoteRow({ note, todayDate, hideTicketLink = false }: NoteRowProp
         }
         action={
           !workspace.archived && (
-            <div className={layout.actions}>
+            <div className={styles.rowActions}>
               <Button
                 icon={isResolved ? RotateCcw : Check}
                 pending={change.isPending}
