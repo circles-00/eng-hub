@@ -10,11 +10,13 @@ import {
   PageHeader,
   Panel,
   SidePanel,
+  Switch,
 } from '@eng/ui';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Keyboard, PanelLeft, PanelRight, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loaded } from '../hub/loaded';
+import { ChangeLabels, explainLabels, hasLabels } from '../reviews/change-labels';
 import { describeSize, markOf } from '../reviews/change-list';
 import { useMedia } from '../shared/use-media';
 import { useWorkspacePage } from '../shell/workspace';
@@ -31,6 +33,7 @@ import { DiffView, type Jump } from './diff-view';
 import { FileActions, FileBadges } from './file-header';
 import { FilesList } from './files-list';
 import { FollowUpDialog, FollowUpPanel } from './follow-up-panel';
+import { isTestFile } from './is-test-file';
 import { NoteCard } from './notes';
 import { NotesList } from './notes-list';
 import { Overview } from './overview';
@@ -97,7 +100,15 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
   const isWide = useMedia('(min-width: 1024px)');
   const view = useView();
   const changeId = open.change.id;
-  const { files, headCommit } = open;
+  const { headCommit } = open;
+  const testFiles = useMemo(() => open.files.filter(({ path }) => isTestFile(path)), [open.files]);
+  const canHideTests = testFiles.length > 0 && testFiles.length < open.files.length;
+  const [showsTests, setShowsTests] = useState(openPath !== undefined && isTestFile(openPath));
+  const hidesTests = canHideTests && !showsTests;
+  const files = useMemo(
+    () => (hidesTests ? open.files.filter(({ path }) => !isTestFile(path)) : open.files),
+    [open.files, hidesTests],
+  );
   const canEdit = open.open && !archived;
 
   const lines = useFileLines(workspaceId, open);
@@ -123,7 +134,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     [open, typedKeys, headCommit],
   );
   const notes = useMemo(() => withoutDismissed(allNotes), [allNotes]);
-  const ordered = useMemo(() => inOrder(allNotes, files), [allNotes, files]);
+  const ordered = useMemo(() => inOrder(allNotes, open.files), [allNotes, open.files]);
   const findings = ordered.flatMap((note) =>
     note.kind === 'remark' && note.remark.author === 'ai' ? [note.remark] : [],
   );
@@ -171,7 +182,8 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
 
   function reveal(note: Pick<Note, 'id' | 'place'>, align: Jump['align'] = 'note') {
     const path = note.place.kind === 'change' ? undefined : note.place.path;
-    const isPart = files.some((each) => each.path === path);
+    const isPart = open.files.some((each) => each.path === path);
+    if (path && isPart && isTestFile(path)) setShowsTests(true);
     if (!isWide && (isPart ? path : undefined) !== file?.path) {
       openFile(isPart ? path : undefined, file !== undefined && isPart);
     }
@@ -304,6 +316,17 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
   const notices = (
     <>
       {urgent}
+      {isWide && !view.files.isShown && hidesTests && (
+        <Notice
+          kind="info"
+          title={
+            testFiles.length === 1
+              ? '1 test file is hidden'
+              : `${testFiles.length} test files are hidden`
+          }
+          action={<Button onClick={() => setShowsTests(true)}>Show test files</Button>}
+        />
+      )}
       <ReviewNotices
         open={open}
         marking={remarks.look.isPending}
@@ -318,7 +341,17 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
   const header = (
     <PageHeader
       title={open.change.title}
-      detail={size ? `${about}, ${describeSize(size)}` : about}
+      detail={
+        <>
+          {size ? `${about}, ${describeSize(size)}` : about}
+          {hasLabels(open.change) && (
+            <div className={styles.labels}>
+              <ChangeLabels change={open.change} />
+              <span>{explainLabels(open.change)}</span>
+            </div>
+          )}
+        </>
+      }
       back={backToList(workspaceId, list)}
     >
       <ChangePosition changeId={changeId} list={list} />
@@ -375,7 +408,21 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     />
   );
   const filesList = (
-    <FilesList files={files} notes={notes} current={topPath} onOpen={(path) => openFile(path)} />
+    <>
+      {canHideTests && (
+        <div className={styles.tests}>
+          <Switch
+            label="Hide test files"
+            checked={hidesTests}
+            onChange={() => setShowsTests(hidesTests)}
+          />
+          <span>
+            {testFiles.length} {hidesTests ? 'hidden' : 'shown'}
+          </span>
+        </div>
+      )}
+      <FilesList files={files} notes={notes} current={topPath} onOpen={(path) => openFile(path)} />
+    </>
   );
   const notesList = (
     <NotesList

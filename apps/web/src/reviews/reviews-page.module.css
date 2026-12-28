@@ -48,7 +48,7 @@
 /* The same widths in every row, so that the words line up. */
 .facts {
   display: grid;
-  grid-template-columns: 148px 124px;
+  grid-template-columns: 172px 152px;
   gap: var(--space-3);
   align-items: center;
   text-align: left;
@@ -68,7 +68,24 @@
   user-select: none;
 }
 
+/* Not enough room for both beside the title. */
+@container (max-width: 900px) {
+  .facts {
+    grid-template-columns: auto;
+    gap: var(--space-1);
+    justify-items: end;
+  }
+
+  .state {
+    justify-content: end;
+  }
+}
+
 @container (max-width: 640px) {
+  .state {
+    justify-content: start;
+  }
+
   .facts {
     display: flex;
     flex-wrap: wrap;

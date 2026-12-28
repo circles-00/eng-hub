@@ -9,6 +9,7 @@ import {
 } from 'graphql';
 import {
   addNote,
+  changesRequestedIn,
   type ForgeWorld,
   findWorldChange,
   isInDiff,
@@ -244,6 +245,15 @@ export function serveGithub(world: ForgeWorld, token: string) {
         world.mayReadDetails
           ? state && { state }
           : fail('FORBIDDEN', 'Resource not accessible by personal access token'),
+      mergeable:
+        change.conflicts === null ? 'UNKNOWN' : change.conflicts ? 'CONFLICTING' : 'MERGEABLE',
+      latestOpinionatedReviews: () => ({
+        nodes: changesRequestedIn(change).map(({ by }) => ({
+          id: `R_${by}`,
+          state: 'CHANGES_REQUESTED',
+          author: { __typename: 'User', login: by },
+        })),
+      }),
       reviewRequests: () => ({
         nodes: change.requests
           .filter((request) => request.open)

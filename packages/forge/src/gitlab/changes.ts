@@ -7,6 +7,7 @@ export const changeFields = `fragment ChangeFields on MergeRequest {
   project { fullPath }
   diffStatsSummary { additions deletions fileCount }
   headPipeline { status }
+  conflicts
   reviewers { nodes { username mergeRequestInteraction { reviewState } } }
 }`;
 
@@ -27,6 +28,7 @@ export const changeSchema = z.object({
   author: z.object({ username: z.string() }).nullable(),
   project: z.object({ fullPath: z.string() }),
   headPipeline: z.object({ status: z.string() }).nullable(),
+  conflicts: z.boolean(),
   reviewers: z
     .object({
       nodes: z.array(
@@ -75,6 +77,11 @@ export function toForgeChange(change: z.infer<typeof changeSchema>, me: string):
     checks: change.headPipeline
       ? (checksByStatus[change.headPipeline.status] ?? 'running')
       : 'none',
+    conflicts: change.conflicts,
+    // Asking a reviewer again takes their request for changes away on GitLab.
+    changesRequested: (change.reviewers?.nodes ?? [])
+      .filter((each) => each.mergeRequestInteraction?.reviewState === 'REQUESTED_CHANGES')
+      .map(({ username }) => ({ by: username, askedAgain: false })),
     mine: change.author?.username === me,
     request: isWaitingForMe ? { at: createdAt, groups: [] } : null,
     reviewed: state && submitted.includes(state) ? { commit: null } : null,

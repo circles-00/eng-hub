@@ -49,6 +49,10 @@ export interface ForgeChange extends ChangeRef {
   size: { files: number; additions: number; deletions: number } | null;
   /** `unknown` when the token may not read them. */
   checks: 'passed' | 'failed' | 'running' | 'none' | 'unknown';
+  /** Null when the forge has not worked it out yet. */
+  conflicts: boolean | null;
+  /** Reviewers whose request for changes still stands. */
+  changesRequested: { by: string; askedAgain: boolean }[];
   mine: boolean;
   /** Set while the user's review is being asked for. */
   request: { at: string; groups: string[] } | null;

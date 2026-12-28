@@ -24,6 +24,10 @@ const changeSchema = z.object({
   size: z.object({ files: z.number(), additions: z.number(), deletions: z.number() }).nullable(),
   /** `unknown`: the token may not read them. */
   checks: z.enum(['passed', 'failed', 'running', 'none', 'unknown']),
+  /** Whether it conflicts with its target branch. Null when the forge has not worked it out yet. */
+  conflicts: z.boolean().nullable(),
+  /** Reviewers whose request for changes still stands, and whether they were asked to look again. */
+  changesRequested: z.array(z.object({ by: z.string(), askedAgain: z.boolean() })),
   mine: z.boolean(),
   /** Null when the user's review is not being asked for. */
   request: z

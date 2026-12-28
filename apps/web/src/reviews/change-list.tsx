@@ -5,6 +5,7 @@ import { FolderPlus } from 'lucide-react';
 import { type PointerEvent, useId, useRef } from 'react';
 import { formatAgo } from '../shared/format-time';
 import { useWorkspace } from '../shell/workspace';
+import { ChangeLabels } from './change-labels';
 import type { ChangeGroup } from './change-lists';
 import styles from './reviews-page.module.css';
 
@@ -133,7 +134,8 @@ function ChangeRow({ change, list, selection }: ChangeRowProps) {
       meta={
         <span className={styles.facts}>
           <span className={styles.state}>
-            {change.review && <Badge>{reviews[change.review]}</Badge>}
+            <ChangeLabels change={change} />
+            {change.review && !change.mine && <Badge>{reviews[change.review]}</Badge>}
             {change.returned && <Badge>Asked again</Badge>}
             {change.draft && <Badge>Draft</Badge>}
             {change.drafts > 0 && <Badge>{`${change.drafts} to post`}</Badge>}

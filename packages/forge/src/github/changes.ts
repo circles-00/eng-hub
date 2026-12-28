@@ -18,6 +18,8 @@ export const changeFields = `fragment ChangeFields on PullRequest {
   headRefName baseRefName headRefOid
   additions deletions changedFiles
   statusCheckRollup { state }
+  mergeable
+  latestOpinionatedReviews(first: 30) { nodes { state author { login } } }
   reviewRequests(first: 50) { nodes { ${reviewer} } }
   timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT]) {
     nodes { ... on ReviewRequestedEvent { createdAt ${reviewer} } }
@@ -57,6 +59,16 @@ export const changeSchema = z.object({
   deletions: z.number(),
   changedFiles: z.number(),
   statusCheckRollup: z.object({ state: z.string() }).nullable(),
+  mergeable: z.string(),
+  latestOpinionatedReviews: z
+    .object({
+      nodes: z.array(
+        z
+          .object({ state: z.string(), author: z.object({ login: z.string() }).nullable() })
+          .nullable(),
+      ),
+    })
+    .nullable(),
   reviewRequests: z
     .object({ nodes: z.array(z.object({ requestedReviewer: reviewerSchema }).nullable()) })
     .nullable(),
@@ -81,6 +93,8 @@ const checksByState: Record<string, ForgeChange['checks']> = {
   PENDING: 'running',
   EXPECTED: 'running',
 };
+
+const conflictsByState: Record<string, boolean> = { CONFLICTING: true, MERGEABLE: false };
 
 interface Context {
   me: string;
@@ -116,10 +130,22 @@ export function toForgeChange(change: GithubChange, context: Context): ForgeChan
           ? 'unknown'
           : 'none'
         : (checksByState[state] ?? 'unknown'),
+    conflicts: conflictsByState[change.mergeable] ?? null,
+    changesRequested: changesRequestedIn(change),
     mine: change.viewerDidAuthor,
     request: requestIn(change, context),
     reviewed: review ? { commit: review.commit?.oid ?? null } : null,
   };
+}
+
+/** A request for changes stands until its reviewer approves, or someone dismisses it. */
+function changesRequestedIn(change: GithubChange): ForgeChange['changesRequested'] {
+  const asked = change.reviewRequests?.nodes.map((node) => node?.requestedReviewer?.login) ?? [];
+  return (change.latestOpinionatedReviews?.nodes ?? []).flatMap((review) => {
+    if (review?.state !== 'CHANGES_REQUESTED') return [];
+    const by = review.author?.login ?? 'ghost';
+    return [{ by, askedAgain: asked.some((login) => sameLogin(login, by)) }];
+  });
 }
 
 function requestIn(change: GithubChange, { me, isRequested }: Context): ForgeChange['request'] {

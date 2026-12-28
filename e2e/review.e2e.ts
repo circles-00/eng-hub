@@ -507,3 +507,29 @@ test('a change with 300 files draws only what is on the screen', async ({
   await expect(page.getByText('const value0 = 0;')).toBeVisible();
   expect(await page.locator('[data-kind]').count()).toBeLessThan(150);
 });
+
+test('test files are hidden until they are asked for', async ({
+  app: { page },
+  github,
+  connected,
+}) => {
+  await addRefunds(github);
+  const patch = '@@ -1,1 +1,1 @@\n-old line\n+checked line';
+  const tests = ['src/refunds/__tests__/retry.test.ts', 'api/test_refunds.py'];
+  await github({
+    do: 'change',
+    number: 1284,
+    values: { files: [...files, ...tests.map((path) => worldFile(path, patch))] },
+  });
+  expect(connected.github).not.toBe('');
+  await openReview(page);
+  const list = page.getByRole('list', { name: 'Files' });
+  await expect(list.getByRole('button')).toHaveCount(2);
+  await expect(page.getByText('2 hidden')).toBeVisible();
+  await expectAccessible(page);
+
+  await page.getByLabel('Hide test files').click();
+  await expect(list.getByRole('button')).toHaveCount(4);
+  await openFile(page, 'test_refunds.py');
+  await expect(page.getByText('checked line').last()).toBeVisible();
+});

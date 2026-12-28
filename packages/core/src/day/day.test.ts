@@ -72,6 +72,8 @@ describe('Jira connections & tickets (DY-1, DY-2, SY-6, SY-7)', () => {
         headCommit: 'a'.repeat(40),
         size: { files: 2, additions: 40, deletions: 5 },
         checks: 'passed',
+        conflicts: false,
+        changesRequested: [],
         mine: true,
         request: null,
         reviewed: null,

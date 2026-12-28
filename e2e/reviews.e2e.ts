@@ -289,3 +289,38 @@ test('the repositories of an organization are listed once it is named', async ({
   await add.getByRole('link', { name: 'Go to Connections' }).click();
   await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible();
 });
+
+test('conflicts and requested changes stand out in the list and in the change', async ({
+  app: { page },
+  github,
+  connected,
+}) => {
+  expect(connected.github).not.toBe('');
+  const mine = { repository: 'northwind/storefront', author: 'sam', createdAt: daysAgo(2) };
+  const reviews = [{ author: 'marta', verdict: 'request_changes' as const, commit: 'abc' }];
+  await github({
+    do: 'add',
+    change: { ...mine, number: 1, title: 'Retry refunds', conflicts: true, reviews },
+  });
+  await github({
+    do: 'add',
+    change: { ...mine, number: 2, title: 'Cache prices', reviews },
+    request: { at: daysAgo(1), reviewer: 'marta' },
+  });
+  await github({ do: 'add', change: { ...mine, number: 3, title: 'Tidy the footer' } });
+  await openReviews(page);
+  await page.getByRole('tab', { name: 'Mine' }).click();
+  const row = (title: string) => page.getByRole('listitem').filter({ hasText: title }).last();
+  await expect(row('Retry refunds')).toContainText('Conflicts');
+  await expect(row('Retry refunds')).toContainText('Changes requested');
+  await expect(row('Cache prices')).toContainText('Re-review requested');
+  await expect(row('Cache prices')).not.toContainText('Changes requested');
+  await expect(row('Tidy the footer')).not.toContainText(/Conflicts|requested/);
+  await expectAccessible(page);
+
+  await page.getByRole('link', { name: 'Retry refunds' }).click();
+  await expect(
+    page.getByText('Conflicts with main. marta requested changes and has not been asked'),
+  ).toBeVisible();
+  await expectAccessible(page);
+});

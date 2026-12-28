@@ -125,6 +125,7 @@ export function serveGitlab(world: ForgeWorld, token: string, { isPaid = true } 
       },
       author: { username: change.author },
       project: { fullPath: change.repository },
+      conflicts: change.conflicts ?? false,
       headPipeline: status && { status },
       reviewers: {
         nodes: reviewersOf(change).map((username) => ({

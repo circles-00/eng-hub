@@ -10,6 +10,7 @@ import type {
 } from '@eng/core';
 import {
   addNote,
+  changesRequestedIn,
   type ForgeWorld,
   findWorldChange,
   isInDiff,
@@ -189,6 +190,8 @@ function toForgeChange(world: ForgeWorld, change: WorldChange): ForgeChange {
       deletions: change.files.reduce((sum, { deletions }) => sum + deletions, 0),
     },
     checks: world.mayReadDetails ? change.checks : 'unknown',
+    conflicts: change.conflicts,
+    changesRequested: changesRequestedIn(change),
     mine: change.author === world.me,
     request:
       open.length > 0

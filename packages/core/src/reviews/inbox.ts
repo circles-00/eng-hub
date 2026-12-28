@@ -6,7 +6,7 @@ import type { ForgeChange, ForgeProblem, ForgeResult, OpenForge } from '../ports
 import type { StoredChange, StoredLists } from '../ports/records';
 import type { StoredConnection, WorkspaceContext } from '../ports/workspace-context';
 import { isForge, openAccount } from './account';
-import { hasUnsent, isHidden, removeChange, toChange } from './change-state';
+import { hasUnsent, isHidden, keepConflicts, removeChange, toChange } from './change-state';
 
 const freshForMs = 60_000;
 const keepClosedForMs = 30 * 24 * 60 * 60_000;
@@ -166,7 +166,7 @@ function saveChanges(
       looked: null,
       reviewedCommit: null,
       ...before,
-      listed,
+      listed: keepConflicts(listed, before?.listed),
     };
     if (!isDeepStrictEqual(before, after)) changes.save(after);
     ids.set(key, after.id);
