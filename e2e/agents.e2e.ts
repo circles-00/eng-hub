@@ -612,12 +612,12 @@ test('a long conversation opens at its end, and what came before is there on req
   await expect(page.getByText('The newest')).toBeInViewport();
 
   // Leaving and coming back leads to what was being read, with what was typed.
-  await page.getByText('Message number 120').scrollIntoViewIfNeeded();
+  await page.getByText('Message number 90').scrollIntoViewIfNeeded();
   await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
   await promptBox(page).fill('Not sent yet');
   await page.getByRole('link', { name: 'Back to agents' }).click();
   await page.getByRole('link', { name: 'Go through all of it' }).click();
-  await expect(page.getByText('Message number 120')).toBeInViewport();
+  await expect(page.getByText('Message number 90')).toBeInViewport();
   await expect(page.getByText('The newest')).not.toBeInViewport();
   await expect(promptBox(page)).toHaveValue('Not sent yet');
 });
@@ -684,8 +684,16 @@ test('what is sent while it works waits, is sent now or taken back, and goes the
 
   // Nothing that waits answers a question, and sending now is not offered then.
   await queue('after the question');
-  await github({ do: 'agent', id, seen: { activity: 'asking' }, question });
+  const long = {
+    ...question,
+    text: `${'bun test src/refunds\n'.repeat(60)}Do you want to proceed?`,
+  };
+  await github({ do: 'agent', id, seen: { activity: 'asking' }, question: long });
   await expect(page.getByRole('region', { name: 'What it asks' })).toBeVisible();
+  // However long it is, all that can be pressed is in sight.
+  for (const name of ['Yes', 'No, and tell Claude what to do differently', 'Stop']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  }
   await expect(page.getByRole('button', { name: /^Send now/ })).toHaveCount(0);
   await page.waitForTimeout(700);
   expect(await told()).toHaveLength(4);

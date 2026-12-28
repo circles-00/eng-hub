@@ -151,3 +151,15 @@
     max-height: calc(2lh + var(--space-4));
   }
 }
+
+/* Held sideways there is width for both, and none of the height. */
+@media (max-height: 500px) and (min-width: 640px) and (pointer: coarse) {
+  .row {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+
+  .row > .now {
+    grid-row: 1;
+    grid-column: 4;
+  }
+}

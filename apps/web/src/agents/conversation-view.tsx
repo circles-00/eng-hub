@@ -49,8 +49,10 @@ export function ConversationView(props: ConversationViewProps) {
     const element = box.current;
     if (!element) return;
     const place = items && returnTo.current;
-    if (items) returnTo.current = undefined;
     const index = items?.findIndex(({ id }) => id === place?.item) ?? -1;
+    // It can be further back than what comes at first.
+    if (place && index < 0 && start > 0) askOlder();
+    else if (items) returnTo.current = undefined;
     const child = list.current?.children[index + olderButton(start)];
     if (place && index >= 0 && child instanceof HTMLElement) {
       element.scrollTop = child.offsetTop - place.offset;
