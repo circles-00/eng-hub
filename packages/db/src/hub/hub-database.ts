@@ -1,0 +1,87 @@
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type {
+  Clock,
+  PasskeyRepository,
+  PasswordRepository,
+  SessionRepository,
+  WorkspaceRepository,
+} from '@eng/core';
+import { asc, getTableColumns as columnsOf, desc, eq, lte } from 'drizzle-orm';
+import { type OpenDatabase, openDatabase } from '../open-database';
+import { passkeys, passwords, sessions, workspaces } from './schema';
+
+const migrationsFolder = fileURLToPath(new URL('../../migrations/hub', import.meta.url));
+
+export function openHubDatabase({ dataFolder, clock }: { dataFolder: string; clock: Clock }) {
+  const db = openDatabase({
+    file: join(dataFolder, 'hub.sqlite'),
+    migrationsFolder,
+    backupsFolder: join(dataFolder, 'backups'),
+    name: 'hub',
+    clock,
+  });
+  return {
+    workspaces: workspaceRepository(db),
+    passwords: passwordRepository(db),
+    sessions: sessionRepository(db),
+    passkeys: passkeyRepository(db),
+    close: () => db.$client.close(),
+  };
+}
+
+function workspaceRepository(db: OpenDatabase): WorkspaceRepository {
+  const { position, ...columns } = columnsOf(workspaces);
+  return {
+    list: () => db.select(columns).from(workspaces).orderBy(asc(position)).all(),
+    find: (id) => db.select(columns).from(workspaces).where(eq(workspaces.id, id)).get(),
+    add: (workspace) => void db.insert(workspaces).values(workspace).run(),
+    update: ({ id, ...change }) =>
+      void db.update(workspaces).set(change).where(eq(workspaces.id, id)).run(),
+  };
+}
+
+function passwordRepository(db: OpenDatabase): PasswordRepository {
+  return {
+    read: () => db.select().from(passwords).get()?.hash,
+    saveFirst: (hash) =>
+      db.insert(passwords).values({ id: 1, hash }).onConflictDoNothing().returning().all().length >
+      0,
+  };
+}
+
+function sessionRepository(db: OpenDatabase): SessionRepository {
+  return {
+    list: () => db.select().from(sessions).orderBy(desc(sessions.lastSeenAt)).all(),
+    findByTokenHash: (tokenHash) =>
+      db.select().from(sessions).where(eq(sessions.tokenHash, tokenHash)).get(),
+    add: (session) => void db.insert(sessions).values(session).run(),
+    markSeen: (id, at) =>
+      void db.update(sessions).set({ lastSeenAt: at }).where(eq(sessions.id, id)).run(),
+    remove: (id) => db.delete(sessions).where(eq(sessions.id, id)).returning().all().length > 0,
+    removeExpired: (now) => void db.delete(sessions).where(lte(sessions.expiresAt, now)).run(),
+  };
+}
+
+function passkeyRepository(db: OpenDatabase): PasskeyRepository {
+  const { position, ...columns } = columnsOf(passkeys);
+  const fromRow = <Row extends { publicKey: Buffer }>(row: Row) => ({
+    ...row,
+    publicKey: new Uint8Array(row.publicKey),
+  });
+  return {
+    list: () => db.select(columns).from(passkeys).orderBy(asc(position)).all().map(fromRow),
+    find(id) {
+      const row = db.select(columns).from(passkeys).where(eq(passkeys.id, id)).get();
+      return row && fromRow(row);
+    },
+    add: ({ publicKey, ...passkey }) =>
+      void db
+        .insert(passkeys)
+        .values({ ...passkey, publicKey: Buffer.from(publicKey) })
+        .run(),
+    markUsed: (id, { counter, at }) =>
+      void db.update(passkeys).set({ counter, lastUsedAt: at }).where(eq(passkeys.id, id)).run(),
+    remove: (id) => db.delete(passkeys).where(eq(passkeys.id, id)).returning().all().length > 0,
+  };
+}

@@ -4,13 +4,16 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "migrations": "drizzle-kit generate --config drizzle.hub.config.ts && drizzle-kit generate --config drizzle.workspace.config.ts"
   },
   "dependencies": {
     "@eng/contracts": "workspace:*",
-    "@eng/core": "workspace:*"
+    "@eng/core": "workspace:*",
+    "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
-    "@eng/testing": "workspace:*"
+    "@eng/testing": "workspace:*",
+    "drizzle-kit": "^0.31.11"
   }
 }

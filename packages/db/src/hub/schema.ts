@@ -1,0 +1,40 @@
+import type { WorkspaceColour } from '@eng/contracts';
+import { blob, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+export const workspaces = sqliteTable('workspaces', {
+  position: integer().primaryKey({ autoIncrement: true }),
+  id: text().notNull().unique(),
+  name: text().notNull(),
+  colour: text().$type<WorkspaceColour>().notNull(),
+  archived: integer({ mode: 'boolean' }).notNull(),
+});
+
+/** Holds at most the row with ID 1. */
+export const passwords = sqliteTable('passwords', {
+  id: integer().primaryKey(),
+  hash: text().notNull(),
+});
+
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    id: text().primaryKey(),
+    tokenHash: text('token_hash').notNull().unique(),
+    device: text().notNull(),
+    signedInAt: text('signed_in_at').notNull(),
+    lastSeenAt: text('last_seen_at').notNull(),
+    expiresAt: text('expires_at').notNull(),
+  },
+  (table) => [index('sessions_expires_at').on(table.expiresAt)],
+);
+
+export const passkeys = sqliteTable('passkeys', {
+  position: integer().primaryKey({ autoIncrement: true }),
+  id: text().notNull().unique(),
+  name: text().notNull(),
+  host: text().notNull(),
+  publicKey: blob('public_key', { mode: 'buffer' }).notNull(),
+  counter: integer().notNull(),
+  createdAt: text('created_at').notNull(),
+  lastUsedAt: text('last_used_at'),
+});

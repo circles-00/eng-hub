@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import type { RouteContract } from './route';
 
-export const workspaceColours = ['rust', 'ochre', 'moss', 'teal', 'plum', 'slate'] as const;
+export const workspaceColours = [
+  'cobalt',
+  'teal',
+  'indigo',
+  'plum',
+  'magenta',
+  'graphite',
+] as const;
 
 const colourSchema = z.enum(workspaceColours);
 

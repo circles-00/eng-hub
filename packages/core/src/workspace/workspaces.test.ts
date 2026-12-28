@@ -18,7 +18,7 @@ function expectValue<Value>(result: Result<Value>): Value {
 test('every change is in the log of that workspace', () => {
   const stores = createStores();
   const { id } = expectValue(createWorkspace(stores, { name: 'Acme', colour: 'teal' }));
-  expectValue(createWorkspace(stores, { name: 'Side project', colour: 'rust' }));
+  expectValue(createWorkspace(stores, { name: 'Side project', colour: 'cobalt' }));
   expectValue(changeWorkspace(stores, id, { name: 'Acme Corp', colour: 'plum' }));
   expectValue(changeWorkspace(stores, id, { archived: true }));
   expectValue(changeWorkspace(stores, id, { name: 'Acme Corp' }));
@@ -42,10 +42,10 @@ test('every change is in the log of that workspace', () => {
 test('two workspaces never share a name', () => {
   const stores = createStores();
   const { id } = expectValue(createWorkspace(stores, { name: 'Acme', colour: 'teal' }));
-  expectValue(createWorkspace(stores, { name: 'Side project', colour: 'rust' }));
+  expectValue(createWorkspace(stores, { name: 'Side project', colour: 'cobalt' }));
 
   const refusal = { ok: false, problem: { code: 'conflict' } };
-  expect(createWorkspace(stores, { name: 'ACME', colour: 'rust' })).toMatchObject(refusal);
+  expect(createWorkspace(stores, { name: 'ACME', colour: 'cobalt' })).toMatchObject(refusal);
   expect(changeWorkspace(stores, id, { name: 'side project' })).toMatchObject(refusal);
   expect(expectValue(changeWorkspace(stores, id, { name: 'ACME' })).name).toBe('ACME');
 });

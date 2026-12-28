@@ -22,7 +22,12 @@ export const setUpRoute = {
   method: 'POST',
   path: '/api/setup',
   body: z.object({
-    code: z.string().trim().min(1, 'Enter the setup code.').max(100, 'Not a setup code.'),
+    code: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .min(1, 'Enter the setup code.')
+      .max(100, 'Not a setup code.'),
     password: newPasswordSchema,
   }),
   response: doneSchema,

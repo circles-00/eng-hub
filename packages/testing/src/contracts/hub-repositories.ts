@@ -12,7 +12,7 @@ import type {
 export function testWorkspaceRepository(create: () => WorkspaceRepository) {
   describe('WorkspaceRepository', () => {
     const acme: Workspace = { id: 'b', name: 'Acme', colour: 'teal', archived: false };
-    const side: Workspace = { id: 'a', name: 'Side project', colour: 'rust', archived: false };
+    const side: Workspace = { id: 'a', name: 'Side project', colour: 'cobalt', archived: false };
 
     test('keeps workspaces in the order they were created', () => {
       const workspaces = create();

@@ -1,0 +1,110 @@
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type {
+  AuditLog,
+  Clock,
+  ConnectionRepository,
+  SecretStore,
+  WorkspaceContext,
+  WorkspaceContexts,
+} from '@eng/core';
+import { asc, getTableColumns as columnsOf, desc, eq, lt } from 'drizzle-orm';
+import { type OpenDatabase, openDatabase } from '../open-database';
+import { auditEntries, connections, secrets } from './schema';
+import { keyLength, seal, unseal } from './sealed-secret';
+
+const migrationsFolder = fileURLToPath(new URL('../../migrations/workspace', import.meta.url));
+
+interface Options {
+  dataFolder: string;
+  /** Encrypts secrets. Without it they can't be read again. */
+  key: Uint8Array;
+  clock: Clock;
+}
+
+/** One database file per workspace, opened when first needed and then kept open. */
+export function openWorkspaceDatabases({
+  dataFolder,
+  key,
+  clock,
+}: Options): WorkspaceContexts & { close(): void } {
+  if (key.length !== keyLength) throw new Error(`The key must be ${keyLength} bytes long`);
+  const opened = new Map<string, { db: OpenDatabase; context: WorkspaceContext }>();
+
+  return {
+    open(workspaceId) {
+      const existing = opened.get(workspaceId);
+      if (existing) return existing.context;
+      // It becomes a folder name.
+      if (!/^[a-z0-9]+$/.test(workspaceId)) throw new Error('Not a workspace ID');
+      const db = openDatabase({
+        file: join(dataFolder, 'workspaces', workspaceId, 'workspace.sqlite'),
+        migrationsFolder,
+        backupsFolder: join(dataFolder, 'backups'),
+        name: `workspace-${workspaceId}`,
+        clock,
+      });
+      const context: WorkspaceContext = {
+        connections: connectionRepository(db),
+        secrets: secretStore(db, key, workspaceId),
+        audit: auditLog(db, clock),
+        atomically: (work) => db.$client.transaction(work).immediate(),
+      };
+      opened.set(workspaceId, { db, context });
+      return context;
+    },
+    close() {
+      for (const { db } of opened.values()) db.$client.close();
+      opened.clear();
+    },
+  };
+}
+
+function connectionRepository(db: OpenDatabase): ConnectionRepository {
+  const { position, ...columns } = columnsOf(connections);
+  return {
+    list: () => db.select(columns).from(connections).orderBy(asc(position)).all(),
+    find: (id) => db.select(columns).from(connections).where(eq(connections.id, id)).get(),
+    add: (connection) => void db.insert(connections).values(connection).run(),
+    remove: (id) => void db.delete(connections).where(eq(connections.id, id)).run(),
+  };
+}
+
+function secretStore(db: OpenDatabase, key: Uint8Array, workspaceId: string): SecretStore {
+  const placeOf = (id: string) => `${workspaceId}/${id}`;
+  return {
+    save(id, secret) {
+      const sealed = seal(secret, key, placeOf(id));
+      db.insert(secrets)
+        .values({ id, sealed })
+        .onConflictDoUpdate({ target: secrets.id, set: { sealed } })
+        .run();
+    },
+    read(id) {
+      const row = db.select().from(secrets).where(eq(secrets.id, id)).get();
+      if (!row) return { ok: false, reason: 'missing' };
+      const secret = unseal(row.sealed, key, placeOf(id));
+      return secret === undefined ? { ok: false, reason: 'unreadable' } : { ok: true, secret };
+    },
+    remove: (id) => void db.delete(secrets).where(eq(secrets.id, id)).run(),
+  };
+}
+
+function auditLog(db: OpenDatabase, clock: Clock): AuditLog {
+  return {
+    record: (action, subject) =>
+      void db.insert(auditEntries).values({ at: clock.now().toISOString(), action, subject }).run(),
+    page({ before, size }) {
+      // One more than asked for shows whether there are older ones.
+      const rows = db
+        .select()
+        .from(auditEntries)
+        .where(before === undefined ? undefined : lt(auditEntries.id, Number(before)))
+        .orderBy(desc(auditEntries.id))
+        .limit(size + 1)
+        .all();
+      const entries = rows.slice(0, size).map((row) => ({ ...row, id: String(row.id) }));
+      return { entries, older: rows.length > size ? (entries.at(-1)?.id ?? null) : null };
+    },
+  };
+}
