@@ -60,26 +60,12 @@ for manager in apt-get dnf pacman zypper apk brew; do
   command -v "$manager" >/dev/null 2>&1 && { tell manager '' "$manager"; break; }
 done
 if [ -n "$found" ]; then
-  # Copy only what Claude reads into a private CLAUDE_CONFIG_DIR so checking sign-in can never
-  # migrate or rewrite the user's ~/.claude files or create backups there.
-  copy_if() { [ -f "$1" ] && [ -r "$1" ] && (umask 077; cat "$1" > "$2") 2>/dev/null || true; }
-  if [ -n "$claude_folder" ]; then
-    src_dir=$HOME/$claude_folder
-    src_json=$src_dir/.claude.json
-  else
-    src_dir=$HOME/.claude
-    src_json=$HOME/.claude.json
-  fi
-  if [ -e "$src_json" ] || [ -e "$src_dir/.credentials.json" ]; then
-    copy_if "$src_json" "$probe/.claude.json"
-    copy_if "$src_dir/.credentials.json" "$probe/.credentials.json"
-    copy_if "$src_dir/settings.json" "$probe/settings.json"
-    copy_if "$src_dir/settings.local.json" "$probe/settings.local.json"
-    answer=$(CLAUDE_CONFIG_DIR="$probe" "$found" auth status --json 2>/dev/null </dev/null | tr -d ' \\n' | grep -o '"loggedIn":[a-z]*')
-  else
-    answer='"loggedIn":false'
-  fi
-  tell signed_in '' "$answer"
+  # Only whether a login is stored. Reading, copying or trying it could expose it, or make Claude
+  # renew it or rewrite the user's settings.
+  login=$HOME/\${claude_folder:-.claude}/.credentials.json
+  if [ -s "$login" ]; then tell signed_in '' yes
+  elif [ "$(uname)" = Darwin ]; then tell signed_in '' unknown
+  else tell signed_in '' no; fi
 fi
 tell ok '' 1
 `;
@@ -199,24 +185,26 @@ export function createSurvey({ run }: Pick<MachineExecutor, 'run'>, agents: Agen
 
       function signedIn(ready: MachinePart): MachinePart {
         const answer = found.get('signed_in')?.text;
-        if (answer === '"loggedIn":true') return ready;
+        if (answer === 'yes') return ready;
         const folder = claudeFolder && `CLAUDE_CONFIG_DIR="$HOME/${claudeFolder}" `;
         const command = `${folder ?? ''}claude`;
-        return answer === '"loggedIn":false'
-          ? {
-              ...ready,
-              state: 'signed_out',
-              problem: claudeFolder
-                ? 'Claude is not signed in for this workspace. Start it once with this command, answer its questions and sign in.'
-                : 'Claude is not signed in. Start it once, answer its questions and sign in.',
-              command,
-            }
-          : {
-              ...ready,
-              state: 'failed',
-              problem: 'Claude did not tell whether it is signed in. Update it, then check again.',
-              command: 'claude update',
-            };
+        if (answer === 'unknown') {
+          return {
+            ...ready,
+            state: 'not_checked',
+            problem:
+              'macOS keeps the Claude login where the hub does not look. Start Claude there once to see that it is signed in.',
+            command,
+          };
+        }
+        return {
+          ...ready,
+          state: 'signed_out',
+          problem: claudeFolder
+            ? 'Claude is not signed in for this workspace. Start it once with this command, answer its questions and sign in.'
+            : 'Claude is not signed in. Start it once, answer its questions and sign in.',
+          command,
+        };
       }
     },
 
