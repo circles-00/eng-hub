@@ -13,8 +13,8 @@
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line);
-  border-radius: var(--overlay-corner);
-  background: var(--overlay);
+  border-radius: var(--panel-corner);
+  background: var(--panel);
   box-shadow: var(--overlay-shadow);
 }
 
@@ -24,7 +24,7 @@
 }
 
 .title {
-  font: var(--strong) var(--type-16) var(--sans);
+  font: var(--strong) var(--type-18) var(--sans);
 }
 
 .description {
@@ -42,6 +42,8 @@
   display: grid;
   gap: var(--space-4);
   min-height: 0;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
   padding: var(--space-2) var(--space-4) var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -62,7 +64,7 @@
     inset: auto 0 0;
     max-height: calc(100dvh - 48px);
     border-width: 1px 0 0;
-    border-radius: var(--overlay-corner) var(--overlay-corner) 0 0;
+    border-radius: var(--panel-corner) var(--panel-corner) 0 0;
     animation: rise var(--motion) ease-out;
   }
 

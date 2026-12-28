@@ -9,7 +9,7 @@ interface DialogProps {
   description?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Buttons, with the main one last. */
+  /** Buttons, with the main one last. Mark one `data-focus-first` to start there. */
   actions: ReactNode;
   children?: ReactNode;
 }
@@ -20,8 +20,12 @@ export function Dialog({ title, description, open, onOpenChange, actions, childr
   // Ours takes every scroll and tap instead.
   const opener = useRef<Element>(null);
 
-  function rememberOpener() {
+  function startFocus(event: Event) {
     opener.current = document.activeElement;
+    const first = document.querySelector<HTMLElement>('[role=dialog] [data-focus-first]');
+    if (!first) return;
+    event.preventDefault();
+    first.focus();
   }
 
   // Radix gives the focus back only to a trigger of its own.
@@ -38,7 +42,7 @@ export function Dialog({ title, description, open, onOpenChange, actions, childr
       <Radix.Portal>
         <Radix.Content
           className={styles.dialog}
-          onOpenAutoFocus={rememberOpener}
+          onOpenAutoFocus={startFocus}
           onCloseAutoFocus={returnFocus}
           {...(!description && { 'aria-describedby': undefined })}
         >

@@ -25,7 +25,13 @@ body {
   font: inherit;
 }
 
+:where(button, a, input, textarea, select, summary) {
+  transition-duration: var(--motion-fast);
+  transition-property: background-color, border-color, color, text-decoration-color;
+}
+
 :where(code, pre) {
+  color: var(--code);
   font-family: var(--mono);
   font-size: 0.93em;
   font-weight: var(--regular);

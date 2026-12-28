@@ -28,39 +28,43 @@
 .control input {
   margin: 0;
   border: 1px solid var(--control);
-  background: var(--bg);
+  background: var(--panel);
   appearance: none;
   cursor: inherit;
 }
 
 .control input:disabled {
   border-color: var(--line);
-  background: var(--surface);
+  background: var(--bg);
 }
 
-.choice:hover input:enabled {
-  border-color: var(--text-muted);
+@media (hover: hover) {
+  .choice:hover input:enabled {
+    border-color: var(--text-muted);
+  }
 }
 
 .control input:checked:enabled {
-  border-color: var(--action);
-  background: var(--action);
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
-.choice:hover input:checked:enabled {
-  border-color: var(--action-hover);
-  background: var(--action-hover);
+@media (hover: hover) {
+  .choice:hover input:checked:enabled {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+  }
 }
 
 .checkbox {
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
 }
 
 .check {
   visibility: hidden;
-  color: var(--on-fill);
+  color: var(--on-strong);
   pointer-events: none;
 }
 
@@ -94,11 +98,11 @@
 }
 
 .switch:checked:enabled + .thumb {
-  background: var(--on-fill);
+  background: var(--on-strong);
 }
 
 .hint {
   grid-column: 2;
   color: var(--text-muted);
-  font: var(--regular) var(--type-small) var(--sans);
+  font: var(--regular) var(--type-13) var(--sans);
 }

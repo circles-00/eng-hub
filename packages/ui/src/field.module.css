@@ -10,14 +10,14 @@
 
 .hint {
   color: var(--text-muted);
-  font: var(--regular) var(--type-small) var(--sans);
+  font: var(--regular) var(--type-13) var(--sans);
 }
 
 .error {
   display: flex;
   gap: 6px;
   color: var(--danger);
-  font: var(--regular) var(--type-small) var(--sans);
+  font: var(--regular) var(--type-13) var(--sans);
 }
 
 .error > svg {
@@ -29,10 +29,10 @@
   width: 100%;
   min-width: 0;
   min-height: var(--control-height);
-  padding: 0 var(--space-2);
+  padding: 0 10px;
   border: 1px solid var(--control);
   border-radius: var(--corner);
-  background: var(--bg);
+  background: var(--panel);
 }
 
 .control::placeholder {
@@ -40,8 +40,10 @@
   opacity: 1;
 }
 
-.control:hover {
-  border-color: var(--text-muted);
+@media (hover: hover) {
+  .control:hover {
+    border-color: var(--text-muted);
+  }
 }
 
 .control:focus-visible {
@@ -54,7 +56,7 @@
 
 .control:disabled {
   border-color: var(--line);
-  background: var(--surface);
+  background: var(--bg);
   color: var(--text-muted);
   opacity: 1;
 }
@@ -62,9 +64,9 @@
 .area {
   display: block;
   field-sizing: content;
-  min-height: calc(3lh + var(--space-3) + 2px);
+  min-height: calc(3lh + var(--space-4) + 2px);
   max-height: 40dvh;
-  padding-block: 6px;
+  padding-block: var(--space-2);
   resize: none;
 }
 

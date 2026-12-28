@@ -43,8 +43,8 @@
       margin-block: var(--space-1);
       padding: var(--space-1);
       border: 1px solid var(--line);
-      border-radius: var(--overlay-corner);
-      background: var(--overlay);
+      border-radius: var(--panel-corner);
+      background: var(--panel);
       box-shadow: var(--overlay-shadow);
       color: var(--text);
     }
@@ -58,11 +58,15 @@
 
     .select option:hover,
     .select option:focus-visible {
-      background: var(--hover);
+      background: var(--accent-tint);
     }
 
     .select option:focus-visible {
       outline-offset: -2px;
+    }
+
+    .select option:checked {
+      background: var(--accent-soft);
     }
 
     .select option:disabled {

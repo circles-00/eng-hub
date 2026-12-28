@@ -1,5 +1,6 @@
-import { cloneElement, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, type ReactNode } from 'react';
 import styles from './list.module.css';
+import type { Opener } from './opener';
 import hidden from './styles/hidden.module.css';
 
 export function List({ label, children }: { label: string; children: ReactNode }) {
@@ -14,8 +15,8 @@ export function List({ label, children }: { label: string; children: ReactNode }
 
 interface ListRowProps {
   title: string;
-  /** What opens it: an empty `<a>`, router link or `<button>`. The whole row can be pressed. */
-  opener?: ReactElement<{ children?: ReactNode }>;
+  /** The whole row can be pressed. */
+  opener?: Opener;
   mark?: ReactNode;
   detail?: ReactNode;
   meta?: ReactNode;
@@ -35,9 +36,10 @@ export function ListRow({
   current = false,
   children,
 }: ListRowProps) {
+  const classes = [styles.line, opener && styles.openable, current && styles.current];
   return (
     <li className={styles.row}>
-      <div className={current ? `${styles.line} ${styles.current}` : styles.line}>
+      <div className={classes.filter(Boolean).join(' ')}>
         {mark && <div className={styles.mark}>{mark}</div>}
         <div className={styles.text}>
           <div className={styles.title}>
@@ -67,10 +69,12 @@ export function ListPlaceholder({ label, rows }: { label: string; rows: number }
                 <span className={styles.bar} />
               </div>
               <div className={styles.text}>
+                <div className={styles.title}>
+                  <span className={styles.bar} />
+                </div>
                 <div className={styles.detail}>
                   <span className={styles.bar} />
                 </div>
-                <div className={styles.title}>&nbsp;</div>
               </div>
             </div>
           </div>

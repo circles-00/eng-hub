@@ -12,20 +12,22 @@
   cursor: pointer;
 }
 
-.button:hover {
-  background: var(--hover);
-  color: var(--text);
+@media (hover: hover) {
+  .button:hover {
+    background: var(--fill);
+    color: var(--text);
+  }
 }
 
 .button:active,
 .button[aria-expanded="true"] {
-  background: var(--pressed);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
 .button[aria-pressed="true"] {
-  background: var(--selected);
-  color: var(--action);
+  background: var(--accent-soft);
+  color: var(--text);
 }
 
 .button:disabled {

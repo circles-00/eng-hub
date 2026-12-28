@@ -1,7 +1,8 @@
 import { Check, type LucideIcon } from 'lucide-react';
 import { DropdownMenu as Radix } from 'radix-ui';
-import type { ReactElement, ReactNode } from 'react';
+import { cloneElement, type ReactElement, type ReactNode } from 'react';
 import styles from './menu.module.css';
+import type { Opener } from './opener';
 
 interface MenuProps {
   /** The button that opens it. */
@@ -57,6 +58,28 @@ export function MenuItem({
     >
       {Icon && <Icon size={16} aria-hidden />}
       {children}
+    </Radix.Item>
+  );
+}
+
+interface MenuLinkProps {
+  icon: LucideIcon;
+  link: Opener;
+  children: string;
+}
+
+/** An item that is another page. */
+export function MenuLink({ icon: Icon, link, children }: MenuLinkProps) {
+  return (
+    <Radix.Item asChild className={styles.item}>
+      {cloneElement(
+        link,
+        undefined,
+        <>
+          <Icon size={16} aria-hidden />
+          {children}
+        </>,
+      )}
     </Radix.Item>
   );
 }

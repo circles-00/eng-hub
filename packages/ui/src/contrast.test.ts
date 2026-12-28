@@ -10,22 +10,22 @@ const css = await Bun.file(new URL('styles/tokens.css', import.meta.url)).text()
 const colour = /--([\w-]+): light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\)/g;
 const root = readColours(css.slice(0, css.indexOf('\n}')));
 
-const panels = ['bg', 'panel', 'hover', 'pressed'];
+const panels = ['bg', 'panel', 'pressed'];
 const fills = ['fill', 'fill-hover', 'fill-pressed'];
+const steps = (name: string) => [name, `${name}-hover`, `${name}-pressed`];
 
 /** WCAG 2.2 AA: 4.5 for text, 3 for the edge of a control. */
 const pairings: { front: string; backs: string[]; least: number }[] = [
   { front: 'text', backs: [...panels, ...fills, 'danger-soft', 'warn-soft'], least: 4.5 },
+  { front: 'text-body', backs: [...panels, 'danger-soft', 'warn-soft'], least: 4.5 },
   { front: 'text-muted', backs: panels, least: 4.5 },
-  { front: 'danger', backs: [...panels, 'danger-soft'], least: 4.5 },
+  { front: 'link', backs: panels, least: 4.5 },
+  { front: 'code', backs: [...panels, 'danger-soft', 'warn-soft'], least: 4.5 },
+  { front: 'danger', backs: [...panels, ...steps('danger-soft')], least: 4.5 },
+  { front: 'ok', backs: [...panels, ...steps('ok-soft')], least: 4.5 },
   { front: 'warn', backs: [...panels, 'warn-soft'], least: 4.5 },
-  { front: 'ok', backs: panels, least: 4.5 },
   { front: 'info', backs: panels, least: 4.5 },
-  {
-    front: 'on-strong',
-    backs: ['ok-strong', 'ok-strong-hover', 'danger-strong', 'danger-strong-hover'],
-    least: 4.5,
-  },
+  { front: 'on-strong', backs: steps('danger-strong'), least: 4.5 },
   { front: 'panel', backs: ['text'], least: 4.5 },
   { front: 'control', backs: panels, least: 3 },
 ];
@@ -42,7 +42,8 @@ test.each(cases)('$front on $back in $theme', ({ front, back, theme, least }) =>
 
 test('every colour is checked against something', () => {
   // These only decorate: a panel is also set apart by space, and a button by its label.
-  const checked = new Set(['line', 'fill-line', ...pairings.flatMap(({ front, backs }) => [front, ...backs])]);
+  const lines = ['line', 'fill-line', 'fill-line-hover', 'danger-line', 'ok-line'];
+  const checked = new Set([...lines, ...pairings.flatMap(({ front, backs }) => [front, ...backs])]);
   expect([...root.keys()].filter((name) => !checked.has(name))).toEqual([]);
 });
 
@@ -50,14 +51,23 @@ describe.each([...workspaceColours])('%s', (name) => {
   const start = css.indexOf(`[data-workspace-colour="${name}"]`);
   const shades = readColours(css.slice(start, css.indexOf('}', start)));
 
-  test.each(['sidebar', 'accent', 'accent-hover'])('white can be read on %s', (shade) => {
+  test.each(['sidebar', ...steps('accent')])('white can be read on %s', (shade) => {
     expectContrast(get('on-strong'), get(shade, shades), 4.5);
   });
 
-  test('text can be read on a selected row', () => {
-    for (const front of ['text', 'text-muted', 'ok', 'info', 'warn', 'danger']) {
-      expectContrast(get(front), get('accent-soft', shades), 4.5);
-    }
+  test.each(['accent-tint', 'accent-soft'])('text can be read on %s', (shade) => {
+    const fronts = [
+      'text',
+      'text-body',
+      'text-muted',
+      'link',
+      'code',
+      'ok',
+      'info',
+      'warn',
+      'danger',
+    ];
+    for (const front of fronts) expectContrast(get(front), get(shade, shades), 4.5);
   });
 
   test('the main button stands out from its background', () => {

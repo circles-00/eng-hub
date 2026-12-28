@@ -3,7 +3,7 @@
   padding: var(--space-1) var(--space-2);
   border-radius: var(--corner);
   background: var(--text);
-  color: var(--bg);
-  font: var(--regular) var(--type-12) var(--sans);
+  color: var(--panel);
+  font: var(--regular) var(--type-13) var(--sans);
   overflow-wrap: anywhere;
 }

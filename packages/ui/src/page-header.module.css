@@ -1,0 +1,56 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  align-items: center;
+  min-height: 44px;
+}
+
+.back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 -8px 0 -12px;
+  border-radius: var(--corner);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .back:hover {
+    background: var(--fill-hover);
+  }
+}
+
+.back:active {
+  background: var(--fill-pressed);
+}
+
+.heading {
+  flex: 1 1 0;
+  min-width: min(240px, 60%);
+  overflow-wrap: anywhere;
+}
+
+.title {
+  font: var(--strong) var(--type-24) var(--sans);
+}
+
+.detail {
+  color: var(--text-muted);
+}
+
+.side {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* The bar at the top already shows it there. */
+@media (max-width: 1023px) {
+  .status {
+    display: none;
+  }
+}

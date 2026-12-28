@@ -3,7 +3,7 @@
   gap: var(--space-1);
   justify-items: start;
   max-width: 480px;
-  padding: var(--space-6) 0;
+  padding: var(--space-6) var(--space-4);
 }
 
 .title {
@@ -15,5 +15,5 @@
 }
 
 .action {
-  margin-top: var(--space-2);
+  margin-top: var(--space-3);
 }

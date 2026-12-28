@@ -2,6 +2,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  color: var(--text-body);
   white-space: nowrap;
 }
 
@@ -9,24 +10,30 @@
   flex: none;
 }
 
+/* Only a state that waits for the user gets a background. */
 .failure,
 .attention {
-  font-weight: var(--medium);
+  padding: 1px var(--space-2) 1px 6px;
+  border-radius: var(--corner);
+  font-weight: var(--strong);
 }
 
-.failure > svg {
+.failure {
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
-.attention > svg {
+.attention {
+  background: var(--warn-soft);
   color: var(--warn);
 }
 
-.progress > svg {
-  color: var(--action);
+.suggestion,
+.progress {
+  color: var(--info);
 }
 
-.success > svg {
+.success {
   color: var(--ok);
 }
 
