@@ -61,6 +61,7 @@ Agents must not:
 - Contact the user's real GitHub, GitLab or Jira in any way, or look for or use their tokens (including ones already on this machine). Build and test those parts against local fakes that replay the documented API.
 - Use connected MCP tools, `gh`, `glab`, or the user's signed-in browser. Use Playwright with a clean profile. Claude processes started for tests use strict MCP config with no servers.
 - Work around a denied tool or command
+- Create, change or delete temporary files outside a folder they made themselves with `mktemp -d`. The scratchpad is shared by all agents
 - Touch repositories outside this one, except disposable ones they create for tests
 - Edit `~/.claude`, `~/.ssh`, herdr's default session, or system and Tailscale settings
 - Change anything on another machine beyond what the user has set up for testing

@@ -2,7 +2,7 @@
 
 Kept by the orchestrator. Rules are in `BUILD.md`.
 
-**Milestone:** 0. **Now running:** T01 (builder, new approach). **Last pass:** 2026-12-28.
+**Milestone:** 0. **Now running:** T01 (third verifier). **Last pass:** 2026-12-28.
 
 ## Needs the user
 
@@ -28,7 +28,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `failed`, `parked`, `merged
 | ID | Task | Criteria | Main paths | After | Status |
 | --- | --- | --- | --- | --- | --- |
 | **M0** | **Foundation and proof** | | | | |
-| T01 | Monorepo, checks, dependency rules, test setup, empty hub and web apps | | root, all packages | | building |
+| T01 | Monorepo, checks, dependency rules, test setup, empty hub and web apps | | root, all packages | | verifying |
 | T02 | Prove live Claude through headless herdr to a browser terminal, on this machine then over SSH; record findings in `docs/decisions/` | AG-3 | `agent-runtime`, `machines` | T01 | waiting |
 | T03 | Tokens and base components, with a page showing every component and state | SY-8 | `ui` | T01 | waiting |
 | T04 | Ports, contracts and fakes with shared contract tests | | `core`, `contracts`, `testing` | T01 | waiting |
@@ -86,3 +86,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: T01 failed verification (1st). Root code in scripts/ or e2e/ lets packages bypass the dependency rules; one touch target under 44 px. Returned to its builder with six small extras.
 - 2026-12-28: T01 fixes at 1f40372, sent to a new verifier. Builder also closed two gaps where dist/ paths were ignored by the dependency rules.
 - 2026-12-28: T01 failed verification (2nd): CSS and file-URL imports bypass boundaries; testInfo.skip() passes. Approach changed: check resolved paths and test results instead of listing bad patterns. Known and accepted: HEAD responses report content-length 0; symlinks inside dist are followed.
+- 2026-12-28: T01 rebuilt at d261708 with outcome-based checks, sent to a new verifier. A builder deleted a verifier throwaway clone in the shared scratchpad; no repository impact, rule added to BUILD.md. Accepted limits are in decision 0002. Carry forward: the first streaming route must handle its own errors (T02, T18, T22).
