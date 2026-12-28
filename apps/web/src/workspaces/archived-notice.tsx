@@ -21,7 +21,7 @@ export function ArchivedNotice({ workspace }: { workspace: Workspace }) {
         </Button>
       }
     >
-      It is not in the workspace menu until you restore it.
+      It can only be read, and is not in the workspace menu until you restore it.
     </Notice>
   );
 }

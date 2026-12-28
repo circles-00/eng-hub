@@ -10,6 +10,7 @@ import { WorkspaceShell } from './shell/shell';
 import { StartPage } from './start-page';
 import { SettingsPage } from './workspaces/settings-page';
 import { WelcomePage } from './workspaces/welcome-page';
+import { WorkspaceData } from './workspaces/workspace-data';
 import { WorkspacesPage } from './workspaces/workspaces-page';
 
 const rootRoute = createRootRoute({ notFoundComponent: NotFoundPage });
@@ -26,6 +27,10 @@ const workspaceRoute = createRoute({
 });
 
 const inside = { getParentRoute: () => workspaceRoute };
+
+const dataRoute = createRoute({ ...inside, id: 'data', component: WorkspaceData });
+
+const insideData = { getParentRoute: () => dataRoute };
 
 const routeTree = rootRoute.addChildren([
   createRoute({ ...outside, path: '/', component: StartPage }),
@@ -45,9 +50,11 @@ const routeTree = rootRoute.addChildren([
         throw redirect({ to: '/w/$workspaceId/connections', params, replace: true });
       },
     }),
-    createRoute({ ...inside, path: 'connections', component: ConnectionsPage }),
-    createRoute({ ...inside, path: 'audit', component: AuditPage }),
-    createRoute({ ...inside, path: 'settings', component: SettingsPage }),
+    dataRoute.addChildren([
+      createRoute({ ...insideData, path: 'connections', component: ConnectionsPage }),
+      createRoute({ ...insideData, path: 'audit', component: AuditPage }),
+      createRoute({ ...insideData, path: 'settings', component: SettingsPage }),
+    ]),
     createRoute({ ...inside, path: 'workspaces', component: WorkspacesPage }),
     createRoute({ ...inside, path: 'sign-in', component: SignInPage }),
   ]),

@@ -22,7 +22,7 @@ interface NewWorkspaceFormProps {
 export function NewWorkspaceForm({ id, existing, children }: NewWorkspaceFormProps) {
   const navigate = useNavigate();
   const create = useHubMutation(createWorkspaceRoute, (workspace) =>
-    navigate({ to: '/w/$workspaceId', params: { workspaceId: workspace.id } }),
+    navigate({ to: '/w/$workspaceId', params: { workspaceId: workspace.id }, ignoreBlocker: true }),
   );
   const { errors, onSubmit } = useForm(createWorkspaceRoute.body, (body) =>
     create.mutate({ body }),

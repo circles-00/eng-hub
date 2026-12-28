@@ -11,6 +11,7 @@ import { readTheme, rememberLastWorkspace, rememberTheme } from '../shared/brows
 import { FrontPage } from '../shared/front-page';
 import layout from '../shared/layout.module.css';
 import { ArchivedNotice } from '../workspaces/archived-notice';
+import { SwitchGuard } from './switch-guard';
 import { CurrentWorkspace } from './workspace';
 
 export function WorkspaceShell() {
@@ -109,9 +110,10 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
         ]}
       >
         <HubNotice />
-        {workspace.archived && <ArchivedNotice workspace={workspace} />}
+        {workspace.archived && !workspace.damaged && <ArchivedNotice workspace={workspace} />}
         {/* Nothing typed for one workspace may end up in another. */}
         <Outlet key={workspace.id} />
+        <SwitchGuard workspaces={workspaces} />
       </AppShell>
     </CurrentWorkspace>
   );

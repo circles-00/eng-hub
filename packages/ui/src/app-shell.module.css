@@ -90,7 +90,19 @@
 }
 
 .sidebar .switcher {
+  gap: var(--space-2);
   margin-bottom: var(--space-3);
+  padding-block: var(--space-2);
+  font: var(--strong) var(--type-16) var(--sans);
+}
+
+/* The tooltip has the rest of a name that is longer still. */
+.sidebar .switcher > span {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .compact .sidebar .switcher {

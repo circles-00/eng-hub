@@ -87,15 +87,18 @@ async function startHub(
   });
   const listening = Promise.withResolvers<string>();
   const setupCode = Promise.withResolvers<string>();
+  let problem = 'it logged no error';
   // Reading to the end also keeps a full pipe from blocking the hub.
   createInterface({ input: hub.stdout })
     .on('line', (line) => {
       const log = JSON.parse(line);
       if (log.msg === 'hub listening') listening.resolve(log.url);
       else if (log.setupCode) setupCode.resolve(log.setupCode);
-      else if (log.level === 'error') listening.reject(new Error(`The hub failed: ${line}`));
+      if (log.level === 'error') problem = line;
     })
-    .on('close', () => listening.reject(new Error('The hub stopped before it was listening')));
+    .on('close', () =>
+      listening.reject(new Error(`The hub stopped before it was listening: ${problem}`)),
+    );
   return { url: await listening.promise, process: hub, setupCode: setupCode.promise };
 }
 

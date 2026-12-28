@@ -1,4 +1,4 @@
-import { changeWorkspaceRoute, createWorkspaceRoute } from '@eng/contracts';
+import { changeWorkspaceRoute, createWorkspaceRoute, type Workspace } from '@eng/contracts';
 import { Button, ConfirmDialog, Notice, PageHeader, Panel } from '@eng/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { Archive } from 'lucide-react';
@@ -11,32 +11,45 @@ import { WorkspaceFields } from './workspace-fields';
 
 export function SettingsPage() {
   const workspace = useWorkspacePage('Settings');
-  const params = { workspaceId: workspace.id };
-  const change = useHubMutation(changeWorkspaceRoute);
-  // The same fields and rules as for a new one.
-  const { errors, onSubmit } = useForm(createWorkspaceRoute.body, (body) =>
-    change.mutate({ params, body }),
-  );
-
   return (
     <>
       <PageHeader title="Settings" />
-      <Panel title="Name and colour">
-        <form className={layout.form} onSubmit={onSubmit} noValidate>
-          <WorkspaceFields initial={workspace} nameError={errors.name} />
-          {change.error && <Notice kind="error" title={change.error.message} />}
-          {change.isSuccess && <Notice kind="info" title="Changes saved" />}
-          <Button variant="main" type="submit" pending={change.isPending}>
-            Save changes
-          </Button>
-        </form>
-      </Panel>
-      {!workspace.archived && <ArchivePanel name={workspace.name} params={params} />}
+      {workspace.archived ? (
+        <Panel>
+          <p>Restore this workspace to change its name or colour.</p>
+        </Panel>
+      ) : (
+        <>
+          <NamePanel workspace={workspace} />
+          <ArchivePanel workspace={workspace} />
+        </>
+      )}
     </>
   );
 }
 
-function ArchivePanel({ name, params }: { name: string; params: { workspaceId: string } }) {
+function NamePanel({ workspace }: { workspace: Workspace }) {
+  const change = useHubMutation(changeWorkspaceRoute);
+  // The same fields and rules as for a new one.
+  const { errors, onSubmit } = useForm(createWorkspaceRoute.body, (body) =>
+    change.mutate({ params: { workspaceId: workspace.id }, body }),
+  );
+
+  return (
+    <Panel title="Name and colour">
+      <form className={layout.form} onSubmit={onSubmit} noValidate>
+        <WorkspaceFields initial={workspace} nameError={errors.name} />
+        {change.error && <Notice kind="error" title={change.error.message} />}
+        {change.isSuccess && <Notice kind="info" title="Changes saved" />}
+        <Button variant="main" type="submit" pending={change.isPending}>
+          Save changes
+        </Button>
+      </form>
+    </Panel>
+  );
+}
+
+function ArchivePanel({ workspace: { id, name } }: { workspace: Workspace }) {
   const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
   const archive = useHubMutation(changeWorkspaceRoute, () => navigate({ to: '/' }));
@@ -66,7 +79,7 @@ function ArchivePanel({ name, params }: { name: string; params: { workspaceId: s
         confirm={{ label: 'Archive workspace', icon: Archive, danger: true }}
         pending={archive.isPending}
         problem={archive.error?.message}
-        onConfirm={() => archive.mutate({ params, body: { archived: true } })}
+        onConfirm={() => archive.mutate({ params: { workspaceId: id }, body: { archived: true } })}
       >
         <p>It leaves the workspace menu. Nothing is deleted, and you can restore it at any time.</p>
       </ConfirmDialog>

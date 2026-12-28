@@ -29,7 +29,7 @@ export function ConnectionsPage() {
   const [open, setOpen] = useState<Open>();
   const close = () => setOpen(undefined);
 
-  const addButton = (
+  const addButton = !workspace.archived && (
     <Button variant="main" icon={Plus} onClick={() => setOpen({ dialog: 'add' })}>
       Add connection
     </Button>
@@ -60,23 +60,25 @@ export function ConnectionsPage() {
                       </span>
                     }
                     action={
-                      <div className={layout.actions}>
-                        <Button
-                          icon={RefreshCw}
-                          aria-label={`Replace token of ${connection.label}`}
-                          onClick={() => setOpen({ dialog: 'replace', connection })}
-                        >
-                          Replace token
-                        </Button>
-                        <Button
-                          variant="danger"
-                          icon={Trash2}
-                          aria-label={`Remove ${connection.label}`}
-                          onClick={() => setOpen({ dialog: 'remove', connection })}
-                        >
-                          Remove
-                        </Button>
-                      </div>
+                      !workspace.archived && (
+                        <div className={layout.actions}>
+                          <Button
+                            icon={RefreshCw}
+                            aria-label={`Replace token of ${connection.label}`}
+                            onClick={() => setOpen({ dialog: 'replace', connection })}
+                          >
+                            Replace token
+                          </Button>
+                          <Button
+                            variant="danger"
+                            icon={Trash2}
+                            aria-label={`Remove ${connection.label}`}
+                            onClick={() => setOpen({ dialog: 'remove', connection })}
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      )
                     }
                   />
                 ))}

@@ -1,5 +1,15 @@
 import { changeWorkspaceRoute, listWorkspacesRoute, type Workspace } from '@eng/contracts';
-import { Button, ColourSwatch, Dialog, List, ListRow, Notice, PageHeader, Panel } from '@eng/ui';
+import {
+  Button,
+  ColourSwatch,
+  Dialog,
+  List,
+  ListRow,
+  Notice,
+  PageHeader,
+  Panel,
+  StatusMark,
+} from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArchiveRestore, Plus } from 'lucide-react';
@@ -32,13 +42,13 @@ export function WorkspacesPage() {
               {active.length > 0 && (
                 <Panel flush>
                   <List label="Workspaces">
-                    {active.map(({ id, name, colour }) => (
+                    {active.map(({ id, name, colour, damaged }) => (
                       <ListRow
                         key={id}
                         opener={<Link to="/w/$workspaceId" params={{ workspaceId: id }} />}
                         icon={<ColourSwatch colour={colour} />}
                         title={name}
-                        meta={id === current.id ? 'Open now' : undefined}
+                        meta={damaged ? <Damaged /> : id === current.id ? 'Open now' : undefined}
                       />
                     ))}
                   </List>
@@ -68,6 +78,10 @@ export function WorkspacesPage() {
   );
 }
 
+function Damaged() {
+  return <StatusMark kind="attention">Damaged</StatusMark>;
+}
+
 function ArchivedPanel({ workspaces }: { workspaces: Workspace[] }) {
   const restore = useHubMutation(changeWorkspaceRoute);
   const restoring = restore.isPending ? restore.variables.params.workspaceId : undefined;
@@ -76,22 +90,25 @@ function ArchivedPanel({ workspaces }: { workspaces: Workspace[] }) {
       {restore.error && <Notice kind="error" title={restore.error.message} />}
       <Panel title="Archived" flush>
         <List label="Archived workspaces">
-          {workspaces.map(({ id, name, colour }) => (
+          {workspaces.map(({ id, name, colour, damaged }) => (
             <ListRow
               key={id}
               icon={<ColourSwatch colour={colour} />}
               title={name}
+              meta={damaged && <Damaged />}
               action={
-                <Button
-                  icon={ArchiveRestore}
-                  aria-label={`Restore ${name}`}
-                  pending={restoring === id}
-                  onClick={() =>
-                    restore.mutate({ params: { workspaceId: id }, body: { archived: false } })
-                  }
-                >
-                  Restore
-                </Button>
+                !damaged && (
+                  <Button
+                    icon={ArchiveRestore}
+                    aria-label={`Restore ${name}`}
+                    pending={restoring === id}
+                    onClick={() =>
+                      restore.mutate({ params: { workspaceId: id }, body: { archived: false } })
+                    }
+                  >
+                    Restore
+                  </Button>
+                )
               }
             />
           ))}

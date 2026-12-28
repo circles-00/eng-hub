@@ -61,16 +61,16 @@ export function AppShell<Workspace extends string>({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  function switcher(short: boolean) {
+  function switcher(place: 'topbar' | 'sidebar') {
+    const short = place === 'sidebar' && compact;
+    const button = (
+      <button type="button" className={styles.switcher} aria-label={`Workspace: ${name}`}>
+        <span>{short ? name.slice(0, 1) : name}</span>
+        {!short && <ChevronsUpDown size={16} aria-hidden />}
+      </button>
+    );
     return (
-      <Menu
-        trigger={
-          <button type="button" className={styles.switcher} aria-label={`Workspace: ${name}`}>
-            <span>{short ? name.slice(0, 1) : name}</span>
-            {!short && <ChevronsUpDown size={16} aria-hidden />}
-          </button>
-        }
-      >
+      <Menu trigger={place === 'sidebar' ? <Tooltip text={name}>{button}</Tooltip> : button}>
         <MenuChoices
           label="Workspace"
           options={workspaces.map((option, index) => ({
@@ -93,11 +93,11 @@ export function AppShell<Workspace extends string>({
   return (
     <div className={compact ? `${styles.shell} ${styles.compact}` : styles.shell}>
       <div className={styles.topbar}>
-        {switcher(false)}
+        {switcher('topbar')}
         {status}
       </div>
       <nav className={styles.sidebar} aria-label="Sections">
-        {switcher(compact)}
+        {switcher('sidebar')}
         {sections.map((item) => (
           <Item key={item.label} item={item} iconOnly={compact} />
         ))}

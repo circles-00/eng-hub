@@ -166,12 +166,12 @@
     -webkit-line-clamp: 2;
   }
 
-  .line:has(.mark, .action) .meta {
+  .line:has(.mark, .action):not(:has(.icon)) .meta {
     padding-left: 0;
     white-space: normal;
   }
 
-  .line:has(.mark) .meta:last-child {
+  .line:has(.mark):not(:has(.icon)) .meta:last-child {
     grid-column: 2 / -1;
   }
 }

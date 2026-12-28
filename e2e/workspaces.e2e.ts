@@ -1,4 +1,6 @@
-import { expect } from '@playwright/test';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, type Page } from '@playwright/test';
 import { createWorkspace, expectAccessible, openSection, test } from './app';
 
 const colourOf = 'data-workspace-colour';
@@ -33,6 +35,84 @@ test('switching keeps the section and changes colour, title and address', async 
   await expect(page).toHaveTitle('Connections · Side projects · eng-system');
 });
 
+async function addWorkspace(page: Page, name: string) {
+  await openSection(page, 'Workspaces');
+  await page.getByRole('button', { name: 'New workspace' }).click();
+  await createWorkspace(page, name);
+}
+
+test('switching asks before it discards what was typed', async ({ app: { page } }) => {
+  await addWorkspace(page, 'Side projects');
+  await openSection(page, 'Settings');
+  const switchToAcme = async () => {
+    await page.getByRole('button', { name: 'Workspace: Side projects' }).click();
+    await page.getByRole('menuitemradio', { name: 'Acme' }).click();
+  };
+  await page.getByLabel('Name').fill('Half typed');
+  await switchToAcme();
+  const dialog = page.getByRole('dialog', { name: 'Discard what you typed?' });
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByLabel('Name')).toHaveValue('Half typed');
+  await expect(page).toHaveTitle('Settings · Side projects · eng-system');
+
+  await switchToAcme();
+  await dialog.getByRole('button', { name: 'Discard and switch' }).click();
+  await expect(page).toHaveTitle('Settings · Acme · eng-system');
+  await expect(page.getByLabel('Name')).toHaveValue('Acme');
+
+  // Saved text is not lost, so nothing is asked.
+  await page.getByLabel('Name').fill('Acme Corporation');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Changes saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Workspace: Acme Corporation' }).click();
+  await page.getByRole('menuitemradio', { name: 'Side projects' }).click();
+  await expect(page).toHaveTitle('Settings · Side projects · eng-system');
+});
+
+test('a long name is readable and overlaps nothing', async ({ app: { page }, hasTouch }) => {
+  const name = 'Northwind storefront platform team';
+  await addWorkspace(page, name);
+  const switcher = page.getByRole('button', { name: `Workspace: ${name}` });
+  const isCut = await switcher
+    .locator('span')
+    .evaluate(
+      (text) => text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight,
+    );
+  expect(isCut).toBe(false);
+  if (!hasTouch) {
+    await switcher.hover();
+    await expect(page.getByRole('tooltip', { name })).toBeVisible();
+  }
+
+  await openSection(page, 'Workspaces');
+  const row = page.getByRole('listitem').filter({ hasText: name });
+  const title = await row.getByRole('link').boundingBox();
+  const meta = await row.getByText('Open now').boundingBox();
+  if (!title || !meta) throw new Error('The row is not on the screen');
+  expect(title.x + title.width).toBeLessThanOrEqual(meta.x);
+});
+
+test('a workspace that lost its data says so, and the others work', async ({
+  app: { page },
+  hub,
+}) => {
+  const id = new URL(page.url()).pathname.split('/')[2] ?? '';
+  await addWorkspace(page, 'Side projects');
+  await hub.stop();
+  await rm(join(hub.environment.HUB_DATA_DIR ?? '', 'workspaces', id), { recursive: true });
+  await hub.restart();
+
+  await page.goto(`/w/${id}/settings`);
+  await expect(page.getByRole('heading', { name: 'Workspace damaged' })).toBeVisible();
+  await expect(page.getByText(`workspaces/${id}`)).toBeVisible();
+  await expectAccessible(page);
+  await openSection(page, 'Workspaces');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Acme' })).toContainText('Damaged');
+  await page.getByRole('link', { name: 'Side projects' }).click();
+  await expect(page.getByText('Nothing is connected yet')).toBeVisible();
+});
+
 test('a workspace is renamed, archived after asking, and restored', async ({ app: { page } }) => {
   await openSection(page, 'Settings');
   await page.getByLabel('Name').fill('');
@@ -55,6 +135,9 @@ test('a workspace is renamed, archived after asking, and restored', async ({ app
   await expect(page.getByRole('heading', { name: 'Create a workspace' })).toBeVisible();
   await page.goto(address);
   await expect(page.getByText('This workspace is archived')).toBeVisible();
+  await expect(page.getByLabel('Name')).toBeHidden();
+  await openSection(page, 'Connections');
+  await expect(page.getByRole('button', { name: 'Add connection' })).toBeHidden();
   await page.getByRole('button', { name: 'Restore workspace' }).click();
   await expect(page.getByText('This workspace is archived')).toBeHidden();
 

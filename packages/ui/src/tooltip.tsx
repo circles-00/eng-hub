@@ -1,18 +1,19 @@
 import { Tooltip as Radix } from 'radix-ui';
-import type { FocusEvent, ReactElement } from 'react';
+import type { ComponentProps, FocusEvent, ReactElement } from 'react';
 import styles from './tooltip.module.css';
 
-interface TooltipProps {
+/** Passes on what else it gets, so it can wrap the button of a menu. */
+interface TooltipProps extends ComponentProps<'button'> {
   text: string;
   /** Something that can take focus. */
   children: ReactElement;
 }
 
-export function Tooltip({ text, children }: TooltipProps) {
+export function Tooltip({ text, children, ...rest }: TooltipProps) {
   return (
     <Radix.Provider>
       <Radix.Root>
-        <Radix.Trigger asChild onFocus={ignoreReturningFocus}>
+        <Radix.Trigger {...rest} asChild onFocus={ignoreReturningFocus}>
           {children}
         </Radix.Trigger>
         <Radix.Portal>
