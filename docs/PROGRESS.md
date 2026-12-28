@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** nothing. S12 is merged (`71eccd6`). S14 is next. S7 and S10 were started but nothing was built, so both are ready again. **Last pass:** 2026-12-28.
+**Now running:** S15 (builder, `task/S15-commands-modes`). S12 is merged (`71eccd6`). S14 comes after S15. S7 and S10 were started but nothing was built, so both are ready again. **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -53,9 +53,10 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | merged |
 | S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | ready |
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
-| S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | done |
+| S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
 | S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | ready |
+| S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere | AG-9 AG-10 AG-11 | S12 | building |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -159,3 +160,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: With the user's approval, the 16 leftover herdr-core test processes, their sockets, six stale sockets and five test folders were removed. Test runs still leave socket files behind until `endRunner` in `apps/hub/src/agents-on-machine.test.ts` is fixed (later).
 - 2026-12-28: S12 merged at `71eccd6`. The orchestrator rechecked F1 to F5 through the whole hub with real Claude (haiku) and Codex (gpt-6-luna), with only GitHub faked: a double click, two tabs and three equal API answers approve at most one command each; `!` is refused and the draft kept; `@file` prompts arrive alone; `/clear` keeps the new conversation, for Claude also after a mode change; true colours show. Check: 1121 pass at `6f26c3a`; e2e: 240 pass at `47aba01`, after the settings test was made to wait for its list of models. Migration 0009 was tried on a copy of the user's data with a throwaway key: every count the same, one running agent of the old engine now stopped. Backup: `~/.local/share/eng-system-backups/before-S12-20261228-221200`. Not proven live: ticket and finding starts, Antigravity after the fix round, a phone, macOS, a second machine.
 - 2026-12-28: While fixing, run only the tests of the part that changed; the full check and e2e run once, on the merged result.
+- 2026-12-28: The user, on trying S12: commands must work in the web interface, and changing the mode must not send them to the terminal. AG-11 asks for both already, so S12 passed AG-11 too early: for sessions started elsewhere the page only pointed to the terminal. S15 closes this and goes before S14.
