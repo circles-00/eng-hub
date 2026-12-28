@@ -3,6 +3,7 @@ import {
   addProjectRoute,
   addRemarkRoute,
   checkConnectionRoute,
+  continueSubmissionRoute,
   createWorkspaceRoute,
   listAuditRoute,
   listChangesRoute,
@@ -114,6 +115,35 @@ test('a review goes from the list to GitLab', async () => {
   const text = JSON.stringify(await readAs(listAuditRoute, audit));
   expect(text).toContain('acme/web !1 on GitLab: 1 comment, summary, approval');
   expect([text, ...hub.logLines].join('\n')).not.toContain(token);
+});
+
+test('an interrupted review survives a restart, waits for the user, and is posted once', async () => {
+  const change = addWorldChange(world);
+  requestReview(change, 'sam', '2026-01-03T09:00:00.000Z');
+  const { inside } = await connect();
+  const lists = await readAs(listChangesRoute, await send('GET', `${inside}/changes`));
+  const path = `${inside}/changes/${lists.groups[0]?.changes[0]?.id}`;
+  const { headCommit: commit } = await readAs(openChangeRoute, await send('GET', path));
+
+  // GitLab publishes the review, and goes away before the hub can see that.
+  const review = { commit, comments: [], verdict: 'comment', summary: 'Fine.' };
+  const publish = change.notes.push.bind(change.notes);
+  change.notes.push = (...notes) => {
+    world.outage = 'down';
+    return publish(...notes);
+  };
+  const submitted = await send('POST', `${path}/submissions`, review);
+  const { id } = await readAs(submitReviewRoute, submitted);
+  await hub.restart(async () => undefined);
+  world.outage = undefined;
+
+  const { steps } = world;
+  const { submission } = await readAs(openChangeRoute, await send('GET', `${path}?saved=yes`));
+  expect(submission).toMatchObject({ id, state: 'interrupted', unfinished: true });
+  expect(world.steps).toBe(steps);
+  const continued = await send('POST', `${path}/submissions/${id}/continue`);
+  expect(await readAs(continueSubmissionRoute, continued)).toMatchObject({ state: 'posted' });
+  expect(publishedBy(world, change).notes).toHaveLength(1);
 });
 
 test('a change with 300 files and 20,000 changed lines opens quickly', async () => {
