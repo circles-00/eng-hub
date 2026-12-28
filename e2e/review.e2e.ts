@@ -533,3 +533,23 @@ test('test files are hidden until they are asked for', async ({
   await openFile(page, 'test_refunds.py');
   await expect(page.getByText('checked line').last()).toBeVisible();
 });
+
+test('a long description starts closed and opens when asked', async ({
+  app: { page },
+  github,
+  connected,
+}) => {
+  await addRefunds(github);
+  const description = Array.from({ length: 30 }, (_, index) => `Step ${index} of it.`).join('\n\n');
+  await github({ do: 'change', number: 1284, values: { description } });
+  expect(connected.github).not.toBe('');
+  await openReviews(page);
+  await page.getByRole('link', { name: 'Retry failed refunds' }).click();
+  await expect(page.getByText('Description')).toBeVisible();
+  await expect(page.getByText('Step 7 of it.')).toBeHidden();
+  await page.getByText('Description').click();
+  await expect(page.getByText('Step 7 of it.')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByText('Description').click();
+  await expect(page.getByText('Step 7 of it.')).toBeHidden();
+});

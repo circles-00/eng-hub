@@ -122,6 +122,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     openPath && isWide ? { key: `file:${openPath}`, align: 'start' } : undefined,
   );
   const [collapsed, setCollapsed] = useState<Record<string, boolean | undefined>>({});
+  const [isDescriptionOpen, setDescriptionOpen] = useState(() => isShort(open.description));
   const [showsKeys, setShowsKeys] = useState(false);
   const top = useRef(0);
   const cursor = useRef<string>(undefined);
@@ -285,6 +286,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
   const review: Review = {
     open,
     canEdit,
+    description: { isOpen: isDescriptionOpen, setOpen: setDescriptionOpen },
     remarks,
     ai,
     activeId,
@@ -553,6 +555,11 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
 }
 
 const noFiles: ChangedFile[] = [];
+
+/** A longer description starts closed, so that the code isn't pushed off the screen. */
+function isShort(description: string): boolean {
+  return description.length <= 400 && description.trim().split('\n').length <= 6;
+}
 
 /** Opening a change for the first time counts as seeing it. New commits are marked as seen by hand. */
 function useFirstLook(open: OpenChange, canEdit: boolean, look: (commit: string) => void) {

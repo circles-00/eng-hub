@@ -1,5 +1,5 @@
 import type { Severity } from '@eng/contracts';
-import { Button, ExternalLink } from '@eng/ui';
+import { Button, Disclosure, ExternalLink } from '@eng/ui';
 import { MessageSquarePlus } from 'lucide-react';
 import { AiReviewSection } from './ai-review-section';
 import { isUndecided } from './collect-notes';
@@ -12,7 +12,7 @@ const severities: Severity[] = ['critical', 'not_blocking', 'nit'];
 
 /** What the change is about, before its code. */
 export function Overview() {
-  const { open, canEdit, startComment } = useReview();
+  const { open, canEdit, startComment, description: shown } = useReview();
   const { change, description, remarks } = open;
   const findings = remarks.filter(({ author }) => author === 'ai');
   const undecided = findings.filter(isUndecided).length;
@@ -43,7 +43,9 @@ export function Overview() {
       {description.trim() === '' ? (
         <p className={styles.none}>The author wrote no description.</p>
       ) : (
-        <Markdown>{description}</Markdown>
+        <Disclosure title="Description" open={shown.isOpen} onOpenChange={shown.setOpen}>
+          <Markdown>{description}</Markdown>
+        </Disclosure>
       )}
       {canEdit && (
         <div>

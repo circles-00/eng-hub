@@ -12,6 +12,8 @@ export interface Review {
   open: OpenChange;
   /** False in an archived workspace, and once the change is closed. */
   canEdit: boolean;
+  /** Kept here, because the overview is not drawn while it is scrolled away. */
+  description: { isOpen: boolean; setOpen: (open: boolean) => void };
   remarks: Remarks;
   ai: AiReviewActions;
   /** The note that is open. Findings show their details then. */
