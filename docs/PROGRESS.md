@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S15 (builder, `task/S15-commands-modes`) and the one fix round of S14 (`task/S14-local-network`). S17 starts as soon as S14 is merged, then S16. S7 and S10 are ready. **Last pass:** 2026-12-28.
+**Now running:** S15 (builder, `task/S15-commands-modes`) and S17 (builder, `task/S17-fix-conflicts`). S14 is merged (`c60aa93`). Then S16. S7 and S10 are ready. **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -55,10 +55,10 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
-| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | checking |
+| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | merged |
 | S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | building |
 | S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | waiting |
-| S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | waiting |
+| S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | building |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -174,3 +174,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: The user asked for labels for conflicts and for changes that are requested and not re-requested, in the list and in the change, a "Hide test files" switch that is on for each change, and a description that collapses. All three were built by the orchestrator on `build`.
 - 2026-12-28: The user asked for "Fix conflicts" with AI (S17). They want default rules that can be changed in the interface, work on the original branch and in its worktree if there is one, both sides kept, AGENTS.md checked again, a local commit only, and a summary of the conflicts and how they were solved. Orchestrator's choices: a merge and not a rebase, so that nothing has to be force-pushed, and stopping when the branch has uncommitted or diverged work.
 - 2026-12-28: S14 failed its check on two points: two workspaces could share one Claude folder after a machine was reinstalled (MA-5), and one device could be listed twice (MA-1). No way was found to reach a device without its pinned key. Sent back for its one round of fixes, with five small ones.
+- 2026-12-28: S14 merged after its fix round. Orchestrator's recheck: 319 unit tests, the machines and reviews browser tests, the trust and address code read, and one real search that found the user's laptop as `darknet.local`. Nobody has signed in to it yet: the user adds it. A flaky contrast finding came from the dimmed page behind a dialog, which the check now leaves out.
