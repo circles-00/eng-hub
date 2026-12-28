@@ -603,6 +603,17 @@ test('stopping gives unsent comments back, and new code stops it by itself', asy
   }
 });
 
+test('a connection stays while a review of only a summary is unfinished', async () => {
+  const hub = start();
+  const { id } = await hub.openNew();
+  hub.world.loseAnswer = { step: hub.world.steps + 1, carriedOut: false };
+  const submission = unwrap(await submitShown(hub, id, { summary: 'Fine.' }));
+  expect(submission.unfinished).toBe(true);
+  expect(removeConnection(hub.workspace, hub.connection.id).ok).toBe(false);
+  unwrap(await hub.submitter.resume(hub.workspace, id, submission.id, { isStopping: true }));
+  expect(removeConnection(hub.workspace, hub.connection.id).ok).toBe(true);
+});
+
 test('comments the forge refuses stay pending, with the reason', async () => {
   const hub = start((forge) => ({
     ...forge,

@@ -49,6 +49,14 @@ export function latestSubmission(
   return submissions.listFor(changeId).at(-1);
 }
 
+/** Whether forgetting the change would lose words of the user, or the way to finish posting them. */
+export function hasUnsent(workspace: WorkspaceContext, changeId: string): boolean {
+  return (
+    countDrafts(workspace, changeId) > 0 ||
+    latestSubmission(workspace, changeId)?.unfinished === true
+  );
+}
+
 /** Forgets everything about a change. */
 export function removeChange(workspace: WorkspaceContext, id: string): void {
   const { changes, details, diffs, remarks, submissions, viewedFiles } = workspace;

@@ -6,6 +6,7 @@ import type {
   Forge,
   ForgeChangeDetail,
   ForgeDiff,
+  ForgeFile,
   ForgeResult,
   OpenForge,
 } from '../ports/forge';
@@ -157,16 +158,25 @@ function showFiles(
   const viewed = new Map(
     workspace.viewedFiles.listFor(changeId).map(({ id, fingerprint }) => [id, fingerprint]),
   );
-  return files.map(({ patch: _, ...file }) => {
-    const fingerprint = fingerprintOf({ ...file, patch: _ }, commit);
-    const before = earlier?.files.find((other) => isSameFile(other, file));
-    const isSame = before && fingerprintOf(before, earlier?.commit ?? '') === fingerprint;
+  return files.map((file) => {
+    const { patch: _, ...shown } = file;
+    const fingerprint = fingerprintOf(file, commit);
     return {
-      ...file,
+      ...shown,
       viewed: viewed.get(viewedId(changeId, file.path)) === fingerprint,
-      sinceLook: earlier ? (before ? (isSame ? 'same' : 'changed') : 'new') : null,
+      sinceLook: earlier ? compareWithLook(earlier, file, fingerprint) : null,
     };
   });
+}
+
+function compareWithLook(
+  { files, commit }: StoredDiff,
+  file: ForgeFile,
+  fingerprint: string,
+): ChangedFile['sinceLook'] {
+  const before = files.find((other) => isSameFile(other, file));
+  if (!before) return 'new';
+  return fingerprintOf(before, commit) === fingerprint ? 'same' : 'changed';
 }
 
 /** A file can be renamed between two looks. */
@@ -266,16 +276,17 @@ export function lookedAtChange(
 }
 
 export function markViewed(
-  { viewedFiles, ...workspace }: WorkspaceContext,
+  workspace: WorkspaceContext,
   changeId: string,
   { commit, path, viewed }: { commit: string; path: string; viewed: boolean },
 ): Result<{ done: true }> {
-  const shown = findShownDiff({ viewedFiles, ...workspace }, changeId, commit);
+  const shown = findShownDiff(workspace, changeId, commit);
   if (!shown.ok) return shown;
   const file = shown.value.diff.files.find((candidate) => candidate.path === path);
   if (!file) return refused('not_found', 'This file is not part of the change.');
   const id = viewedId(changeId, path);
-  if (viewed) viewedFiles.save({ id, changeId, fingerprint: fingerprintOf(file, commit) });
-  else viewedFiles.remove(id);
+  if (viewed)
+    workspace.viewedFiles.save({ id, changeId, fingerprint: fingerprintOf(file, commit) });
+  else workspace.viewedFiles.remove(id);
   return done({ done: true });
 }

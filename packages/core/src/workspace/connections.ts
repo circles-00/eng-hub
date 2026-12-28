@@ -2,7 +2,7 @@ import type { Connection } from '@eng/contracts';
 import { newId } from '../new-id';
 import type { StoredConnection, WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
-import { countDrafts, removeChange } from '../reviews/change-state';
+import { hasUnsent, removeChange } from '../reviews/change-state';
 
 export function listConnections({ connections, secrets }: WorkspaceContext): Connection[] {
   return connections.list().map((connection) => ({
@@ -60,7 +60,7 @@ export function removeConnection(workspace: WorkspaceContext, id: string): Resul
     return refused('conflict', 'Projects use this connection. Remove them first.');
   }
   const changes = workspace.changes.list().filter(({ connectionId }) => connectionId === id);
-  if (changes.some((change) => countDrafts(workspace, change.id) > 0)) {
+  if (changes.some(({ id: changeId }) => hasUnsent(workspace, changeId))) {
     return refused('conflict', 'Reviews from this connection have comments that are not posted.');
   }
   workspace.atomically(() => {

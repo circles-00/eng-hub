@@ -6,7 +6,7 @@ import type { ForgeChange, ForgeProblem, ForgeResult, OpenForge } from '../ports
 import type { StoredChange, StoredLists } from '../ports/records';
 import type { StoredConnection, WorkspaceContext } from '../ports/workspace-context';
 import { isForge, openAccount } from './account';
-import { countDrafts, isHidden, removeChange, toChange } from './change-state';
+import { hasUnsent, isHidden, removeChange, toChange } from './change-state';
 
 const freshForMs = 60_000;
 const keepClosedForMs = 30 * 24 * 60 * 60_000;
@@ -167,11 +167,10 @@ function saveChanges(
 
 /** Lets go of what was kept about changes that are no longer open, except the user's own words. */
 function forgetClosed(workspace: WorkspaceContext, lists: StoredLists, now: string): void {
-  const { changes, diffs, submissions } = workspace;
+  const { changes, diffs } = workspace;
   const open = new Set([...lists.toReview, ...lists.mine, ...Object.values(lists.open).flat()]);
   for (const { id, connectionId, listed } of changes.list()) {
-    if (connectionId !== lists.id || open.has(id) || countDrafts(workspace, id) > 0) continue;
-    if (submissions.listFor(id).some(({ unfinished }) => unfinished)) continue;
+    if (connectionId !== lists.id || open.has(id) || hasUnsent(workspace, id)) continue;
     for (const { id: diffId } of diffs.listFor(id)) diffs.remove(diffId);
     const isOld = Date.parse(now) - Date.parse(listed.updatedAt) > keepClosedForMs;
     if (isOld) removeChange(workspace, id);
