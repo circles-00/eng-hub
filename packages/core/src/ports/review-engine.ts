@@ -1,6 +1,15 @@
-import type { Place, Severity, TicketCoverage, Verdict } from '@eng/contracts';
+import type {
+  FoundTool,
+  Place,
+  Reviewer,
+  ReviewModel,
+  ReviewTool,
+  Severity,
+  TicketCoverage,
+  Verdict,
+} from '@eng/contracts';
 import type { NewFinding } from '../reviews/remarks';
-import type { MachineAccess, MachineProblem } from './machines';
+import type { MachineAccess, MachineProblem, MachineResult } from './machines';
 import type { WorkspaceContext } from './workspace-context';
 
 export interface TicketDetail {
@@ -32,16 +41,33 @@ export interface ReviewCommentContext {
   url: string;
 }
 
+/** The rules and skills that a review follows, whichever tool makes it. */
+export interface ReviewLibrary {
+  /** Its copy on the machine, relative to the home folder. */
+  folder: string;
+  /** All rules as one text. */
+  rules: string;
+  skills: ReviewSkill[];
+}
+
+export interface ReviewSkill {
+  name: string;
+  description: string;
+  /** Of its `SKILL.md`, inside the library's folder. */
+  path: string;
+  /** Those of its files that are not text, inside the library's folder. */
+  otherFiles: string[];
+}
+
 /** Which review, and where on the machine it finds what it needs. */
-export interface ReviewRun {
+export interface ReviewRun extends Reviewer {
   reviewId: string;
   workspaceId: string;
   machine: MachineAccess;
   checkoutFolder: string;
-  /** Relative to the home folder. Null for the machine's own Claude settings. */
+  /** For Claude, relative to the home folder. Null for the machine's own Claude settings. */
   claudeFolder: string | null;
-  /** The synced rules and skills, relative to the home folder. */
-  libraryFolder: string;
+  library: ReviewLibrary;
   headCommit: string;
 }
 
@@ -66,6 +92,10 @@ export interface ReviewRequest extends ReviewRun {
 
 export interface ReviewOutput {
   sessionId: string | null;
+  /** What made it. Null when the tool doesn't tell. */
+  model: string | null;
+  /** Files of the library that the tool can't open. */
+  notGiven: string[];
   summary: string;
   verdict: Verdict;
   ticketCoverage: TicketCoverage | null;
@@ -104,4 +134,14 @@ export interface ReviewEngine {
   cancel(runId: string): Promise<void>;
   /** Removes what a review left on the machine when the hub stopped in the middle of it. */
   cleanUp(run: ReviewRun): Promise<void>;
+}
+
+/** The coding tools on a machine. Nothing here reads or copies how they are signed in. */
+export interface ReviewTools {
+  find(
+    machine: MachineAccess,
+    options: { claudeFolder: string | null },
+  ): Promise<MachineResult<FoundTool[]>>;
+  /** Empty when the tool has no list of its own. */
+  models(machine: MachineAccess, tool: ReviewTool): Promise<ReviewEngineResult<ReviewModel[]>>;
 }

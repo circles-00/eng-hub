@@ -11,13 +11,13 @@ import { workspaceRoute } from './workspace-route';
 export function aiReviewRoutes(runner: AiReviewRunner) {
   return [
     workspaceRoute(startAiReviewRoute, (workspace, { params, body }) =>
-      runner.start(workspace, params.changeId, body.machineId),
+      runner.start(workspace, params.changeId, body),
     ),
     workspaceRoute(cancelAiReviewRoute, (workspace, { params }) =>
       runner.cancel(workspace, params.changeId, params.reviewId),
     ),
     workspaceRoute(startBatchAiReviewsRoute, (workspace, { body }) =>
-      runner.startBatch(workspace, body.changeIds, body.machineId),
+      runner.startBatch(workspace, body.changeIds, body),
     ),
     workspaceRoute(askFollowUpRoute, (workspace, { params, body }) =>
       runner.askFollowUp(workspace, params.changeId, body),

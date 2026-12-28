@@ -48,7 +48,8 @@ type Made = ReviewEngineResult<Omit<Worktree, 'release'>>;
 
 /**
  * Clean checkouts of one commit, in the workspace's own folder on a machine. A review and its
- * follow-ups share a folder, as Claude finds a conversation by the folder it was in.
+ * follow-ups share a folder, as Claude finds a conversation by the folder it was in. What a run
+ * needs beside it is in a folder of the same name with a dot after it, and goes with it.
  */
 export function createWorktrees(executor: MachineExecutor) {
   const inUse = new Map<string, { users: number; made: Promise<Made> }>();
@@ -210,7 +211,7 @@ export function createWorktrees(executor: MachineExecutor) {
     checkNames(run);
     await executor.run(run.machine, {
       program: '/bin/sh',
-      args: ['-c', 'rm -rf -- "$1" "$1".prompt-*', 'sh', `${rootOf(run)}/${run.reviewId}`],
+      args: ['-c', 'rm -rf -- "$1" "$1".*', 'sh', `${rootOf(run)}/${run.reviewId}`],
       timeoutMs: cleanUpMs,
     });
   }
@@ -226,8 +227,10 @@ export function createWorktrees(executor: MachineExecutor) {
   return { acquire, remove };
 }
 
-const rootOf = ({ workspaceId }: WorktreeOf) =>
-  `.local/share/eng-system/${workspaceId}/review-worktrees`;
+/** Relative to the home folder. */
+export const hubFolder = '.local/share/eng-system';
+
+const rootOf = ({ workspaceId }: WorktreeOf) => `${hubFolder}/${workspaceId}/review-worktrees`;
 
 const keyOf = ({ machine, workspaceId }: WorktreeOf, reviewId: string) =>
   JSON.stringify([machine.id, workspaceId, reviewId]);

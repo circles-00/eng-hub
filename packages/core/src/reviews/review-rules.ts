@@ -18,7 +18,7 @@ const defaultReviewRules = `Rules for AI reviews of pull requests and merge requ
 - Look at the structure, patterns and conventions around the change before you call something wrong.
 `;
 
-/** Null when the workspace uses its own, which reach Claude with its other rules. */
+/** Null when the workspace uses its own, which reach every tool with its other rules. */
 export function defaultReviewRulesFor(workspace: WorkspaceContext, shared: Library): string | null {
   const hasOwn = itemsInUse(workspace, shared).some(
     ({ kind, name }) => kind === 'rule' && name === reviewRulesName,

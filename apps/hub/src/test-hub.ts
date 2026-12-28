@@ -2,7 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiErrorSchema, type RouteContract, type RouteResponse } from '@eng/contracts';
-import type { Clock, Machines, OpenForge, OpenIssueTracker, ReviewEngine } from '@eng/core';
+import type {
+  Clock,
+  Machines,
+  OpenForge,
+  OpenIssueTracker,
+  ReviewEngine,
+  ReviewTools,
+} from '@eng/core';
 import pino from 'pino';
 import { type AppOptions, createApp } from './app';
 import { openStorage } from './open-storage';
@@ -49,6 +56,15 @@ const noReviewEngine: ReviewEngine = {
   async cleanUp() {},
 };
 
+const noReviewTools: ReviewTools = {
+  find() {
+    throw new Error('This test did not expect the hub to look for review tools');
+  },
+  models() {
+    throw new Error('This test did not expect the hub to ask a tool for its models');
+  },
+};
+
 /** The whole hub on real files in a folder of its own, for tests. */
 export async function createTestHub(
   options: Partial<
@@ -60,6 +76,7 @@ export async function createTestHub(
       | 'openIssueTracker'
       | 'machines'
       | 'reviewEngine'
+      | 'reviewTools'
       | 'ticketReader'
       | 'live'
       | 'isOnline'
@@ -87,6 +104,7 @@ export async function createTestHub(
       openIssueTracker: options.openIssueTracker ?? noIssueTracker,
       machines: options.machines ?? noMachines,
       reviewEngine: options.reviewEngine ?? noReviewEngine,
+      reviewTools: options.reviewTools ?? noReviewTools,
       ticketReader: options.ticketReader,
       live: options.live,
       isOnline: options.isOnline ?? (() => null),

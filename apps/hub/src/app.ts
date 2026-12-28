@@ -9,6 +9,7 @@ import {
   type OpenIssueTracker,
   type Records,
   type ReviewEngine,
+  type ReviewTools,
   type RunningTimerRepository,
   refused,
   type StoredItem,
@@ -40,6 +41,7 @@ import { addWorkspaceListRoutes } from './workspaces/list-routes';
 import { machineRoutes } from './workspaces/machine-routes';
 import { projectRoutes } from './workspaces/project-routes';
 import { reviewRoutes } from './workspaces/review-routes';
+import { reviewToolRoutes } from './workspaces/review-tool-routes';
 import { enterWorkspace, workspacePath } from './workspaces/workspace-route';
 
 const largestBody = 256 * 1024;
@@ -52,6 +54,7 @@ export interface AppOptions extends LoginOptions {
   openIssueTracker: OpenIssueTracker;
   machines: Machines;
   reviewEngine: ReviewEngine;
+  reviewTools: ReviewTools;
   ticketReader?: TicketReader | undefined;
   live?: Pick<LiveSockets, 'send'> | undefined;
   isOnline: MachineServices['isOnline'];
@@ -134,6 +137,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...libraryRoutes(services),
     ...reviewRoutes(options),
     ...aiReviewRoutes(aiReviews),
+    ...reviewToolRoutes(options),
     ...dayRoutes(services),
   ]) {
     add(app);

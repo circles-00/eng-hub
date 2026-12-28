@@ -84,6 +84,8 @@ export function createFakeReviewEngine() {
         ok: true,
         value: {
           sessionId,
+          model: plan.output?.model ?? request.model,
+          notGiven: plan.output?.notGiven ?? [],
           summary: plan.output?.summary ?? 'Reviewed the change against the checkout.',
           verdict: plan.output?.verdict ?? 'comment',
           ticketCoverage,

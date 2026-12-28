@@ -39,7 +39,7 @@ export function describeMachine(
   { isOnline, currentLibrary }: Pick<MachineServices, 'isOnline' | 'currentLibrary'>,
   machine: StoredMachine,
 ): Machine {
-  const { id, device, system, login, check, library } = machine;
+  const { id, device, system, login, check, tools = null, library } = machine;
   const { folder, claudeFolder } = placeOnMachine(workspace, machine);
   return {
     id,
@@ -50,6 +50,7 @@ export function describeMachine(
     folder: `~/${folder}`,
     claudeFolder: claudeFolder ? `~/${claudeFolder}` : '~/.claude',
     check,
+    tools,
     library: library && {
       at: library.at,
       current: library.fingerprint === currentLibrary(workspace),

@@ -28,7 +28,9 @@ const outputSchema = z.object({
 });
 
 /** Keeps what can be used, and counts the rest. Undefined when it is no review at all. */
-export function readReviewOutput(output: unknown): Omit<ReviewOutput, 'sessionId'> | undefined {
+export function readReviewOutput(
+  output: unknown,
+): Omit<ReviewOutput, 'sessionId' | 'model' | 'notGiven'> | undefined {
   const parsed = outputSchema.safeParse(output);
   if (!parsed.success) return undefined;
   const { summary, verdict } = parsed.data;
@@ -52,7 +54,7 @@ function withoutSeverity(text: string): string {
   return text.replace(/^\[(?:critical|not blocking|nits?)\]\s*/i, '').trim() || text;
 }
 
-/** JSON Schema passed to `claude -p --json-schema`. */
+/** Within what every tool takes. OpenAI's know no `oneOf`, and require every property. */
 export const reviewOutputJsonSchema = {
   type: 'object',
   additionalProperties: false,
@@ -113,25 +115,25 @@ export const reviewOutputJsonSchema = {
         properties: {
           severity: { type: 'string', enum: ['critical', 'not_blocking', 'nit'] },
           place: {
-            oneOf: [
+            anyOf: [
               {
                 type: 'object',
                 additionalProperties: false,
                 required: ['kind'],
-                properties: { kind: { const: 'change' } },
+                properties: { kind: { type: 'string', const: 'change' } },
               },
               {
                 type: 'object',
                 additionalProperties: false,
                 required: ['kind', 'path'],
-                properties: { kind: { const: 'file' }, path: { type: 'string' } },
+                properties: { kind: { type: 'string', const: 'file' }, path: { type: 'string' } },
               },
               {
                 type: 'object',
                 additionalProperties: false,
                 required: ['kind', 'path', 'side', 'start', 'end'],
                 properties: {
-                  kind: { const: 'lines' },
+                  kind: { type: 'string', const: 'lines' },
                   path: { type: 'string' },
                   side: { type: 'string', enum: ['old', 'new'] },
                   start: { type: 'integer', minimum: 1 },

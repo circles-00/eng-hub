@@ -149,6 +149,7 @@ export type {
   StoredLists,
   StoredMachine,
   StoredRemark,
+  StoredReviewSettings,
   StoredSubmission,
   StoredTimeEntry,
   StoredViewedFile,
@@ -160,9 +161,12 @@ export type {
   ReviewEngine,
   ReviewEngineProblem,
   ReviewEngineResult,
+  ReviewLibrary,
   ReviewOutput,
   ReviewRequest,
   ReviewRun,
+  ReviewSkill,
+  ReviewTools,
   TicketDetail,
   TicketReader,
 } from './ports/review-engine';
@@ -202,6 +206,13 @@ export {
   removeRemark,
 } from './reviews/remarks';
 export { changeReviewRules } from './reviews/review-rules';
+export {
+  findReviewTools,
+  listReviewModels,
+  type ReviewToolServices,
+  readReviewSettings,
+  saveReviewSettings,
+} from './reviews/review-tools';
 export {
   createReviewSubmitter,
   type ReviewSubmitter,

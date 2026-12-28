@@ -1,5 +1,5 @@
 {
-  "name": "@eng/claude",
+  "name": "@eng/review-tools",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",

@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@eng/agent-runtime": "workspace:*",
-    "@eng/claude": "workspace:*",
+    "@eng/review-tools": "workspace:*",
     "@eng/contracts": "workspace:*",
     "@eng/core": "workspace:*",
     "@eng/db": "workspace:*",
