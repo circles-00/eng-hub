@@ -258,9 +258,11 @@ function readCodex(
     }
 
     while (!looks.isOver()) {
+      const isBusy = looks.isBusy();
       const ending = await readTurns();
       if (ending) return ending;
-      tell([...turns.values()].flatMap((turn) => itemsOfTurn(turn, folder)));
+      const all = [...turns.values()];
+      tell(all.flatMap((turn) => itemsOfTurn(turn, folder, isBusy && turn === all.at(-1))));
       await looks.next();
     }
     tool.stop();

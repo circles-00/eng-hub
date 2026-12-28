@@ -58,6 +58,11 @@ const patchSchema = z.object({
 
 const todosSchema = z.array(z.object({ content: z.string(), status: z.string() }));
 
+/** Around a prompt that did not come in key by key. */
+const pasteMark = /<\/?pasted_content id="[^"]*">\n?/g;
+/** Stands in the file after an interrupted turn, when the conversation goes on. Nobody said it. */
+const filler = 'No response requested.';
+
 /** Reads the records that Claude Code adds to the file of a conversation, one line each. */
 export function claudeReader(folder: string) {
   const items = new Map<string, ConversationItem>();
@@ -117,7 +122,7 @@ export function claudeReader(folder: string) {
     }
     // What the tool tells the model about itself.
     else if (!/^<(local-command|system-|task-|bash-)/.test(text)) {
-      items.set(id, promptItem(id, text));
+      items.set(id, promptItem(id, text.replaceAll(pasteMark, '').trim()));
     }
   }
 
@@ -142,8 +147,8 @@ export function claudeReader(folder: string) {
           readResult(block.tool_use_id, block.content, block.is_error ?? false, toolUseResult);
         } else if (block?.type === 'image') items.set(id, promptItem(id, 'A picture'));
         else if (block?.type === 'text' && block.text.trim()) {
-          if (type === 'assistant') items.set(id, answerItem(id, block.text));
-          else readPrompt(id, block.text);
+          if (type === 'user') readPrompt(id, block.text);
+          else if (block.text !== filler) items.set(id, answerItem(id, block.text));
         }
       }
     },

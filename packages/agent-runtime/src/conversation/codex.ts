@@ -63,6 +63,8 @@ export const turnSchema = z.object({
 
 export type Turn = z.infer<typeof turnSchema>;
 
+const inShell = /^(?:\S*\/)?(?:ba|z)?sh -lc (['"]?)([\s\S]*)\1$/;
+
 const states: Record<string, Step['state']> = {
   inProgress: 'running',
   completed: 'done',
@@ -71,8 +73,13 @@ const states: Record<string, Step['state']> = {
 };
 const stateOf = (status: string) => states[status] ?? 'done';
 
-/** Turns the turns that Codex tells into what a page shows. */
-export function itemsOfTurn({ id, status, error, items }: Turn, folder: string) {
+/**
+ * Turns the turns that Codex tells into what a page shows. It calls one interrupted that another
+ * of its processes is still at, which `isUnderWay` tells apart.
+ */
+export function itemsOfTurn(turn: Turn, folder: string, isUnderWay = false) {
+  const { id, error, items } = turn;
+  const status = isUnderWay && turn.status === 'interrupted' ? 'inProgress' : turn.status;
   const shown = items.flatMap((item, index) => {
     const isAskedAgain = isBlocked(item) && items.slice(index + 1).some(runsSame(item));
     if (isAskedAgain) return [];
@@ -123,13 +130,14 @@ function describe(value: unknown, folder: string): ConversationItem[] {
     case 'plan':
       return [answerItem(id, item.text)];
     case 'commandExecution': {
-      const command = item.commandActions?.map((action) => action.command ?? '').join(' ');
+      const parts = item.commandActions?.map((action) => action.command ?? '').join(' ');
+      const command = parts || item.command.replace(inShell, '$2');
       return [
         stepItem({
           id,
-          title: command || item.command,
+          title: command,
           state: stateOf(item.status),
-          input: command || item.command,
+          input: command,
           output: item.aggregatedOutput,
         }),
       ];

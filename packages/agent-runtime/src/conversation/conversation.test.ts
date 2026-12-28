@@ -44,6 +44,9 @@ test('claude', () => {
   const file = '/home/sam/.local/state/herdr-core/eng-work/files/t4/my-notes.txt';
   use('read', 'Read', { file_path: file });
   expect(reader.items().at(-1)).toMatchObject({ title: 'Read my-notes.txt' });
+  say('assistant', '7', [{ type: 'text', text: 'No response requested.' }]);
+  say('user', '8', '\n\n<pasted_content id="14c4">\nRead it\n</pasted_content id="14c4">\n');
+  expect(reader.items().slice(8)).toMatchObject([{ kind: 'prompt', text: 'Read it' }]);
   expect(reader.items().slice(4, 7)).toMatchObject([
     { kind: 'prompt', text: '/compact' },
     { kind: 'note' },
@@ -76,9 +79,10 @@ test('codex, which tells a command twice when it had to ask for it', () => {
   ];
   expect(itemsOfTurn({ id: 't', status: 'completed', items }, folder)).toMatchObject(story);
   const asking = { id: 't', status: 'inProgress', items: [blocked] };
-  expect(itemsOfTurn(asking, folder)).toMatchObject([{ state: 'running' }]);
+  expect(itemsOfTurn(asking, folder)).toMatchObject([{ title: 'bun test', state: 'running' }]);
   const stopped = { id: 't', status: 'interrupted', items: [] };
   expect(itemsOfTurn(stopped, folder)).toMatchObject([{ kind: 'note' }]);
+  expect(itemsOfTurn(stopped, folder, true)).toEqual([]);
   const unknown = { type: 'newKind', id: '9' };
   expect(itemsOfTurn({ id: 't', status: 'completed', items: [unknown] }, folder)).toMatchObject([
     { kind: 'step', title: 'new kind' },
