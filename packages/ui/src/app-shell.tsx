@@ -1,6 +1,6 @@
 import { ChevronsUpDown, Ellipsis, type LucideIcon } from 'lucide-react';
 import { Slot } from 'radix-ui';
-import { cloneElement, type ReactNode, useEffect, useEffectEvent } from 'react';
+import { cloneElement, Fragment, type ReactNode, useEffect, useEffectEvent, useId } from 'react';
 import styles from './app-shell.module.css';
 import { formatCount } from './format-count';
 import { Menu, MenuChoices, MenuLink, MenuSeparator } from './menu';
@@ -17,14 +17,20 @@ export interface NavItem {
   count?: number | undefined;
 }
 
+export interface NavGroup {
+  /** Leave it out for the first group, which needs no name. */
+  label?: string;
+  items: readonly NavItem[];
+}
+
 interface AppShellProps<Workspace extends string> {
   workspaces: readonly { value: Workspace; label: string }[];
   workspace: Workspace;
   onWorkspaceChange: (workspace: Workspace) => void;
   /** `MenuLink`s under the workspaces, such as to manage them. */
   workspaceLinks?: ReactNode;
-  /** In order of use. Phones show three as tabs and the others under More. */
-  sections: readonly NavItem[];
+  /** In order of use. Phones show the first three items as tabs and the others under More. */
+  sections: readonly NavGroup[];
   /** What is needed less often, at the end of the sidebar. */
   rest: readonly NavItem[];
   status?: ReactNode;
@@ -47,6 +53,9 @@ export function AppShell<Workspace extends string>({
   fill = false,
   children,
 }: AppShellProps<Workspace>) {
+  const [first, ...others] = sections;
+  const tabs = first?.items.slice(0, 3) ?? [];
+  const more = [first?.items.slice(3) ?? [], ...others.map(({ items }) => items), rest];
   const name = workspaces.find(({ value }) => value === workspace)?.label ?? '';
 
   const switchByKey = useEffectEvent((event: KeyboardEvent) => {
@@ -101,8 +110,8 @@ export function AppShell<Workspace extends string>({
       </div>
       <nav className={styles.sidebar} aria-label="Sections">
         {switcher('sidebar')}
-        {sections.map((item) => (
-          <Item key={item.label} item={item} iconOnly={compact} />
+        {sections.map((group) => (
+          <Group key={group.label ?? ''} group={group} iconOnly={compact} />
         ))}
         <div className={styles.rest}>
           {rest.map((item) => (
@@ -114,7 +123,7 @@ export function AppShell<Workspace extends string>({
         <ShellStatus value={status}>{children}</ShellStatus>
       </main>
       <nav className={styles.tabs} aria-label="Sections">
-        {sections.slice(0, 3).map((item) => (
+        {tabs.map((item) => (
           <Item key={item.label} item={item} />
         ))}
         <Menu
@@ -125,13 +134,35 @@ export function AppShell<Workspace extends string>({
             </button>
           }
         >
-          {[...sections.slice(3), ...rest].map((item) => (
-            <MenuLink key={item.label} icon={item.icon} link={item.link}>
-              {item.label}
-            </MenuLink>
+          {more.map((items, index) => (
+            <Fragment key={items[0]?.label}>
+              {index > 0 && <MenuSeparator />}
+              {items.map((item) => (
+                <MenuLink key={item.label} icon={item.icon} link={item.link}>
+                  {item.label}
+                </MenuLink>
+              ))}
+            </Fragment>
           ))}
         </Menu>
       </nav>
+    </div>
+  );
+}
+
+function Group({ group: { label, items }, iconOnly }: { group: NavGroup; iconOnly: boolean }) {
+  const id = useId();
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for forms.
+    <div className={styles.group} role="group" aria-labelledby={label && id}>
+      {label && (
+        <span id={id} className={iconOnly ? hidden.hidden : styles.label}>
+          {label}
+        </span>
+      )}
+      {items.map((item) => (
+        <Item key={item.label} item={item} iconOnly={iconOnly} />
+      ))}
     </div>
   );
 }

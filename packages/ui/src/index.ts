@@ -3,7 +3,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 
 export { ActionBar } from './action-bar';
-export { AppShell, type NavItem } from './app-shell';
+export { AppShell, type NavGroup, type NavItem } from './app-shell';
 export { Badge } from './badge';
 export { Button, ButtonLink } from './button';
 export { Checkbox } from './checkbox';

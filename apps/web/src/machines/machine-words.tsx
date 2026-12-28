@@ -46,4 +46,6 @@ export const signInName = ({ login }: Pick<Machine, 'login'>) =>
 
 /** Tailscale writes most of them in small letters. */
 export const systemName = (system: string) =>
-  ({ linux: 'Linux', windows: 'Windows', android: 'Android' })[system] ?? system;
+  system === ''
+    ? 'Not known yet'
+    : ({ linux: 'Linux', windows: 'Windows', android: 'Android' }[system] ?? system);

@@ -62,6 +62,7 @@ export {
   checkMachine,
   describeMachine,
   isClaudeTaken,
+  listDevices,
   type MachineServices,
   placeOnMachine,
   removeMachine,
@@ -140,12 +141,15 @@ export type {
   Command,
   CommandResult,
   FolderFile,
+  FoundDevice,
+  FoundDevices,
   FoundRepository,
   MachineDirectory,
   MachineExecutor,
   MachineSurvey,
   Machines,
   RunningCommand,
+  TailscaleState,
 } from './ports/machines';
 export type { PasswordHasher } from './ports/password-hasher';
 export type {
@@ -225,7 +229,7 @@ export {
   readLines,
   readPatches,
 } from './reviews/open-change';
-export { addProject, changeProject, removeProject } from './reviews/projects';
+export { addProject, changeProject, listRepositories, removeProject } from './reviews/projects';
 export {
   addFindings,
   addRemark,

@@ -118,62 +118,76 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
           }
           sections={[
             {
-              label: 'Today',
-              icon: ListTodo,
-              count: needsYouCount || undefined,
-              link: <Link to="/w/$workspaceId/today" params={params} />,
+              items: [
+                {
+                  label: 'Today',
+                  icon: ListTodo,
+                  count: needsYouCount || undefined,
+                  link: <Link to="/w/$workspaceId/today" params={params} />,
+                },
+                {
+                  label: 'Reviews',
+                  icon: GitPullRequest,
+                  count: useWaitingReviews(workspace) || undefined,
+                  link: <Link to="/w/$workspaceId/reviews" params={params} />,
+                },
+                {
+                  label: 'Agents',
+                  icon: Bot,
+                  count: agents.data?.agents.filter(needsUser).length || undefined,
+                  link: <Link to="/w/$workspaceId/agents" params={params} />,
+                },
+                {
+                  label: 'Tickets',
+                  icon: Ticket,
+                  link: <Link to="/w/$workspaceId/tickets" params={params} />,
+                },
+                {
+                  label: 'Time',
+                  icon: Clock,
+                  link: <Link to="/w/$workspaceId/time" params={params} />,
+                },
+              ],
             },
             {
-              label: 'Reviews',
-              icon: GitPullRequest,
-              count: useWaitingReviews(workspace) || undefined,
-              link: <Link to="/w/$workspaceId/reviews" params={params} />,
+              label: 'Setup',
+              items: [
+                {
+                  label: 'Projects',
+                  icon: FolderGit2,
+                  link: <Link to="/w/$workspaceId/projects" params={params} />,
+                },
+                {
+                  label: 'Connections',
+                  icon: Plug,
+                  link: <Link to="/w/$workspaceId/connections" params={params} />,
+                },
+                {
+                  label: 'Machines',
+                  icon: Laptop,
+                  link: <Link to="/w/$workspaceId/machines" params={params} />,
+                },
+                {
+                  label: 'Rules and skills',
+                  icon: BookOpen,
+                  link: <Link to="/w/$workspaceId/library" params={params} />,
+                },
+              ],
             },
             {
-              label: 'Agents',
-              icon: Bot,
-              count: agents.data?.agents.filter(needsUser).length || undefined,
-              link: <Link to="/w/$workspaceId/agents" params={params} />,
-            },
-            {
-              label: 'Tickets',
-              icon: Ticket,
-              link: <Link to="/w/$workspaceId/tickets" params={params} />,
-            },
-            {
-              label: 'Time',
-              icon: Clock,
-              link: <Link to="/w/$workspaceId/time" params={params} />,
-            },
-            {
-              label: 'Projects',
-              icon: FolderGit2,
-              link: <Link to="/w/$workspaceId/projects" params={params} />,
-            },
-            {
-              label: 'Connections',
-              icon: Plug,
-              link: <Link to="/w/$workspaceId/connections" params={params} />,
-            },
-            {
-              label: 'Machines',
-              icon: Laptop,
-              link: <Link to="/w/$workspaceId/machines" params={params} />,
-            },
-            {
-              label: 'Rules and skills',
-              icon: BookOpen,
-              link: <Link to="/w/$workspaceId/library" params={params} />,
-            },
-            {
-              label: 'Audit log',
-              icon: History,
-              link: <Link to="/w/$workspaceId/audit" params={params} />,
-            },
-            {
-              label: 'Settings',
-              icon: Settings,
-              link: <Link to="/w/$workspaceId/settings" params={params} />,
+              label: 'Workspace',
+              items: [
+                {
+                  label: 'Audit log',
+                  icon: History,
+                  link: <Link to="/w/$workspaceId/audit" params={params} />,
+                },
+                {
+                  label: 'Settings',
+                  icon: Settings,
+                  link: <Link to="/w/$workspaceId/settings" params={params} />,
+                },
+              ],
             },
           ]}
           rest={[

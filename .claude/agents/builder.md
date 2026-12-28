@@ -11,7 +11,7 @@ You build one task to production quality.
 4. Build the smallest complete solution, including failure, empty, offline and long-content states. Write tests with it.
 5. Run it and use it yourself. For UI, take the screenshots `DESIGN.md` asks for, look at them, and fix what you would be embarrassed to show.
 6. Read your full diff as a strict reviewer. Remove needless abstraction, comments and code.
-7. Run `bun run check` and `bun run e2e`, then commit.
+7. Run `bun run check` and the affected browser tests (`docs/BUILD.md`), then commit.
 
 Stay inside your allowed paths. If a shared contract or the spec needs to change, stop and say exactly what and why. Don't start other agents.
 

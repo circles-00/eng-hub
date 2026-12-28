@@ -191,6 +191,8 @@ test('a repository is added from the list, edited and removed', async ({
   await openSection(page, 'Projects');
   await page.getByRole('button', { name: 'Add project' }).click();
   const add = page.getByRole('dialog', { name: 'Add project' });
+  await expect(add.getByText(/^Choose one of \d+, or type to search/)).toBeVisible();
+  await expect(add.locator('option[value="northwind/storefront"]')).toBeAttached();
   await add.getByLabel('Repository').fill('nowhere');
   await add.getByRole('button', { name: 'Add project' }).click();
   await expect(add.getByText('Write it as owner/name')).toBeVisible();
@@ -243,4 +245,82 @@ test('a connection is checked, and a forge that fails keeps the list', async ({
   await page.getByRole('button', { name: 'Check Company GitLab' }).click();
   await expect(page.getByText('Company GitLab does not work')).toBeVisible();
   await expect(page.getByText('Check failed just now')).toBeVisible();
+});
+
+test('without projects the page says so, and a repository is chosen from a list', async ({
+  app: { page },
+  connected,
+}) => {
+  expect(connected.github).not.toBe('');
+  await openReviews(page);
+  await expect(page.getByText('No projects here yet')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('main').getByRole('link', { name: 'Go to Projects' }).click();
+  await page.getByRole('button', { name: 'Add project' }).first().click();
+  const add = page.getByRole('dialog', { name: 'Add project' });
+  await expect(add.getByText(/^Choose one of \d+, or type to search/)).toBeVisible();
+  await expect(add.getByText("can't see any repositories here")).toBeHidden();
+  const name = await add.locator('datalist option').first().getAttribute('value');
+  await add.getByLabel('Repository').fill(name ?? '');
+  await add.getByRole('button', { name: 'Add project' }).click();
+  await expect(page.getByRole('list', { name: 'Projects' })).toContainText(name ?? '');
+});
+
+test('the repositories of an organization are listed once it is named', async ({
+  app: { page },
+  connected,
+  github,
+}) => {
+  expect(connected.github).not.toBe('');
+  await github({ do: 'set', values: { listsOrganizations: false } });
+  await openSection(page, 'Projects');
+  await page.getByRole('button', { name: 'Add project' }).first().click();
+  const add = page.getByRole('dialog', { name: 'Add project' });
+  await expect(add.getByText('Nothing listed. Enter your organization above.')).toBeVisible();
+  await add.getByLabel('Organization').fill('https://github.com/acme');
+  await expect(add.getByText(/^Choose one of \d+, or type to search/)).toBeVisible();
+  await expect(add.locator('option[value="acme/web"]')).toBeAttached();
+  await expectAccessible(page);
+  await page.route('**/repositories?owner=empty', (route) =>
+    route.fulfill({ json: { repositories: [] } }),
+  );
+  await add.getByLabel('Organization').fill('empty');
+  await expect(add.getByText("can't see any repositories here")).toBeVisible();
+  await add.getByRole('link', { name: 'Go to Connections' }).click();
+  await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible();
+});
+
+test('conflicts and requested changes stand out in the list and in the change', async ({
+  app: { page },
+  github,
+  connected,
+}) => {
+  expect(connected.github).not.toBe('');
+  const mine = { repository: 'northwind/storefront', author: 'sam', createdAt: daysAgo(2) };
+  const reviews = [{ author: 'marta', verdict: 'request_changes' as const, commit: 'abc' }];
+  await github({
+    do: 'add',
+    change: { ...mine, number: 1, title: 'Retry refunds', conflicts: true, reviews },
+  });
+  await github({
+    do: 'add',
+    change: { ...mine, number: 2, title: 'Cache prices', reviews },
+    request: { at: daysAgo(1), reviewer: 'marta' },
+  });
+  await github({ do: 'add', change: { ...mine, number: 3, title: 'Tidy the footer' } });
+  await openReviews(page);
+  await page.getByRole('tab', { name: 'Mine' }).click();
+  const row = (title: string) => page.getByRole('listitem').filter({ hasText: title }).last();
+  await expect(row('Retry refunds')).toContainText('Conflicts');
+  await expect(row('Retry refunds')).toContainText('Changes requested');
+  await expect(row('Cache prices')).toContainText('Re-review requested');
+  await expect(row('Cache prices')).not.toContainText('Changes requested');
+  await expect(row('Tidy the footer')).not.toContainText(/Conflicts|requested/);
+  await expectAccessible(page);
+
+  await page.getByRole('link', { name: 'Retry refunds' }).click();
+  await expect(
+    page.getByText('Conflicts with main. marta requested changes and has not been asked'),
+  ).toBeVisible();
+  await expectAccessible(page);
 });

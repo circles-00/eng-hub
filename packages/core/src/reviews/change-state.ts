@@ -1,4 +1,5 @@
 import type { AiReview, Change, Project } from '@eng/contracts';
+import type { ForgeChange } from '../ports/forge';
 import type { StoredAiReview, StoredChange, StoredSubmission } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
@@ -29,6 +30,9 @@ export function toChange(
   const ai = latestAiReview(workspace, change.id);
   return {
     ...listed,
+    // Changes that were saved before these were read don't have them until the next reading.
+    conflicts: listed.conflicts ?? null,
+    changesRequested: listed.changesRequested ?? [],
     id: change.id,
     service,
     review: reviewStateOf(change),
@@ -65,6 +69,11 @@ export function findProjectForChange(
       (project) =>
         project.connectionId === change.connectionId && project.repository.toLowerCase() === repo,
     );
+}
+
+/** A forge works conflicts out in the background. Until it has, the last answer stays. */
+export function keepConflicts(listed: ForgeChange, before: ForgeChange | undefined): ForgeChange {
+  return { ...listed, conflicts: listed.conflicts ?? before?.conflicts ?? null };
 }
 
 export function countDrafts({ remarks }: WorkspaceContext, changeId: string): number {

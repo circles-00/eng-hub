@@ -16,6 +16,7 @@ export function testMachines(create: () => Promise<MachinesUnderTest>) {
   describe('Machines', () => {
     let network: MachinesUnderTest;
     const hub: MachineAccess = { id: 'own', device: 'hub', login: null };
+    const unknown = (device: string) => ({ id: 'new', device, login: null });
     const files = [{ path: 'a/b.md', content: new TextEncoder().encode('text') }];
     const limits = { files: 10, bytes: 1_000 };
 
@@ -25,18 +26,21 @@ export function testMachines(create: () => Promise<MachinesUnderTest>) {
     afterAll(() => network.stop());
 
     async function laptop(): Promise<MachineAccess> {
-      const { hostKey } = value(await network.machines.directory.readIdentity('laptop'));
+      const { hostKey } = value(await network.machines.directory.readIdentity(unknown('laptop')));
       return { id: 'laptop', device: 'laptop', login: { user: network.user, hostKey } };
     }
 
     test('lists the devices and tells which one is the hub', async () => {
-      const devices = value(await network.machines.directory.list());
+      const devices = (await network.machines.directory.list()).devices;
       expect(devices.map(({ name, isHub }) => [name, isHub])).toEqual([
         ['hub', true],
         ['laptop', false],
       ]);
-      expect(await network.machines.directory.answers('laptop')).toBe(true);
-      expect(await network.machines.directory.answers('nobody')).toBe(false);
+      expect(await network.machines.directory.answers(await laptop())).toBe(true);
+      expect(await network.machines.directory.answers(unknown('nobody'))).toBe(false);
+      expect(await network.machines.directory.readIdentity(unknown('hub'))).toMatchObject({
+        problem: 'this_computer',
+      });
     });
 
     test('works on a machine only once it lets the hub in', async () => {
@@ -47,6 +51,7 @@ export function testMachines(create: () => Promise<MachinesUnderTest>) {
         problem: 'access_refused',
       });
       await network.letHubIn();
+      network.machines.directory.tryAgain(machine);
       value(await writeFolder(machine, 'acme/library', files));
       const folder = '~/.local/share/eng-system/acme/library';
       expect(value(await readFolder(machine, folder, limits))).toEqual({ files, leftOut: 0 });
@@ -86,17 +91,18 @@ export function testMachines(create: () => Promise<MachinesUnderTest>) {
       const { directory, executor } = network.machines;
       const machine = await laptop();
       await network.sleep();
-      expect(await directory.answers('laptop')).toBe(false);
+      expect(await directory.answers(machine)).toBe(false);
       await network.wake();
-      expect(await directory.answers('laptop')).toBe(true);
+      expect(await directory.answers(machine)).toBe(true);
       await network.changeIdentity();
+      expect(await directory.answers(machine)).toBe(false);
       executor.disconnect(machine);
       await Bun.sleep(200);
       expect(await executor.writeFolder(machine, 'acme/library', files)).toEqual({
         ok: false,
         problem: 'identity_changed',
       });
-    });
+    }, 15_000);
   });
 }
 

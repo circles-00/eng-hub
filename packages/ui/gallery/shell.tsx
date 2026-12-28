@@ -51,27 +51,36 @@ export function Shell() {
       status={<RunningTimer />}
       sections={[
         {
-          label: 'Today',
-          icon: ListTodo,
-          count: waiting + reviews.length || undefined,
-          link: <Link to="/$workspace/today" params={params} />,
+          items: [
+            {
+              label: 'Today',
+              icon: ListTodo,
+              count: waiting + reviews.length || undefined,
+              link: <Link to="/$workspace/today" params={params} />,
+            },
+            {
+              label: 'Reviews',
+              icon: GitPullRequest,
+              count: reviews.length || undefined,
+              link: <Link to="/$workspace/reviews" params={params} />,
+            },
+            {
+              label: 'Agents',
+              icon: Bot,
+              count: waiting || undefined,
+              link: <Link to="/$workspace/agents" params={params} />,
+            },
+          ],
         },
         {
-          label: 'Reviews',
-          icon: GitPullRequest,
-          count: reviews.length || undefined,
-          link: <Link to="/$workspace/reviews" params={params} />,
-        },
-        {
-          label: 'Agents',
-          icon: Bot,
-          count: waiting || undefined,
-          link: <Link to="/$workspace/agents" params={params} />,
-        },
-        {
-          label: 'Tickets',
-          icon: Ticket,
-          link: <Link to="/$workspace/tickets" params={params} />,
+          label: 'Planning',
+          items: [
+            {
+              label: 'Tickets',
+              icon: Ticket,
+              link: <Link to="/$workspace/tickets" params={params} />,
+            },
+          ],
         },
       ]}
       rest={[

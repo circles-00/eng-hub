@@ -3,12 +3,15 @@ import { doneSchema } from './done';
 import { machineToolsSchema } from './review-tools';
 import type { RouteContract } from './route';
 
+/** Ends up in a command, so it can't start with a dash or hold anything a shell would read. */
 export const deviceNameSchema = z
   .string()
+  .trim()
+  .min(1, 'Enter its name or address.')
   .max(253)
   .regex(
     /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i,
-    'Not a device name.',
+    'Enter a name such as laptop.local, or an address such as 192.168.1.20.',
   );
 
 export const machineUserSchema = z
@@ -35,9 +38,15 @@ export const machineFolderSchema = z
 
 const deviceSchema = z.object({
   name: z.string(),
-  /** Such as `linux` or `macOS`. */
+  /** Such as `linux` or `macOS`. Empty when it is not known. */
   system: z.string(),
   online: z.boolean(),
+  /** Where it can be reached. Empty for the hub's own computer without Tailscale. */
+  networks: z.array(z.enum(['tailscale', 'local'])),
+  /** On the local network, as people often know a device by it. */
+  address: z.string().nullable(),
+  /** What this workspace calls it. Null while it doesn't have it. */
+  added: z.string().nullable(),
   /** The computer the hub runs on, where commands need no SSH. */
   isHub: z.boolean(),
   /** False for phones and the like. */
@@ -85,14 +94,24 @@ export const machineSchema = z.object({
 
 export type Machine = z.infer<typeof machineSchema>;
 
+const deviceListSchema = z.object({
+  devices: z.array(deviceSchema),
+  tailscale: z.enum(['ready', 'not_installed', 'not_running', 'signed_out']),
+  /** `none` when the hub's computer is on no private network. */
+  localNetwork: z.enum(['searched', 'not_searched', 'none', 'off']),
+  /** Who the hub runs as, which is often the user name on the other machines too. */
+  suggestedUser: z.string(),
+});
+
+export type DeviceList = z.infer<typeof deviceListSchema>;
+
 export const listDevicesRoute = {
   method: 'GET',
   path: '/api/w/:workspaceId/devices',
-  response: z.object({
-    devices: z.array(deviceSchema),
-    /** Who the hub runs as, which is often the user name on the other machines too. */
-    suggestedUser: z.string(),
-  }),
+  /** Looking through the local network takes some seconds, and happens only when asked for. */
+  query: z.object({ search: z.enum(['yes', 'no']) }),
+  response: deviceListSchema,
+  slow: true,
 } as const satisfies RouteContract;
 
 const identitySchema = z.object({ fingerprint: z.string() });

@@ -121,6 +121,7 @@ type MergeRequestConnection {
 type MergeRequest {
   approvalState: MergeRequestApprovalState!
   author: MergeRequestAuthor
+  conflicts: Boolean!
   createdAt: Time!
   description: String
   diffHeadSha: String

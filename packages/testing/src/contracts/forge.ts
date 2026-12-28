@@ -59,6 +59,8 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
           headCommit: change.headCommit,
           size: { files: 1, additions: 2, deletions: 1 },
           checks: 'passed',
+          conflicts: false,
+          changesRequested: [],
           mine: false,
           request: { at: '2026-01-04T09:00:00.000Z', groups: [] },
           reviewed: null,
@@ -100,6 +102,31 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
   });
 
   describe(`${name}: reading`, () => {
+    test('conflicts and standing requests for changes are told', async () => {
+      const { world, forge } = start();
+      const commit = 'abc';
+      const change = addWorldChange(world, { author: 'sam', conflicts: true });
+      requestReview(change, 'ana', '2026-01-03T09:00:00.000Z');
+      for (const request of change.requests) request.open = false;
+      change.reviews.push({ author: 'ana', verdict: 'request_changes', commit });
+      const listed = async () => (await read(forge.listMine()))[0];
+      expect(await listed()).toMatchObject({
+        conflicts: true,
+        changesRequested: [{ by: 'ana', askedAgain: false }],
+      });
+
+      requestReview(change, 'ana', '2026-01-04T09:00:00.000Z');
+      change.conflicts = false;
+      const again = await listed();
+      expect(again?.conflicts).toBe(false);
+      // GitLab takes the request for changes away once the reviewer is asked again.
+      expect(again?.changesRequested.every(({ askedAgain }) => askedAgain)).toBe(true);
+
+      for (const request of change.requests) request.open = false;
+      change.reviews.push({ author: 'ana', verdict: 'approve', commit });
+      expect((await listed())?.changesRequested).toEqual([]);
+    });
+
     test('the user and a repository are found', async () => {
       const { forge } = start();
       expect(await read(forge.whoAmI())).toBe('sam');
@@ -112,6 +139,19 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
       expect(await forge.findRepository('acme/none')).toMatchObject(missing);
       expect(await forge.listOpen('acme/none')).toMatchObject(missing);
       expect(await forge.readChange({ repository: 'acme/web', number: 9 })).toMatchObject(missing);
+    });
+
+    test('every repository of the user is listed, over more than one page', async () => {
+      const { world, forge } = start();
+      for (let number = 1; number <= 120; number += 1) {
+        world.repositories.set(`acme/part-${number}`, { defaultBranch: 'main', files: new Map() });
+      }
+      const names = await read(forge.listRepositories());
+      expect(names).toHaveLength(121);
+      expect(names).toContain('acme/web');
+      expect(names).toContain('acme/part-120');
+      world.repositories.set('other/site', { defaultBranch: 'main', files: new Map() });
+      expect(await read(forge.listRepositories('acme'))).toHaveLength(121);
     });
 
     test('a change has its text, state and commits', async () => {
@@ -232,6 +272,7 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
       world.outage = outage;
       const answers = await Promise.all([
         forge.whoAmI(),
+        forge.listRepositories(),
         forge.findRepository('acme/web'),
         forge.listToReview(),
         forge.listMine(),

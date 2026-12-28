@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S15 (builder, `task/S15-commands-modes`). S12 is merged (`71eccd6`). S14 comes after S15. S7 and S10 were started but nothing was built, so both are ready again. **Last pass:** 2026-12-28.
+**Now running:** S15 (builder, `task/S15-commands-modes`) and S17 (builder, `task/S17-fix-conflicts`). S14 is merged (`c60aa93`). Then S16. S7 and S10 are ready. **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -55,8 +55,10 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
-| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | ready |
-| S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere | AG-9 AG-10 AG-11 | S12 | building |
+| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | merged |
+| S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | building |
+| S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | waiting |
+| S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | building |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -161,3 +163,18 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S12 merged at `71eccd6`. The orchestrator rechecked F1 to F5 through the whole hub with real Claude (haiku) and Codex (gpt-6-luna), with only GitHub faked: a double click, two tabs and three equal API answers approve at most one command each; `!` is refused and the draft kept; `@file` prompts arrive alone; `/clear` keeps the new conversation, for Claude also after a mode change; true colours show. Check: 1121 pass at `6f26c3a`; e2e: 240 pass at `47aba01`, after the settings test was made to wait for its list of models. Migration 0009 was tried on a copy of the user's data with a throwaway key: every count the same, one running agent of the old engine now stopped. Backup: `~/.local/share/eng-system-backups/before-S12-20261228-221200`. Not proven live: ticket and finding starts, Antigravity after the fix round, a phone, macOS, a second machine.
 - 2026-12-28: While fixing, run only the tests of the part that changed; the full check and e2e run once, on the merged result.
 - 2026-12-28: The user, on trying S12: commands must work in the web interface, and changing the mode must not send them to the terminal. AG-11 asks for both already, so S12 passed AG-11 too early: for sessions started elsewhere the page only pointed to the terminal. S15 closes this and goes before S14.
+- 2026-12-28: The user added to S15: a message sent while an agent works is only queued, and must be sendable right away.
+- 2026-12-28: The user added to S15: Enter sends, Shift+Enter makes a new line. Orchestrator's choice: on touch keyboards Enter makes a new line, as they have no Shift+Enter.
+- 2026-12-28: The user corrected this: on a PC, Enter always sends, so also right away while the agent works. Only on touch does Enter make a new line.
+- 2026-12-28: The user: background shells and subagents must show in the web interface, with all the details the terminal has. Made S16, on its own so that S15 isn't held up, and before S14 because the user is using this page now. For its brief: list each background shell (command, running or ended, how long, exit code, live output, stop) and each subagent (task, state, steps, result, its own conversation), also after the turn has ended; task list, time of the turn, tokens and context left where the tool tells; find out per tool what its files or screen give (Claude keeps subagent transcripts and background output in files; Codex and Antigravity not yet known); same guard and workspace rules as S12.
+- 2026-12-28: The user added to S15: file changes show as red and green diffs, not as the script that made them. Cause for Claude: the page ignores `toolUseResult.bashEditDiff`, and it folds every diff.
+- 2026-12-28: Final word from the user on keys in S15, replacing the two entries above: while the agent works, Enter queues and Ctrl+Enter sends now to steer it, as in Claude. Otherwise Enter sends. Shift+Enter makes a new line; on touch, Enter does.
+- 2026-12-28: The user added to S15: the agent page needs a phone experience of its own. The direction is in the message to the builder: conversation first, a one-row composer with "+" and one main button, bottom sheets, approvals within reach of the thumb. The orchestrator looks at every phone screenshot before the merge.
+- 2026-12-28: The user asked again why the other laptop isn't on Machines. Its SSH now answers at 192.168.1.111 (OpenSSH 10.6), so only the hub is in the way: it asks Tailscale alone. S14 starts now, beside S15. Sidebar grouped at the user's request in b38c441 (affected tests pass, full e2e due with the next merge).
+- 2026-12-28: The user asked for labels for conflicts and for changes that are requested and not re-requested, in the list and in the change, a "Hide test files" switch that is on for each change, and a description that collapses. All three were built by the orchestrator on `build`.
+- 2026-12-28: The user asked for "Fix conflicts" with AI (S17). They want default rules that can be changed in the interface, work on the original branch and in its worktree if there is one, both sides kept, AGENTS.md checked again, a local commit only, and a summary of the conflicts and how they were solved. Orchestrator's choices: a merge and not a rebase, so that nothing has to be force-pushed, and stopping when the branch has uncommitted or diverged work.
+- 2026-12-28: S14 failed its check on two points: two workspaces could share one Claude folder after a machine was reinstalled (MA-5), and one device could be listed twice (MA-1). No way was found to reach a device without its pinned key. Sent back for its one round of fixes, with five small ones.
+- 2026-12-28: S14 merged after its fix round. Orchestrator's recheck: 319 unit tests, the machines and reviews browser tests, the trust and address code read, and one real search that found the user's laptop as `darknet.local`. Nobody has signed in to it yet: the user adds it. A flaky contrast finding came from the dimmed page behind a dialog, which the check now leaves out.
+- 2026-12-29: fixed on `build` after the user added their laptop: the setup command works in fish (`d4f13f9`), and the hub no longer gets itself locked out by a machine's SSH server (`af74ff8`: checks go over the open connection, a refused user or a lock-out is left alone for 30 s, removed machines are no longer followed). The test SSH servers had this protection off, which is why it was missed. The user's laptop is connected and answers.
+- 2026-12-29: S15 built (`e508ad9`), verified: FAIL (unfinished or disguised refused commands reach the tool, a plan question offers the mode that never asks, two messages can swap order). In its one fix round.
+- 2026-12-29: the user's rule: never stop or touch their own herdr sessions, on any machine.

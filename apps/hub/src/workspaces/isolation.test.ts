@@ -185,6 +185,7 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
 
 const queries: Record<string, string> = {
   'GET /api/w/:workspaceId/ticket-record': 'ticketKey=WEB-1',
+  'GET /api/w/:workspaceId/devices': 'search=yes',
   'GET /api/w/:workspaceId/device-identity': 'device=spare',
   'DELETE /api/w/:workspaceId/library/:itemId/file': 'path=notes.md',
   'GET /api/w/:workspaceId/machines/:machineId/skills': 'folder=~/skills',

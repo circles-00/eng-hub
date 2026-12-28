@@ -51,6 +51,20 @@ export const listProjectsRoute = {
   response: z.object({ projects: z.array(projectSchema) }),
 } as const satisfies RouteContract;
 
+/** Those that a connection can see and that are not projects yet, the last active ones first. */
+export const listRepositoriesRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/connections/:connectionId/repositories',
+  query: z.object({
+    /** Only those of this organization. */
+    owner: z
+      .string()
+      .regex(/^[\w-]{1,100}$/, 'Not a name of an organization.')
+      .optional(),
+  }),
+  response: z.object({ repositories: z.array(z.string()) }),
+} as const satisfies RouteContract;
+
 export const addProjectRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/projects',

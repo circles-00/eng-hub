@@ -88,7 +88,12 @@ test('a machine that sleeps and wakes shows without asking again', async () => {
     return last?.type === 'machines_online' && last.online[machineId] === online;
   };
   await until(() => isLast(true));
-  expect(presence.isOnline('laptop')).toBe(true);
+  expect(
+    presence.isOnline({
+      device: 'laptop',
+      login: { user: 'sam', hostKey: 'ssh-ed25519 laptop' },
+    }),
+  ).toBe(true);
   network.device('laptop').awake = false;
   await until(() => isLast(false));
   network.device('laptop').awake = true;

@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { MachineAccess, MachineProblem } from '@eng/core';
@@ -21,11 +21,12 @@ interface Options {
 type SshAccess = MachineAccess & { login: NonNullable<MachineAccess['login']> };
 
 export function createSsh({ keyFile, folder, socketFolder, port }: Options) {
-  const socketOf = (id: string) => join(socketFolder, id);
+  /** One for each way to a machine, so that a dead connection is not used after a switch. */
+  const socketOf = (id: string, address: string) => `${id}.${Bun.hash.crc32(address).toString(36)}`;
 
-  const endCommand = (id: string) => {
-    const socket = `ControlPath=${asPath(socketOf(id))}`;
-    return ['ssh', '-F', 'none', '-o', socket, '-O', 'exit', id];
+  const endCommand = (socket: string) => {
+    const path = `ControlPath=${asPath(join(socketFolder, socket))}`;
+    return ['ssh', '-F', 'none', '-o', path, '-O', 'exit', 'machine'];
   };
 
   const pinned = new Map<string, { line: string; written: Promise<void> }>();
@@ -53,7 +54,7 @@ export function createSsh({ keyFile, folder, socketFolder, port }: Options) {
       ClearAllForwardings: 'yes',
       ConnectTimeout: connectSeconds,
       ControlMaster: 'auto',
-      ControlPath: asPath(socketOf(machine.id)),
+      ControlPath: asPath(join(socketFolder, socketOf(machine.id, address))),
       ControlPersist: keepSeconds,
       ForwardAgent: 'no',
       GlobalKnownHostsFile: '/dev/null',
@@ -76,17 +77,25 @@ export function createSsh({ keyFile, folder, socketFolder, port }: Options) {
   }
 
   return {
+    /** Whether a signed-in connection to this address is kept open. It may be dead by now. */
+    isOpen: ({ id }: Pick<MachineAccess, 'id'>, address: string) =>
+      existsSync(join(socketFolder, socketOf(id, address))),
     async command(machine: SshAccess, address: string, words: readonly string[]) {
       return [...(await connect(machine, address)), toShellCommand(words)];
     },
-    /** Ends the shared connection. Without one it fails, which is just as good. */
     end({ id }: MachineAccess): void {
-      Bun.spawn(endCommand(id), { stdio: ['ignore', 'ignore', 'ignore'] });
+      for (const socket of readdirSync(socketFolder)) {
+        if (!socket.startsWith(`${id}.`)) continue;
+        Bun.spawn(endCommand(socket), { stdio: ['ignore', 'ignore', 'ignore'] });
+      }
     },
     /** Waits, because the sockets are about to be deleted. */
     endAll(): void {
-      for (const id of readdirSync(socketFolder)) {
-        Bun.spawnSync(endCommand(id), { stdio: ['ignore', 'ignore', 'ignore'], timeout: 2_000 });
+      for (const socket of readdirSync(socketFolder)) {
+        Bun.spawnSync(endCommand(socket), {
+          stdio: ['ignore', 'ignore', 'ignore'],
+          timeout: 2_000,
+        });
       }
     },
   };

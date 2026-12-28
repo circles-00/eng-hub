@@ -1,18 +1,23 @@
-/** Turns the SSH server on, for a system that Tailscale names. Null where it takes a few clicks. */
-export function sshServerCommand(system: string): string | null {
+import { quoteForShell } from './shell';
+
+/** Turns the SSH server on. */
+export function sshServerCommand(system: string): string {
   return /^macos$/i.test(system)
     ? 'sudo systemsetup -setremotelogin on'
     : 'sudo systemctl enable --now sshd || sudo systemctl enable --now ssh';
 }
 
-/** What `installs` names is only looked for, and never installed. */
+/**
+ * One word for `sh`, because the user's own shell reads it first, and fish has no here-documents.
+ * What `installs` names is only looked for, and never installed.
+ */
 export function setupScript(publicKey: string, installs: readonly (readonly [string, string])[]) {
-  return `sh <<'END_OF_SETUP'
+  const script = `
 # Lets your eng-system hub sign in to this machine over SSH, as you.
 # It changes one file: ~/.ssh/authorized_keys. You can run it again at any time.
 set -eu
 umask 077
-key='${publicKey}'
+key="${publicKey}"
 file=$HOME/.ssh/authorized_keys
 old_mode=
 if [ -f "$file" ]; then
@@ -24,16 +29,16 @@ if [ -n "$old_mode" ] && awk -v k="$key" '
   { s = " " $0 " "; gsub(/[[:space:]]/, " ", s); if (index(s, " " k " ") > 0) { found = 1; exit } }
   END { exit !found }
 ' "$file"; then
-  echo "Unchanged: the hub's key is already in $file"
+  echo "Unchanged: the key of the hub is already in $file"
 else
   [ -d "$HOME/.ssh" ] || { mkdir "$HOME/.ssh"; echo "Made: $HOME/.ssh"; }
   # A last line without an end would swallow the new one.
   if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then echo >> "$file"; fi
   echo "restrict,pty,port-forwarding $key eng-system-hub" >> "$file"
-  echo "Added: the hub's key, as the last line of $file"
+  echo "Added: the key of the hub, as the last line of $file"
   chmod 600 "$file"
   case "$old_mode" in
-    ''|-rw-------*) ;;
+    ""|-rw-------*) ;;
     *) echo "Changed: permissions of $file to 600" ;;
   esac
 fi
@@ -63,6 +68,6 @@ host_key=/etc/ssh/ssh_host_ed25519_key.pub
 if [ -r "$host_key" ]; then
   echo "  Fingerprint: $(ssh-keygen -lf "$host_key" | cut -d ' ' -f 2)"
 fi
-END_OF_SETUP
 `;
+  return `sh -c ${quoteForShell(script)}\n`;
 }

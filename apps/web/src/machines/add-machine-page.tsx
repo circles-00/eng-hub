@@ -1,27 +1,14 @@
 import {
   addMachineRoute,
   type Device,
-  listDevicesRoute,
-  listMachinesRoute,
+  deviceNameSchema,
   machineSetupRoute,
   machineUserSchema,
   readIdentityRoute,
 } from '@eng/contracts';
-import {
-  Button,
-  Command,
-  Dialog,
-  EmptyState,
-  List,
-  ListRow,
-  Notice,
-  PageHeader,
-  Panel,
-  StatusMark,
-  TextField,
-} from '@eng/ui';
+import { Button, Command, Dialog, EmptyState, Notice, PageHeader, Panel, TextField } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Plus, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
@@ -30,16 +17,29 @@ import { hubQuery, useHubMutation, useHubRequest } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
 import { useWorkspacePage } from '../shell/workspace';
-import { systemName } from './machine-words';
+import { DeviceList, NetworkNotices } from './device-list';
 import styles from './machines.module.css';
+import { useDevices } from './use-devices';
 
 export function AddMachinePage() {
   const workspace = useWorkspacePage('Add machine');
   const params = { workspaceId: workspace.id };
-  const devices = useQuery(hubQuery(listDevicesRoute, { params }));
-  const machines = useQuery(hubQuery(listMachinesRoute, { params }));
-  const added = new Set(machines.data?.machines.map(({ device }) => device));
-  const [chosen, setChosen] = useState<Device>();
+  const { query, error, isLooking, lookAgain } = useDevices(workspace.id, !workspace.archived);
+  const { device: asked } = useSearch({ from: '/w/$workspaceId/data/machines/add' });
+  const navigate = useNavigate();
+  const [picked, setPicked] = useState<Pick<Device, 'name' | 'isHub'>>();
+  const chosen = picked ?? (asked && !workspace.archived ? findDevice(asked) : undefined);
+
+  /** One that was found on the page before can be gone from the list. */
+  function findDevice(name: string) {
+    const device = query.data?.devices.find((each) => each.name === name);
+    return device?.added ? undefined : (device ?? { name, isHub: false });
+  }
+
+  function close() {
+    setPicked(undefined);
+    if (asked) void navigate({ to: '.', search: {}, replace: true });
+  }
 
   return (
     <>
@@ -55,69 +55,81 @@ export function AddMachinePage() {
         title="2. Choose the machine"
         flush
         action={
-          <Button icon={RefreshCw} pending={devices.isRefetching} onClick={() => devices.refetch()}>
-            Look again
+          <Button icon={RefreshCw} pending={isLooking} onClick={lookAgain}>
+            {isLooking ? 'Looking' : 'Look again'}
           </Button>
         }
       >
-        <Loaded query={devices} label="Looking at your Tailscale network">
-          {({ devices }) =>
-            devices.length === 0 ? (
-              <EmptyState title="Tailscale knows no other device">
-                Install Tailscale on the machine and sign in with the same account.
-              </EmptyState>
-            ) : (
-              <List label="Devices on your Tailscale network">
-                {devices.map((device) => (
-                  <ListRow
-                    key={device.name}
-                    title={device.name}
-                    mark={
-                      device.online ? (
-                        <StatusMark kind="success">Online</StatusMark>
-                      ) : (
-                        <StatusMark kind="off">Offline</StatusMark>
-                      )
-                    }
-                    detail={describe(device)}
-                    action={
-                      !workspace.archived &&
-                      device.canRunAgents &&
-                      !added.has(device.name) && (
-                        <Button
-                          icon={Plus}
-                          aria-label={`Add ${device.name}`}
-                          disabled={!device.online}
-                          onClick={() => setChosen(device)}
-                        >
-                          Add
-                        </Button>
-                      )
-                    }
-                    meta={added.has(device.name) && 'Added'}
-                  />
-                ))}
-              </List>
-            )
-          }
+        <Loaded query={query} label="Looking for your devices">
+          {(found) => (
+            <>
+              <NetworkNotices {...found} />
+              {error && <Notice kind="error" title={error.message} />}
+              {found.devices.length === 0 ? (
+                <EmptyState title="No devices found">
+                  Turn on SSH on the machine, and connect it to Tailscale or to the hub's network.
+                </EmptyState>
+              ) : (
+                <DeviceList
+                  label="Devices on your networks"
+                  devices={found.devices}
+                  action={(device) =>
+                    !workspace.archived && (
+                      <Button
+                        icon={Plus}
+                        aria-label={`Add ${device.name}`}
+                        disabled={!device.online}
+                        onClick={() => setPicked(device)}
+                      >
+                        Add
+                      </Button>
+                    )
+                  }
+                />
+              )}
+            </>
+          )}
         </Loaded>
       </Panel>
-      {chosen && devices.data && (
+      {!workspace.archived && (
+        <AddressPanel onChoose={(name) => setPicked({ name, isHub: false })} />
+      )}
+      {chosen && query.data && (
         <AddDialog
           workspaceId={workspace.id}
           device={chosen}
-          suggestedUser={devices.data.suggestedUser}
-          onClose={() => setChosen(undefined)}
+          suggestedUser={query.data.suggestedUser}
+          onClose={close}
         />
       )}
     </>
   );
 }
 
-function describe({ isHub, canRunAgents, ...device }: Device): string {
-  const system = systemName(device.system);
-  if (isHub) return `${system}, runs the hub and needs no setup`;
-  return canRunAgents ? system : `${system}, can't run agents`;
+function AddressPanel({ onChoose }: { onChoose: (device: string) => void }) {
+  const { errors, onSubmit } = useForm(z.object({ device: deviceNameSchema }), ({ device }) =>
+    onChoose(device),
+  );
+  return (
+    <Panel title="Not in the list?">
+      <p>
+        Devices on the local network are listed while they are awake and SSH is turned on there. You
+        can also enter one yourself.
+      </p>
+      <form className={layout.form} onSubmit={onSubmit} noValidate>
+        <TextField
+          label="Name or address"
+          name="device"
+          hint="Such as laptop.local or 192.168.1.20."
+          error={errors.device}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+        <Button type="submit">Continue</Button>
+      </form>
+    </Panel>
+  );
 }
 
 function SetupPanel({ workspaceId }: { workspaceId: string }) {
@@ -143,7 +155,7 @@ const formId = 'add-machine';
 
 interface AddDialogProps {
   workspaceId: string;
-  device: Device;
+  device: Pick<Device, 'name' | 'isHub'>;
   suggestedUser: string;
   onClose: () => void;
 }
@@ -211,6 +223,10 @@ function AddDialog({ workspaceId, device, suggestedUser, onClose }: AddDialogPro
       )}
       {!isHub && !login && (
         <form id={formId} className={layout.form} onSubmit={onSubmit} noValidate>
+          <p>
+            Run the setup command on {name} first. It lets the hub in, and prints the user name and
+            the fingerprint that you need here.
+          </p>
           <TextField
             label="User name on that machine"
             name="user"

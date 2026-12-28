@@ -169,6 +169,14 @@ type PullRequest implements Node {
   headRefOid: GitObjectID!
   id: ID!
   isDraft: Boolean!
+  latestOpinionatedReviews(
+    after: String
+    before: String
+    first: Int
+    last: Int
+    writersOnly: Boolean = false
+  ): PullRequestReviewConnection
+  mergeable: MergeableState!
   number: Int!
   repository: Repository!
   reviewRequests(after: String, before: String, first: Int, last: Int): ReviewRequestConnection
@@ -199,6 +207,12 @@ type PullRequest implements Node {
   updatedAt: DateTime!
   url: URI!
   viewerDidAuthor: Boolean!
+}
+
+enum MergeableState {
+  CONFLICTING
+  MERGEABLE
+  UNKNOWN
 }
 
 type ReviewRequestConnection {

@@ -1,10 +1,8 @@
-import type { Device } from '@eng/contracts';
-import type { MachineResult } from '@eng/core';
+import type { FoundDevice, TailscaleState } from '@eng/core';
 import { z } from 'zod';
 import { runProcess } from './run-process';
 
 const statusTimeoutMs = 4_000;
-const answerTimeoutMs = 4_000;
 /** Several commands at once ask for the same list. */
 const freshMs = 2_000;
 
@@ -13,6 +11,8 @@ const nodeSchema = z.object({
   OS: z.string(),
   Online: z.boolean(),
   TailscaleIPs: z.array(z.string()).nullish(),
+  /** Where its traffic goes now, such as `192.168.1.20:41641`. Empty when that is a relay. */
+  CurAddr: z.string().optional(),
 });
 
 const statusSchema = z.object({
@@ -22,10 +22,16 @@ const statusSchema = z.object({
   Peer: z.record(z.string(), nodeSchema).nullish(),
 });
 
-/** With its address, which stays in this package. */
-export interface TailscaleDevice extends Device {
+export interface TailscaleDevice
+  extends Pick<FoundDevice, 'name' | 'system' | 'online' | 'isHub' | 'canRunAgents'> {
+  /** Its Tailscale address, which stays in this package. */
   address: string;
+  /** Where it is on the hub's own network, as far as Tailscale tells. */
+  nearbyAddress: string | undefined;
 }
+
+type Devices =
+  { ok: true; value: TailscaleDevice[] } | { ok: false; problem: Exclude<TailscaleState, 'ready'> };
 
 interface Options {
   program: string;
@@ -34,19 +40,22 @@ interface Options {
 }
 
 export function createTailscale({ program, isOnHost }: Options) {
-  let last: { at: number; devices: Promise<MachineResult<TailscaleDevice[]>> } | undefined;
+  let last: { at: number; devices: Promise<Devices> } | undefined;
 
-  function list(): Promise<MachineResult<TailscaleDevice[]>> {
+  function list(): Promise<Devices> {
     const now = performance.now();
     if (!last || now - last.at > freshMs) last = { at: now, devices: read() };
     return last.devices;
   }
 
-  async function read(): Promise<MachineResult<TailscaleDevice[]>> {
-    const answer = await ask(['status', '--json'], statusTimeoutMs);
+  async function read(): Promise<Devices> {
+    const answer = await readStatus();
+    if (answer === 'not_installed') return { ok: false, problem: answer };
     const status = statusSchema.safeParse(answer && parseJson(answer));
-    if (!status.success || status.data.BackendState !== 'Running') {
-      return { ok: false, problem: 'no_network' };
+    if (!status.success) return { ok: false, problem: 'not_running' };
+    const { BackendState: state } = status.data;
+    if (state !== 'Running') {
+      return { ok: false, problem: state === 'NeedsLogin' ? 'signed_out' : 'not_running' };
     }
     const { Self: self, Peer: peers, MagicDNSSuffix: suffix = '' } = status.data;
     const toDevice = (node: z.infer<typeof nodeSchema>, isHub: boolean): TailscaleDevice[] => {
@@ -62,6 +71,7 @@ export function createTailscale({ program, isOnHost }: Options) {
           system: node.OS,
           online: node.Online,
           canRunAgents: /^(linux|macos)$/i.test(node.OS),
+          nearbyAddress: /^(192\.168|10|172)\.[\d.]+(?=:\d+$)/.exec(node.CurAddr ?? '')?.[0],
         },
       ];
     };
@@ -73,41 +83,23 @@ export function createTailscale({ program, isOnHost }: Options) {
   }
 
   /** Undefined when it failed. */
-  async function ask(args: string[], timeoutMs: number): Promise<string | undefined> {
+  async function readStatus(): Promise<string | undefined> {
     try {
       const result = await runProcess(
-        { words: [program, ...args], cwd: '/', env: { PATH: process.env.PATH ?? '' } },
-        { timeoutMs, largestOutput: 20_000_000 },
+        { words: [program, 'status', '--json'], cwd: '/', env: { PATH: process.env.PATH ?? '' } },
+        { timeoutMs: statusTimeoutMs, largestOutput: 20_000_000 },
       );
       if (!result.ok || result.value.exitCode !== 0) return undefined;
       return new TextDecoder().decode(result.value.output);
     } catch (error) {
-      // Tailscale is not installed where the hub runs.
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+        return 'not_installed';
+      }
       throw error;
     }
   }
 
-  async function find(name: string): Promise<MachineResult<TailscaleDevice>> {
-    const devices = await list();
-    if (!devices.ok) return devices;
-    const device = devices.value.find((candidate) => candidate.name === name);
-    return device ? { ok: true, value: device } : { ok: false, problem: 'unknown_device' };
-  }
-
-  return {
-    list,
-    find,
-    /** The list alone can call a sleeping device online for minutes, so this asks the device. */
-    async answers(name: string): Promise<boolean> {
-      const device = await find(name);
-      if (!device.ok) return false;
-      if (device.value.isHub) return true;
-      const seconds = `${answerTimeoutMs / 1000}s`;
-      const ping = ['ping', '--c=1', `--timeout=${seconds}`, '--until-direct=false'];
-      return (await ask([...ping, device.value.address], answerTimeoutMs + 1_000)) !== undefined;
-    },
-  };
+  return { list };
 }
 
 export type Tailscale = ReturnType<typeof createTailscale>;

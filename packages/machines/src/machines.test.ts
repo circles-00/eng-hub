@@ -38,6 +38,8 @@ const openOn = (network: SshNetwork, more = {}) =>
     folder: join(folder, 'data %h'),
     home: network.home,
     tailscale: network.tailscale,
+    localNetworks: network.localNetworks,
+    nameLookup: network.nameLookup,
     sshPort: network.port,
     isOnHost: true,
     agents: {
@@ -90,7 +92,7 @@ async function runSetup(home: string, setupScript = machines.setupScript) {
 }
 
 async function accessTo(device: string): Promise<MachineAccess> {
-  const { hostKey } = must(await machines.directory.readIdentity(device));
+  const { hostKey } = must(await machines.directory.readIdentity({ device, login: null }));
   return { id: device, device, login: { user: network.machine(device).user, hostKey } };
 }
 
@@ -107,7 +109,7 @@ const show = async (machine: MachineAccess, ...args: string[]) =>
 
 describe('discovery', () => {
   test('lists devices by name, without any address', async () => {
-    const devices = must(await machines.directory.list());
+    const { devices } = await machines.directory.list();
     expect(devices.map(({ name, isHub }) => [name, isHub])).toEqual([
       ['hub', true],
       ['laptop', false],
@@ -116,26 +118,38 @@ describe('discovery', () => {
     expect(JSON.stringify(devices)).not.toContain('127.0.0');
   });
 
-  test('says so when Tailscale is missing, stopped, stuck or answers nonsense', async () => {
-    const program = join(folder, 'other-tailscale');
-    const answers = ['echo {"BackendState":"Stopped"}', 'echo nonsense', 'exit 1', 'sleep 60'];
-    const missing = await open({ tailscale: join(folder, 'nothing-here') });
-    expect(await missing.directory.list()).toEqual({ ok: false, problem: 'no_network' });
-    missing.close();
-    for (const answer of answers) {
-      await writeFile(program, `#!/bin/sh\n${answer}\n`);
-      await chmod(program, 0o700);
+  test.each([
+    ['not_running', `echo '{"BackendState":"Stopped"}'`],
+    ['signed_out', `echo '{"BackendState":"NeedsLogin"}'`],
+    ['not_running', 'echo nonsense'],
+    ['not_running', 'exit 1'],
+    ['not_running', 'sleep 60'],
+    ['not_installed', null],
+  ] as const)(
+    'says that Tailscale is %s when it does %p',
+    async (state, answer) => {
+      const program = join(folder, 'other-tailscale');
+      await rm(program, { force: true });
+      if (answer) await writeFile(program, `#!/bin/sh\n${answer}\n`, { mode: 0o700 });
       const others = await open({ tailscale: program });
-      expect(await others.directory.list()).toEqual({ ok: false, problem: 'no_network' });
+      const { tailscale, devices } = await others.directory.list();
+      expect(tailscale).toBe(state);
+      // This computer works without it.
+      expect(devices).toMatchObject([{ isHub: true, online: true }]);
+      const own = { id: 'own', device: devices[0]?.name ?? '', login: null };
+      expect((await others.executor.run(own, { program: 'true' })).ok).toBe(true);
       others.close();
-    }
-  }, 15_000);
+    },
+    15_000,
+  );
 
   test('reads the fingerprint that the machine itself shows', async () => {
-    const { fingerprint } = must(await machines.directory.readIdentity('laptop'));
+    const { fingerprint } = must(
+      await machines.directory.readIdentity({ device: 'laptop', login: null }),
+    );
     const shown = Bun.spawnSync(['ssh-keygen', '-lf', join(network.folder, 'laptop/host-key.pub')]);
     expect(shown.stdout.toString()).toContain(` ${fingerprint} `);
-    expect(await machines.directory.readIdentity('nobody')).toEqual({
+    expect(await machines.directory.readIdentity({ device: 'nobody', login: null })).toEqual({
       ok: false,
       problem: 'unknown_device',
     });
@@ -190,10 +204,28 @@ describe('the setup script', () => {
     expect(tightOut).not.toContain('permissions');
   });
 
+  // Whoever pastes it does so in their own shell. Those that are not on this computer are skipped.
+  test.each(['sh', 'bash', 'zsh', 'fish'].filter((shell) => Bun.which(shell)))(
+    'can be pasted into %s',
+    async (shell) => {
+      const home = await mkdtemp(join(folder, 'home-'));
+      const paste = () =>
+        Bun.spawnSync([shell, '-c', machines.setupScript], {
+          env: { HOME: home, PATH: process.env.PATH },
+        });
+      const first = paste();
+      expect(first.stderr.toString()).toBe('');
+      expect(first.exitCode).toBe(0);
+      expect(first.stdout.toString()).toContain('Added:');
+      expect(first.stdout.toString()).toContain('User name:');
+      expect(paste().stdout.toString()).toContain('Unchanged:');
+    },
+  );
+
   test('adds the hub key when it is only present commented out', async () => {
     const home = await mkdtemp(join(folder, 'home-'));
     await mkdir(join(home, '.ssh'), { mode: 0o700 });
-    const keyLine = /key='([^']+)'/.exec(machines.setupScript)?.[1];
+    const keyLine = /key="([^"]+)"/.exec(machines.setupScript)?.[1];
     expect(keyLine).toBeTruthy();
     const file = join(home, '.ssh/authorized_keys');
     await writeFile(file, `# ${keyLine} eng-system-hub\n  # restrict,pty ${keyLine}\n`);
@@ -499,7 +531,7 @@ describe('finding what is on a machine', () => {
   };
   const check = async (claudeFolder: string | null = null) =>
     Object.fromEntries(
-      (await machines.survey.check(laptop, { system: 'linux', claudeFolder })).map((part) => [
+      (await machines.survey.check(laptop, { system: 'linux', claudeFolder })).parts.map((part) => [
         part.part,
         part,
       ]),
@@ -621,7 +653,10 @@ describe('finding what is on a machine', () => {
       },
       agents,
     );
-    const nologinParts = await nologin.check(laptop, { system: 'linux', claudeFolder: null });
+    const { parts: nologinParts } = await nologin.check(laptop, {
+      system: 'linux',
+      claudeFolder: null,
+    });
     expect(nologinParts[0]).toMatchObject({ part: 'ssh', state: 'failed' });
     expect(nologinParts[0]?.problem).toBeTruthy();
     expect(nologinParts.slice(1).map((p) => [p.part, p.state])).toEqual([
@@ -645,7 +680,10 @@ describe('finding what is on a machine', () => {
       },
       agents,
     );
-    const forcedParts = await forcedExitZero.check(laptop, { system: 'linux', claudeFolder: null });
+    const { parts: forcedParts } = await forcedExitZero.check(laptop, {
+      system: 'linux',
+      claudeFolder: null,
+    });
     expect(forcedParts[0]).toMatchObject({ part: 'ssh', state: 'failed' });
     expect(forcedParts[0]?.problem).toBeTruthy();
     expect(forcedParts.slice(1).map((p) => [p.part, p.state])).toEqual([
@@ -692,20 +730,24 @@ describe('refusing to connect', () => {
     const command = { program: 'true' };
     expect(await run(spare, command)).toEqual({ ok: false, problem: 'access_refused' });
     await runSetup(network.machine('spare').home);
+    machines.directory.tryAgain(spare);
     expect((await run(spare, command)).ok).toBe(true);
 
     await network.machine('spare').changeIdentity();
     machines.executor.disconnect(spare);
     await Bun.sleep(200);
     expect(await run(spare, command)).toEqual({ ok: false, problem: 'identity_changed' });
-    const [ssh, git] = await machines.survey.check(spare, { system: 'linux', claudeFolder: null });
+    const { parts } = await machines.survey.check(spare, { system: 'linux', claudeFolder: null });
+    const [ssh, git] = parts;
     expect(ssh?.state).toBe('failed');
     expect(ssh?.problem).toContain('another identity');
     expect(git?.state).toBe('not_checked');
 
     await network.machine('spare').turnSshOff();
     expect(await run(spare, command)).toEqual({ ok: false, problem: 'ssh_off' });
-    expect(await machines.directory.readIdentity('spare')).toMatchObject({ problem: 'ssh_off' });
+    expect(await machines.directory.readIdentity({ device: 'spare', login: null })).toMatchObject({
+      problem: 'ssh_off',
+    });
     await network.machine('spare').turnSshOn();
   }, 20_000);
 
@@ -720,7 +762,7 @@ describe('refusing to connect', () => {
       ok: false,
       problem: 'not_this_computer',
     });
-    expect(must(await inContainer.directory.list())[0]?.isHub).toBe(false);
+    expect((await inContainer.directory.list()).devices[0]?.isHub).toBe(false);
     inContainer.close();
   });
 
@@ -735,16 +777,16 @@ describe('refusing to connect', () => {
 
   test('gives up on a sleeping machine, also over an open connection, and works after it wakes', async () => {
     const machine = network.machine('laptop');
-    expect(await machines.directory.answers('laptop')).toBe(true);
+    expect(await machines.directory.answers(laptop)).toBe(true);
     await show(laptop, 'connected');
     await machine.sleep();
-    expect(await machines.directory.answers('laptop')).toBe(false);
+    expect(await machines.directory.answers(laptop)).toBe(false);
     const started = performance.now();
     const asleep = await machines.executor.run(laptop, { program: 'true', timeoutMs: 1_000 });
     expect(asleep).toEqual({ ok: false, problem: 'took_too_long' });
     expect(performance.now() - started).toBeLessThan(2_000);
     await machine.wake();
-    expect(await machines.directory.answers('laptop')).toBe(true);
+    expect(await machines.directory.answers(laptop)).toBe(true);
     expect(await show(laptop, 'back')).toBe('back|');
   }, 20_000);
 

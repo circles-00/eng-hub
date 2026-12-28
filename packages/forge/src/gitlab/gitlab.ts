@@ -228,6 +228,19 @@ export function createGitlab({ token, address, settleMs = 1_500 }: Options): For
     whoAmI,
     readChange,
 
+    async listRepositories(owner) {
+      const schema = z.object({ path_with_namespace: z.string() });
+      const projects = await readEveryPage(http, schema, '/api/v4/projects', {
+        membership: 'true',
+        archived: 'false',
+        simple: 'true',
+        order_by: 'last_activity_at',
+      });
+      if (!projects.ok) return projects;
+      const names = projects.value.map((project) => project.path_with_namespace);
+      return { ok: true, value: names.filter((name) => !owner || name.startsWith(`${owner}/`)) };
+    },
+
     async findRepository(repository) {
       const schema = z.object({
         path_with_namespace: z.string(),

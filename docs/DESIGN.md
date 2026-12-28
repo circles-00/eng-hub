@@ -61,7 +61,7 @@ Status colours come with a soft background when the user must act (needs you, cr
 │ Settings   │                                     │
 └────────────┴─────────────────────────────────────┘
 ```
-Every section is its own page with its own address, reached from a labelled sidebar in the workspace colour. Counts show only what needs the user. Opening a review or agent gives it the full width: the sidebar shrinks to icons, and side panels resize, collapse and remember it.
+Every section is its own page with its own address, reached from a labelled sidebar in the workspace colour. The daily work comes first, then "Setup" and "Workspace" as named groups. Counts show only what needs the user. Opening a review or agent gives it the full width: the sidebar shrinks to icons, and side panels resize, collapse and remember it.
 
 **Mobile**
 ```

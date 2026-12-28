@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,28 +14,49 @@ export interface SshMachine {
   changeIdentity(): Promise<void>;
   turnSshOff(): Promise<void>;
   turnSshOn(): Promise<void>;
+  /** Gives it other addresses on the local network, as a router does. */
+  moveTo(...addresses: string[]): Promise<void>;
+}
+
+interface NetworkOptions {
+  /** Which machines are on Tailscale. All of them without this. */
+  onTailscale?: readonly string[];
+  /** Lets the SSH servers lock out who connects too often without signing in, as real ones do. */
+  locksOut?: boolean;
 }
 
 /**
- * A Tailscale network for tests: a program that answers like `tailscale`, and real SSH servers on
- * addresses that lead back to this computer. Each has its own keys and home folder, and nothing
- * outside `folder` is read or written.
+ * Tailscale and a local network for tests: programs that answer like `tailscale` and
+ * `avahi-resolve`, and real SSH servers on addresses that lead back to this computer. Each has
+ * its own keys and home folder, and nothing outside `folder` is read or written.
  */
-export async function startSshNetwork(names: readonly string[]) {
+export async function startSshNetwork(
+  names: readonly string[],
+  { onTailscale = names, locksOut = false }: NetworkOptions = {},
+) {
   const folder = await mkdtemp(join(tmpdir(), 'eng-net-'));
   const port = freePort();
   const machines = await Promise.all(
-    names.map((name, index) => startMachine(folder, name, `127.0.0.${index + 2}`, port)),
+    names.map((name, index) => startMachine(folder, name, index + 2, port, locksOut)),
   );
   const home = join(folder, 'hub-home');
   await mkdir(home);
-  const tailscale = await writeTailscale(folder, machines);
+  const tailscale = await writeTailscale(
+    folder,
+    machines.filter(({ name }) => onTailscale.includes(name)),
+  );
+  const nameLookup = await writeNameLookup(folder);
 
   return {
     folder,
     port,
     /** The program to use as `tailscale`. */
-    tailscale,
+    tailscale: tailscale.program,
+    setTailscale: tailscale.set,
+    /** The addresses that machines have beside those on Tailscale. The first has 127.0.1.2. */
+    localNetworks: ['127.0.1.0/28'],
+    /** The program to use as `avahi-resolve`. Machines are called `<name>.local`. */
+    nameLookup,
     /** The hub's own computer, which is called `hub`. */
     home,
     machine(name: string): SshMachine {
@@ -52,7 +73,14 @@ export async function startSshNetwork(names: readonly string[]) {
 
 export type SshNetwork = Awaited<ReturnType<typeof startSshNetwork>>;
 
-async function startMachine(network: string, name: string, address: string, port: number) {
+async function startMachine(
+  network: string,
+  name: string,
+  number: number,
+  port: number,
+  locksOut: boolean,
+) {
+  const address = `127.0.0.${number}`;
   const folder = join(network, name);
   const home = join(folder, 'home');
   await mkdir(home, { recursive: true });
@@ -68,12 +96,15 @@ async function startMachine(network: string, name: string, address: string, port
   };
   await makeKey();
   const config = join(folder, 'sshd_config');
-  await writeFile(
-    config,
-    `ListenAddress ${address}:${port}
+  const writeConfig = (local: string[]) =>
+    writeFile(
+      config,
+      `ListenAddress ${address}:${port}
+${local.map((each) => `ListenAddress ${each}:${port}`).join('\n')}
 HostKey ${hostKey}
 PidFile none
 UsePAM no
+PerSourcePenalties ${locksOut ? 'yes' : 'no'}
 StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
@@ -81,7 +112,14 @@ AuthorizedKeysFile ${home}/.ssh/authorized_keys
 SetEnv HOME=${home}
 ForceCommand cd "$HOME" && exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"
 `,
-  );
+    );
+
+  async function moveTo(...local: string[]) {
+    if (server) await turnSshOff();
+    await writeConfig(local);
+    await writeFile(join(folder, 'local-addresses'), local.join(' '));
+    await turnSshOn();
+  }
 
   async function turnSshOn() {
     server = Bun.spawn(['/usr/bin/sshd', '-D', '-e', '-f', config], {
@@ -113,7 +151,7 @@ ForceCommand cd "$HOME" && exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"
     server = undefined;
   }
 
-  await turnSshOn();
+  await moveTo(`127.0.1.${number}`);
   return {
     name,
     address,
@@ -121,6 +159,7 @@ ForceCommand cd "$HOME" && exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"
     user: userInfo().username,
     turnSshOn,
     turnSshOff,
+    moveTo,
     async sleep() {
       await writeFile(asleep, '');
       await signal('SIGSTOP');
@@ -139,39 +178,57 @@ ForceCommand cd "$HOME" && exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"
 }
 
 async function writeTailscale(folder: string, machines: { name: string; address: string }[]) {
-  const node = (name: string, address: string) => ({
+  const program = join(folder, 'tailscale');
+  const node = (name: string, address: string, online = true) => ({
     DNSName: `${name}.tail0000.ts.net.`,
     OS: 'linux',
-    // As the real one does for minutes after a device went to sleep.
-    Online: true,
+    // The real one also says so for minutes after a device went to sleep.
+    Online: online,
     TailscaleIPs: [address],
   });
-  const status = {
-    BackendState: 'Running',
-    MagicDNSSuffix: 'tail0000.ts.net',
-    Self: node('hub', '127.0.0.1'),
-    Peer: Object.fromEntries(
-      machines.map(({ name, address }) => [`nodekey:${name}`, node(name, address)]),
-    ),
-  };
-  await writeFile(join(folder, 'status.json'), JSON.stringify(status));
-  const program = join(folder, 'tailscale');
-  const sleeping = machines.map(
-    ({ name, address }) => `  ${address}) asleep=${folder}/${name}/asleep ;;`,
-  );
+
+  /** `missing` is as if it was never installed. `changed` is about single machines. */
+  async function set(
+    state: 'Running' | 'Stopped' | 'NeedsLogin' | 'missing',
+    changed: Record<string, { address?: string; online?: boolean }> = {},
+  ) {
+    if (state === 'missing') return rm(program);
+    const peers = machines.map(({ name, address }) => {
+      const { online } = changed[name] ?? {};
+      return [`nodekey:${name}`, node(name, changed[name]?.address ?? address, online)];
+    });
+    const status = {
+      BackendState: state,
+      MagicDNSSuffix: 'tail0000.ts.net',
+      Self: node('hub', '127.0.0.1'),
+      Peer: Object.fromEntries(peers),
+    };
+    await writeFile(join(folder, 'status.json'), JSON.stringify(status));
+    await writeFile(program, `#!/bin/sh\nexec cat '${folder}/status.json'\n`, { mode: 0o700 });
+  }
+  await set('Running');
+  return { program, set };
+}
+
+async function writeNameLookup(folder: string): Promise<string> {
+  const program = join(folder, 'avahi-resolve');
   await writeFile(
     program,
     `#!/bin/sh
-if [ "$1" = status ]; then exec cat '${folder}/status.json'; fi
-for address in "$@"; do :; done
-case "$address" in
-${sleeping.join('\n')}
-esac
-if [ -e "$asleep" ]; then sleep 1; echo "no reply" >&2; exit 1; fi
-echo pong
+for wanted in "$@"; do :; done
+for file in '${folder}'/*/local-addresses; do
+  machine=\${file%/local-addresses}
+  [ -e "$machine/asleep" ] && continue
+  name=\${machine##*/}.local
+  for address in $(cat "$file"); do
+    if [ "$wanted" = "$address" ]; then printf '%s\\t%s\\n' "$address" "$name"; exit; fi
+    if [ "$wanted" = "$name" ]; then printf '%s\\t%s\\n' "$name" "$address"; exit; fi
+  done
+done
+echo "Failed to resolve" >&2
 `,
+    { mode: 0o700 },
   );
-  await chmod(program, 0o700);
   return program;
 }
 

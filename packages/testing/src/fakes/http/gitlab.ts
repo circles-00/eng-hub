@@ -125,6 +125,7 @@ export function serveGitlab(world: ForgeWorld, token: string, { isPaid = true } 
       },
       author: { username: change.author },
       project: { fullPath: change.repository },
+      conflicts: change.conflicts ?? false,
       headPipeline: status && { status },
       reviewers: {
         nodes: reviewersOf(change).map((username) => ({
@@ -306,6 +307,12 @@ export function serveGitlab(world: ForgeWorld, token: string, { isPaid = true } 
   const server = serveWorld(world, token, (request, url) => {
     if (url.pathname === '/api/graphql') return answerQuery(request);
     if (url.pathname === '/api/v4/user') return Response.json({ id: 1, username: world.me });
+    if (url.pathname === '/api/v4/projects') {
+      const page = Number(url.searchParams.get('page') ?? 1);
+      const perPage = Number(url.searchParams.get('per_page') ?? 20);
+      const names = [...world.repositories.keys()].slice((page - 1) * perPage, page * perPage);
+      return Response.json(names.map((name) => ({ id: 1, path_with_namespace: name })));
+    }
     const [, project = '', rest = ''] =
       /^\/api\/v4\/projects\/([^/]+)(\/.*)?$/.exec(url.pathname) ?? [];
     const repository = decodeURIComponent(project);

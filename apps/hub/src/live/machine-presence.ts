@@ -1,9 +1,9 @@
-import type { Machines, WorkspaceContexts } from '@eng/core';
+import type { MachineAccess, Machines, WorkspaceContexts } from '@eng/core';
 import type { Logger } from '../logger';
 import type { LiveSockets } from './live-sockets';
 
 /**
- * With the 5 s a sleeping machine is given to answer, asked twice, a change shows within 18 s.
+ * With the 7 s a sleeping machine is given to answer, asked twice, a change shows within 22 s.
  * MA-6 allows 30 s.
  */
 const everyMs = 8_000;
@@ -17,6 +17,11 @@ interface Options {
   logger: Logger;
   everyMs?: number;
 }
+
+type Known = Pick<MachineAccess, 'device' | 'login'>;
+
+/** Workspaces can know the same device by different names, and different ones by the same. */
+const keyOf = ({ device, login }: Known) => login?.hostKey ?? device;
 
 /** Asks machines whether they are awake, while someone looks at a workspace that has them. */
 export function watchMachines({ machines, contexts, live, logger, ...options }: Options) {
@@ -38,12 +43,12 @@ export function watchMachines({ machines, contexts, live, logger, ...options }: 
       const listed = contexts.open(workspaceId).machines.list();
       const online = await Promise.all(
         listed.map(async (machine) => {
-          const wasOnline = seen.get(machine.device)?.online;
+          const wasOnline = seen.get(keyOf(machine))?.online;
           // One lost packet is not a machine that went to sleep.
           const answers =
-            (await machines.directory.answers(machine.device)) ||
-            (wasOnline === true && (await machines.directory.answers(machine.device)));
-          seen.set(machine.device, { online: answers, at: performance.now() });
+            (await machines.directory.answers(machine)) ||
+            (wasOnline === true && (await machines.directory.answers(machine)));
+          seen.set(keyOf(machine), { online: answers, at: performance.now() });
           // Commands would otherwise wait on a connection that is gone.
           if (wasOnline && !answers) machines.executor.disconnect(machine);
           return [machine.id, answers] as const;
@@ -64,8 +69,8 @@ export function watchMachines({ machines, contexts, live, logger, ...options }: 
   }
 
   return {
-    isOnline(device: string): boolean | null {
-      const last = seen.get(device);
+    isOnline(machine: Known): boolean | null {
+      const last = seen.get(keyOf(machine));
       return last && performance.now() - last.at < staleMs ? last.online : null;
     },
     stop() {
