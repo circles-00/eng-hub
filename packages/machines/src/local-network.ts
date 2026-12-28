@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import type { HostKeys } from './host-keys';
-import { hostsOf, isIn, type Range, toRange } from './ipv4';
+import { hostsOf, isIn, type Range, toNumber, toRange } from './ipv4';
 import { runProcess } from './run-process';
 
 const nameTimeoutMs = 2_000;
@@ -84,11 +84,13 @@ export function createLocalNetwork({ networks, nameLookup, hostKeys }: Options) 
       }
     };
     await Promise.all(Array.from({ length: knocksAtOnce }, walk));
-    devices.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    // One on cable and Wi-Fi at once has two addresses.
-    return [
-      ...new Map(devices.toReversed().map((device) => [device.hostKey, device])).values(),
-    ].toReversed();
+    const seen = new Set<string>();
+    return (
+      devices
+        .sort((a, b) => a.name.localeCompare(b.name) || toNumber(a.address) - toNumber(b.address))
+        // One on cable and Wi-Fi at once has two addresses.
+        .filter(({ hostKey }) => !seen.has(hostKey) && seen.add(hostKey))
+    );
   }
 
   /** The name that a device gives itself on the network. Anyone can claim one, so it proves nothing. */
