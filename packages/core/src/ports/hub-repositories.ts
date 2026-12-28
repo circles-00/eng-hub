@@ -1,4 +1,5 @@
 import type { Workspace } from '@eng/contracts';
+import type { Records } from './records';
 
 // Everything here is kept in the hub's own database. Times are ISO 8601 in UTC.
 
@@ -73,4 +74,24 @@ export interface LoginStore {
    * `work`. When it throws, nothing is kept.
    */
   atomically<Value>(work: () => Value): Value;
+}
+
+/** Points to the single running timer across all workspaces. Holds no workspace data. */
+export interface RunningTimerPointer {
+  workspaceId: string;
+  entryId: string;
+}
+
+/** A timer that was stopped while its workspace couldn't be opened. The ID is that of its entry. */
+export interface OwedStop {
+  id: string;
+  workspaceId: string;
+  endedAt: string;
+}
+
+export interface RunningTimerRepository {
+  read(): RunningTimerPointer | undefined;
+  set(pointer: RunningTimerPointer): void;
+  clear(): void;
+  readonly owedStops: Records<OwedStop>;
 }

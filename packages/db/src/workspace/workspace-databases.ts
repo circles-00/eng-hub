@@ -18,6 +18,7 @@ import {
   changeLists,
   changes,
   connections,
+  dayNotes,
   details,
   diffs,
   library,
@@ -27,6 +28,7 @@ import {
   secrets,
   sharedItemsOn,
   submissions,
+  timeEntries,
   viewedFiles,
 } from './schema';
 import { keyLength, seal, unseal } from './sealed-secret';
@@ -77,6 +79,8 @@ export function openWorkspaceDatabases({
       remarks: openChangeRecords(db, remarks),
       viewedFiles: openChangeRecords(db, viewedFiles),
       submissions: openChangeRecords(db, submissions),
+      timeEntries: openRecords(db, timeEntries),
+      dayNotes: openRecords(db, dayNotes),
       atomically: (work) => db.$client.transaction(work).immediate(),
     };
     opened.set(workspaceId, { db, context });
@@ -120,6 +124,8 @@ function connectionRepository(db: OpenDatabase): ConnectionRepository {
     list: () => db.select(columns).from(connections).orderBy(asc(position)).all(),
     find: (id) => db.select(columns).from(connections).where(eq(connections.id, id)).get(),
     add: (connection) => void db.insert(connections).values(connection).run(),
+    saveCheck: (id, lastCheck) =>
+      void db.update(connections).set({ lastCheck }).where(eq(connections.id, id)).run(),
     remove: (id) => void db.delete(connections).where(eq(connections.id, id)).run(),
   };
 }

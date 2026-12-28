@@ -40,6 +40,11 @@ const actions: Record<AuditAction, string> = {
   review_partly_posted: 'Posted part of a review',
   review_not_posted: 'Did not post a review',
   review_interrupted: 'Lost contact while posting a review',
+  ticket_status_changed: 'Changed ticket status in Jira',
+  worklog_sent: 'Sent a worklog to Jira',
+  worklog_updated: 'Updated a worklog in Jira',
+  worklog_not_sent: 'Did not send a worklog to Jira',
+  worklog_unconfirmed: 'Jira did not confirm a worklog',
 };
 
 export function AuditPage() {

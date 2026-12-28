@@ -8,6 +8,7 @@ import {
   createFakeClock,
   testPasskeyRepository,
   testPasswordRepository,
+  testRunningTimerRepository,
   testSessionRepository,
   testWorkspaceContexts,
   testWorkspaceRepository,
@@ -48,6 +49,7 @@ testWorkspaceRepository(() => openHub().workspaces);
 testPasswordRepository(() => openHub().login.passwords);
 testSessionRepository(() => openHub().login.sessions);
 testPasskeyRepository(() => openHub().login.passkeys);
+testRunningTimerRepository(() => openHub().runningTimer);
 testWorkspaceContexts((contextClock) => openWorkspaces({ clock: contextClock }));
 
 test('what was saved is there after a restart', () => {

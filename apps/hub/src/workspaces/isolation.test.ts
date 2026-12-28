@@ -2,12 +2,15 @@ import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { livePath } from '@eng/contracts';
-import type { OpenForge } from '@eng/core';
+import type { OpenForge, OpenIssueTracker } from '@eng/core';
 import {
   addWorldChange,
+  addWorldTicket,
   createFakeForge,
+  createFakeIssueTracker,
   createFakeMachines,
   createForgeWorld,
+  createJiraWorld,
   fakeFingerprint,
   requestReview,
 } from '@eng/testing';
@@ -18,6 +21,7 @@ import { createTestHub } from '../test-hub';
 
 /** Each token has a forge of its own, so whatever one workspace shows of the other's is a leak. */
 const forges = new Map<string, ReturnType<OpenForge>>();
+const trackers = new Map<string, ReturnType<OpenIssueTracker>>();
 const { machines, device } = createFakeMachines(['laptop', 'spare']);
 device('laptop').files.set('skills/review/SKILL.md', new TextEncoder().encode('Review'));
 device('laptop').repositories.push({
@@ -32,6 +36,11 @@ const hub = await createTestHub({
     const forge = forges.get(token);
     if (!forge) throw new Error('No forge for this token');
     return forge;
+  },
+  openIssueTracker({ token }) {
+    const tracker = trackers.get(token);
+    if (!tracker) throw new Error('No Jira tracker for this token');
+    return tracker;
   },
 });
 let session: string;
@@ -99,9 +108,42 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     summary: '',
     comments: [{ remarkId, place, body: mark }],
   }),
+  'POST /api/w/:workspaceId/jira/:jiraConnectionId/tickets/:ticketKey/transition': () => ({
+    transitionId: '31',
+  }),
+  'POST /api/w/:workspaceId/timer/start': ({ jiraConnectionId }) => ({
+    ticketKey: 'WEB-1',
+    connectionId: jiraConnectionId,
+  }),
+  'POST /api/w/:workspaceId/time/entries': () => ({
+    ticketKey: 'WEB-1',
+    startedAt: '2026-01-05T09:00:00.000Z',
+    endedAt: '2026-01-05T10:00:00.000Z',
+    comment: 'Added by the test',
+  }),
+  'PATCH /api/w/:workspaceId/time/entries/:entryId': () => ({ comment: 'Updated by the test' }),
+  'POST /api/w/:workspaceId/time/worklogs': ({ entryId, jiraConnectionId, ticketKey }, mark) => ({
+    entries: [
+      {
+        entryId,
+        ticketKey,
+        startedAt: '2026-01-05T09:00:00.000Z',
+        endedAt: '2026-01-05T10:00:00.000Z',
+        comment: mark,
+        worklogId: null,
+        connectionId: jiraConnectionId,
+      },
+    ],
+  }),
+  'POST /api/w/:workspaceId/notes': () => ({
+    kind: 'blocker',
+    text: 'Added by the test',
+  }),
+  'PATCH /api/w/:workspaceId/notes/:noteId': () => ({ resolved: true }),
 };
 
 const queries: Record<string, string> = {
+  'GET /api/w/:workspaceId/ticket-record': 'ticketKey=WEB-1',
   'GET /api/w/:workspaceId/device-identity': 'device=spare',
   'DELETE /api/w/:workspaceId/library/:itemId/file': 'path=notes.md',
   'GET /api/w/:workspaceId/machines/:machineId/skills': 'folder=~/skills',
@@ -131,6 +173,12 @@ async function createFull(mark: string) {
   world.repositories.get('acme/web')?.files.set(`${commit}:src/total.ts`, `${mark}\n${mark}\n`);
   forges.set(`token-${mark}`, createFakeForge(world));
 
+  const ticketKey = `${mark.replace(/[^A-Za-z0-9]/g, '').toUpperCase()}-1`;
+  const jiraSite = `https://${mark}.atlassian.net`;
+  const jiraWorld = createJiraWorld({ siteUrl: jiraSite });
+  addWorldTicket(jiraWorld, { key: ticketKey, summary: mark, description: mark });
+  trackers.set(`jira-token-${mark}`, createFakeIssueTracker(jiraWorld));
+
   const inside = `/api/w/${workspace.id}`;
   const make = async (method: string, path: string, body?: unknown) => {
     const { status, text } = await send(method, `${inside}${path}`, body);
@@ -140,6 +188,13 @@ async function createFull(mark: string) {
   const connect = () =>
     make('POST', '/connections', { service: 'github', label: mark, token: `token-${mark}` });
   const used = await connect();
+  const jiraConnection = await make('POST', '/connections', {
+    service: 'jira',
+    label: `Jira ${mark}`,
+    token: `jira-token-${mark}`,
+    address: jiraSite,
+    email: 'sam@acme.com',
+  });
   const project = await make('POST', '/projects', {
     connectionId: used.id,
     repository: 'acme/web',
@@ -161,17 +216,32 @@ async function createFull(mark: string) {
     text: mark,
     basedOn: item.changedAt,
   });
+  const timeEntry = await make('POST', '/time/entries', {
+    ticketKey,
+    startedAt: '2026-01-05T09:00:00.000Z',
+    endedAt: '2026-01-05T10:00:00.000Z',
+    comment: mark,
+  });
+  const dayNote = await make('POST', '/notes', {
+    kind: 'blocker',
+    text: mark,
+    ticketKey,
+  });
   const ids: Ids = {
     itemId: item.id,
     changedAt,
     workspaceId: workspace.id,
     // Nothing uses this one, so it can be removed.
     connectionId: (await connect()).id,
+    jiraConnectionId: jiraConnection.id,
     projectId: project.id,
     changeId,
     remarkId: remark.id,
     submissionId: submission.id,
     machineId: machine.id,
+    ticketKey,
+    entryId: timeEntry.id,
+    noteId: dayNote.id,
   };
   return { mark, ids };
 }

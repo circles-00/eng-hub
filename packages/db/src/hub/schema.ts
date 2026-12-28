@@ -1,5 +1,5 @@
 import type { WorkspaceColour } from '@eng/contracts';
-import type { StoredItem } from '@eng/core';
+import type { OwedStop, StoredItem } from '@eng/core';
 import { blob, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { records } from '../record-columns';
 
@@ -43,3 +43,12 @@ export const passkeys = sqliteTable('passkeys', {
 
 /** Rules, skills and agent profiles for every workspace that switches them on. */
 export const sharedItems = sqliteTable('shared_items', records<StoredItem>());
+
+/** Holds at most the row with ID 1: points to the single running timer across workspaces. */
+export const runningTimer = sqliteTable('running_timer', {
+  id: integer().primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  entryId: text('entry_id').notNull(),
+});
+
+export const owedStops = sqliteTable('owed_stops', records<OwedStop>());

@@ -1,4 +1,11 @@
-import type { LibraryKind, MachineCheck, Project, Remark, Submission } from '@eng/contracts';
+import type {
+  DayNoteKind,
+  LibraryKind,
+  MachineCheck,
+  Project,
+  Remark,
+  Submission,
+} from '@eng/contracts';
 import type { Anchor } from '@eng/diff';
 import type {
   ForgeChange,
@@ -132,4 +139,50 @@ export interface ReviewStores {
   readonly remarks: ChangeRecords<StoredRemark>;
   readonly viewedFiles: ChangeRecords<StoredViewedFile>;
   readonly submissions: ChangeRecords<StoredSubmission>;
+}
+
+export interface StoredWorklog {
+  /** In Jira. */
+  id: string;
+  syncedAt: string;
+  /** What Jira has. Null while an update is under way, or when its outcome is unknown. */
+  fingerprint: string | null;
+}
+
+/** Saved before a worklog is added, and kept until it is known whether Jira saved it. */
+export interface StoredWorklogAttempt {
+  /** The marker the worklog has in Jira. */
+  id: string;
+  at: string;
+  fingerprint: string;
+}
+
+export interface StoredTimeEntry {
+  id: string;
+  ticketKey: string;
+  ticketSummary: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  comment: string;
+  /** The Jira site the ticket is on, once that is known. */
+  site: { connectionId: string; address: string } | null;
+  worklog: StoredWorklog | null;
+  attempt: StoredWorklogAttempt | null;
+}
+
+export interface StoredDayNote {
+  id: string;
+  kind: DayNoteKind;
+  text: string;
+  ticketKey: string | null;
+  person: string | null;
+  followUpDate: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+/** Everything about Day (time entries, worklog sync, blockers/risks/waiting-on) in a workspace. */
+export interface DayStores {
+  readonly timeEntries: Records<StoredTimeEntry>;
+  readonly dayNotes: Records<StoredDayNote>;
 }

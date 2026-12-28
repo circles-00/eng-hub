@@ -5,13 +5,22 @@ import type {
   LoginStore,
   PasskeyRepository,
   PasswordRepository,
+  RunningTimerRepository,
   SessionRepository,
   WorkspaceRepository,
 } from '@eng/core';
 import { asc, getTableColumns as columnsOf, desc, eq, lte } from 'drizzle-orm';
 import { closeDatabase, type OpenDatabase, openDatabase } from '../open-database';
 import { openRecords } from '../workspace/records';
-import { passkeys, passwords, sessions, sharedItems, workspaces } from './schema';
+import {
+  owedStops,
+  passkeys,
+  passwords,
+  runningTimer,
+  sessions,
+  sharedItems,
+  workspaces,
+} from './schema';
 
 const migrationsFolder = fileURLToPath(new URL('../../migrations/hub', import.meta.url));
 
@@ -34,8 +43,31 @@ export function openHubDatabase({ dataFolder, clock }: { dataFolder: string; clo
   return {
     workspaces: workspaceRepository(db),
     sharedItems: openRecords(db, sharedItems),
+    runningTimer: runningTimerRepository(db),
     login,
     close: () => closeDatabase(db),
+  };
+}
+
+function runningTimerRepository(db: OpenDatabase): RunningTimerRepository {
+  return {
+    read() {
+      const row = db.select().from(runningTimer).where(eq(runningTimer.id, 1)).get();
+      return row ? { workspaceId: row.workspaceId, entryId: row.entryId } : undefined;
+    },
+    set({ workspaceId, entryId }) {
+      db.insert(runningTimer)
+        .values({ id: 1, workspaceId, entryId })
+        .onConflictDoUpdate({
+          target: runningTimer.id,
+          set: { workspaceId, entryId },
+        })
+        .run();
+    },
+    clear() {
+      db.delete(runningTimer).where(eq(runningTimer.id, 1)).run();
+    },
+    owedStops: openRecords(db, owedStops),
   };
 }
 

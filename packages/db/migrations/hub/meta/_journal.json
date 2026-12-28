@@ -15,6 +15,13 @@
       "when": 1798435349028,
       "tag": "0001_shared_library",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798452992719,
+      "tag": "0002_running_timer",
+      "breakpoints": true
     }
   ]
 }

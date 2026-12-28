@@ -1,13 +1,15 @@
-import type { AuditAction, AuditPage, Connection } from '@eng/contracts';
-import type { Records, ReviewStores, StoredItem, StoredMachine } from './records';
+import type { AuditAction, AuditPage, Connection, ConnectionCheck } from '@eng/contracts';
+import type { DayStores, Records, ReviewStores, StoredItem, StoredMachine } from './records';
 
-export type StoredConnection = Pick<Connection, 'id' | 'service' | 'label' | 'address'>;
+export type StoredConnection = Omit<Connection, 'status'>;
 
 export interface ConnectionRepository {
   /** In the order they were added. */
   list(): StoredConnection[];
   find(id: string): StoredConnection | undefined;
   add(connection: StoredConnection): void;
+  /** Null when it has a token that was not checked yet. */
+  saveCheck(id: string, check: ConnectionCheck | null): void;
   remove(id: string): void;
 }
 
@@ -29,7 +31,7 @@ export interface AuditLog {
 }
 
 /** All that code working for one workspace can reach. It holds nothing of any other workspace. */
-export interface WorkspaceContext extends ReviewStores {
+export interface WorkspaceContext extends ReviewStores, DayStores {
   readonly id: string;
   readonly connections: ConnectionRepository;
   readonly machines: Records<StoredMachine>;

@@ -185,6 +185,17 @@
     padding: 0 var(--space-3) 0 var(--space-1);
   }
 
+  /* Beside the timer there is little room, and two lines fit the height of the bar. */
+  .topbar .switcher > span {
+    display: -webkit-box;
+    font-size: var(--type-16);
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
   .main,
   .compact .main {
     padding: var(--space-3) var(--space-3) 88px;

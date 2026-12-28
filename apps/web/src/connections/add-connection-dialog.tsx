@@ -1,7 +1,10 @@
 import {
   type ConnectionService,
   connectionAddressSchema,
+  connectionEmailSchema,
+  connectionLabelSchema,
   connectionServices,
+  connectionTokenSchema,
   saveConnectionRoute,
   type Workspace,
 } from '@eng/contracts';
@@ -18,26 +21,58 @@ import { TokenGuide } from './token-guide';
 const formId = 'add-connection';
 const options = connectionServices.map((value) => ({ value, label: serviceNames[value] }));
 
-const formSchema = saveConnectionRoute.body.omit({ service: true }).extend({
-  address: z
-    .string()
-    .transform((address) => address.trim() || undefined)
-    .pipe(connectionAddressSchema.optional())
-    .optional(),
-});
-
 interface AddConnectionDialogProps {
   workspace: Workspace;
   onClose: () => void;
+}
+
+function schemaFor(service: ConnectionService) {
+  const optionalText = z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value : undefined));
+  return z
+    .object({
+      label: connectionLabelSchema,
+      address: optionalText.pipe(connectionAddressSchema.optional()),
+      email: optionalText.pipe(connectionEmailSchema.optional()),
+      token: connectionTokenSchema,
+    })
+    .superRefine((values, ctx) => {
+      if (service === 'jira') {
+        if (!values.address) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['address'],
+            message: 'Enter the Jira site address.',
+          });
+        }
+        if (!values.email) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['email'],
+            message: 'Enter the email address of the Jira account.',
+          });
+        }
+      }
+    });
 }
 
 export function AddConnectionDialog({ workspace, onClose }: AddConnectionDialogProps) {
   const [service, setService] = useState<ConnectionService>('github');
   const [address, setAddress] = useState('');
   const save = useHubMutation(saveConnectionRoute, onClose);
-  const { errors, onSubmit } = useForm(formSchema, (fields) =>
-    save.mutate({ params: { workspaceId: workspace.id }, body: { service, ...fields } }),
-  );
+  const { errors, onSubmit } = useForm(schemaFor(service), (values) => {
+    const body = {
+      service,
+      label: values.label,
+      token: values.token,
+      ...('address' in values && values.address ? { address: values.address } : {}),
+      ...('email' in values && values.email ? { email: values.email } : {}),
+    };
+    save.mutate({ params: { workspaceId: workspace.id }, body });
+  });
 
   return (
     <Dialog
@@ -58,19 +93,43 @@ export function AddConnectionDialog({ workspace, onClose }: AddConnectionDialogP
         <TextField
           label="Label"
           name="label"
-          hint="How you recognise it, such as the account name."
+          hint={
+            service === 'jira'
+              ? 'How you recognise this Jira site, such as Acme Jira.'
+              : 'How you recognise it, such as the account name.'
+          }
           error={errors.label}
           autoComplete="off"
         />
+        {service === 'jira' && (
+          <>
+            <TextField
+              label="Site address"
+              name="address"
+              placeholder="https://acme.atlassian.net"
+              hint="Your Jira Cloud site address."
+              error={errors.address}
+              autoComplete="url"
+            />
+            <TextField
+              label="Account email"
+              name="email"
+              type="email"
+              placeholder="you@acme.com"
+              hint="The email address of the Atlassian account that owns the API token."
+              error={errors.email}
+              autoComplete="email"
+            />
+          </>
+        )}
         {service === 'gitlab' && (
           <TextField
-            label="Address"
+            label="Site address (optional)"
             name="address"
-            hint="Only for a GitLab of your own. Leave it empty for gitlab.com."
             placeholder="https://gitlab.example.com"
+            hint="Leave empty for gitlab.com."
             error={errors.address}
-            autoComplete="off"
-            inputMode="url"
+            autoComplete="url"
             onChange={(event) => setAddress(event.target.value)}
           />
         )}

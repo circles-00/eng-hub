@@ -4,7 +4,9 @@ import {
   type MachineServices,
   type Machines,
   type OpenForge,
+  type OpenIssueTracker,
   type Records,
+  type RunningTimerRepository,
   refused,
   type StoredItem,
   sharedLibrary,
@@ -26,6 +28,7 @@ import { webApp } from './web-app';
 import { auditRoutes } from './workspaces/audit-routes';
 import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
+import { addHubDayRoutes, dayRoutes } from './workspaces/day-routes';
 import { addSharedLibraryRoutes, libraryRoutes } from './workspaces/library-routes';
 import { addWorkspaceListRoutes } from './workspaces/list-routes';
 import { machineRoutes } from './workspaces/machine-routes';
@@ -38,7 +41,9 @@ const largestBody = 256 * 1024;
 export interface AppOptions extends LoginOptions {
   workspaces: WorkspaceRepository;
   contexts: WorkspaceContexts;
+  runningTimer: RunningTimerRepository;
   openForge: OpenForge;
+  openIssueTracker: OpenIssueTracker;
   machines: Machines;
   isOnline: MachineServices['isOnline'];
   sharedItems: Records<StoredItem>;
@@ -94,15 +99,17 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     currentLibrary: (workspace: WorkspaceContext) => currentLibrary(workspace, shared),
   };
   addSharedLibraryRoutes(app, services);
+  addHubDayRoutes(app, services);
   app.use(workspacePath, enterWorkspace(options));
   for (const add of [
-    ...connectionRoutes(options.openForge),
+    ...connectionRoutes(options.openForge, options.openIssueTracker, options.clock),
     ...auditRoutes,
     ...projectRoutes(options),
     ...changeRoutes(options),
     ...machineRoutes(services),
     ...libraryRoutes(services),
     ...reviewRoutes(options),
+    ...dayRoutes(services),
   ]) {
     add(app);
   }
