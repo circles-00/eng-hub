@@ -18,7 +18,8 @@ const messageSchema = z.discriminatedUnion('type', [
 export function driveTerminal(
   running: RunningCommand,
   onScreen: (screen: TerminalScreen) => void,
-): AgentTerminal {
+): { terminal: AgentTerminal; isAttached: Promise<boolean> } {
+  const attached = Promise.withResolvers<boolean>();
   // One after the other, so that keys arrive in the order they were pressed.
   let written: Promise<void> = Promise.resolve();
   const send = (message: Record<string, unknown>) => {
@@ -35,17 +36,22 @@ export function driveTerminal(
       const lines = (rest + decoder.decode(chunk, { stream: true })).split('\n');
       rest = lines.pop() ?? '';
       for (const line of lines) {
-        const message = messageSchema.safeParse(JSON.parse(line));
+        const message = messageSchema.safeParse(parseJson(line));
         if (!message.success) continue;
         if (message.data.type === 'terminal.closed') return;
         const { full, width, height, bytes } = message.data;
         const text = onlyScreen(Buffer.from(bytes, 'base64').toString('utf8'));
+        attached.resolve(true);
         onScreen({ full, columns: width, rows: height, text });
       }
     }
   })();
 
-  return {
+  const closed = reading.finally(() => {
+    attached.resolve(false);
+    return running.stop();
+  });
+  const terminal: AgentTerminal = {
     resize: ({ columns, rows }) => send({ type: 'terminal.resize', cols: columns, rows }),
     press: (keys) =>
       send({ type: 'terminal.input', bytes: Buffer.from(keys, 'utf8').toString('base64') }),
@@ -56,7 +62,17 @@ export function driveTerminal(
         direction: lines > 0 ? 'up' : 'down',
         lines: Math.abs(lines),
       }),
-    closed: reading.finally(running.stop),
+    closed,
     close: running.stop,
   };
+  return { terminal, isAttached: attached.promise };
+}
+
+/** The program may also say in plain words why it can't attach. */
+function parseJson(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return undefined;
+  }
 }

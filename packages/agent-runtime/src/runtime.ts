@@ -344,7 +344,9 @@ export function createAgentRuntime({
         ],
       });
       if (!running.ok) return failed({ kind: 'machine', problem: running.problem });
-      return ready(driveTerminal(running.value, onScreen));
+      const { terminal, isAttached } = driveTerminal(running.value, onScreen);
+      // Of two that attach, the later one stays. So this one has to be there before it counts.
+      return (await isAttached) ? ready(terminal) : failed({ kind: 'not_running' });
     },
   };
 }
