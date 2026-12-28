@@ -35,7 +35,7 @@ Status colours come with a soft background when the user must act (needs you, bl
 
 **Buttons.** Three clear levels: main (filled with the workspace colour, one per screen), normal (visible fill and border), quiet (text only, for minor actions). Danger is filled only in the final confirmation. 36 px high on desktop, 48 px for the main action on phones, weight 600. Every button looks pressable without hovering.
 
-**Space.** Steps of 4 px. Desktop rows are 44 px, or 56 px with a second line. Code and dense tables may be tighter. Touch targets at least 44 px. Corners are 6 px on controls and 10 px on panels and overlays. Shadows on overlays only. Separate groups with space first, then one panel per group. Panels never nest.
+**Space.** Steps of 4 px. Desktop rows are 44 px, or 56 px with a second line. Code and dense tables may be tighter. Touch targets at least 44 px. Corners are 6 px on controls and 10 px on panels and overlays. Shadows on overlays only. Separate groups with space first, then one panel per group. Panels never nest. Content never floats on the page: apart from the page header, all text sits inside a panel with a background and border, lined up to one left edge with even padding. Messages in a thread each have their own soft background.
 
 **Motion.** 120 to 180 ms, only to show where something came from or went. None with reduced motion. Never animate a list the user is reading.
 
