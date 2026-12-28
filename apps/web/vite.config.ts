@@ -1,11 +1,11 @@
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import { isIPv4 } from 'node:net';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type ProxyOptions } from 'vite';
+import { defineConfig, type ProxyOptions, searchForWorkspaceRoot } from 'vite';
 
 const hubUrl = process.env.HUB_URL;
-const inRepository = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
+const repository = searchForWorkspaceRoot(import.meta.dirname);
 
 export default defineConfig({
   plugins: [react()],
@@ -15,7 +15,7 @@ export default defineConfig({
     host: '0.0.0.0',
     // The network can reach this server, and by default it hands out all of the repository,
     // with the databases in `data/`.
-    fs: { allow: ['apps/web', 'packages', 'node_modules'].map(inRepository) },
+    fs: { allow: ['apps/web', 'packages', 'node_modules'].map((path) => join(repository, path)) },
     ...(hubUrl && { proxy: { '/api': throughProxy(hubUrl) } }),
   },
 });
