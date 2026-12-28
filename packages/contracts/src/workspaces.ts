@@ -24,7 +24,10 @@ const workspaceSchema = z.object({
   id: z.string(),
   name: z.string(),
   colour: colourSchema,
+  /** Nothing in it can be changed until it is restored. */
   archived: z.boolean(),
+  /** Its data is missing or can't be read. */
+  damaged: z.boolean(),
 });
 
 export type Workspace = z.infer<typeof workspaceSchema>;

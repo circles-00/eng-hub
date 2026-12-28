@@ -1,9 +1,11 @@
 import type { RouteContract } from '@eng/contracts';
 import {
+  openWorkspace,
   refused,
   type WorkspaceContext,
   type WorkspaceContexts,
   type WorkspaceRepository,
+  workspaceArchived,
 } from '@eng/core';
 import type { Hono, MiddlewareHandler } from 'hono';
 import { type Answer, addRoute, type RouteRequest, refuse } from '../http/add-route';
@@ -22,7 +24,8 @@ export function workspaceRoute<Route extends WorkspaceContract>(
     addRoute(app, contract, (request, c) => handle(c.get('workspace'), request));
 }
 
-export function openWorkspace(stores: {
+/** Archived workspaces can only be read. */
+export function enterWorkspace(stores: {
   workspaces: WorkspaceRepository;
   contexts: WorkspaceContexts;
 }): MiddlewareHandler<HubEnv, typeof workspacePath> {
@@ -31,7 +34,12 @@ export function openWorkspace(stores: {
     if (!workspace) {
       return refuse(c, refused('not_found', 'This workspace does not exist.').problem);
     }
-    c.set('workspace', stores.contexts.open(workspace.id));
+    if (workspace.archived && c.req.method !== 'GET') {
+      return refuse(c, workspaceArchived().problem);
+    }
+    const opened = openWorkspace(stores.contexts, workspace.id);
+    if (!opened.ok) return refuse(c, opened.problem);
+    c.set('workspace', opened.value);
     return next();
   };
 }

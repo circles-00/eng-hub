@@ -2,12 +2,15 @@ import type { Workspace } from '@eng/contracts';
 
 // Everything here is kept in the hub's own database. Times are ISO 8601 in UTC.
 
+/** Whether it is damaged shows only when its own database is opened. */
+export type StoredWorkspace = Omit<Workspace, 'damaged'>;
+
 export interface WorkspaceRepository {
   /** In the order they were created. */
-  list(): Workspace[];
-  find(id: string): Workspace | undefined;
-  add(workspace: Workspace): void;
-  update(workspace: Workspace): void;
+  list(): StoredWorkspace[];
+  find(id: string): StoredWorkspace | undefined;
+  add(workspace: StoredWorkspace): void;
+  update(workspace: StoredWorkspace): void;
 }
 
 /** The hub has one user, so this holds one password. */
@@ -58,4 +61,16 @@ export interface PasskeyRepository {
   markUsed(id: string, use: { counter: number; at: string }): void;
   /** Returns whether there was one. */
   remove(id: string): boolean;
+}
+
+/** Everything that decides who is signed in. */
+export interface LoginStore {
+  readonly passwords: PasswordRepository;
+  readonly sessions: SessionRepository;
+  readonly passkeys: PasskeyRepository;
+  /**
+   * Nothing else, not even another process, changes the store between the first and last step of
+   * `work`. When it throws, nothing is kept.
+   */
+  atomically<Value>(work: () => Value): Value;
 }

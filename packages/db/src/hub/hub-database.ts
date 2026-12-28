@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
   Clock,
+  LoginStore,
   PasskeyRepository,
   PasswordRepository,
   SessionRepository,
@@ -16,18 +17,20 @@ const migrationsFolder = fileURLToPath(new URL('../../migrations/hub', import.me
 export function openHubDatabase({ dataFolder, clock }: { dataFolder: string; clock: Clock }) {
   const db = openDatabase({
     file: join(dataFolder, 'hub.sqlite'),
+    create: true,
     migrationsFolder,
     backupsFolder: join(dataFolder, 'backups'),
     name: 'hub',
     clock,
   });
-  return {
-    workspaces: workspaceRepository(db),
+  const login: LoginStore = {
     passwords: passwordRepository(db),
     sessions: sessionRepository(db),
     passkeys: passkeyRepository(db),
-    close: () => closeDatabase(db),
+    // Immediate: takes the write lock before the first read, and not at the first change.
+    atomically: (work) => db.$client.transaction(work).immediate(),
   };
+  return { workspaces: workspaceRepository(db), login, close: () => closeDatabase(db) };
 }
 
 function workspaceRepository(db: OpenDatabase): WorkspaceRepository {

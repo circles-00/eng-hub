@@ -17,15 +17,11 @@ import {
   type Clock,
   createPasswordLogin,
   done,
-  endSessions,
+  type LoginStore,
   listSessions,
-  type PasskeyRepository,
-  type PasswordRepository,
   type Result,
   refused,
   revokeSession,
-  type SessionRepository,
-  startSession,
 } from '@eng/core';
 import type { Context, Hono } from 'hono';
 import { addRoute } from '../http/add-route';
@@ -37,9 +33,7 @@ import { describeDevice } from './describe-device';
 import { createPasskeyLogin } from './passkeys';
 
 export interface LoginOptions {
-  passwords: PasswordRepository;
-  sessions: SessionRepository;
-  passkeys: PasskeyRepository;
+  login: LoginStore;
   clock: Clock;
   setupCode: string;
   publicOrigin: string | undefined;
@@ -48,13 +42,20 @@ export interface LoginOptions {
 
 /** `addOpen` adds what works without a session. What `addSignedIn` adds needs one. */
 export function createLoginRoutes(options: LoginOptions) {
-  const { passwords, sessions, passkeys, clock, setupCode, publicOrigin } = options;
-  const passwordLogin = createPasswordLogin({ passwords, hasher: argon2Hasher, clock, setupCode });
+  const { login, clock, setupCode, publicOrigin } = options;
+  const { sessions, passkeys } = login;
+  const passwordLogin = createPasswordLogin({
+    store: login,
+    hasher: argon2Hasher,
+    clock,
+    setupCode,
+  });
   const passkeyLogin = createPasskeyLogin(options);
 
-  function signInIfDone(result: Result<{ done: true }>, c: Context): Result<{ done: true }> {
-    if (result.ok) setSessionCookie(c, startSession({ sessions, clock }, deviceOf(c)));
-    return result;
+  function signIn(result: Result<{ token: string }>, c: Context): Result<{ done: true }> {
+    if (!result.ok) return result;
+    setSessionCookie(c, result.value.token);
+    return done({ done: true });
   }
 
   // Passkeys belong to a host name. The origin was checked before any handler runs.
@@ -74,14 +75,14 @@ export function createLoginRoutes(options: LoginOptions) {
         done({ state: stateFor(c), hasPasskey: passkeyLogin.existsFor(addressOf(c).host) }),
       );
       addRoute(app, setUpRoute, async ({ body }, c) =>
-        signInIfDone(await passwordLogin.setUp(body.code, body.password), c),
+        signIn(await passwordLogin.setUp(body.code, body.password, deviceOf(c)), c),
       );
       addRoute(app, logInRoute, async ({ body }, c) =>
-        signInIfDone(await passwordLogin.logIn(body.password), c),
+        signIn(await passwordLogin.logIn(body.password, deviceOf(c)), c),
       );
       addRoute(app, passkeyRequestRoute, (_, c) => passkeyLogin.startLogIn(addressOf(c).host));
       addRoute(app, logInWithPasskeyRoute, async ({ body }, c) =>
-        signInIfDone(await passkeyLogin.finishLogIn(body, addressOf(c)), c),
+        signIn(await passkeyLogin.finishLogIn(body, { ...addressOf(c), device: deviceOf(c) }), c),
       );
     },
 
@@ -91,11 +92,9 @@ export function createLoginRoutes(options: LoginOptions) {
         deleteSessionCookie(c);
         return done({ done: true });
       });
-      addRoute(app, changePasswordRoute, async ({ body }, c) => {
-        const result = await passwordLogin.change(body.current, body.password);
-        if (result.ok) endSessions(sessions, c.get('session').id);
-        return result;
-      });
+      addRoute(app, changePasswordRoute, ({ body }, c) =>
+        passwordLogin.change(body.current, body.password, c.get('session').id),
+      );
       addRoute(app, listSessionsRoute, (_, c) =>
         done({ sessions: listSessions({ sessions, clock }, c.get('session').id) }),
       );

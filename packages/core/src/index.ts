@@ -10,11 +10,13 @@ export {
 export { newId } from './new-id';
 export type { Clock } from './ports/clock';
 export type {
+  LoginStore,
   PasskeyRepository,
   PasswordRepository,
   SessionRepository,
   StoredPasskey,
   StoredSession,
+  StoredWorkspace,
   WorkspaceRepository,
 } from './ports/hub-repositories';
 export type { PasswordHasher } from './ports/password-hasher';
@@ -27,6 +29,7 @@ export type {
   WorkspaceContext,
   WorkspaceContexts,
 } from './ports/workspace-context';
+export { WorkspaceDamaged } from './ports/workspace-context';
 export { done, type Problem, type Result, refused } from './result';
 export {
   listConnections,
@@ -34,4 +37,10 @@ export {
   replaceToken,
   saveConnection,
 } from './workspace/connections';
-export { changeWorkspace, createWorkspace } from './workspace/workspaces';
+export {
+  changeWorkspace,
+  createWorkspace,
+  listWorkspaces,
+  openWorkspace,
+  workspaceArchived,
+} from './workspace/workspaces';

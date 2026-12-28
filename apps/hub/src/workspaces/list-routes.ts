@@ -3,6 +3,7 @@ import {
   changeWorkspace,
   createWorkspace,
   done,
+  listWorkspaces,
   type WorkspaceContexts,
   type WorkspaceRepository,
 } from '@eng/core';
@@ -15,7 +16,7 @@ export function addWorkspaceListRoutes(
   app: Hono<HubEnv>,
   stores: { workspaces: WorkspaceRepository; contexts: WorkspaceContexts },
 ): void {
-  addRoute(app, listWorkspacesRoute, () => done({ workspaces: stores.workspaces.list() }));
+  addRoute(app, listWorkspacesRoute, () => done({ workspaces: listWorkspaces(stores) }));
   addRoute(app, createWorkspaceRoute, ({ body }) => createWorkspace(stores, body));
   addRoute(app, changeWorkspaceRoute, ({ params, body }) =>
     changeWorkspace(stores, params.workspaceId, body),

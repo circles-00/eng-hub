@@ -46,7 +46,7 @@ While no password is set, each start prints a `setupCode` in the log (not when `
 
 ## Lost password
 
-On the machine that runs the hub, run `bun run reset-password` with the same `HUB_DATA_DIR` as the hub, if you set one. It prints a new password and signs every device out. The hub can keep running. Passkeys keep working. Sign in, then choose your own password under Sign-in.
+On the machine that runs the hub, run `bun run reset-password` with the same `HUB_DATA_DIR` as the hub, if you set one. It prints a new password and signs every device out. The hub can keep running. Passkeys keep working and are listed. If someone else may have added one, run `bun run reset-password --remove-passkeys`, which removes them all. Sign in, then choose your own password under Sign-in.
 
 ## Changing a database
 

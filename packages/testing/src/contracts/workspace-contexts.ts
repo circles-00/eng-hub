@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import type { Clock, StoredConnection, WorkspaceContexts } from '@eng/core';
+import {
+  type Clock,
+  type StoredConnection,
+  type WorkspaceContexts,
+  WorkspaceDamaged,
+} from '@eng/core';
 import { createFakeClock } from '../fakes/clock';
 
 export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContexts) {
@@ -7,7 +12,7 @@ export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContext
   const jira: StoredConnection = { id: 'a', service: 'jira', label: 'Acme Jira' };
 
   function openOne(clock: Clock = createFakeClock()) {
-    return create(clock).open('acme');
+    return create(clock).create('acme');
   }
 
   describe('ConnectionRepository', () => {
@@ -91,15 +96,23 @@ export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContext
   });
 
   describe('WorkspaceContexts', () => {
+    test('opening never makes storage, and making it never replaces any', () => {
+      const contexts = create(createFakeClock());
+      expect(() => contexts.open('acme')).toThrow(WorkspaceDamaged);
+      expect(() => contexts.open('acme')).toThrow(WorkspaceDamaged);
+      contexts.create('acme');
+      expect(() => contexts.create('acme')).toThrow();
+    });
+
     test('opens the same workspace again, and keeps workspaces apart', () => {
       const contexts = create(createFakeClock());
-      const acme = contexts.open('acme');
+      const acme = contexts.create('acme');
       acme.connections.add(github);
       acme.secrets.save('b', 'token');
       acme.audit.record('connection_saved', 'Work account');
 
       expect(contexts.open('acme').connections.list()).toEqual([github]);
-      const side = contexts.open('side');
+      const side = contexts.create('side');
       expect(side.connections.list()).toEqual([]);
       expect(side.secrets.read('b')).toEqual({ ok: false, reason: 'missing' });
       expect(side.audit.page({ size: 10 }).entries).toEqual([]);
