@@ -163,3 +163,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: The user, on trying S12: commands must work in the web interface, and changing the mode must not send them to the terminal. AG-11 asks for both already, so S12 passed AG-11 too early: for sessions started elsewhere the page only pointed to the terminal. S15 closes this and goes before S14.
 - 2026-12-28: The user added to S15: a message sent while an agent works is only queued, and must be sendable right away.
 - 2026-12-28: The user added to S15: Enter sends, Shift+Enter makes a new line. Orchestrator's choice: on touch keyboards Enter makes a new line, as they have no Shift+Enter.
+- 2026-12-28: The user corrected this: on a PC, Enter always sends, so also right away while the agent works. Only on touch does Enter make a new line.
