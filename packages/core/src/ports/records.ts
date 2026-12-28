@@ -12,6 +12,7 @@ import type {
   Remark,
   ReviewSettings,
   Submission,
+  WaitingPrompt,
 } from '@eng/contracts';
 import type { Anchor } from '@eng/diff';
 import type { AgentActivity } from './agent-runtime';
@@ -251,4 +252,12 @@ export interface StoredAgent {
   changedAt: string;
   /** It finished something, and the user has not looked at it since. */
   unread: boolean;
+}
+
+/** What the user sent to an agent, until it is there. */
+export interface StoredPrompt extends Omit<WaitingPrompt, 'state'> {
+  /** Also of one that was started elsewhere. */
+  agentId: string;
+  /** Those that were sent are kept for a while without their text, so that none goes twice. */
+  state: WaitingPrompt['state'] | 'sent';
 }

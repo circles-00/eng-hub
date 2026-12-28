@@ -1,4 +1,4 @@
-import type { AgentTool } from '@eng/contracts';
+import type { AgentPermissions, AgentTool } from '@eng/contracts';
 import type {
   AgentActivity,
   AgentHost,
@@ -12,13 +12,15 @@ import type {
 } from '@eng/core';
 import { z } from 'zod';
 import { oneLine, withoutKeys } from './clean-text';
+import { readCommands } from './commands';
 import { type Asked, type Connection, connect } from './connection';
 import { followConversation } from './conversation/follow';
 import { findConversations } from './find-conversations';
 import { createGuard, type Guard } from './guard';
-import { holds, readInput, withoutOffer } from './input';
+import { drawnSince, holds, isQueued, readInput, withoutOffer } from './input';
 import { prepare, trust } from './prepare';
-import { readQuestion } from './question';
+import { type OnScreen, optionAt, readOnScreen } from './question';
+import { codexModes, readKeptSettings, readShownSettings } from './settings';
 import { openTerminal } from './terminal';
 import { argumentsOf, toolNames } from './tools';
 
@@ -38,6 +40,19 @@ const reactMs = 3_000;
 const lookAtScreenMs = 50;
 const keysAtOnce = 500;
 const longestSaid = 1_000;
+/** A command draws what it says soon, or opens something. */
+const drawMs = 1_500;
+/** `agy` joins what it gets before it reads, so the next one waits for that. */
+const absorbMs = 60_000;
+/** More than any tool has. */
+const mostModes = 8;
+
+/** Makes a tool read what it was sent in the middle of its turn. Codex does that by itself. */
+const forceKeys: Readonly<Record<AgentTool, string | null>> = {
+  claude: 'ctrl+enter',
+  codex: null,
+  agy: 'alt+m',
+};
 
 const statusSchema = z.object({
   app: z.string().optional(),
@@ -81,6 +96,8 @@ export function createAgentRuntime(
 ): AgentRuntime {
   const sessions = new Map<string, Session>();
   const guards = new Map<string, Guard>();
+  /** Codex only tells its mode with its next turn. */
+  const permitted = new WeakMap<Guard, { permissions: AgentPermissions; turn: number }>();
 
   function sessionOf({ machine, session }: AgentHost): Session {
     const key = `${machine.id}/${session ?? ''}`;
@@ -196,14 +213,224 @@ export function createAgentRuntime(
     const found = await find(host, agentId);
     if (!found.ok) return found;
     const { address, created_ms, turn } = found.value;
-    let shown = null;
-    if (activityOf(found.value) === 'asking') {
-      const screen = await screenOf(host, found.value);
-      if (!screen.ok) return screen;
-      shown = readQuestion(screen.value);
+    const activity = activityOf(found.value);
+    const screen = await screenOf(host, found.value);
+    if (!screen.ok) return screen;
+    const isAsking = activity === 'asking' || activity === 'unclear';
+    const onScreen = readOnScreen(toolOf(found.value), isAsking, screen.value);
+    const question = guardOf(host, agentId).see(onScreen?.shown ?? null, `${created_ms}/${turn}`);
+    return ready({ address, question, onScreen });
+  }
+
+  const pressKeys = (host: AgentHost, address: string, keys: readonly string[]) =>
+    ask(host, 'terminal.keys', { terminal: address, keys }, keysMs);
+
+  /** Moves to an option, and takes it only once the tool points at it. */
+  async function choose(
+    host: AgentHost,
+    agentId: string,
+    address: string,
+    { dialog }: OnScreen,
+    index: number,
+  ): Promise<AgentResult<void>> {
+    const wanted = dialog?.options[index];
+    if (!dialog || !wanted) return failed({ kind: 'other_question' });
+    const steps = index - dialog.pointsAt;
+    const arrows = Array.from({ length: Math.abs(steps) }, () => (steps < 0 ? 'up' : 'down'));
+    if (arrows.length > 0) {
+      const moved = await pressKeys(host, address, arrows);
+      if (!moved.ok) return moved;
     }
-    const question = guardOf(host, agentId).see(shown, `${created_ms}/${turn}`);
-    return ready({ address, question });
+    const giveUpAt = performance.now() + reactMs;
+    do {
+      const now = await currentQuestion(host, agentId);
+      if (!now.ok) return now;
+      const at = now.value.onScreen?.dialog;
+      const pointed = at?.options[at.pointsAt];
+      if (at && pointed && Bun.deepEquals(pointed, wanted)) {
+        const taken = await pressKeys(host, address, [at.takes]);
+        return taken.ok ? ready(undefined) : taken;
+      }
+      await Bun.sleep(lookAtScreenMs);
+    } while (performance.now() < giveUpAt);
+    return failed({ kind: 'other_question' });
+  }
+
+  /** What was answered goes away or changes. Otherwise it is there to be answered again. */
+  async function settleAnswer(host: AgentHost, agentId: string): Promise<void> {
+    const guard = guardOf(host, agentId);
+    const giveUpAt = performance.now() + reactMs;
+    while (guard.isMovingOn() && performance.now() < giveUpAt) {
+      await Bun.sleep(lookAtScreenMs);
+      await currentQuestion(host, agentId);
+    }
+  }
+
+  /** The state in which it takes a prompt, or why it does not. */
+  async function readyForPrompt(host: AgentHost, agentId: string) {
+    const found = await find(host, agentId);
+    if (!found.ok) return found;
+    const terminal = found.value;
+    const activity = activityOf(terminal);
+    if (activity === 'asking' || activity === 'unclear') return failed({ kind: activity });
+    const screen = await screenOf(host, terminal);
+    if (!screen.ok) return screen;
+    const tool = toolOf(terminal);
+    if (!tool) return ready({ terminal, activity, tool, screen: screen.value });
+    if (readOnScreen(tool, false, screen.value)) return failed({ kind: 'showing' });
+    const input = readInput(tool, screen.value);
+    if (!input) return failed({ kind: 'unclear' });
+    if (input.isShell) return failed({ kind: 'in_shell' });
+    return ready({ terminal, activity, tool, screen: screen.value });
+  }
+
+  /** Types it and presses Enter, unless the tool does something else by then. */
+  async function type(
+    host: AgentHost,
+    { address, status }: Terminal,
+    text: string,
+    onlyWaiting: boolean,
+  ): Promise<AgentResult<boolean | null>> {
+    const isIdle = onlyWaiting && status?.state === 'idle';
+    const params = { terminal: address, text, ...(isIdle && { if: 'idle' }) };
+    const sent = await ask(host, 'terminal.send', params, sendMs);
+    if (sent.ok) return ready(sentSchema.parse(sent.value).started);
+    if (isGone(sent)) return failed({ kind: 'not_running' });
+    if (!('refusal' in sent)) return failed({ kind: 'unsure' });
+    if (sent.refusal === 'blocked') return failed({ kind: 'asking' });
+    return sent.refusal === 'status_mismatch' ? failed({ kind: 'working' }) : sent;
+  }
+
+  /** What a command wrote on the screen. Claude keeps that in the conversation too. */
+  async function readDrawn(
+    host: AgentHost,
+    terminal: Terminal,
+    tool: AgentTool,
+    before: string,
+  ): Promise<string | null> {
+    const giveUpAt = performance.now() + drawMs;
+    let last: string | null = null;
+    while (performance.now() < giveUpAt) {
+      await Bun.sleep(settleMs);
+      const screen = await screenOf(host, terminal);
+      if (!screen.ok || readOnScreen(tool, false, screen.value)) return null;
+      const drawn = drawnSince(tool, before, screen.value);
+      if (drawn !== null && drawn === last) return drawn;
+      last = drawn;
+    }
+    return last;
+  }
+
+  /** Makes it read what it has now, if it is still at work. Harmless on a question. */
+  async function force(
+    host: AgentHost,
+    agentId: string,
+    tool: AgentTool,
+  ): Promise<AgentResult<void>> {
+    const key = forceKeys[tool];
+    if (!key) return ready(undefined);
+    const found = await find(host, agentId);
+    if (!found.ok) return found;
+    if (activityOf(found.value) !== 'working') return ready(undefined);
+    const pressed = await pressKeys(host, found.value.address, [key]);
+    return pressed.ok ? ready(undefined) : pressed;
+  }
+
+  async function untilRead(host: AgentHost, terminal: Terminal, tool: AgentTool) {
+    const giveUpAt = performance.now() + absorbMs;
+    while (performance.now() < giveUpAt) {
+      const screen = await screenOf(host, terminal);
+      if (!screen.ok || !isQueued(tool, screen.value)) return;
+      await Bun.sleep(settleMs);
+    }
+  }
+
+  /** Goes through the modes of a tool, one key at a time, until it shows the wanted one. */
+  async function cycleModes(
+    host: AgentHost,
+    terminal: Terminal,
+    tool: AgentTool,
+    wanted: AgentPermissions,
+  ): Promise<AgentResult<void>> {
+    const modeNow = async () => {
+      const screen = await screenOf(host, terminal);
+      return screen.ok ? ready(readShownSettings(tool, screen.value).permissions) : screen;
+    };
+    const first = await modeNow();
+    if (!first.ok) return first;
+    if (first.value === null) return failed({ kind: 'unclear' });
+    let now = first.value;
+    async function goTo(mode: typeof now): Promise<AgentResult<boolean>> {
+      for (let count = 0; count < mostModes && now !== mode; count += 1) {
+        const pressed = await pressKeys(host, terminal.address, ['shift+tab']);
+        if (!pressed.ok) return pressed;
+        const before = now;
+        const giveUpAt = performance.now() + reactMs;
+        while (now === before && performance.now() < giveUpAt) {
+          await Bun.sleep(lookAtScreenMs);
+          const seen = await modeNow();
+          if (!seen.ok) return seen;
+          now = seen.value ?? now;
+        }
+        if (now === before) return ready(false);
+      }
+      return ready(now === mode);
+    }
+    const reached = await goTo(wanted);
+    if (!reached.ok) return reached;
+    if (reached.value) return ready(undefined);
+    await goTo(first.value);
+    return failed({ kind: 'not_changed' });
+  }
+
+  /** Chooses from the list that Codex has for this, and looks there again whether it did. */
+  async function chooseCodexMode(
+    host: AgentHost,
+    agentId: string,
+    terminal: Terminal,
+    permissions: Exclude<AgentPermissions, 'plan'>,
+  ): Promise<AgentResult<void>> {
+    const wanted = codexModes[permissions];
+    async function openModes(): Promise<AgentResult<OnScreen>> {
+      const sent = await type(host, terminal, '/permissions', true);
+      if (!sent.ok) return sent;
+      const giveUpAt = performance.now() + reactMs;
+      while (performance.now() < giveUpAt) {
+        const now = await currentQuestion(host, agentId);
+        if (!now.ok) return now;
+        const { onScreen } = now.value;
+        if (onScreen?.dialog?.options.some(({ label }) => label === wanted)) return ready(onScreen);
+        await Bun.sleep(lookAtScreenMs);
+      }
+      return failed({ kind: 'not_changed' });
+    }
+    const optionIn = ({ dialog }: OnScreen) =>
+      dialog?.options.findIndex(({ label }) => label === wanted) ?? -1;
+    async function close() {
+      const now = await currentQuestion(host, agentId);
+      if (now.ok && now.value.onScreen) await pressKeys(host, terminal.address, ['esc']);
+    }
+    const opened = await openModes();
+    if (!opened.ok) {
+      await close();
+      return opened;
+    }
+    const chosen = await choose(
+      host,
+      agentId,
+      terminal.address,
+      opened.value,
+      optionIn(opened.value),
+    );
+    await Bun.sleep(settleMs);
+    if (!chosen.ok) {
+      await close();
+      return chosen;
+    }
+    const again = await openModes();
+    const isSet = again.ok && again.value.dialog?.options[optionIn(again.value)]?.isCurrent;
+    await close();
+    return isSet ? ready(undefined) : failed({ kind: 'not_changed' });
   }
 
   /** Makes sure that nothing of a prompt stays in the box, where the next one would join it. */
@@ -225,7 +452,7 @@ export function createAgentRuntime(
     } while (performance.now() < giveUpAt);
     for (let count = Math.max(left.length, text.length); count > 0; count -= keysAtOnce) {
       const keys = Array.from({ length: Math.min(count, keysAtOnce) }, () => 'backspace');
-      const erased = await ask(host, 'terminal.keys', { terminal: terminal.address, keys }, keysMs);
+      const erased = await pressKeys(host, terminal.address, keys);
       if (!erased.ok) return erased;
     }
     return failed({ kind: 'not_taken' });
@@ -332,25 +559,59 @@ export function createAgentRuntime(
     prompt(host, agentId, text) {
       const guard = guardOf(host, agentId);
       return guard.promptInTurn(async () => {
-        const found = await find(host, agentId);
-        if (!found.ok) return found;
-        const activity = activityOf(found.value);
-        if (activity === 'asking' || activity === 'unclear') return failed({ kind: activity });
-        const tool = toolOf(found.value);
-        const screen = await screenOf(host, found.value);
-        if (!screen.ok) return screen;
-        if (tool && readInput(tool, screen.value)?.isShell) return failed({ kind: 'in_shell' });
+        const place = await readyForPrompt(host, agentId);
+        if (!place.ok) return place;
+        const { terminal, activity, tool, screen } = place.value;
+        if (activity === 'working') return failed({ kind: 'working' });
         const typed = withoutOffer(withoutKeys(text));
-        const params = { terminal: found.value.address, text: typed };
-        const sent = await ask(host, 'terminal.send', params, sendMs);
-        if (sent.ok) {
-          // One that was at work says nothing about this prompt.
-          const isTaken = activity === 'waiting' && sentSchema.parse(sent.value).started;
-          if (isTaken || !tool) return ready(undefined);
-          return guard.inTurn(() => settlePrompt(host, found.value, tool, typed));
+        const sent = await type(host, terminal, typed, true);
+        if (!sent.ok) return sent;
+        if (sent.value || !tool) return ready(null);
+        const settled = await guard.inTurn(() => settlePrompt(host, terminal, tool, typed));
+        if (!settled.ok) return settled;
+        const isCommand = typed.startsWith('/') && tool !== 'claude';
+        return ready(isCommand ? await readDrawn(host, terminal, tool, screen) : null);
+      });
+    },
+
+    steer(host, agentId, texts) {
+      const guard = guardOf(host, agentId);
+      return guard.promptInTurn(async () => {
+        let taken = 0;
+        let tool: AgentTool | undefined;
+        let problem: AgentProblem | null = null;
+        for (const text of texts) {
+          const place = await readyForPrompt(host, agentId);
+          if (!place.ok) {
+            problem = place.problem;
+            break;
+          }
+          const { terminal } = place.value;
+          tool = place.value.tool;
+          const typed = withoutOffer(withoutKeys(text));
+          const sent = await type(host, terminal, typed, false);
+          if (!sent.ok) {
+            problem = sent.problem;
+            break;
+          }
+          const own = tool;
+          if (own) {
+            const settled = await guard.inTurn(() => settlePrompt(host, terminal, own, typed));
+            if (!settled.ok) {
+              problem = settled.problem;
+              break;
+            }
+          }
+          taken += 1;
+          if (own === 'agy') {
+            await guard.inTurn(() => force(host, agentId, own));
+            await untilRead(host, terminal, own);
+          }
         }
-        if (isGone(sent)) return failed({ kind: 'not_running' });
-        return 'refusal' in sent && sent.refusal === 'blocked' ? failed({ kind: 'asking' }) : sent;
+        const own = tool;
+        // All of them first, because each time it leaves what it is at.
+        if (own === 'claude' && taken > 0) await guard.inTurn(() => force(host, agentId, own));
+        return { taken, problem };
       });
     },
 
@@ -384,21 +645,70 @@ export function createAgentRuntime(
         await guard.untilQuiet();
         const found = await currentQuestion(host, agentId);
         if (!found.ok) return found;
-        const { question, address } = found.value;
+        const { question, address, onScreen } = found.value;
         const chosen = question?.options.find((option) => option.key === key);
-        if (question?.id !== questionId || !chosen) return failed({ kind: 'other_question' });
-        guard.close();
-        const params = { terminal: address, keys: [key] };
-        const pressed = await ask(host, 'terminal.keys', params, keysMs);
-        if (!pressed.ok) return pressed;
-        // The next question can look the same, so it is known only by the change to it.
-        const giveUpAt = performance.now() + reactMs;
-        while (guard.isMovingOn() && performance.now() < giveUpAt) {
-          await Bun.sleep(lookAtScreenMs);
-          await currentQuestion(host, agentId);
+        const action = onScreen?.dialog?.actions.find((each) => each.key === key);
+        const label = chosen?.label ?? action?.label;
+        if (question?.id !== questionId || !onScreen || label === undefined) {
+          return failed({ kind: 'other_question' });
         }
-        return ready(chosen.label);
+        guard.close();
+        const option = optionAt(key);
+        const pressed =
+          option === undefined
+            ? await pressKeys(host, address, action?.presses ?? [key])
+            : await choose(host, agentId, address, onScreen, option);
+        if (!pressed.ok) {
+          if (onScreen.dialog) guard.reopen();
+          return pressed;
+        }
+        // The next question can look the same, so it is known only by the change to it.
+        await settleAnswer(host, agentId);
+        if (onScreen.dialog && guard.isMovingOn()) guard.reopen();
+        return ready(label);
       });
+    },
+
+    async settings(host, agentId, setup) {
+      const found = await find(host, agentId);
+      if (!found.ok) return found;
+      const screen = await screenOf(host, found.value);
+      if (!screen.ok) return screen;
+      const shown = readShownSettings(setup.tool, screen.value);
+      const kept = await readKeptSettings(machines, host.machine, setup);
+      const own = permitted.get(guardOf(host, agentId));
+      const isNewer = own !== undefined && own.turn === found.value.turn;
+      return ready({
+        permissions: shown.permissions ?? (isNewer ? own.permissions : kept.permissions),
+        model: shown.model ?? kept.model,
+      });
+    },
+
+    permit(host, agentId, permissions) {
+      const guard = guardOf(host, agentId);
+      return guard.promptInTurn(() =>
+        guard.inTurn(async () => {
+          await guard.untilQuiet();
+          const place = await readyForPrompt(host, agentId);
+          if (!place.ok) return place;
+          const { terminal, activity, tool } = place.value;
+          if (activity === 'working') return failed({ kind: 'working' });
+          if (!tool || (tool === 'codex' && permissions === 'plan')) {
+            return failed({ kind: 'not_changed' });
+          }
+          const changed =
+            tool === 'codex' && permissions !== 'plan'
+              ? await chooseCodexMode(host, agentId, terminal, permissions)
+              : await cycleModes(host, terminal, tool, permissions);
+          if (changed.ok) permitted.set(guard, { permissions, turn: terminal.turn });
+          return changed;
+        }),
+      );
+    },
+
+    async commands(machine, setup) {
+      const found = await readCommands(machines, machine, setup);
+      return found ? ready(found) : failed({ kind: 'machine', problem: 'failed' });
     },
 
     /** Looks after every event, and every few seconds, which shows that the machine is there. */

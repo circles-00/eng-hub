@@ -1,4 +1,11 @@
-import type { AgentPermissions, AgentQuestion, AgentTool, ConversationItem } from '@eng/contracts';
+import type {
+  AgentCommand,
+  AgentPermissions,
+  AgentQuestion,
+  AgentSettings,
+  AgentTool,
+  ConversationItem,
+} from '@eng/contracts';
 import type { MachineAccess, MachineProblem } from './machine-access';
 
 /** Where agents run on a machine. */
@@ -41,6 +48,14 @@ export interface ConversationPlace {
   claudeFolder: string | null;
 }
 
+/** What says how an agent is set up. */
+export interface AgentSetup extends Omit<ConversationPlace, 'id'> {
+  /** Null until it has a conversation. */
+  conversation: string | null;
+  /** The synced rules and skills that it was started with, from the home folder. */
+  library: string | null;
+}
+
 /** `unclear`: it runs, and what it shows is none of the others. */
 export type AgentActivity = 'working' | 'asking' | 'waiting' | 'unclear';
 
@@ -79,6 +94,14 @@ export type AgentProblem =
   | { kind: 'unclear' }
   /** Someone left its box set to run a shell command, which a prompt would become. */
   | { kind: 'in_shell' }
+  /** It shows something that a command opened, which would take a prompt for keys. */
+  | { kind: 'showing' }
+  /** It is at work by now, so nothing was sent. */
+  | { kind: 'working' }
+  /** The connection broke while a prompt was sent, so it may have arrived. */
+  | { kind: 'unsure' }
+  /** Its mode is still what it was. */
+  | { kind: 'not_changed' }
   /** It did not take the prompt, and nothing of it was left there. */
   | { kind: 'not_taken' }
   /** It asks something else by now, or nothing. */
@@ -127,7 +150,20 @@ export interface AgentRuntime {
   start(host: AgentHost, launch: AgentLaunch): Promise<AgentResult<void>>;
   /** Ends it at once. One that doesn't run is fine too. */
   stop(host: AgentHost, agentId: string): Promise<AgentResult<void>>;
-  prompt(host: AgentHost, agentId: string, text: string): Promise<AgentResult<void>>;
+  /**
+   * Sends it to one that waits. Returns what a command only wrote on the screen, and null when the
+   * conversation has that or there is nothing.
+   */
+  prompt(host: AgentHost, agentId: string, text: string): Promise<AgentResult<string | null>>;
+  /**
+   * Sends these in their order, also in the middle of what it does. `taken` says how many of them
+   * it has, also when there is a problem with the next one.
+   */
+  steer(
+    host: AgentHost,
+    agentId: string,
+    texts: readonly string[],
+  ): Promise<{ taken: number; problem: AgentProblem | null }>;
   /** Ends what it does now, and not the agent. */
   interrupt(host: AgentHost, agentId: string): Promise<AgentResult<void>>;
   /** Puts a file on its machine, for as long as it runs. Returns the full path. */
@@ -136,11 +172,25 @@ export interface AgentRuntime {
     agentId: string,
     file: { name: string; content: Uint8Array },
   ): Promise<AgentResult<string>>;
-  /** Null when it asks nothing that can be answered with one of a few keys. */
+  /** What it runs with, read without touching it. */
+  settings(
+    host: AgentHost,
+    agentId: string,
+    setup: AgentSetup,
+  ): Promise<AgentResult<AgentSettings>>;
+  /** Changes what it may do while it waits, for this session only, and makes sure that it did. */
+  permit(
+    host: AgentHost,
+    agentId: string,
+    permissions: AgentPermissions,
+  ): Promise<AgentResult<void>>;
+  /** The commands and skills that the user and the project added to its tool. */
+  commands(machine: MachineAccess, setup: AgentSetup): Promise<AgentResult<AgentCommand[]>>;
+  /** What it asks, or what a command shows. Null when there is nothing, or it can't be read. */
   question(host: AgentHost, agentId: string): Promise<AgentResult<AgentQuestion | null>>;
   /**
-   * Presses the key only while it still asks this question, and once at most, whoever else answers
-   * at the same time. Returns the words of the answer.
+   * Presses what the key stands for only while it still shows this question, and once at most,
+   * whoever else answers at the same time. Returns the words of the answer.
    */
   answer(
     host: AgentHost,

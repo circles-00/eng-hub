@@ -1,10 +1,12 @@
 import type { ConversationItem } from '@eng/contracts';
 import { z } from 'zod';
+import { withoutStyle } from '../clean-text';
 import {
   answerItem,
   type Fields,
   type FileEdit,
   isFields,
+  outputItem,
   patchOf,
   pathIn,
   promptItem,
@@ -32,7 +34,7 @@ const blockSchema = z.discriminatedUnion('type', [
 ]);
 
 const recordSchema = z.object({
-  type: z.enum(['user', 'assistant', 'system']),
+  type: z.enum(['user', 'assistant', 'system', 'attachment']),
   uuid: z.string(),
   subtype: z.string().optional(),
   isMeta: z.boolean().optional(),
@@ -40,20 +42,40 @@ const recordSchema = z.object({
   isCompactSummary: z.boolean().optional(),
   message: z.object({ content: z.union([z.string(), z.array(z.unknown())]) }).optional(),
   toolUseResult: z.unknown().optional(),
+  content: z.unknown().optional(),
+  attachment: z.unknown().optional(),
 });
 
-const patchSchema = z.object({
-  type: z.string().optional(),
-  filePath: z.string(),
-  structuredPatch: z.array(
-    z.object({
-      oldStart: z.number(),
-      oldLines: z.number(),
-      newStart: z.number(),
-      newLines: z.number(),
-      lines: z.array(z.string()),
-    }),
-  ),
+/** What the user sent while it was at work, and it read in the middle of that. */
+const queuedSchema = z.object({
+  type: z.literal('queued_command'),
+  prompt: z.string(),
+  commandMode: z.literal('prompt'),
+});
+
+const hunksSchema = z.array(
+  z.object({
+    oldStart: z.number(),
+    oldLines: z.number(),
+    newStart: z.number(),
+    newLines: z.number(),
+    lines: z.array(z.string()),
+  }),
+);
+
+type Hunks = z.infer<typeof hunksSchema>;
+
+const patchSchema = z.object({ filePath: z.string(), structuredPatch: hunksSchema });
+
+/** What a shell command changed in files. */
+const shellEditSchema = z.object({
+  bashEditDiff: z.object({
+    /** Only some of them, when there are many. */
+    files: z.array(z.object({ filePath: z.string(), hunks: hunksSchema })),
+    moreFiles: z.number(),
+    changedFiles: z.array(z.string()),
+    createdFiles: z.array(z.string()).optional(),
+  }),
 });
 
 const todosSchema = z.array(z.object({ content: z.string(), status: z.string() }));
@@ -89,17 +111,27 @@ export function claudeReader(folder: string) {
   function readResult(id: string, content: unknown, isError: boolean, result: unknown) {
     const step = items.get(id);
     if (step?.kind !== 'step') return;
+    const shell = shellEditSchema.safeParse(result).data?.bashEditDiff;
+    if (shell && shell.files.length + shell.changedFiles.length > 0) {
+      const changes = changesOf(shell, folder);
+      const [first] = changes;
+      const count = Math.max(changes.length, shell.files.length + shell.moreFiles);
+      const title =
+        count > 1
+          ? `Edit ${count} files`
+          : `${first?.status === 'added' ? 'Write' : 'Edit'} ${first?.path}`;
+      const state = isError ? 'failed' : 'done';
+      // What it did to files counts also when it failed after that.
+      items.set(id, stepItem({ ...step, title, state, output: textOf(content), changes }));
+      return;
+    }
     const patched = patchSchema.safeParse(result).data;
     const changes = patched?.structuredPatch.length
       ? [
           {
             path: pathIn(folder, patched.filePath),
             status: 'modified' as const,
-            patch: patched.structuredPatch
-              .map(({ oldStart, oldLines, newStart, newLines, lines }) =>
-                [`@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`, ...lines].join('\n'),
-              )
-              .join('\n'),
+            patch: patchFrom(patched.structuredPatch),
           },
         ]
       : step.changes;
@@ -113,13 +145,20 @@ export function claudeReader(folder: string) {
     items.set(id, { ...done, cut: done.cut || step.cut });
   }
 
+  /** What a command wrote. */
+  function readOutput(id: string, text: string) {
+    const [, said = ''] = /^<local-command-std\w+>([\s\S]*?)<\/local-command-std/.exec(text) ?? [];
+    const shown = withoutStyle(said).trim();
+    if (shown && !shown.startsWith('(no content)')) items.set(id, outputItem(id, shown));
+  }
+
   function readPrompt(id: string, text: string) {
     const command = /<command-name>([^<]*)<\/command-name>/.exec(text)?.[1];
     const args = /<command-args>([^<]*)<\/command-args>/.exec(text)?.[1];
     if (command) items.set(id, promptItem(id, [command, args].filter(Boolean).join(' ')));
     else if (text.startsWith('[Request interrupted')) {
       items.set(id, { id, kind: 'note', text: 'You stopped it here.' });
-    }
+    } else if (text.startsWith('<local-command-std')) readOutput(id, text);
     // What the tool tells the model about itself.
     else if (!/^<(local-command|system-|task-|bash-)/.test(text)) {
       items.set(id, promptItem(id, text.replaceAll(pasteMark, '').trim()));
@@ -134,6 +173,11 @@ export function claudeReader(folder: string) {
       if (subtype === 'compact_boundary') {
         items.set(uuid, { id: uuid, kind: 'note', text: 'The conversation was shortened here.' });
       }
+      if (subtype === 'local_command' && typeof record.data.content === 'string') {
+        readPrompt(uuid, record.data.content);
+      }
+      const queued = queuedSchema.safeParse(record.data.attachment).data;
+      if (queued && !isMeta && !isSidechain) readPrompt(uuid, queued.prompt);
       if (!message || isMeta || isSidechain || record.data.isCompactSummary) return;
       const content =
         typeof message.content === 'string'
@@ -154,6 +198,31 @@ export function claudeReader(folder: string) {
     },
     items: () => [...items.values()],
   };
+}
+
+const patchFrom = (hunks: Hunks) =>
+  hunks
+    .map(({ oldStart, oldLines, newStart, newLines, lines }) =>
+      [`@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`, ...lines].join('\n'),
+    )
+    .join('\n');
+
+function changesOf(
+  { files, changedFiles, createdFiles }: z.infer<typeof shellEditSchema>['bashEditDiff'],
+  folder: string,
+): FileEdit[] {
+  const created = new Set(createdFiles);
+  const hunksOf = new Map(files.map(({ filePath, hunks }) => [filePath, hunks]));
+  return [...new Set([...hunksOf.keys(), ...changedFiles, ...created])].map((path) => {
+    const hunks = hunksOf.get(path) ?? [];
+    const isGone =
+      hunks.length > 0 && hunks.every(({ newLines, newStart }) => newLines + newStart === 0);
+    return {
+      path: pathIn(folder, path),
+      status: created.has(path) ? 'added' : isGone ? 'removed' : 'modified',
+      patch: hunks.length > 0 ? patchFrom(hunks) : null,
+    };
+  });
 }
 
 function describeUse(name: string, input: Fields, folder: string) {

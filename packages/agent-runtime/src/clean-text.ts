@@ -47,6 +47,10 @@ export function screenFilter(): (piece: string) => string {
   };
 }
 
+/** Text that a command wrote for a terminal, without its colours. */
+export const withoutStyle = (text: string) =>
+  withoutKeys(text.replaceAll(new RegExp(`${esc}\\[[\\d;:?]*[A-Za-z]`, 'g'), ''));
+
 /** One line for a list, from a title that the agent set. */
 export const oneLine = (text: string) =>
   text

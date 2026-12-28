@@ -1,19 +1,24 @@
 import {
   answerQuestionRoute,
   attachFileRoute,
+  changePermissionsRoute,
   configureAgentRoute,
   continueAgentRoute,
   interruptAgentRoute,
   listAgentsRoute,
+  listCommandsRoute,
   proposeAgentRoute,
   readAgentChangesRoute,
   readAgentLinesRoute,
   readAgentLossRoute,
   readAgentPatchesRoute,
   readAgentRoute,
+  readAgentSettingsRoute,
   readQuestionRoute,
   removeAgentRoute,
+  removeWaitingRoute,
   sendPromptRoute,
+  sendWaitingRoute,
   startAgentRoute,
   stopAgentRoute,
 } from '@eng/contracts';
@@ -44,7 +49,22 @@ export function agentRoutes({ agents, work, ...services }: Options) {
       agents.stop(workspace, params.agentId),
     ),
     workspaceRoute(sendPromptRoute, (workspace, { params, body }) =>
-      agents.prompt(workspace, params.agentId, body.text),
+      agents.prompt(workspace, params.agentId, body),
+    ),
+    workspaceRoute(sendWaitingRoute, (workspace, { params, body }) =>
+      agents.sendWaiting(workspace, params.agentId, body.promptId),
+    ),
+    workspaceRoute(removeWaitingRoute, (workspace, { params, body }) =>
+      agents.removeWaiting(workspace, params.agentId, body.promptId),
+    ),
+    workspaceRoute(listCommandsRoute, (workspace, { params }) =>
+      agents.commands(workspace, params.agentId),
+    ),
+    workspaceRoute(readAgentSettingsRoute, (workspace, { params }) =>
+      agents.readSettings(workspace, params.agentId),
+    ),
+    workspaceRoute(changePermissionsRoute, (workspace, { params, body }) =>
+      agents.permit(workspace, params.agentId, body.permissions),
     ),
     workspaceRoute(interruptAgentRoute, (workspace, { params }) =>
       agents.interrupt(workspace, params.agentId),

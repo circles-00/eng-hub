@@ -10,6 +10,7 @@ import type {
   StoredItem,
   StoredLists,
   StoredMachine,
+  StoredPrompt,
   StoredRemark,
   StoredReviewSettings,
   StoredSubmission,
@@ -83,3 +84,4 @@ export const timeEntries = sqliteTable('time_entries', records<StoredTimeEntry>(
 export const removedTimeEntries = sqliteTable('removed_time_entries', records<{ id: string }>());
 export const dayNotes = sqliteTable('day_notes', records<StoredDayNote>());
 export const agents = sqliteTable('agents', records<StoredAgent>());
+export const prompts = sqliteTable('prompts', records<StoredPrompt>());

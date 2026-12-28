@@ -154,30 +154,24 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
   },
 };
 
-const leftOut: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(
-    ['/exit', '/quit', '/detach'].map((command) => [
-      command,
-      'This would end the session. Use “Stop agent” in the menu at the top.',
-    ]),
-  ),
-  ...Object.fromEntries(
-    ['/logout', '/login'].map((command) => [
-      command,
-      'This changes the account of the tool on that machine, for every session. Do it there.',
-    ]),
-  ),
-  ...Object.fromEntries(
-    ['/delete', '/archive'].map((command) => [
-      command,
-      'This would take the conversation away while the agent runs. Do it in the terminal.',
-    ]),
-  ),
+const ends = 'This would end the session. Use “Stop agent” in the menu at the top.';
+const changesAccount =
+  'This changes the account of the tool on that machine, for every session. Do it there.';
+const takesAway =
+  'This would take the conversation away while the agent runs. Do it in the terminal.';
+
+const leftOut: Readonly<Record<AgentTool, Readonly<Record<string, string>>>> = {
+  claude: { '/exit': ends, '/quit': ends, '/login': changesAccount, '/logout': changesAccount },
+  codex: {
+    ...{ '/exit': ends, '/quit': ends, '/logout': changesAccount },
+    ...{ '/delete': takesAway, '/archive': takesAway },
+  },
+  agy: { '/exit': ends, '/quit': ends, '/detach': ends, '/logout': changesAccount },
 };
 
 /** Why a command is not sent from a page. Undefined for all others. */
-export const whyLeftOut = (prompt: string): string | undefined =>
-  leftOut[/^\s*(\/[a-z]+)\s*$/.exec(prompt)?.[1] ?? ''];
+export const whyLeftOut = (tool: AgentTool, prompt: string): string | undefined =>
+  leftOut[tool][/^\s*(\/[a-z]+)(\s|$)/i.exec(prompt)?.[1]?.toLowerCase() ?? ''];
 
 /** What an agent was started for. */
 export const agentSourceSchema = z.discriminatedUnion('kind', [
@@ -202,9 +196,10 @@ const waitingPromptSchema = z.object({
   /**
    * - `waiting`: the hub sends it once the agent waits.
    * - `sending`: it is on its way.
-   * - `unsure`: the connection broke while it was sent, so it may have arrived.
+   * - `held`: `problem` says why. Only the user sends it from here on.
    */
-  state: z.enum(['waiting', 'sending', 'unsure']),
+  state: z.enum(['waiting', 'sending', 'held']),
+  problem: z.string().nullable(),
 });
 
 export type WaitingPrompt = z.infer<typeof waitingPromptSchema>;
@@ -359,7 +354,11 @@ export const removeWaitingRoute = {
 export const listCommandsRoute = {
   method: 'GET',
   path: '/api/w/:workspaceId/agents/:agentId/commands',
-  response: z.object({ commands: z.array(agentCommandSchema) }),
+  response: z.object({
+    commands: z.array(agentCommandSchema),
+    /** Why those of the user and the project are missing. Null when they are there. */
+    problem: z.string().nullable(),
+  }),
   slow: true,
 } as const satisfies RouteContract;
 

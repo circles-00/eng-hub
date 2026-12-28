@@ -96,6 +96,7 @@ function createFakeWorkspaceContext(id: string, clock: Clock): WorkspaceContext 
     },
     machines: records(),
     agents: records(),
+    prompts: records(),
     library: records(),
     sharedItemsOn: records(),
     projects: records(),

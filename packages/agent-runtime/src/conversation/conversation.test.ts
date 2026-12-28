@@ -55,6 +55,66 @@ test('claude', () => {
   ]);
 });
 
+test('claude shows what a shell command changed in files, as a change', () => {
+  const run = (toolUseResult: object, more: object = {}) => {
+    const reader = claudeReader(folder);
+    const input = { command: "python3 - <<'E'\nchange()\nE" };
+    const use = { type: 'tool_use', id: 'run', name: 'Bash', input };
+    reader.read({ type: 'assistant', uuid: '1', message: { content: [use] } });
+    const content = [{ type: 'tool_result', tool_use_id: 'run', content: 'changed', ...more }];
+    reader.read({ type: 'user', uuid: '2', message: { content }, toolUseResult });
+    return reader.items()[0];
+  };
+  const hunk = { oldStart: 4, oldLines: 1, newStart: 4, newLines: 1, lines: ['-two', '+three'] };
+  const added = { oldStart: 0, oldLines: 0, newStart: 1, newLines: 1, lines: ['+new'] };
+  const file = (name: string, hunks: object[]) => ({ filePath: `${folder}/${name}`, hunks });
+  const one = { moreFiles: 0, changedFiles: [`${folder}/docs/a.md`], screened: true };
+  expect(run({ bashEditDiff: { ...one, files: [file('docs/a.md', [hunk])] } })).toMatchObject({
+    ...{ title: 'Edit docs/a.md', state: 'done', output: 'changed' },
+    input: expect.stringContaining('python3'),
+    changes: [{ path: 'docs/a.md', status: 'modified', patch: '@@ -4,1 +4,1 @@\n-two\n+three' }],
+  });
+  const many = {
+    files: [file('a.txt', [hunk]), file('new.txt', [added])],
+    moreFiles: 1,
+    changedFiles: ['a.txt', 'new.txt', 'big.txt'].map((name) => `${folder}/${name}`),
+    createdFiles: [`${folder}/new.txt`],
+    screened: true,
+  };
+  expect(run({ bashEditDiff: many }, { is_error: true })).toMatchObject({
+    ...{ title: 'Edit 3 files', state: 'failed', output: 'changed' },
+    changes: [
+      { path: 'a.txt', status: 'modified' },
+      { path: 'new.txt', status: 'added', patch: '@@ -0,0 +1,1 @@\n+new' },
+      { path: 'big.txt', status: 'modified', patch: null },
+    ],
+  });
+  const none = { files: [], moreFiles: 0, changedFiles: [], screened: true };
+  expect(run({ bashEditDiff: none })).toMatchObject({ title: expect.stringContaining('python3') });
+});
+
+test('claude shows what a command wrote, and what it was told in the middle of its work', () => {
+  const reader = claudeReader(folder);
+  const said = (text: string) => `<local-command-stdout>${text}</local-command-stdout>`;
+  const user = (uuid: string, content: string) =>
+    reader.read({ type: 'user', uuid, message: { content } });
+  user('1', '<command-name>/model</command-name><command-args></command-args>');
+  user('2', said('Set model to \u001b[1mHaiku 5.5\u001b[22m for this session only'));
+  const local = { type: 'system', subtype: 'local_command' };
+  reader.read({ ...local, uuid: '3', content: said('') });
+  reader.read({ ...local, uuid: '4', content: said('<b>12%</b> used') });
+  const queued = { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' } };
+  reader.read({ type: 'attachment', uuid: '5', attachment: { ...queued, prompt: 'Use tabs' } });
+  const task = { ...queued, commandMode: 'task-notification', prompt: '<task-notification>' };
+  reader.read({ type: 'attachment', uuid: '6', attachment: task });
+  expect(reader.items()).toMatchObject([
+    { kind: 'prompt', text: '/model' },
+    { kind: 'output', text: 'Set model to Haiku 5.5 for this session only' },
+    { kind: 'output', text: '<b>12%</b> used' },
+    { kind: 'prompt', text: 'Use tabs' },
+  ]);
+});
+
 test('codex, which tells a command twice when it had to ask for it', () => {
   const command = { type: 'commandExecution', command: "zsh -lc 'bun test'" };
   const blocked = { ...command, id: '3', status: 'failed', commandActions: [] };

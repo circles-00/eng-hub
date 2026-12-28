@@ -1,4 +1,4 @@
-import type { AgentQuestion, ConversationItem } from '@eng/contracts';
+import type { AgentCommand, AgentQuestion, AgentSettings, ConversationItem } from '@eng/contracts';
 import type {
   AgentHost,
   AgentLaunch,
@@ -22,6 +22,7 @@ interface FakeAgent {
   question: AgentQuestion | null;
   /** What it asks right after that, in the same turn. */
   later: AgentQuestion[];
+  settings: AgentSettings;
   /** What it was told, in order. */
   prompts: string[];
   /** Everything that was typed in its terminal. */
@@ -49,6 +50,9 @@ interface Reader {
   tell: (sighting: ConversationSighting) => void;
 }
 
+/** What a command does: open something, or only write a line. */
+type Opened = Pick<AgentQuestion, 'text'> & Partial<AgentQuestion>;
+
 /** Agents in memory. A new one waits, works when it is told something, and stops when a test says. */
 export function createFakeAgentRuntime() {
   const agents = new Map<string, FakeAgent>();
@@ -58,6 +62,8 @@ export function createFakeAgentRuntime() {
   /** Those of an earlier version of the hub that were ended. */
   const endedEarlier: string[] = [];
   const watchers = new Set<Watcher>();
+  const opens = new Map<string, Opened | string>();
+  const added: AgentCommand[] = [];
   const unreachable = new Map<string, MachineProblem>();
   let turn = 0;
   let startProblem: AgentProblem | undefined;
@@ -137,6 +143,19 @@ export function createFakeAgentRuntime() {
     tellAll();
   }
 
+  function whyNot({ seen: { activity }, question }: FakeAgent): AgentProblem | undefined {
+    if (activity === 'asking' || activity === 'unclear') return { kind: activity };
+    return question ? { kind: 'showing' } : undefined;
+  }
+
+  function take(agentId: string, text: string) {
+    const agent = find(agentId);
+    agent.prompts.push(text);
+    agent.lines.push(...text.split('\n').map((line) => `> ${line}`));
+    say(agent, promptOf(text));
+    set(agentId, { activity: 'working' });
+  }
+
   function end(agentId: string) {
     const agent = agents.get(agentId);
     if (agent) hangUp(agent);
@@ -169,6 +188,7 @@ export function createFakeAgentRuntime() {
         },
         question: null,
         later: [],
+        settings: { permissions: launch.permissions, model: launch.model },
         prompts: isKnown ? [] : [prompt],
         typed: '',
         lines: isKnown ? ['It goes on.'] : prompt.split('\n').map((line) => `> ${line}`),
@@ -190,13 +210,48 @@ export function createFakeAgentRuntime() {
       const agent = reach(host, agentId);
       if (!agent.ok) return agent;
       const { activity } = agent.value.seen;
-      if (activity === 'asking') return failed({ kind: 'asking' });
-      if (activity === 'unclear') return failed({ kind: 'unclear' });
-      agent.value.prompts.push(text);
-      agent.value.lines.push(...text.split('\n').map((line) => `> ${line}`));
-      say(agent.value, promptOf(text));
-      set(agentId, { activity: 'working' });
+      if (activity === 'working') return failed({ kind: 'working' });
+      const problem = whyNot(agent.value);
+      if (problem) return failed(problem);
+      const opened = opens.get(text);
+      if (opened === undefined) take(agentId, text);
+      else {
+        agent.value.prompts.push(text);
+        if (typeof opened === 'string') return { ok: true, value: opened };
+        agent.value.question = screenWith(opened);
+        tellAll();
+      }
+      return { ok: true, value: null };
+    },
+    async steer(host, agentId, texts) {
+      let taken = 0;
+      for (const text of texts) {
+        const agent = reach(host, agentId);
+        const problem = agent.ok ? whyNot(agent.value) : agent.problem;
+        if (problem) return { taken, problem };
+        take(agentId, text);
+        taken += 1;
+      }
+      return { taken, problem: null };
+    },
+    async settings(host, agentId) {
+      const agent = reach(host, agentId);
+      return agent.ok ? { ok: true, value: { ...agent.value.settings } } : agent;
+    },
+    async permit(host, agentId, permissions) {
+      const agent = reach(host, agentId);
+      if (!agent.ok) return agent;
+      const problem =
+        agent.value.seen.activity === 'working'
+          ? ({ kind: 'working' } as const)
+          : whyNot(agent.value);
+      if (problem) return failed(problem);
+      agent.value.settings.permissions = permissions;
       return done;
+    },
+    async commands({ device }) {
+      const problem = unreachable.get(device);
+      return problem ? failed({ kind: 'machine', problem }) : { ok: true, value: [...added] };
     },
     async interrupt(host, agentId) {
       const agent = reach(host, agentId);
@@ -217,9 +272,17 @@ export function createFakeAgentRuntime() {
       const agent = reach(host, agentId);
       if (!agent.ok) return agent;
       const { question } = agent.value;
-      const chosen = question?.options.find((option) => option.key === key);
+      const chosen =
+        question?.options.find((option) => option.key === key) ??
+        question?.actions.find((action) => action.key === key);
       if (question?.id !== questionId || !chosen) return failed({ kind: 'other_question' });
       agent.value.lines.push(`Answered: ${chosen.label}`);
+      if (question.kind === 'screen') {
+        agent.value.question = agent.value.later.shift() ?? null;
+        if (key !== 'esc') agent.value.settings.model = chosen.label;
+        tellAll();
+        return { ok: true, value: chosen.label };
+      }
       const next = agent.value.later.shift();
       if (next) {
         agent.value.question = next;
@@ -288,6 +351,10 @@ export function createFakeAgentRuntime() {
     runtime,
     agent: find,
     isRunning: (agentId: string) => agents.has(agentId),
+    /** What a command opens or, for a string, writes. */
+    opens,
+    /** The commands of the user and the project. */
+    added,
     /** Changes what an agent does, as a new turn. */
     set,
     /** Adds output to its terminal. */
@@ -332,6 +399,7 @@ export function createFakeAgentRuntime() {
         },
         question: null,
         later: [],
+        settings: { permissions: 'manual', model: 'Opus' },
         prompts: [],
         typed: '',
         lines: ['Started elsewhere.'],
@@ -365,6 +433,12 @@ function screenOf({ lines }: FakeAgent, { columns, rows }: TerminalSize): Termin
   const text = `\u001b[2J\u001b[H${lines.map((line) => line.slice(0, columns)).join('\r\n')}`;
   return { full: true, columns, rows, text };
 }
+
+const screenWith = (opened: Opened): AgentQuestion => ({
+  ...{ id: crypto.randomUUID(), kind: 'screen', options: [], leftOut: [] },
+  actions: [{ key: 'esc', label: 'Close' }],
+  ...opened,
+});
 
 const done = { ok: true, value: undefined } as const;
 

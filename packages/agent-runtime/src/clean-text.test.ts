@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { asPaste, oneLine, screenFilter, withoutKeys } from './clean-text';
-import { readQuestion } from './question';
+import { readOnScreen } from './question';
 
 const esc = '\u001b';
+const readQuestion = (screen: string) => readOnScreen('claude', true, screen)?.shown ?? null;
 
 test('a prompt keeps its lines and presses no key', () => {
   expect(withoutKeys(`a\r\nb\rc\td${esc}[A\u0003\u009b201~é`)).toBe('a\nb\nc\td[A201~é');
@@ -70,7 +71,7 @@ test('reads what Claude asks, and answers that take two lines', () => {
   expect(question?.text).toBe(
     'Bash command\n\n   bun test src/refunds\n\n Do you want to proceed?',
   );
-  expect(question?.options).toEqual([
+  expect(question?.options.map(({ key, label }) => ({ key, label }))).toEqual([
     { key: '1', label: 'Yes' },
     { key: '2', label: "Yes, and don't ask again for bun test commands in /home/sam/web" },
     { key: '3', label: 'No' },

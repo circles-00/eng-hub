@@ -1,4 +1,4 @@
-import { type Agent, type AgentEvent, agentTools } from '@eng/contracts';
+import { type Agent, type AgentEvent, agentTools, type WaitingPrompt } from '@eng/contracts';
 import { noSuchMachine } from '../machines/problems';
 import type {
   AgentActivity,
@@ -21,6 +21,9 @@ interface OutsideServices {
   runtime: AgentRuntime;
   otherWorkspaces: OtherWorkspaces;
   publish: (workspaceId: string, event: AgentEvent) => void;
+  waitingFor: (workspace: WorkspaceContext, agentId: string) => WaitingPrompt[];
+  /** Sends what was kept until it waits, or drops that when it is gone. */
+  tend: (workspace: WorkspaceContext, agentId: string) => void;
   onError: (error: unknown) => void;
 }
 
@@ -56,7 +59,7 @@ export const isOutsideId = (id: string) => id.startsWith('outside.');
 
 /** Sessions that were started on a machine without the hub. Nothing of them is kept. */
 export function createOutsideAgents(services: OutsideServices) {
-  const { runtime, otherWorkspaces, publish, onError } = services;
+  const { runtime, otherWorkspaces, publish, waitingFor, tend, onError } = services;
   const watched = new Map<string, Watched>();
   const hostOn = (machine: MachineAccess): AgentHost => ({ machine, session: null });
 
@@ -94,8 +97,9 @@ export function createOutsideAgents(services: OutsideServices) {
     const repository = findRepository(workspace, machine, seen.folder);
     if (repository === undefined) return undefined;
     const state = stateOf({ phase: 'running', seen, unread: false }, true);
+    const id = idOf(machine.id, terminal, seen);
     return {
-      id: idOf(machine.id, terminal, seen),
+      id,
       title: seen.doing ?? agentTools[seen.tool].name,
       state,
       doing: null,
@@ -111,6 +115,7 @@ export function createOutsideAgents(services: OutsideServices) {
       permissions: null,
       folder: seen.folder,
       branch: null,
+      waiting: waitingFor(workspace, id),
       startedAt: seen.startedAt,
       changedAt: told?.state === state ? told.changedAt : new Date().toISOString(),
     };
@@ -137,10 +142,13 @@ export function createOutsideAgents(services: OutsideServices) {
     for (const agent of now.values()) {
       if (!Bun.deepEquals(agent, before.get(agent.id))) {
         publish(workspace.id, { type: 'agent', agent, news: null });
+        if (agent.state === 'idle') tend(workspace, agent.id);
       }
     }
     for (const id of before.keys()) {
-      if (!now.has(id)) publish(workspace.id, { type: 'agent_removed', agentId: id });
+      if (now.has(id)) continue;
+      publish(workspace.id, { type: 'agent_removed', agentId: id });
+      tend(workspace, id);
     }
   }
 
@@ -190,9 +198,27 @@ export function createOutsideAgents(services: OutsideServices) {
     return done({ agent, machine, name: terminal, seen });
   }
 
+  /** False while its machine was not looked at yet, or does not answer. */
+  function isGone(workspace: WorkspaceContext, id: string): boolean {
+    const [, machineId = ''] = id.split('.');
+    const machine = workspace.machines.find(machineId);
+    if (!machine) return true;
+    const entry = watch(workspace, machine);
+    return entry.last?.ok === true && !agentsIn(entry, machineId).some((each) => each.id === id);
+  }
+
   const subjectOf = ({ title, device }: Agent) => `${title} on ${device}, started elsewhere`;
 
   return {
+    isGone,
+
+    /** Tells what is different about one, other than what is seen of it. */
+    refresh(workspace: WorkspaceContext, id: string): void {
+      const [, machineId = ''] = id.split('.');
+      const entry = watched.get(`${workspace.id}/${machineId}`);
+      if (entry?.last) see(entry, machineId, entry.last);
+    },
+
     async list(workspace: WorkspaceContext): Promise<Agent[]> {
       const machines = workspace.machines.list();
       await Promise.all(machines.map((machine) => watch(workspace, machine).isKnown));

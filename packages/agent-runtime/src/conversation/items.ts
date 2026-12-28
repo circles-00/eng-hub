@@ -24,6 +24,12 @@ export const answerItem = (id: string, text: string): ConversationItem => ({
   text: shorten(text, longestText),
 });
 
+export const outputItem = (id: string, text: string): ConversationItem => ({
+  id,
+  kind: 'output',
+  text: shorten(text, longestPart),
+});
+
 interface StepParts {
   id: string;
   title: string;

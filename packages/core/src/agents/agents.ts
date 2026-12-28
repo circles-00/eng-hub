@@ -1,12 +1,15 @@
 import {
   type Agent,
+  type AgentCommand,
   type AgentEvent,
   type AgentPermissions,
   type AgentQuestion,
+  type AgentSettings,
   type AgentSource,
   type AgentTool,
   type AuditAction,
   agentTools,
+  whyLeftOut,
 } from '@eng/contracts';
 import { type LibraryServices, notGiven, syncLibrary } from '../library/sync';
 import { describeMachine, placeOnMachine } from '../machines/machines';
@@ -17,6 +20,7 @@ import type {
   AgentProblem,
   AgentResult,
   AgentRuntime,
+  AgentSetup,
   AgentSighting,
   AgentTerminal,
   ConversationSighting,
@@ -38,6 +42,7 @@ import {
   type ViewedConversation,
 } from './outside-agents';
 import { findFindings } from './propose-agent';
+import { createWaitingPrompts } from './waiting-prompts';
 
 export interface AgentServices extends LibraryServices {
   runtime: AgentRuntime;
@@ -86,10 +91,39 @@ export function createAgents(services: AgentServices) {
   const now = () => clock.now().toISOString();
   const outside = createOutsideAgents({
     ...services,
+    waitingFor: (workspace, id) => waiting.of(workspace, id),
     publish(workspaceId, event) {
       publish(workspaceId, event);
       refreshFollowers(event.type === 'agent' ? event.agent.id : event.agentId);
     },
+    tend: (workspace, id) => waiting.tend(workspace, id),
+  });
+  const waiting = createWaitingPrompts({
+    onError,
+    reach(workspace, id) {
+      const reached = reach(workspace, id);
+      if (!reached.ok) return reached;
+      const { host, name, machine, isRunning } = reached.value;
+      const notRunning = { kind: 'not_running' } as const;
+      return done({
+        prompt: async (text) =>
+          isRunning ? runtime.prompt(host, name, text) : { ok: false, problem: notRunning },
+        steer: async (texts) =>
+          isRunning ? runtime.steer(host, name, texts) : { taken: 0, problem: notRunning },
+        refuse: (problem) => refusedByRuntime(problem, machine),
+      });
+    },
+    stateOf(workspace, id) {
+      if (isOutsideId(id) ? outside.isGone(workspace, id) : !workspace.agents.find(id)) {
+        return 'gone';
+      }
+      return viewConversation(workspace, id).activity === 'waiting' ? 'waiting' : 'busy';
+    },
+    changed(workspace, id) {
+      if (isOutsideId(id)) outside.refresh(workspace, id);
+      else change(workspace, id, {});
+    },
+    sent: (workspace, id, text) => record(workspace, id, 'agent_prompted', titleOf(text)),
   });
   const keyOf = (workspace: WorkspaceContext, machineId: string) => `${workspace.id}/${machineId}`;
 
@@ -98,6 +132,7 @@ export function createAgents(services: AgentServices) {
     return describeAgent(
       agent,
       last?.ok !== false && workspace.machines.find(agent.machineId) !== undefined,
+      waiting.of(workspace, agent.id),
     );
   }
 
@@ -198,6 +233,7 @@ export function createAgents(services: AgentServices) {
     // It runs although the hub thought otherwise, as after a restart in the middle of starting it.
     const recovered = isRunning ? {} : { phase: 'running' as const, step: null, problem: null };
     change(workspace, id, { ...recovered, seen, unread, conversation }, isElsewhere ? news : null);
+    if (activity === 'waiting') waiting.tend(workspace, id);
   }
 
   /** Goes through the steps. Each is checked first, because the user may have stopped it. */
@@ -343,6 +379,42 @@ export function createAgents(services: AgentServices) {
     };
   }
 
+  /** What says how it is set up. Null while it has no folder yet. */
+  function findSetup(
+    workspace: WorkspaceContext,
+    id: string,
+  ): Result<{ machine: StoredMachine; setup: AgentSetup | null }> {
+    const reached = reach(workspace, id);
+    if (!reached.ok) return reached;
+    const { machine } = reached.value;
+    const agent = agents.read(workspace, id);
+    if (!agent.ok) return agent;
+    const { tool, folder, outside: isOutside } = agent.value;
+    const { place } = viewConversation(workspace, id);
+    const own = placeOnMachine(workspace, machine);
+    return done({
+      machine,
+      setup: folder
+        ? {
+            ...{ tool, folder, conversation: place?.id ?? null },
+            claudeFolder: isOutside ? (place?.claudeFolder ?? null) : own.claudeFolder,
+            library: isOutside ? null : `${own.folder}/library`,
+          }
+        : null,
+    });
+  }
+
+  async function readSettings(
+    workspace: WorkspaceContext,
+    id: string,
+  ): Promise<Result<AgentSettings>> {
+    const found = findSetup(workspace, id);
+    if (!found.ok) return found;
+    const { setup } = found.value;
+    if (!setup) return done({ permissions: null, model: null });
+    return ask(workspace, id, (host, name) => runtime.settings(host, name, setup));
+  }
+
   function refreshFollowers(id: string): void {
     for (const { refresh } of followers.get(id) ?? []) refresh();
   }
@@ -385,6 +457,7 @@ export function createAgents(services: AgentServices) {
           workspace.agents.save({ ...agent, phase: 'stopped', step: null, problem });
         }
       }
+      waiting.settle(workspace);
     },
 
     /** Those of the hub. */
@@ -486,7 +559,7 @@ export function createAgents(services: AgentServices) {
       if (isOutsideId(id)) {
         return refused(
           'conflict',
-          'This session was started elsewhere, so only its terminal can change this.',
+          'This session was started elsewhere, so the hub can’t start it again with this.',
         );
       }
       const reached = reachOwn(workspace, id);
@@ -535,12 +608,74 @@ export function createAgents(services: AgentServices) {
       return agents.read(workspace, id);
     },
 
-    async prompt(workspace: WorkspaceContext, id: string, text: string) {
+    /** Keeps it until the agent waits, unless it is for now. */
+    async prompt(
+      workspace: WorkspaceContext,
+      id: string,
+      wanted: { text: string; when: 'now' | 'in_turn'; promptId: string },
+    ): Promise<Result<{ isWaiting: boolean; said: string | null }>> {
+      const { text } = wanted;
       if (isShellCommand(text)) return noShellCommands();
-      const sent = await ask(workspace, id, (host, name) => runtime.prompt(host, name, text));
-      if (!sent.ok) return sent;
-      record(workspace, id, 'agent_prompted', titleOf(text));
-      return done({ done: true as const });
+      const agent = agents.read(workspace, id);
+      if (!agent.ok) return agent;
+      const reason = whyLeftOut(agent.value.tool, text);
+      return reason ? refused('invalid', reason) : waiting.send(workspace, id, wanted);
+    },
+    async sendWaiting(workspace: WorkspaceContext, id: string, promptId: string | null) {
+      const sent = await waiting.sendWaiting(workspace, id, promptId);
+      return sent.ok ? done({ done: true as const }) : sent;
+    },
+    removeWaiting(workspace: WorkspaceContext, id: string, promptId: string) {
+      const agent = agents.read(workspace, id);
+      if (!agent.ok) return agent;
+      const removed = waiting.remove(workspace, id, promptId);
+      return removed.ok ? done({ done: true as const }) : removed;
+    },
+
+    /** Those of the tool are there also when its machine does not answer. */
+    async commands(
+      workspace: WorkspaceContext,
+      id: string,
+    ): Promise<Result<{ commands: AgentCommand[]; problem: string | null }>> {
+      const agent = agents.read(workspace, id);
+      if (!agent.ok) return agent;
+      const found = findSetup(workspace, id);
+      if (!found.ok) return found;
+      const { machine, setup } = found.value;
+      const { tool } = agent.value;
+      const own = Object.entries(agentTools[tool].commands).map(([command, does]) => ({
+        ...{ command, does, from: 'tool' as const },
+      }));
+      const read = setup ? await runtime.commands(machine, setup) : null;
+      const names = new Set(own.map(({ command }) => command));
+      const more = read?.ok ? read.value.filter(({ command }) => !names.has(command)) : [];
+      const offered = more.filter(({ command }) => !whyLeftOut(tool, command));
+      return done({
+        commands: [...offered.filter(({ from }) => from !== 'tool'), ...own].concat(
+          offered.filter(({ from }) => from === 'tool'),
+        ),
+        problem: read?.ok === false ? agentProblemText(read.problem, machine) : null,
+      });
+    },
+
+    readSettings,
+    /** For one that the hub can't start again. It changes while it runs, and for this time only. */
+    async permit(
+      workspace: WorkspaceContext,
+      id: string,
+      permissions: AgentPermissions,
+    ): Promise<Result<AgentSettings>> {
+      const agent = agents.read(workspace, id);
+      if (!agent.ok) return agent;
+      const { tool, outside: isOutside } = agent.value;
+      if (!isOutside) return refused('conflict', 'The hub started this one, and starts it again.');
+      if (!agentTools[tool].permissions.includes(permissions)) return notOffered(tool);
+      const changed = await ask(workspace, id, (host, name) =>
+        runtime.permit(host, name, permissions),
+      );
+      if (!changed.ok) return changed;
+      record(workspace, id, 'agent_permitted', permissions);
+      return readSettings(workspace, id);
     },
 
     async interrupt(workspace: WorkspaceContext, id: string) {
@@ -572,6 +707,7 @@ export function createAgents(services: AgentServices) {
       const pressed = await ask(workspace, id, (host, name) => runtime.answer(host, name, answer));
       if (!pressed.ok) return pressed;
       record(workspace, id, 'agent_answered', pressed.value);
+      waiting.tend(workspace, id);
       return done({ done: true as const });
     },
 
@@ -638,6 +774,7 @@ export function createAgents(services: AgentServices) {
     ): void {
       workspace.atomically(() => {
         workspace.agents.remove(agent.id);
+        waiting.forget(workspace, agent.id);
         workspace.audit.record(action, subjectOf(agent));
       });
       publish(workspace.id, { type: 'agent_removed', agentId: agent.id });
@@ -647,6 +784,7 @@ export function createAgents(services: AgentServices) {
     close(): void {
       for (const { stop } of watched.values()) stop();
       watched.clear();
+      waiting.close();
       outside.close();
     },
   };
