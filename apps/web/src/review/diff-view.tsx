@@ -89,11 +89,18 @@ export function DiffView(props: DiffViewProps) {
     // Below a file's name, which then stays at the top.
     const isFile = stickyHeader && rows[index]?.type === 'file';
     if (isFile) index = Math.min(index + 1, rows.length - 1);
-    if (jump.align === 'note') index -= codeBefore(rows, index);
+    if (jump.align === 'note') {
+      let room = measure.height / 3;
+      while (index > 0 && rows[index - 1]?.type !== 'file') {
+        room -= virtualizer.measurementsCache[index - 1]?.size ?? 0;
+        if (room < 0) break;
+        index -= 1;
+      }
+    }
     virtualizer.scrollToIndex(index, { align: jump.align === 'note' ? 'start' : jump.align });
     if (jump.align === 'center') scroller.current?.focus({ preventScroll: true });
     onJumped();
-  }, [jump, rows, virtualizer, stickyHeader, onJumped]);
+  }, [jump, rows, virtualizer, stickyHeader, onJumped, measure.height]);
 
   const shownPaths = [...new Set(items.map(({ index }) => rows[index]?.path))].join('\n');
   useEffect(() => {
@@ -196,13 +203,6 @@ export function DiffView(props: DiffViewProps) {
       </div>
     </section>
   );
-}
-
-/** How many of the three rows before this one are code. */
-function codeBefore(rows: readonly Row[], index: number): number {
-  let count = 0;
-  while (count < 3 && /^(line|pair)$/.test(rows[index - count - 1]?.type ?? '')) count += 1;
-  return count;
 }
 
 /** Undefined for a moment at first. Code is shown without colours until then. */

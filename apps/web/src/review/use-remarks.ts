@@ -86,10 +86,11 @@ export function useRemarks(workspaceId: string, changeId: string, edit: Edit) {
     remove,
     markViewed,
     look,
-    problem: change.error?.message ?? markViewed.error?.message,
+    problem: (change.error ?? markViewed.error ?? look.error)?.message,
     forgetProblem() {
       change.reset();
       markViewed.reset();
+      look.reset();
     },
   };
 }

@@ -191,6 +191,7 @@ function FindingCard({ finding }: { finding: Remark }) {
         <Arrow size={16} aria-hidden />
         {severity && <SeverityMark severity={severity} />}
         <Badge>AI</Badge>
+        {finding.outdated && !isOpen && <Badge>Outdated</Badge>}
         <span className={styles.sentence}>{text}</span>
         <DecisionMark finding={finding} />
       </button>
