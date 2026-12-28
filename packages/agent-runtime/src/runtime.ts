@@ -235,7 +235,15 @@ export function createAgentRuntime({
           COLORTERM: 'truecolor',
           ...(launch.claudeFolder && { CLAUDE_CONFIG_DIR: `${home}/${launch.claudeFolder}` }),
         },
-        command: [claude, ...claudeArguments(launch, `${home}/${launch.library}`, has === 'yes')],
+        command: [
+          claude,
+          ...claudeArguments(
+            launch,
+            `${home}/${launch.library}`,
+            `${home}/${host.folder}/empty-mcp.json`,
+            has === 'yes',
+          ),
+        ],
       },
     });
     if (!applied.ok) return applied;
@@ -344,7 +352,9 @@ export function createAgentRuntime({
         ],
       });
       if (!running.ok) return failed({ kind: 'machine', problem: running.problem });
-      const { terminal, isAttached } = driveTerminal(running.value, onScreen);
+      const { terminal, isAttached } = driveTerminal(running.value, onScreen, (key) =>
+        ask(host, 'pane.send_keys', { pane_id: status.value.pane_id, keys: [key] }),
+      );
       // Of two that attach, the later one stays. So this one has to be there before it counts.
       return (await isAttached) ? ready(terminal) : failed({ kind: 'not_running' });
     },
@@ -354,16 +364,20 @@ export function createAgentRuntime({
 /** Where herdr puts the socket of a named session, whatever its config file says. */
 const socketOf = ({ session }: AgentHost) => `.config/herdr/sessions/${session}/herdr.sock`;
 
-function claudeArguments(
+export function claudeArguments(
   { conversation, permissions, prompt }: AgentLaunch,
   library: string,
+  mcpConfig: string,
   hasConversation: boolean,
 ): string[] {
   return [
     ...['--permission-mode', permissions],
     // Asking can't be switched off from inside the terminal either.
     ...['--settings', '{"permissions":{"disableBypassPermissionsMode":"disable"}}'],
-    ...['--plugin-dir', library, '--append-system-prompt-file', `${library}/rules.md`],
+    // SY-10: no external MCP servers, so an agent can't write to GitHub, GitLab or Jira unconfirmed.
+    ...['--strict-mcp-config', '--mcp-config', mcpConfig],
+    ...['--plugin-dir', library, '--add-dir', library],
+    ...['--append-system-prompt-file', `${library}/rules.md`],
     ...(hasConversation
       ? ['--resume', conversation]
       : ['--session-id', conversation, '--', withoutKeys(prompt)]),

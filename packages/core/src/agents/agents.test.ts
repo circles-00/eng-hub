@@ -357,6 +357,40 @@ test('findings become one prompt that names no files to Claude by accident', asy
 
   const id = await start({ source, worktree: false });
   expect(workspace.agents.find(id)?.worktree?.from).toMatchObject({ commit: listed.headCommit });
+
+  const second: StoredRemark = {
+    ...remark,
+    id: 'r2',
+    place: { kind: 'lines', path: 'src/retry.ts', side: 'new', start: 4, end: 6 },
+    text: 'Check the retry limit before looping.',
+    explanation: 'Unbounded retries overload the service.',
+  };
+  workspace.remarks.save(second);
+  const multi = await proposeAgent(workspace, services, {
+    kind: 'findings',
+    changeId: 'c7',
+    remarkIds: [remark.id, second.id],
+  });
+  if (!multi.ok) throw new Error(multi.problem.message);
+  expect(multi.value.needsWorktree).toBe(true);
+  expect(multi.value.prompt).toContain('Fix 2 review findings in acme/web');
+  expect(multi.value.prompt).toContain('\u2060@/etc/passwd to a@b.example');
+  expect(multi.value.prompt).toContain('Check the retry limit before looping.');
+
   workspace.remarks.save({ ...remark, decision: 'dismissed' });
   expect(agents.start(workspace, { ...wanted, source })).toMatchObject({ ok: false });
+});
+
+test('missing checkout folder points the user to Machines', async () => {
+  const { workspace, agents, wanted } = await setUp();
+  const project = workspace.projects.find('web');
+  if (!project) throw new Error('Missing project');
+  workspace.projects.save({ ...project, checkouts: {} });
+  expect(agents.start(workspace, wanted)).toMatchObject({
+    ok: false,
+    problem: {
+      code: 'conflict',
+      message: expect.stringContaining('Set its folder under Machines.'),
+    },
+  });
 });

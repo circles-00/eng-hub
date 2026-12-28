@@ -25,20 +25,32 @@ enabled = false
 
 export const exits = { noFolder: 90, noRunner: 91, noClaude: 92 };
 
+const emptyMcp = '{"mcpServers":{}}\n';
+
 /**
- * Makes sure that the session's server runs, and prints the home folder, where Claude is, and
- * whether the machine has the conversation.
+ * Makes sure that the session's server runs and the workspace's empty MCP config exists, and
+ * prints the home folder, where Claude is, and whether the machine has the conversation.
  *
  * The server must outlive the connection and the hub, so it leaves their process group and, where
  * systemd stops a whole service at once, their service. Its path is the one of the user's own
  * shell, because agents need the same programs as the user.
  */
 const script = `
-herdr=$1 session=$2 config_folder=$HOME/$3 config=$4 folder=$5 claude_folder=$6 conversation=$7
+herdr=$1 session=$2 workspace_folder=$HOME/$3 config=$4 mcp=$5 folder=$6 claude_folder=$7 conversation=$8
+config_folder="$workspace_folder/runner"
+mcp_file="$workspace_folder/empty-mcp.json"
 [ -d "$folder" ] || exit ${exits.noFolder}
 command -v "$herdr" >/dev/null 2>&1 || exit ${exits.noRunner}
 unset HERDR_SOCKET_PATH HERDR_SESSION
 export HERDR_CONFIG_PATH="$config_folder/config.toml"
+
+(
+  umask 077
+  mkdir -p "$workspace_folder"
+  tmp=$(mktemp "$workspace_folder/empty-mcp.XXXXXX")
+  printf '%s' "$mcp" >"$tmp"
+  mv -f "$tmp" "$mcp_file"
+) || exit 1
 
 list=$(mktemp) || exit 1
 "\${SHELL:-/bin/sh}" -lic env </dev/null >"$list" 2>/dev/null &
@@ -79,7 +91,7 @@ export function startCommand({ session, folder }: AgentHost, launch: AgentLaunch
   return {
     program: '/bin/sh',
     args: [
-      ...['-c', script, 'sh', agentProgram.program, session, `${folder}/runner`, config],
+      ...['-c', script, 'sh', agentProgram.program, session, folder, config, emptyMcp],
       ...[launch.folder, claudeFolder, launch.conversation],
     ],
   };

@@ -24,7 +24,7 @@ interface Viewer {
 export function createAgentTerminals(agents: Agents, onError: (error: unknown) => void) {
   const shared = new Map<string, ReturnType<typeof share>>();
 
-  function share(workspace: WorkspaceContext, agentId: string) {
+  function share(workspace: WorkspaceContext, agentId: string, key: string) {
     const viewers = new Set<Viewer>();
     let terminal: AgentTerminal | undefined;
     let size: TerminalSize | undefined;
@@ -112,7 +112,7 @@ export function createAgentTerminals(agents: Agents, onError: (error: unknown) =
         const [next] = others;
         if (viewers.size === 0) {
           terminal?.close();
-          shared.delete(agentId);
+          shared.delete(key);
         } else if (next && !others.some((other) => Bun.deepEquals(other, size))) resize(next);
       },
     };
@@ -120,12 +120,13 @@ export function createAgentTerminals(agents: Agents, onError: (error: unknown) =
 
   /** What a socket does that a page opened for an agent of this workspace. */
   function use(workspace: WorkspaceContext, agentId: string): SocketUse {
+    const key = `${workspace.id}/${agentId}`;
     let screen: ReturnType<typeof share> | undefined;
     let viewer: Viewer | undefined;
     return {
       open(connection) {
-        screen = shared.get(agentId) ?? share(workspace, agentId);
-        shared.set(agentId, screen);
+        screen = shared.get(key) ?? share(workspace, agentId, key);
+        shared.set(key, screen);
         viewer = screen.join(connection);
       },
       message(text) {

@@ -318,7 +318,7 @@ export function createAgents(services: AgentServices) {
       if (!checkout) {
         return refused(
           'conflict',
-          `The hub does not know where ${project.repository} is on ${machine.device}. Set its folder under Projects.`,
+          `The hub does not know where ${project.repository} is on ${machine.device}. Set its folder under Machines.`,
         );
       }
       let from: { branch: string; commit: string | null } = {

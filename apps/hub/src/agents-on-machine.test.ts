@@ -138,10 +138,14 @@ describe('Agents on a real machine', () => {
     unwrap(await laptop.runtime.start(laptop.host, launch()));
     const [run] = await laptop.runs();
     const library = join(laptop.home, laptop.host.folder, 'library');
+    const emptyMcp = join(laptop.home, laptop.host.folder, 'empty-mcp.json');
+    expect(JSON.parse(await readFile(emptyMcp, 'utf8'))).toEqual({ mcpServers: {} });
     expect(run.args).toEqual([
       ...['--permission-mode', 'manual'],
       ...['--settings', '{"permissions":{"disableBypassPermissionsMode":"disable"}}'],
-      ...['--plugin-dir', library, '--append-system-prompt-file', join(library, 'rules.md')],
+      ...['--strict-mcp-config', '--mcp-config', emptyMcp],
+      ...['--plugin-dir', library, '--add-dir', library],
+      ...['--append-system-prompt-file', join(library, 'rules.md')],
       ...['--session-id', conversation, '--'],
       "-- Fix it's $(touch no) `touch no`; ask[201~\nsecond line",
     ]);
@@ -207,8 +211,17 @@ describe('Agents on a real machine', () => {
     unwrap(await laptop.runtime.stop(laptop.host, 'one'));
     await sight((sighting) => sighting.ok && sighting.agents.size === 0);
     unwrap(await laptop.runtime.start(laptop.host, launch()));
+    const library = join(laptop.home, laptop.host.folder, 'library');
+    const emptyMcp = join(laptop.home, laptop.host.folder, 'empty-mcp.json');
     const { args } = (await laptop.runs()).at(-1);
-    expect(args.slice(-2)).toEqual(['--resume', conversation]);
+    expect(args).toEqual([
+      ...['--permission-mode', 'manual'],
+      ...['--settings', '{"permissions":{"disableBypassPermissionsMode":"disable"}}'],
+      ...['--strict-mcp-config', '--mcp-config', emptyMcp],
+      ...['--plugin-dir', library, '--add-dir', library],
+      ...['--append-system-prompt-file', join(library, 'rules.md')],
+      ...['--resume', conversation],
+    ]);
   }, 60_000);
 
   test('says what is missing on a machine', async () => {
