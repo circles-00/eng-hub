@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useMatches, useNavigate, useParams } from '@tanstack/react-router';
 import {
   BookOpen,
+  Bot,
   Clock,
   FolderGit2,
   GitPullRequest,
@@ -19,6 +20,8 @@ import {
   Ticket,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { needsUser } from '../agents/agent-words';
+import { useAgents } from '../agents/use-agents';
 import { DayNotice, DayShellProvider, DayShellStatus } from '../day/day-shell-context';
 import { browserTimeZone } from '../day/format-duration';
 import { HubNotice } from '../hub/hub-notice';
@@ -70,6 +73,7 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
     .filter(({ id, archived }) => !archived || id === workspace.id)
     .map(({ id, name }) => ({ value: id, label: name }));
 
+  const agents = useAgents(workspace.id, !workspace.damaged);
   const todayQuery = useQuery({
     ...hubQuery(readTodayRoute, {
       params: { workspaceId: workspace.id },
@@ -124,6 +128,12 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
               icon: GitPullRequest,
               count: useWaitingReviews(workspace) || undefined,
               link: <Link to="/w/$workspaceId/reviews" params={params} />,
+            },
+            {
+              label: 'Agents',
+              icon: Bot,
+              count: agents.data?.agents.filter(needsUser).length || undefined,
+              link: <Link to="/w/$workspaceId/agents" params={params} />,
             },
             {
               label: 'Tickets',

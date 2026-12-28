@@ -8,6 +8,8 @@ import type {
   Machines,
 } from '@eng/core';
 
+import { createFakeWorkingCopies } from './working-copies';
+
 export interface FakeDevice {
   name: string;
   isHub: boolean;
@@ -27,6 +29,7 @@ export interface FakeDevice {
 
 /** Machines in memory. Commands other than those of the survey and folders are not run. */
 export function createFakeMachines(names: readonly string[] = ['laptop']) {
+  const copies = createFakeWorkingCopies();
   const devices = new Map(['hub', ...names].map((name) => [name, createDevice(name)]));
 
   function reach(machine: MachineAccess): MachineResult<FakeDevice> {
@@ -137,10 +140,12 @@ export function createFakeMachines(names: readonly string[] = ['laptop']) {
         return device.ok ? ok(device.value.repositories) : device;
       },
     },
+    workingCopies: copies.workingCopies,
   };
 
   return {
     machines,
+    copies,
     device(name: string): FakeDevice {
       const device = devices.get(name);
       if (!device) throw new Error(`No device called ${name}`);

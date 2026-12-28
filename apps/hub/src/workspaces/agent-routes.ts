@@ -1,0 +1,67 @@
+import {
+  answerQuestionRoute,
+  continueAgentRoute,
+  listAgentsRoute,
+  proposeAgentRoute,
+  readAgentChangesRoute,
+  readAgentLinesRoute,
+  readAgentLossRoute,
+  readAgentPatchesRoute,
+  readAgentRoute,
+  readQuestionRoute,
+  removeAgentRoute,
+  sendPromptRoute,
+  startAgentRoute,
+  stopAgentRoute,
+} from '@eng/contracts';
+import { type Agents, type AgentWork, done, type ProposalServices, proposeAgent } from '@eng/core';
+import { workspaceRoute } from './workspace-route';
+
+interface Options extends ProposalServices {
+  agents: Agents;
+  work: AgentWork;
+}
+
+export function agentRoutes({ agents, work, ...services }: Options) {
+  return [
+    workspaceRoute(listAgentsRoute, (workspace) => done({ agents: agents.list(workspace) })),
+    workspaceRoute(proposeAgentRoute, (workspace, { body }) =>
+      proposeAgent(workspace, services, body.source),
+    ),
+    workspaceRoute(startAgentRoute, (workspace, { body }) => agents.start(workspace, body)),
+    workspaceRoute(readAgentRoute, (workspace, { params }) =>
+      agents.read(workspace, params.agentId),
+    ),
+    workspaceRoute(continueAgentRoute, (workspace, { params }) =>
+      agents.continue(workspace, params.agentId),
+    ),
+    workspaceRoute(stopAgentRoute, (workspace, { params }) =>
+      agents.stop(workspace, params.agentId),
+    ),
+    workspaceRoute(sendPromptRoute, (workspace, { params, body }) =>
+      agents.prompt(workspace, params.agentId, body.text),
+    ),
+    workspaceRoute(readQuestionRoute, async (workspace, { params }) => {
+      const question = await agents.question(workspace, params.agentId);
+      return question.ok ? done({ question: question.value }) : question;
+    }),
+    workspaceRoute(answerQuestionRoute, (workspace, { params, body }) =>
+      agents.answer(workspace, params.agentId, body),
+    ),
+    workspaceRoute(readAgentLossRoute, (workspace, { params }) =>
+      work.loss(workspace, params.agentId),
+    ),
+    workspaceRoute(removeAgentRoute, (workspace, { params, body }) =>
+      work.remove(workspace, params.agentId, body.lossId),
+    ),
+    workspaceRoute(readAgentChangesRoute, (workspace, { params }) =>
+      work.changes(workspace, params.agentId),
+    ),
+    workspaceRoute(readAgentPatchesRoute, (workspace, { params, query }) =>
+      work.patches(workspace, params.agentId, { version: query.commit, from: query.from ?? 0 }),
+    ),
+    workspaceRoute(readAgentLinesRoute, (workspace, { params, query: { commit, ...query } }) =>
+      work.lines(workspace, params.agentId, { ...query, version: commit }),
+    ),
+  ];
+}

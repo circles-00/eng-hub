@@ -14,6 +14,7 @@ import { asc, getTableColumns as columnsOf, desc, eq, lt } from 'drizzle-orm';
 import { closeDatabase, type OpenDatabase, openDatabase } from '../open-database';
 import { openChangeRecords, openRecords } from './records';
 import {
+  agents,
   aiReviews,
   auditEntries,
   changeLists,
@@ -72,6 +73,7 @@ export function openWorkspaceDatabases({
       secrets: secretStore(db, key, workspaceId),
       audit: auditLog(db, clock),
       machines: openRecords(db, machines),
+      agents: openRecords(db, agents),
       library: openRecords(db, library),
       sharedItemsOn: openRecords(db, sharedItemsOn),
       projects: openRecords(db, projects),

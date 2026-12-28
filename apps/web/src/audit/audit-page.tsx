@@ -52,6 +52,14 @@ const actions: Record<AuditAction, string> = {
   worklog_updated: 'Updated a worklog in Jira',
   worklog_not_sent: 'Did not send a worklog to Jira',
   worklog_unconfirmed: 'Jira did not confirm a worklog',
+  agent_started: 'Started an agent',
+  agent_not_started: 'Could not start an agent',
+  agent_continued: 'Continued an agent',
+  agent_prompted: 'Sent a prompt to an agent',
+  agent_answered: 'Answered an agent',
+  agent_stopped: 'Stopped an agent',
+  agent_removed: 'Removed an agent',
+  agent_forgotten: 'Forgot an agent on a machine that is gone',
 };
 
 export function AuditPage() {

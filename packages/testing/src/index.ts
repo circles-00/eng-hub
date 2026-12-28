@@ -1,3 +1,4 @@
+export { type AgentRuntimeUnderTest, testAgentRuntime } from './contracts/agent-runtime';
 export { testForge, toReview } from './contracts/forge';
 export {
   testPasskeyRepository,
@@ -11,6 +12,7 @@ export { type MachinesUnderTest, testMachines } from './contracts/machines';
 export { testPasswordHasher } from './contracts/password-hasher';
 export { type ReviewEngineUnderTest, testReviewEngine } from './contracts/review-engine';
 export { testWorkspaceContexts } from './contracts/workspace-contexts';
+export { createFakeAgentRuntime, type FakeAgentRuntime } from './fakes/agent-runtime';
 export { createFakeClock } from './fakes/clock';
 export { setUpDay } from './fakes/day';
 export { createFakeForge } from './fakes/forge';
@@ -63,5 +65,7 @@ export {
   type FakeFollowUpPlan,
   type FakeReviewPlan,
 } from './fakes/review-engine';
+export type { FakeWork } from './fakes/working-copies';
 export { createFakeWorkspaceContexts } from './fakes/workspace-contexts';
 export { type SshMachine, type SshNetwork, startSshNetwork } from './machines/ssh-network';
+export { installStandInClaude } from './machines/stand-in-claude';

@@ -86,6 +86,6 @@ export function removeProject(
   return done({ done: true });
 }
 
-function noSuchProject() {
+export function noSuchProject() {
   return refused('not_found', 'This project does not exist in this workspace.');
 }

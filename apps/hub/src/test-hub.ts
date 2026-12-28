@@ -2,7 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiErrorSchema, type RouteContract, type RouteResponse } from '@eng/contracts';
-import type { Clock, Machines, OpenForge, OpenIssueTracker, ReviewEngine } from '@eng/core';
+import type {
+  AgentRuntime,
+  Clock,
+  Machines,
+  OpenForge,
+  OpenIssueTracker,
+  ReviewEngine,
+} from '@eng/core';
 import pino from 'pino';
 import { type AppOptions, createApp } from './app';
 import { openStorage } from './open-storage';
@@ -36,6 +43,23 @@ const noMachines: Machines = {
   get survey(): never {
     throw new Error('This test did not expect the hub to look at a machine');
   },
+  get workingCopies(): never {
+    throw new Error('This test did not expect the hub to use Git on a machine');
+  },
+};
+
+const noAgents = () => {
+  throw new Error('This test did not expect the hub to run an agent');
+};
+
+const noAgentRuntime: AgentRuntime = {
+  start: noAgents,
+  stop: noAgents,
+  prompt: noAgents,
+  question: noAgents,
+  answer: noAgents,
+  watch: noAgents,
+  openTerminal: noAgents,
 };
 
 const noReviewEngine: ReviewEngine = {
@@ -59,6 +83,7 @@ export async function createTestHub(
       | 'openForge'
       | 'openIssueTracker'
       | 'machines'
+      | 'agentRuntime'
       | 'reviewEngine'
       | 'ticketReader'
       | 'live'
@@ -73,6 +98,7 @@ export async function createTestHub(
   const logger = pino({ level: 'debug' }, { write: (line) => logLines.push(line) });
   const clock = options.clock ?? { now: () => new Date() };
   const start = async () => {
+    const stopping = new AbortController();
     const storage = await openStorage({
       dataFolder: join(folder, 'data'),
       keyFile: join(folder, 'hub.key'),
@@ -86,6 +112,8 @@ export async function createTestHub(
       openForge: options.openForge ?? noForge,
       openIssueTracker: options.openIssueTracker ?? noIssueTracker,
       machines: options.machines ?? noMachines,
+      agentRuntime: options.agentRuntime ?? noAgentRuntime,
+      stopping: stopping.signal,
       reviewEngine: options.reviewEngine ?? noReviewEngine,
       ticketReader: options.ticketReader,
       live: options.live,
@@ -95,7 +123,11 @@ export async function createTestHub(
       publicOrigin: options.publicOrigin,
       webRoot: options.webRoot ?? join(folder, 'web'),
     });
-    return { storage, app };
+    const stop = () => {
+      stopping.abort();
+      storage.close();
+    };
+    return { storage, app, stop };
   };
   let running = await start();
 
@@ -131,12 +163,12 @@ export async function createTestHub(
     },
     /** `whileStopped` can change the files the hub finds when it starts again. */
     async restart(whileStopped: () => Promise<unknown>) {
-      running.storage.close();
+      running.stop();
       await whileStopped();
       running = await start();
     },
     async close() {
-      running.storage.close();
+      running.stop();
       await rm(folder, { recursive: true });
     },
   };

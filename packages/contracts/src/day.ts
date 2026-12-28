@@ -1,14 +1,10 @@
 import { z } from 'zod';
+import { agentStateSchema } from './agents';
 import { doneSchema } from './done';
 import { forgeNameSchema } from './forges';
 import type { RouteContract } from './route';
+import { ticketKeySchema } from './tickets';
 import { workspaceColours } from './workspaces';
-
-export const ticketKeySchema = z
-  .string()
-  .trim()
-  .toUpperCase()
-  .regex(/^[A-Z][A-Z0-9_]{1,49}-\d{1,10}$/, 'A ticket key looks like WEB-123.');
 
 export const ticketStatusCategorySchema = z.enum(['todo', 'in_progress', 'done']);
 
@@ -189,7 +185,7 @@ export type LinkedChange = z.infer<typeof linkedChangeSchema>;
 const linkedAgentSchema = z.object({
   id: z.string(),
   title: z.string(),
-  state: z.string(),
+  state: agentStateSchema,
 });
 
 export type LinkedAgent = z.infer<typeof linkedAgentSchema>;
@@ -264,6 +260,7 @@ export type TodayReviewItem = z.infer<typeof todayReviewItemSchema>;
 const todayAgentItemSchema = z.object({
   id: z.string(),
   title: z.string(),
+  state: agentStateSchema,
   why: z.string(),
 });
 

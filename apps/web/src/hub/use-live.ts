@@ -1,22 +1,22 @@
 import {
+  type AgentEvent,
   type ChangeLists,
   type LiveEvent,
+  listAgentsRoute,
   listChangesRoute,
   listMachinesRoute,
   liveEventSchema,
   livePath,
   type OpenChange,
   openChangeRoute,
+  readTicketRecordRoute,
+  readTodayRoute,
 } from '@eng/contracts';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { keepSocket } from './keep-socket';
 import { mergeAiReview, mergeFollowUp } from './merge-live';
 import { hubQuery } from './queries';
-
-const firstWaitMs = 1_000;
-const longestWaitMs = 15_000;
-/** The hub ends a socket with this when its session is over. */
-const signedOut = 4401;
 
 /** Keeps the page up to date with what happens in a workspace without it asking. */
 export function useLive(workspaceId: string, isOn: boolean) {
@@ -24,46 +24,55 @@ export function useLive(workspaceId: string, isOn: boolean) {
 
   useEffect(() => {
     if (!isOn) return;
-    let socket: WebSocket | undefined;
-    let waitMs = firstWaitMs;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    function connect() {
-      const address = livePath.replace(':workspaceId', encodeURIComponent(workspaceId));
-      socket = new WebSocket(address);
-      socket.onmessage = ({ data }) => {
-        waitMs = firstWaitMs;
-        const event = liveEventSchema.safeParse(JSON.parse(data));
+    let wasOpen = false;
+    const address = livePath.replace(':workspaceId', encodeURIComponent(workspaceId));
+    const { close } = keepSocket(address, {
+      onOpen() {
+        // Nobody tells what agents did while there was no connection.
+        if (wasOpen) refresh(queryClient, [listAgentsRoute.path, ...showingAgents]);
+        wasOpen = true;
+      },
+      onMessage(data) {
+        const event = liveEventSchema.safeParse(data);
         if (event.success) apply(queryClient, workspaceId, event.data);
-      };
-      socket.onclose = ({ code }) => {
-        // Any request shows that the session is over, and leads to signing in.
-        if (code === signedOut) void queryClient.invalidateQueries();
-        timer = setTimeout(connect, waitMs);
-        waitMs = Math.min(waitMs * 2, longestWaitMs);
-      };
-    }
-
-    /** A phone that was asleep must not wait for the timer. */
-    function onVisible() {
-      if (document.visibilityState !== 'visible' || socket?.readyState !== WebSocket.CLOSED) return;
-      clearTimeout(timer);
-      connect();
-    }
-
-    connect();
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-      clearTimeout(timer);
-      if (!socket) return;
-      socket.onclose = null;
-      socket.close();
-    };
+      },
+      // Any request shows that the session is over, and leads to signing in.
+      onSignedOut: () => void queryClient.invalidateQueries(),
+    });
+    return close;
   }, [workspaceId, isOn, queryClient]);
 }
 
+/** Today and a ticket show how their agents are too. */
+const showingAgents = [readTodayRoute.path, readTicketRecordRoute.path];
+
+function refresh(queryClient: QueryClient, paths: string[]) {
+  for (const path of paths) void queryClient.invalidateQueries({ queryKey: [path] });
+}
+
+function applyAgent(queryClient: QueryClient, workspaceId: string, event: AgentEvent) {
+  const { queryKey } = hubQuery(listAgentsRoute, { params: { workspaceId } });
+  const changed = event.type === 'agent' ? event.agent : undefined;
+  const id = event.type === 'agent' ? event.agent.id : event.agentId;
+  const before = queryClient.getQueryData(queryKey)?.agents.find((agent) => agent.id === id);
+  queryClient.setQueryData(queryKey, (known) => {
+    if (!known) return known;
+    if (!changed) return { agents: known.agents.filter((agent) => agent.id !== id) };
+    return {
+      agents: known.agents.some((agent) => agent.id === id)
+        ? known.agents.map((agent) => (agent.id === id ? changed : agent))
+        : [...known.agents, changed],
+    };
+  });
+  if (before?.state !== changed?.state) refresh(queryClient, showingAgents);
+}
+
 function apply(queryClient: QueryClient, workspaceId: string, event: LiveEvent) {
+  if (event.type === 'agent' || event.type === 'agent_removed') {
+    applyAgent(queryClient, workspaceId, event);
+    return;
+  }
+
   if (event.type === 'machines_online') {
     const { queryKey } = hubQuery(listMachinesRoute, { params: { workspaceId } });
     queryClient.setQueryData(

@@ -359,7 +359,10 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
       onJumped={onJumped}
       onTopChange={onTopChange}
       onToggleFile={(path, value) => setCollapsed((current) => ({ ...current, [path]: value }))}
-      onViewed={markViewed}
+      fileActions={(each) => (
+        <FileActions file={each} onViewed={(viewed) => markViewed(each.path, viewed)} />
+      )}
+      drawNote={(note) => <NoteCard note={note} />}
       next={
         file && {
           label: `${canEdit && !file.viewed ? 'Mark viewed and go' : 'Go'} to ${isLastFile ? 'the overview' : 'the next file'}`,

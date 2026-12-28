@@ -1,5 +1,8 @@
 import { type Health, healthRoute } from '@eng/contracts';
 import {
+  type AgentRuntime,
+  createAgents,
+  createAgentWork,
   createAiReviewRunner,
   createTicketReader,
   currentLibrary,
@@ -7,6 +10,7 @@ import {
   type Machines,
   type OpenForge,
   type OpenIssueTracker,
+  openWorkspace,
   type Records,
   type ReviewEngine,
   type RunningTimerRepository,
@@ -20,16 +24,18 @@ import {
 } from '@eng/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { createAgentTerminals } from './agents/agent-terminals';
 import { refuse } from './http/add-route';
 import { checkOrigin } from './http/check-origin';
 import type { HubEnv } from './http/hub-env';
 import { requireSession } from './http/session-cookie';
 import { internalError } from './internal-error';
-import { addLiveRoute } from './live/live-route';
+import { addSocketRoutes } from './live/live-route';
 import type { LiveSockets } from './live/live-sockets';
 import { createLoginRoutes, type LoginOptions } from './login/routes';
 import { securityHeaders } from './security-headers';
 import { webApp } from './web-app';
+import { agentRoutes } from './workspaces/agent-routes';
 import { aiReviewRoutes } from './workspaces/ai-review-routes';
 import { auditRoutes } from './workspaces/audit-routes';
 import { changeRoutes } from './workspaces/change-routes';
@@ -51,6 +57,9 @@ export interface AppOptions extends LoginOptions {
   openForge: OpenForge;
   openIssueTracker: OpenIssueTracker;
   machines: Machines;
+  agentRuntime: AgentRuntime;
+  /** Ends what the hub keeps doing by itself. */
+  stopping: AbortSignal;
   reviewEngine: ReviewEngine;
   ticketReader?: TicketReader | undefined;
   live?: Pick<LiveSockets, 'send'> | undefined;
@@ -102,26 +111,38 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   loginRoutes.addSignedIn(app);
   addWorkspaceListRoutes(app, options);
   const shared = sharedLibrary(options.sharedItems);
-  const services = {
+  const libraryServices = {
     ...options,
     shared,
     currentLibrary: (workspace: WorkspaceContext) => currentLibrary(workspace, shared),
   };
+  const publish: Pick<LiveSockets, 'send'>['send'] = (workspaceId, event) =>
+    options.live?.send(workspaceId, event);
+  const onAgentError = (error: unknown) =>
+    logger.error({ err: error }, 'an agent could not be followed');
+  const agents = createAgents({
+    ...libraryServices,
+    runtime: options.agentRuntime,
+    publish,
+    onError: onAgentError,
+  });
+  const services = { ...libraryServices, agents, listAgents: agents.list };
   const aiReviews = createAiReviewRunner({
     engine: options.reviewEngine,
-    library: services,
+    library: libraryServices,
     openForge: options.openForge,
     ticketReader: options.ticketReader ?? createTicketReader(options.openIssueTracker),
-    publish: (workspaceId, event) => options.live?.send(workspaceId, event),
+    publish,
     onError: (error) => logger.error({ err: error }, 'ai review failed'),
   });
   for (const { id } of options.workspaces.list()) {
-    try {
-      aiReviews.settle(options.contexts.open(id));
-    } catch {
-      // A damaged workspace is reported when the user opens it.
-    }
+    // A damaged workspace is reported when the user opens it.
+    const workspace = openWorkspace(options.contexts, id);
+    if (!workspace.ok) continue;
+    aiReviews.settle(workspace.value);
+    agents.settle(workspace.value);
   }
+  options.stopping.addEventListener('abort', agents.close);
   addSharedLibraryRoutes(app, services);
   addHubDayRoutes(app, services);
   app.use(workspacePath, enterWorkspace(options));
@@ -135,10 +156,11 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...reviewRoutes(options),
     ...aiReviewRoutes(aiReviews),
     ...dayRoutes(services),
+    ...agentRoutes({ ...services, work: createAgentWork(services) }),
   ]) {
     add(app);
   }
-  addLiveRoute(app);
+  addSocketRoutes(app, { agents, terminals: createAgentTerminals(agents, onAgentError) });
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
 
   app.route('/', webApp(webRoot));

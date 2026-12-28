@@ -1,3 +1,6 @@
+export { type AgentWork, createAgentWork } from './agents/agent-work';
+export { type AgentServices, type Agents, createAgents } from './agents/agents';
+export { type ProposalServices, proposeAgent } from './agents/propose-agent';
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
 export { createTicketReader } from './day/ticket-reader';
 export {
@@ -29,7 +32,7 @@ export {
   stopRunningTimer,
   type TimerServices,
 } from './day/timer';
-export { readAllWorkspacesToday, readToday } from './day/today';
+export { readAllWorkspacesToday, readToday, type TodayServices } from './day/today';
 export { createWorkflows, type Workflows } from './day/workflows';
 export {
   createItem,
@@ -66,6 +69,19 @@ export {
 } from './machines/machines';
 export { machineProblemText, noSuchMachine, refusedByMachine } from './machines/problems';
 export { newId } from './new-id';
+export type {
+  AgentActivity,
+  AgentHost,
+  AgentLaunch,
+  AgentProblem,
+  AgentResult,
+  AgentRuntime,
+  AgentSighting,
+  AgentTerminal,
+  SeenAgent,
+  TerminalScreen,
+  TerminalSize,
+} from './ports/agent-runtime';
 export type { Clock } from './ports/clock';
 export type {
   ChangeRef,
@@ -115,17 +131,15 @@ export type {
   TrackerUser,
   TrackerWorkflow,
 } from './ports/issue-tracker';
+export type { MachineAccess, MachineProblem, MachineResult } from './ports/machine-access';
 export type {
   Command,
   CommandResult,
   FolderFile,
   ForwardedSocket,
   FoundRepository,
-  MachineAccess,
   MachineDirectory,
   MachineExecutor,
-  MachineProblem,
-  MachineResult,
   MachineSurvey,
   Machines,
   RunningCommand,
@@ -138,6 +152,7 @@ export type {
   DayTime,
   Records,
   ReviewStores,
+  StoredAgent,
   StoredAiReview,
   StoredChange,
   StoredDayNote,
@@ -166,6 +181,15 @@ export type {
   TicketDetail,
   TicketReader,
 } from './ports/review-engine';
+export type {
+  CommitLine,
+  GitProblem,
+  GitResult,
+  WorkingCopies,
+  WorkState,
+  Worktree,
+  WorktreeLoss,
+} from './ports/working-copies';
 export type {
   AuditLog,
   ConnectionRepository,

@@ -1,0 +1,41 @@
+import { createHash } from 'node:crypto';
+import type { AgentQuestion } from '@eng/contracts';
+
+const option = /^\s*(?:❯\s*)?([1-9])\.\s+(\S.*)$/;
+const line = /^[\s─━╌╍-]*[─━╌╍]{8}[\s─━╌╍]*$/;
+const longestText = 4_000;
+
+/**
+ * Reads a question with numbered answers from the end of a screen. Null when there is none, so
+ * that the user answers it in the terminal. `turn` tells two equal questions in a row apart.
+ */
+export function readQuestion(screen: string, turn: number): AgentQuestion | null {
+  const lines = screen.split('\n').map((text) => text.trimEnd());
+  // The last list that counts up from 1. Text above it may hold others.
+  const first = lines.findLastIndex((text) => option.exec(text)?.[1] === '1');
+  if (first < 0) return null;
+  const options: AgentQuestion['options'] = [];
+  for (const text of lines.slice(first)) {
+    const [, key, label] = option.exec(text) ?? [];
+    const last = options.at(-1);
+    if (key && label && Number(key) === options.length + 1) options.push({ key, label });
+    else if (text === '' || line.test(text) || !/^\s{3,}/.test(text)) break;
+    // A long answer goes on in the next line.
+    else if (last) last.label += ` ${text.trim()}`;
+  }
+  if (options.length < 2 || !lines.slice(first).some((text) => text.includes('❯'))) return null;
+
+  const above = lines.slice(0, first);
+  const start = above.findLastIndex((text) => /^\s*─{8,}\s*$/.test(text));
+  const text = above
+    .slice(start + 1)
+    .filter((each) => !line.test(each))
+    .join('\n')
+    .replaceAll(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(-longestText);
+  const id = createHash('sha256')
+    .update(JSON.stringify([turn, text, options]))
+    .digest('hex');
+  return { id, text, options };
+}

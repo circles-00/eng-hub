@@ -19,8 +19,10 @@ import {
 } from '@eng/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
-import { ArrowRight, Plus } from 'lucide-react';
+import { ArrowRight, Bot, Plus } from 'lucide-react';
 import { Fragment, useState } from 'react';
+import { AgentStateMark } from '../agents/agent-words';
+import { StartAgentDialog } from '../agents/start-agent-dialog';
 import { HubError } from '../hub/call-hub';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
@@ -44,6 +46,7 @@ export function TicketPage() {
   const { site } = useSearch({ from });
   const workspace = useWorkspacePage(key);
   const { openQuickAdd } = useDayShell();
+  const [isStarting, setStarting] = useState(false);
   const { connections, sites, loaded, loading, failed } = useTicket(workspace.id, key, site);
   const [first, ...others] = loaded;
   // The same key on two sites is two tickets, and only the user knows which one is meant.
@@ -160,7 +163,17 @@ export function TicketPage() {
                   )}
                 </Panel>
 
-                <Panel title="Linked agents" flush>
+                <Panel
+                  title="Linked agents"
+                  flush
+                  action={
+                    !workspace.archived && (
+                      <Button icon={Bot} onClick={() => setStarting(true)}>
+                        Start agent
+                      </Button>
+                    )
+                  }
+                >
                   {record.linkedAgents.length === 0 ? (
                     <EmptyState title="No agents on this ticket yet">
                       Claude agents started for {key} will appear here.
@@ -168,7 +181,17 @@ export function TicketPage() {
                   ) : (
                     <List label="Linked agents">
                       {record.linkedAgents.map((agent) => (
-                        <ListRow key={agent.id} title={agent.title} meta={agent.state} />
+                        <ListRow
+                          key={agent.id}
+                          opener={
+                            <Link
+                              to="/w/$workspaceId/agents/$agentId"
+                              params={{ workspaceId: workspace.id, agentId: agent.id }}
+                            />
+                          }
+                          title={agent.title}
+                          mark={<AgentStateMark state={agent.state} />}
+                        />
                       ))}
                     </List>
                   )}
@@ -245,6 +268,12 @@ export function TicketPage() {
           </div>
         </Panel>
       </div>
+      {isStarting && (
+        <StartAgentDialog
+          source={{ kind: 'ticket', ticketKey: key, connectionId: connectionId ?? null }}
+          onClose={() => setStarting(false)}
+        />
+      )}
     </>
   );
 }

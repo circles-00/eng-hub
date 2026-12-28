@@ -23,9 +23,10 @@ import {
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Bot, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
+import { StartAgentDialog } from '../agents/start-agent-dialog';
 import { serviceNames } from '../connections/services';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
@@ -35,7 +36,7 @@ import { useWorkspacePage } from '../shell/workspace';
 import { AddProjectDialog, isForge } from './add-project-dialog';
 import styles from './projects-page.module.css';
 
-type Open = { dialog: 'add' } | { dialog: 'change' | 'remove'; project: Project };
+type Open = { dialog: 'add' } | { dialog: 'start' | 'change' | 'remove'; project: Project };
 
 export function ProjectsPage() {
   const workspace = useWorkspacePage('Projects');
@@ -103,6 +104,13 @@ export function ProjectsPage() {
                       !workspace.archived && (
                         <div className={layout.actions}>
                           <Button
+                            icon={Bot}
+                            aria-label={`Start agent in ${project.repository}`}
+                            onClick={() => setOpen({ dialog: 'start', project })}
+                          >
+                            Start agent
+                          </Button>
+                          <Button
                             icon={Pencil}
                             aria-label={`Edit ${project.repository}`}
                             onClick={() => setOpen({ dialog: 'change', project })}
@@ -129,6 +137,12 @@ export function ProjectsPage() {
       </Panel>
       {open?.dialog === 'add' && forges && forges.length > 0 && (
         <AddProjectDialog workspaceId={workspace.id} connections={forges} onClose={close} />
+      )}
+      {open?.dialog === 'start' && (
+        <StartAgentDialog
+          source={{ kind: 'project', projectId: open.project.id }}
+          onClose={close}
+        />
       )}
       {open?.dialog === 'change' && (
         <ChangeProjectDialog workspaceId={workspace.id} project={open.project} onClose={close} />

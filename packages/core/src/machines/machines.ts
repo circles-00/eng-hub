@@ -167,6 +167,15 @@ export function removeMachine(
 ): Result<{ done: true }> {
   const machine = workspace.machines.find(id);
   if (!machine) return noSuchMachine();
+  const running = workspace.agents
+    .list()
+    .filter(({ machineId, phase }) => machineId === id && phase !== 'stopped').length;
+  if (running > 0) {
+    return refused(
+      'conflict',
+      `${running === 1 ? 'An agent still runs' : `${running} agents still run`} on ${machine.device}. Stop or remove ${running === 1 ? 'it' : 'them'} first.`,
+    );
+  }
   workspace.atomically(() => {
     workspace.machines.remove(id);
     for (const project of workspace.projects.list()) {

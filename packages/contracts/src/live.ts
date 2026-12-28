@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { agentEvents } from './agents';
 import { aiReviewSchema, followUpThreadSchema } from './ai-reviews';
 import { remarkSchema } from './reviews';
 
@@ -32,6 +33,7 @@ export const liveEventSchema = z.discriminatedUnion('type', [
   machinesOnlineSchema,
   aiReviewEventSchema,
   followUpEventSchema,
+  ...agentEvents,
 ]);
 
 export type LiveEvent = z.infer<typeof liveEventSchema>;

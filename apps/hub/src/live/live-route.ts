@@ -1,17 +1,30 @@
-import { livePath } from '@eng/contracts';
-import { refused } from '@eng/core';
-import type { Hono } from 'hono';
+import { livePath, terminalPath } from '@eng/contracts';
+import { type Agents, refused } from '@eng/core';
+import type { Context, Hono } from 'hono';
+import type { AgentTerminals } from '../agents/agent-terminals';
 import { refuse } from '../http/add-route';
 import type { HubEnv } from '../http/hub-env';
+import type { SocketUse } from './live-sockets';
 
 /**
- * Opens the socket. The session, the origin and the workspace were checked before this, as for
+ * Opens the sockets. The session, the origin and the workspace were checked before this, as for
  * every other request.
  */
-export function addLiveRoute(app: Hono<HubEnv>): void {
-  app.get(livePath, (c) => {
-    const data = { workspaceId: c.get('workspace').id, tokenHash: c.get('session').tokenHash };
-    if (c.env.server?.upgrade(c.req.raw, { data })) return new Response(null);
-    return refuse(c, refused('invalid', 'This address is for a WebSocket.').problem);
+export function addSocketRoutes(
+  app: Hono<HubEnv>,
+  { agents, terminals }: { agents: Agents; terminals: AgentTerminals },
+): void {
+  app.get(livePath, (c) => open(c));
+  app.get(terminalPath, (c) => {
+    const workspace = c.get('workspace');
+    const agent = agents.read(workspace, c.req.param('agentId'));
+    return agent.ok ? open(c, terminals.use(workspace, agent.value.id)) : refuse(c, agent.problem);
   });
+}
+
+function open(c: Context<HubEnv>, use?: SocketUse): Response {
+  const { tokenHash } = c.get('session');
+  const data = { workspaceId: c.get('workspace').id, tokenHash, ...(use && { use }) };
+  if (c.env.server?.upgrade(c.req.raw, { data })) return new Response(null);
+  return refuse(c, refused('invalid', 'This address is for a WebSocket.').problem);
 }

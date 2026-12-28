@@ -1,3 +1,4 @@
+import type { ChangedFile } from '@eng/contracts';
 import type { DiffLine } from '@eng/diff';
 import { Button } from '@eng/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -16,8 +17,7 @@ import { Code } from './code-lines';
 import styles from './diff.module.css';
 import { FileHeader } from './file-header';
 import { createHighlighter, type Highlighter } from './highlighter';
-import { NoteCard } from './notes';
-import type { Row } from './rows';
+import type { Note, Row } from './rows';
 import { isSelected, type Selection } from './selection';
 import type { FileLinesSource } from './use-file-lines';
 import { useLinePointer } from './use-line-pointer';
@@ -49,7 +49,8 @@ interface DiffViewProps {
   /** The first row that can be seen. */
   onTopChange: (index: number) => void;
   onToggleFile: (path: string, collapsed: boolean) => void;
-  onViewed: (path: string, viewed: boolean) => void;
+  fileActions: (file: ChangedFile) => ReactNode;
+  drawNote: (note: Note) => ReactNode;
   /** What the button at the end of the file does, where files are shown one at a time. */
   next?: { label: string; run: () => void } | undefined;
 }
@@ -133,7 +134,7 @@ export function DiffView(props: DiffViewProps) {
             file={row.file}
             collapsed={row.collapsed}
             onToggle={() => props.onToggleFile(row.path, !row.collapsed)}
-            onViewed={(viewed) => props.onViewed(row.path, viewed)}
+            actions={props.fileActions(row.file)}
           />
         );
       case 'line':
@@ -152,11 +153,7 @@ export function DiffView(props: DiffViewProps) {
       case 'message':
         return <p className={`${styles.wide} ${styles.message}`}>{explain(row)}</p>;
       case 'note':
-        return (
-          <div className={styles.wide}>
-            <NoteCard note={row.note} />
-          </div>
-        );
+        return <div className={styles.wide}>{props.drawNote(row.note)}</div>;
       case 'end':
         return (
           props.next && (

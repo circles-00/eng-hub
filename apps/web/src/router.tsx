@@ -18,6 +18,8 @@ const AddMachinePage = lazyRouteComponent(
   () => import('./machines/add-machine-page'),
   'AddMachinePage',
 );
+const AgentPage = lazyRouteComponent(() => import('./agents/agent-page'), 'AgentPage');
+const AgentsPage = lazyRouteComponent(() => import('./agents/agents-page'), 'AgentsPage');
 const AuditPage = lazyRouteComponent(() => import('./audit/audit-page'), 'AuditPage');
 const ConnectionsPage = lazyRouteComponent(
   () => import('./connections/connections-page'),
@@ -66,6 +68,8 @@ const reviewSearch = reviewsSearch.extend({
   /** The file that is open, where the screen has room for one at a time. */
   file: z.string().optional().catch(undefined),
 });
+
+const agentSearch = z.object({ show: z.literal('changes').optional().catch(undefined) });
 
 const workspaceRoute = createRoute({
   ...outside,
@@ -127,6 +131,14 @@ const routeTree = rootRoute.addChildren([
         component: SubmitPage,
         validateSearch: reviewsSearch,
         staticData: { space: 'wide' },
+      }),
+      createRoute({ ...insideData, path: 'agents', component: AgentsPage }),
+      createRoute({
+        ...insideData,
+        path: 'agents/$agentId',
+        component: AgentPage,
+        validateSearch: agentSearch,
+        staticData: { space: 'screen' },
       }),
       createRoute({ ...insideData, path: 'projects', component: ProjectsPage }),
       createRoute({ ...insideData, path: 'machines', component: MachinesPage }),

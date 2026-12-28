@@ -71,6 +71,7 @@ export function setUpDay() {
       contexts,
       clock,
       openIssueTracker,
+      listAgents: () => [],
       workflows: createWorkflows(clock),
     },
   };

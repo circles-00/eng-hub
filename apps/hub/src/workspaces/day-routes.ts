@@ -39,7 +39,7 @@ import {
   startTimer,
   stopRunningTimer,
   type TicketServices,
-  type TimerServices,
+  type TodayServices,
   transitionTicket,
 } from '@eng/core';
 import type { Hono } from 'hono';
@@ -47,10 +47,10 @@ import { addRoute } from '../http/add-route';
 import type { HubEnv } from '../http/hub-env';
 import { workspaceRoute } from './workspace-route';
 
-type DayServices = TimerServices & TicketServices;
+type DayServices = TodayServices & TicketServices;
 
 /** Hub-level Day routes: global single running timer and read-only All Workspaces Today. */
-export function addHubDayRoutes(app: Hono<HubEnv>, services: TimerServices): void {
+export function addHubDayRoutes(app: Hono<HubEnv>, services: TodayServices): void {
   addRoute(app, readRunningTimerRoute, () => done({ timer: readRunningTimer(services) }));
   addRoute(app, stopRunningTimerRoute, () => done(stopRunningTimer(services)));
   addRoute(app, readAllWorkspacesTodayRoute, ({ query }) =>

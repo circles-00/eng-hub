@@ -1,0 +1,65 @@
+.question {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.asked {
+  max-height: 20dvh;
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  border-radius: var(--corner);
+  background: var(--bg);
+  color: var(--text);
+  font: var(--regular) var(--type-13) var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.long {
+  overflow-wrap: anywhere;
+}
+
+.lost {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.lost > h3 {
+  font: var(--strong) var(--type-body) var(--sans);
+}
+
+.lost > ul {
+  max-height: 160px;
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  border-radius: var(--corner);
+  background: var(--bg);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+/* One below the other, each easy to hit with a thumb. */
+@media (max-width: 639px) {
+  .answers {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .answers > button {
+    min-height: 48px;
+  }
+}

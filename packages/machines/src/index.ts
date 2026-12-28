@@ -9,6 +9,7 @@ import { setupScript } from './setup-script';
 import { createSsh } from './ssh';
 import { type AgentProgram, createSurvey } from './survey';
 import { createTailscale } from './tailscale';
+import { createWorkingCopies } from './working-copies';
 
 export type { AgentProgram } from './survey';
 
@@ -43,6 +44,7 @@ export async function openMachines(options: Options): Promise<Machines & { close
     directory: createDirectory(tailscale, options.sshPort),
     executor,
     survey: createSurvey(executor, options.agents),
+    workingCopies: createWorkingCopies(executor),
     setupScript: setupScript(publicKey, [
       [options.agents.program, options.agents.install],
       ['claude', 'curl -fsSL https://claude.ai/install.sh | bash'],

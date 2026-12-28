@@ -4,19 +4,27 @@ import { createLiveSockets } from '../apps/hub/src/live/live-sockets';
 import { createLogger } from '../apps/hub/src/logger';
 import { openStorage } from '../apps/hub/src/open-storage';
 import { serve } from '../apps/hub/src/serve';
-import type { Place } from '../packages/contracts/src/index';
-import { addFindings, type NewFinding, newId, type TicketDetail } from '../packages/core/src/index';
+import type { AgentQuestion, Place } from '../packages/contracts/src/index';
+import {
+  addFindings,
+  type NewFinding,
+  newId,
+  type SeenAgent,
+  type TicketDetail,
+} from '../packages/core/src/index';
 import { createGithub } from '../packages/forge/src/github/github';
 import { createGitlab } from '../packages/forge/src/gitlab/gitlab';
 import {
   addNote,
   addWorldChange,
+  createFakeAgentRuntime,
   createFakeMachines,
   createFakeReviewEngine,
   createFakeTicketReader,
   createForgeWorld,
   type FakeFollowUpPlan,
   type FakeReviewPlan,
+  type FakeWork,
   type ForgeWorld,
   publishedBy,
   requestReview,
@@ -41,7 +49,8 @@ const github = serveGithub(worlds.github, token);
 const gitlab = serveGitlab(worlds.gitlab, token);
 
 const storage = await openStorage({ dataFolder, keyFile, clock, logger });
-const { machines, device } = createFakeMachines(['laptop']);
+const fakeAgents = createFakeAgentRuntime();
+const { machines, device, copies } = createFakeMachines(['laptop']);
 const fakeEngine = createFakeReviewEngine();
 const fakeTickets = createFakeTicketReader();
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
@@ -51,6 +60,8 @@ const app = createApp({
   logger,
   setupCode,
   publicOrigin: undefined,
+  agentRuntime: fakeAgents.runtime,
+  stopping: new AbortController().signal,
   machines,
   reviewEngine: fakeEngine.engine,
   ticketReader: fakeTickets.reader,
@@ -87,6 +98,17 @@ export type Command = { service: Service } & (
   | { do: 'ai_expire_sessions' }
   | { do: 'ticket'; ticket: TicketDetail }
   | { do: 'repo_on_machine'; machine: string; path: string; remote: string | null }
+  | {
+      do: 'agent';
+      id: string;
+      seen?: Partial<SeenAgent>;
+      question?: AgentQuestion;
+      lines?: string[];
+    }
+  | { do: 'agent_told'; id: string }
+  | { do: 'agent_ends'; id: string }
+  | { do: 'agent_files'; folder: string; work: Partial<FakeWork> }
+  | { do: 'laptop_sleeps'; asleep: boolean }
 );
 
 const control = Bun.serve({
@@ -140,6 +162,19 @@ function run(command: Command): unknown {
       return void fakeEngine.expireSessions();
     case 'ticket':
       return void fakeTickets.set(command.ticket);
+    case 'agent':
+      if (command.lines) fakeAgents.write(command.id, ...command.lines);
+      return command.seen && fakeAgents.set(command.id, command.seen, command.question ?? null);
+    case 'agent_told': {
+      const { prompts, typed, launch, terminal } = fakeAgents.agent(command.id);
+      return { prompts, typed, permissions: launch.permissions, size: terminal?.size };
+    }
+    case 'agent_ends':
+      return void fakeAgents.end(command.id);
+    case 'agent_files':
+      return void Object.assign(copies.work(command.folder), command.work);
+    case 'laptop_sleeps':
+      return void fakeAgents.setUnreachable('laptop', command.asleep ? 'no_answer' : undefined);
     case 'repo_on_machine':
       return void device(command.machine).repositories.push({
         path: command.path,
