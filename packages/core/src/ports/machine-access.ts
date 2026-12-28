@@ -11,6 +11,8 @@ export type MachineProblem =
   /** Kept as the hub's own computer, which it no longer is. */
   | 'not_this_computer'
   | 'no_answer'
+  /** Its SSH server refuses every connection from the hub for a while, after too many of them. */
+  | 'turned_away'
   /** The machine answers, and has no SSH server. */
   | 'ssh_off'
   /** Its host key is not the pinned one. */

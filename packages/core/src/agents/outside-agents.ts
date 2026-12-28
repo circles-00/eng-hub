@@ -179,6 +179,17 @@ export function createOutsideAgents(services: OutsideServices) {
     }
   }
 
+  /** A machine that was removed may refuse the hub, which then should not keep asking. */
+  function stopRemoved(workspace: WorkspaceContext): void {
+    for (const [key, entry] of watched) {
+      const [workspaceId, machineId = ''] = key.split('/');
+      if (workspaceId !== workspace.id || workspace.machines.find(machineId)) continue;
+      clearTimeout(entry.timer);
+      entry.stop();
+      watched.delete(key);
+    }
+  }
+
   /** Looks at it again, because what is not kept may be another workspace's by now. */
   function find(workspace: WorkspaceContext, id: string) {
     const [, machineId = '', terminal = ''] = id.split('.');
@@ -196,6 +207,7 @@ export function createOutsideAgents(services: OutsideServices) {
   return {
     async list(workspace: WorkspaceContext): Promise<Agent[]> {
       const machines = workspace.machines.list();
+      stopRemoved(workspace);
       await Promise.all(machines.map((machine) => watch(workspace, machine).isKnown));
       return machines.flatMap(({ id }) => {
         const entry = watched.get(`${workspace.id}/${id}`);

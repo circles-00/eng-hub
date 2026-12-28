@@ -26,7 +26,15 @@ interface Options {
   home: string;
 }
 
-export function createExecutor({ locator, checkOwn, ssh, home }: Options): MachineExecutor {
+/** A user that the machine refused is not tried again for this long, or it locks the hub out. */
+const refusedMs = 30_000;
+const aliveMs = 2_000;
+
+export function createExecutor({ locator, checkOwn, ssh, home }: Options) {
+  const refusals = new Map<string, number>();
+  const loginOf = ({ device, login }: MachineAccess) =>
+    `${login?.user} ${login?.hostKey} ${device}`;
+
   const environment: Record<string, string> = { HOME: home };
   for (const name of passedOn) environment[name] = process.env[name] ?? '';
   // SSH's messages are read by `connectionProblem`.
@@ -37,6 +45,10 @@ export function createExecutor({ locator, checkOwn, ssh, home }: Options): Machi
     const words = toArguments(command);
     const { login } = machine;
     if (login) {
+      const since = refusals.get(loginOf(machine));
+      if (since !== undefined && performance.now() - since < refusedMs) {
+        return failed('access_refused');
+      }
       const address = await locator.locate(machine);
       if (!address.ok) return address;
       const sshWords = await ssh.command({ ...machine, login }, address.value, words);
@@ -50,6 +62,8 @@ export function createExecutor({ locator, checkOwn, ssh, home }: Options): Machi
   /** What was wrong with the connection, if anything was. */
   function findProblem(machine: MachineAccess, exitCode: number, errors: string) {
     const problem = machine.login ? connectionProblem(exitCode, errors) : undefined;
+    if (problem === 'access_refused') refusals.set(loginOf(machine), performance.now());
+    else if (machine.login) refusals.delete(loginOf(machine));
     if (problem) locator.forget(machine);
     return problem;
   }
@@ -108,7 +122,29 @@ export function createExecutor({ locator, checkOwn, ssh, home }: Options): Machi
 
     disconnect: ssh.end,
   };
-  return executor;
+  /** Whether it answers over the connection that is open, without making another one. */
+  async function answersOnOpen(machine: MachineAccess, address: string): Promise<boolean> {
+    const { login } = machine;
+    if (!login || !ssh.isOpen(machine, address)) return false;
+    const words = await ssh.command({ ...machine, login }, address, ['true']);
+    const result = await runProcess(
+      { words, cwd: home, env: sshEnvironment },
+      { timeoutMs: aliveMs, largestOutput: 10_000 },
+    );
+    return result.ok && result.value.exitCode === 0;
+  }
+
+  return {
+    executor,
+    answersOnOpen,
+    async signIn(machine: MachineAccess): Promise<void> {
+      await executor.run(machine, { program: 'true' });
+    },
+    tryAgain(machine: MachineAccess): void {
+      refusals.delete(loginOf(machine));
+      locator.tryAgain(machine);
+    },
+  };
 }
 
 function ready<Value>(value: Value): { ok: true; value: Value } {

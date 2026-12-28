@@ -21,6 +21,8 @@ export interface SshMachine {
 interface NetworkOptions {
   /** Which machines are on Tailscale. All of them without this. */
   onTailscale?: readonly string[];
+  /** Lets the SSH servers lock out who connects too often without signing in, as real ones do. */
+  locksOut?: boolean;
 }
 
 /**
@@ -30,12 +32,12 @@ interface NetworkOptions {
  */
 export async function startSshNetwork(
   names: readonly string[],
-  { onTailscale = names }: NetworkOptions = {},
+  { onTailscale = names, locksOut = false }: NetworkOptions = {},
 ) {
   const folder = await mkdtemp(join(tmpdir(), 'eng-net-'));
   const port = freePort();
   const machines = await Promise.all(
-    names.map((name, index) => startMachine(folder, name, index + 2, port)),
+    names.map((name, index) => startMachine(folder, name, index + 2, port, locksOut)),
   );
   const home = join(folder, 'hub-home');
   await mkdir(home);
@@ -71,7 +73,13 @@ export async function startSshNetwork(
 
 export type SshNetwork = Awaited<ReturnType<typeof startSshNetwork>>;
 
-async function startMachine(network: string, name: string, number: number, port: number) {
+async function startMachine(
+  network: string,
+  name: string,
+  number: number,
+  port: number,
+  locksOut: boolean,
+) {
   const address = `127.0.0.${number}`;
   const folder = join(network, name);
   const home = join(folder, 'home');
@@ -96,7 +104,7 @@ ${local.map((each) => `ListenAddress ${each}:${port}`).join('\n')}
 HostKey ${hostKey}
 PidFile none
 UsePAM no
-PerSourcePenalties no
+PerSourcePenalties ${locksOut ? 'yes' : 'no'}
 StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no

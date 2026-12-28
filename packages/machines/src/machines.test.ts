@@ -730,6 +730,7 @@ describe('refusing to connect', () => {
     const command = { program: 'true' };
     expect(await run(spare, command)).toEqual({ ok: false, problem: 'access_refused' });
     await runSetup(network.machine('spare').home);
+    machines.directory.tryAgain(spare);
     expect((await run(spare, command)).ok).toBe(true);
 
     await network.machine('spare').changeIdentity();

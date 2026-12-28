@@ -223,6 +223,7 @@ export async function checkMachine(
   if (!machine) return noSuchMachine();
   const { claudeFolder } = placeOnMachine(workspace, machine);
   const { directory, survey } = services.machines;
+  directory.tryAgain(machine);
   // The router may have given it another address.
   if (machine.login && !(await directory.answers(machine))) await directory.list({ search: true });
   const { system, parts } = await survey.check(machine, { system: machine.system, claudeFolder });

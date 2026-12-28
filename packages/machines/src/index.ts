@@ -54,16 +54,25 @@ export async function openMachines(options: Options): Promise<Machines & { close
     hostKeys,
   });
   const places = await openPlaces(join(options.folder, 'places.json'));
-  const locator = createLocator({ tailscale, local, hostKeys, places });
+  const locator = createLocator({
+    tailscale,
+    local,
+    hostKeys,
+    places,
+    answersOnOpen: (machine, address) => connections.answersOnOpen(machine, address),
+  });
   const { checkOwn, ...directory } = createDirectory({
     tailscale,
     local,
     hostKeys,
     places,
     locator,
+    signIn: (machine) => connections.signIn(machine),
+    tryAgain: (machine) => connections.tryAgain(machine),
     isOnHost: options.isOnHost,
   });
-  const executor = createExecutor({ locator, checkOwn, ssh, home: options.home });
+  const connections = createExecutor({ locator, checkOwn, ssh, home: options.home });
+  const { executor } = connections;
   return {
     directory,
     executor,

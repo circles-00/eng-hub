@@ -29,10 +29,32 @@ export function createHostKeys(port: number) {
       const isTalking = `${answer}${result.value.errors}`.includes('SSH-2.0');
       if (isTalking) continue;
       // `ssh-keyscan` doesn't tell why it found nothing.
-      const problem = (await knock(address, 1_000)) === 'refused' ? 'ssh_off' : 'no_answer';
-      return { ok: false, problem };
+      return { ok: false, problem: await explainSilence(address) };
     }
     return { ok: false, problem: 'failed' };
+  }
+
+  /** An SSH server that has had enough says so in place of its greeting, and hangs up. */
+  function explainSilence(host: string): Promise<'ssh_off' | 'turned_away' | 'no_answer'> {
+    const { promise, resolve } = Promise.withResolvers<'ssh_off' | 'turned_away' | 'no_answer'>();
+    const socket = connect({ host, port });
+    let said = '';
+    const finish = (problem: 'ssh_off' | 'turned_away' | 'no_answer') => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(problem);
+    };
+    const timer = setTimeout(() => finish('no_answer'), 1_000);
+    socket.on('data', (part) => {
+      said = `${said}${part}`.slice(0, 200);
+      if (said.startsWith('Not allowed at this time')) finish('turned_away');
+      else if (said.includes('\n')) finish('no_answer');
+    });
+    socket.on('end', () => finish('no_answer'));
+    socket.on('error', (error) =>
+      finish('code' in error && error.code === 'ECONNREFUSED' ? 'ssh_off' : 'no_answer'),
+    );
+    return promise;
   }
 
   function knock(host: string, timeoutMs: number): Promise<'open' | 'refused' | 'silent'> {

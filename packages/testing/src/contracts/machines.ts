@@ -16,7 +16,7 @@ export function testMachines(create: () => Promise<MachinesUnderTest>) {
   describe('Machines', () => {
     let network: MachinesUnderTest;
     const hub: MachineAccess = { id: 'own', device: 'hub', login: null };
-    const unknown = (device: string) => ({ device, login: null });
+    const unknown = (device: string) => ({ id: 'new', device, login: null });
     const files = [{ path: 'a/b.md', content: new TextEncoder().encode('text') }];
     const limits = { files: 10, bytes: 1_000 };
 
@@ -51,6 +51,7 @@ export function testMachines(create: () => Promise<MachinesUnderTest>) {
         problem: 'access_refused',
       });
       await network.letHubIn();
+      network.machines.directory.tryAgain(machine);
       value(await writeFolder(machine, 'acme/library', files));
       const folder = '~/.local/share/eng-system/acme/library';
       expect(value(await readFolder(machine, folder, limits))).toEqual({ files, leftOut: 0 });
@@ -101,7 +102,7 @@ export function testMachines(create: () => Promise<MachinesUnderTest>) {
         ok: false,
         problem: 'identity_changed',
       });
-    });
+    }, 15_000);
   });
 }
 

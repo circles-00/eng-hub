@@ -1,5 +1,11 @@
 import { hostname } from 'node:os';
-import type { FoundDevice, MachineDirectory, MachineProblem, MachineResult } from '@eng/core';
+import type {
+  FoundDevice,
+  MachineAccess,
+  MachineDirectory,
+  MachineProblem,
+  MachineResult,
+} from '@eng/core';
 import type { HostKeys } from './host-keys';
 import { fingerprintOf } from './hub-key';
 import type { LocalNetwork } from './local-network';
@@ -15,6 +21,9 @@ interface Options {
   hostKeys: HostKeys;
   places: Places;
   locator: Locator;
+  /** Opens the connection that is then used to see whether a machine is there. */
+  signIn: (machine: MachineAccess) => Promise<void>;
+  tryAgain: (machine: MachineAccess) => void;
   /** Whether commands for this computer can run directly. Not when the hub is in a container. */
   isOnHost: boolean;
 }
@@ -25,6 +34,8 @@ export function createDirectory({
   hostKeys,
   places,
   locator,
+  signIn,
+  tryAgain,
   isOnHost,
 }: Options): MachineDirectory & { checkOwn(device: string): Promise<MachineResult<void>> } {
   const ownNames = new Set(isOnHost ? [ownName()] : []);
@@ -105,8 +116,13 @@ export function createDirectory({
     },
 
     async answers(machine) {
-      return (await (machine.login ? locator.look(machine) : checkOwn(machine.device))).ok;
+      if (!machine.login) return (await checkOwn(machine.device)).ok;
+      const found = await locator.look(machine);
+      if (found.ok) void signIn(machine);
+      return found.ok;
     },
+
+    tryAgain,
 
     async readIdentity(machine) {
       const { device, login } = machine;
