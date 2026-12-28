@@ -5,6 +5,7 @@ export default defineConfig({
   // Not *.test.ts, so that `bun test` leaves these alone.
   testMatch: '**/*.e2e.ts',
   fullyParallel: true,
+  forbidOnly: true,
   reporter: [['list']],
   use: {
     browserName: 'chromium',

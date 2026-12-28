@@ -24,7 +24,6 @@
         "@eng/forge": "workspace:*",
         "@eng/jira": "workspace:*",
         "@eng/machines": "workspace:*",
-        "@hono/bun": "^1.0.3",
         "hono": "^5.0.6",
         "pino": "^10.4.0",
         "zod": "^4.6.7",
@@ -194,8 +193,6 @@
     "@eng/web": ["@eng/web@workspace:apps/web"],
 
     "@fontsource/ibm-plex-sans": ["@fontsource/ibm-plex-sans@6.0.1", "", {}, "sha512-wTPzf1m8ZlElMjLSAC3MC7pG/uc08PmPVh7GOzvPD7JnzCbquYXCs+UBBN5eFHd603awNg5doO+W9ketYUh6pQ=="],
-
-    "@hono/bun": ["@hono/bun@1.0.3", "", { "peerDependencies": { "hono": ">=4.13.9 || ^5.0.0-0" } }, "sha512-1wbXG+EUJw7q96U/KOLudYF3Qd8FAvmteh/p7oFofEYcpuOD7Y3B0l6alafU4+58ubtEldIW+gMDNGBIQ+VEQQ=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.164.0", "", {}, "sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g=="],
 

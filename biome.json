@@ -3,12 +3,18 @@
   "root": true,
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": { "includes": ["**", "!!.claude", "!!bun.lock", "!**/*.md"] },
+  "plugins": ["./scripts/no-skipped-tests.grit"],
   "formatter": { "indentStyle": "space", "lineWidth": 100 },
   "javascript": { "formatter": { "quoteStyle": "single" } },
   "linter": {
     "domains": { "react": "recommended", "test": "recommended" },
     "rules": {
-      "suspicious": { "noExplicitAny": "error", "noConsole": "error" },
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noConsole": "error",
+        "noFocusedTests": "error",
+        "noSkippedTests": "error"
+      },
       "style": { "noNonNullAssertion": "error" }
     }
   }

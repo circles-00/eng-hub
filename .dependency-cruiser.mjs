@@ -50,15 +50,26 @@ export default {
       name: 'package-without-boundary',
       comment: 'Add the new package to mayImport in this file.',
       severity: 'error',
-      from: { path: anyOurs, pathNot: `^(${Object.keys(mayImport).join('|')})/` },
+      from: { path: '^(apps|packages)/', pathNot: `^(${Object.keys(mayImport).join('|')})/` },
       to: {},
     },
     {
-      name: 'no-deep-import',
-      comment: 'Import another package by its name; it exports through its index.ts.',
+      name: 'no-import-outside-package',
+      comment: 'Only its own files, npm packages, and other packages through their index.ts.',
       severity: 'error',
       from: { path: '^((?:apps|packages)/[^/]+)/' },
-      to: { path: anyOurs, pathNot: ['^$1/', '^packages/[^/]+/src/index\\.ts$'] },
+      to: {
+        pathNot: ['^$1/', '^packages/[^/]+/src/index\\.ts$', '(^|/)node_modules/'],
+        dependencyTypesNot: ['core'],
+        couldNotResolve: false,
+      },
+    },
+    {
+      name: 'no-import-of-test-file',
+      comment: 'Test files may use fakes, so importing one would let fakes into the product.',
+      severity: 'error',
+      from: {},
+      to: { path: testFile, pathNot: '(^|/)node_modules/' },
     },
     {
       name: 'no-relative-import-between-packages',
@@ -76,8 +87,8 @@ export default {
     },
   ],
   options: {
-    doNotFollow: { path: 'node_modules' },
-    exclude: { path: '/dist/' },
+    // Not `exclude`: that would also hide imports of these files from the rules.
+    doNotFollow: { path: ['node_modules', '^apps/web/dist/'] },
     tsPreCompilationDeps: true,
     builtInModules: { add: ['bun', 'bun:test', 'bun:sqlite'] },
     enhancedResolveOptions: {

@@ -1,0 +1,6 @@
+// Biome's own noSkippedTests and noFocusedTests miss several of these forms.
+`$object.$modifier` where {
+  $object <: r"(?:test|it|describe)(?:\..*)?",
+  $modifier <: r"skip|only|fixme|todo|failing|skipIf|todoIf|runIf|if",
+  register_diagnostic(span=$modifier, message="Every test runs, every time. Fix the test or delete it.")
+}

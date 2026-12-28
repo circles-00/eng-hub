@@ -23,11 +23,37 @@ test('shows the hub running, going away and coming back', async ({ page, hub }) 
   await expect(page.getByRole('heading', { name: 'The hub is running' })).toBeVisible();
 });
 
-test('an address that does not exist leads back to the start page', async ({ page }) => {
+test('an address that does not exist leads back to the start page', async ({ page, hasTouch }) => {
   await page.goto('/no/such/page');
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
-  await page.getByRole('link', { name: 'Go to the start page' }).click();
+  const link = page.getByRole('link', { name: 'Go to the start page' });
+  if (hasTouch) expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await link.click();
   await expect(page.getByRole('heading', { name: 'The hub is running' })).toBeVisible();
+});
+
+test('a check that takes long shows that it is running, without moving anything', async ({
+  page,
+  hub,
+  hasTouch,
+}) => {
+  await page.goto('/');
+  await hub.stop();
+  const check = page.getByRole('button', { name: 'Check now' });
+  await expect(check).toBeVisible({ timeout: 10_000 });
+  const before = await check.boundingBox();
+  if (hasTouch) expect(before?.height).toBeGreaterThanOrEqual(44);
+
+  // Hangs, as a hub that has stopped answering does.
+  await page.route('**/api/health', () => {});
+  await check.click();
+  const checking = page.getByRole('button', { name: 'Checking' });
+  await expect(checking).toBeVisible();
+  await expect(checking).toBeFocused();
+  expect(await checking.boundingBox()).toEqual(before);
+
+  await page.unroute('**/api/health');
+  await expect(check).toBeVisible({ timeout: 15_000 });
 });
 
 test('no state is wider than the screen', async ({ page, hub }) => {

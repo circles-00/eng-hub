@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiErrorSchema, healthRoute } from '@eng/contracts';
+import pino from 'pino';
 import { createApp } from './app';
 import { createLogger } from './logger';
 
@@ -62,6 +63,40 @@ test('assets are cached for good, and a missing one is not the page', async () =
 test('files outside the web build are not served', async () => {
   const response = await app.request('/..%2f..%2fetc%2fpasswd');
   expect(await response.text()).toBe(page);
+});
+
+test.each([
+  ['a null byte', '%00'],
+  ['a very long name', 'a'.repeat(5_000)],
+  ['a very long path', 'a/'.repeat(2_500)],
+])('an address with %s is an unknown page or asset, not an error', async (_label, path) => {
+  const unknownPage = await app.request(`/${path}`);
+  expect(unknownPage.status).toBe(200);
+  expect(await unknownPage.text()).toBe(page);
+  expect((await app.request(`/assets/${path}`)).status).toBe(404);
+});
+
+test('an unexpected error is logged, and its details stay out of the answer', async () => {
+  const lines: string[] = [];
+  const failing = createApp({ logger: pino({}, { write: (line) => lines.push(line) }), webRoot });
+  failing.post('/broken', () => {
+    throw new Error('disk on fire');
+  });
+
+  const response = await failing.request('/broken?token=hunter2', { method: 'POST' });
+
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({
+    error: { code: 'internal', message: 'The hub failed to handle this request.' },
+  });
+  expect(lines).toHaveLength(1);
+  expect(JSON.parse(lines[0] ?? '')).toMatchObject({
+    msg: 'request failed',
+    method: 'POST',
+    path: '/broken',
+    err: { message: 'disk on fire', stack: expect.stringContaining('app.test.ts') },
+  });
+  expect(lines[0]).not.toContain('hunter2');
 });
 
 test('scripts can only come from the hub', async () => {

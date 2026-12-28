@@ -1,4 +1,5 @@
 import page from '../page.module.css';
+import { CheckNowButton } from './check-now-button';
 import styles from './hub-status-page.module.css';
 import { checkIntervalMs, useHubHealth } from './use-hub-health';
 
@@ -19,11 +20,7 @@ export function HubStatusPage() {
       {health && (
         <p className={styles.checked}>Last checked at {checkedAtFormat.format(dataUpdatedAt)}</p>
       )}
-      {health && !health.ok && (
-        <button type="button" className={styles.button} onClick={() => refetch()}>
-          Check now
-        </button>
-      )}
+      {health && !health.ok && <CheckNowButton check={refetch} />}
     </main>
   );
 }

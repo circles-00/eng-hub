@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,7 +133,7 @@ test('a deep import by relative path is refused', async () => {
       'packages/contracts/src/inner.ts': 'export const inner = 1;\n',
       'apps/web/src/a.ts': "import '../../../packages/contracts/src/inner';\n",
     }),
-  ).toEqual(['no-deep-import', 'no-relative-import-between-packages']);
+  ).toEqual(['no-import-outside-package', 'no-relative-import-between-packages']);
 });
 
 test('a relative import of another package is refused, even of its index', async () => {
@@ -163,4 +163,82 @@ test('a package missing from the rules is refused', async () => {
       'packages/newcomer/src/b.ts': '',
     }),
   ).toEqual(['package-without-boundary']);
+});
+
+test('every workspace has rules, even while it imports nothing', async () => {
+  const workspaces: string[] = [];
+  for (const parent of ['apps', 'packages']) {
+    for (const folder of await readdir(join(repository, parent))) {
+      const manifest = join(repository, parent, folder, 'package.json');
+      const isWorkspace = await access(manifest).then(
+        () => true,
+        () => false,
+      );
+      if (isWorkspace) workspaces.push(`${parent}/${folder}`);
+    }
+  }
+  // The first test proves that each folder in this table has its rule.
+  expect(workspaces.sort()).toEqual(names.map(folderOf).sort());
+});
+
+test.each([
+  ['scripts', 'scripts/shared.ts'],
+  ['e2e', 'e2e/shared.ts'],
+  ['the root', 'shared.ts'],
+  ['the root, as JSON', 'shared.json'],
+  ['packages itself', 'packages/shared.ts'],
+  ['apps itself', 'apps/shared.ts'],
+  ['a folder nobody listed', 'tools/deep/shared.ts'],
+])('code cannot import from %s', async (_place, target) => {
+  const importers = ['packages/core', 'packages/contracts', 'apps/web', 'apps/hub'];
+  const violations = await violationsIn({
+    [target]: target.endsWith('.json') ? '{}' : "export * from '../packages/db/src/index';\n",
+    ...Object.fromEntries(
+      importers.map((folder) => [`${folder}/src/a.ts`, `import '../../../${target}';\n`]),
+    ),
+  });
+  const refused = violations.filter(({ to }) => to === target).map(({ from }) => from);
+  expect([...new Set(refused)].sort()).toEqual(
+    importers.map((folder) => `${folder}/src/a.ts`).sort(),
+  );
+});
+
+test('code cannot import a file outside the repository', async () => {
+  const outside = join(await mkdtemp(join(tmpdir(), 'eng-outside-')), 'shared.ts');
+  temporaryFolders.push(dirname(outside));
+  await Bun.write(outside, 'export {};\n');
+  expect(await rulesBrokenBy({ 'packages/core/src/a.ts': `import '${outside}';\n` })).toEqual([
+    'no-import-outside-package',
+  ]);
+});
+
+test('a build output is not a way around the rules', async () => {
+  expect(
+    await rulesBrokenBy({
+      'apps/web/dist/assets/index.js': '',
+      'apps/hub/src/a.ts': "import '../../web/dist/assets/index.js';\n",
+    }),
+  ).toContain('no-import-outside-package');
+});
+
+test('product code cannot reach the fakes through a test file', async () => {
+  expect(
+    await rulesBrokenBy({
+      'packages/db/src/a.test.ts': "export * from '@eng/testing';\n",
+      'packages/db/src/a.ts': "import './a.test';\n",
+    }),
+  ).toEqual(['no-import-of-test-file']);
+});
+
+test('an npm package has to be declared by the package that uses it', async () => {
+  const library = {
+    'node_modules/library/package.json': '{"name":"library","main":"dist/index.js"}',
+  };
+  expect(
+    await rulesBrokenBy({
+      ...library,
+      'node_modules/library/dist/index.js': '',
+      'packages/core/src/a.ts': "import 'library';\n",
+    }),
+  ).toEqual(['no-undeclared-dependency']);
 });

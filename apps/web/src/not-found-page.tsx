@@ -6,7 +6,9 @@ export function NotFoundPage() {
     <main className={styles.page}>
       <h1>Page not found</h1>
       <p>Nothing exists at this address.</p>
-      <Link to="/">Go to the start page</Link>
+      <Link to="/" className={styles.link}>
+        Go to the start page
+      </Link>
     </main>
   );
 }
