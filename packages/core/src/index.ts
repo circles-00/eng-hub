@@ -86,9 +86,11 @@ export type {
   ChangeRecords,
   Records,
   ReviewStores,
+  StoredAiReview,
   StoredChange,
   StoredDetail,
   StoredDiff,
+  StoredFollowUpThread,
   StoredItem,
   StoredItemFile,
   StoredLists,
@@ -97,6 +99,18 @@ export type {
   StoredSubmission,
   StoredViewedFile,
 } from './ports/records';
+export type {
+  FollowUpOutput,
+  FollowUpRequest,
+  ReviewCommentContext,
+  ReviewEngine,
+  ReviewEngineProblem,
+  ReviewEngineResult,
+  ReviewOutput,
+  ReviewRequest,
+  TicketDetail,
+  TicketReader,
+} from './ports/review-engine';
 export type {
   AuditLog,
   ConnectionRepository,
@@ -109,6 +123,12 @@ export type {
 export { WorkspaceDamaged } from './ports/workspace-context';
 export { done, type Problem, type Result, refused } from './result';
 export { checkConnection } from './reviews/account';
+export {
+  type AiReviewRunner,
+  type AiReviewServices,
+  createAiReviewRunner,
+  type FollowUpInput,
+} from './reviews/ai-reviews';
 export { hideChanges, unhideChanges } from './reviews/hide';
 export { createReviewInbox, type ReviewInbox } from './reviews/inbox';
 export {
@@ -126,11 +146,13 @@ export {
   type NewFinding,
   removeRemark,
 } from './reviews/remarks';
+export { composeReviewRules, defaultReviewRules } from './reviews/review-rules';
 export {
   createReviewSubmitter,
   type ReviewSubmitter,
   readPendingReview,
 } from './reviews/submissions';
+export { findTicketKey } from './reviews/ticket-key';
 export {
   listConnections,
   removeConnection,

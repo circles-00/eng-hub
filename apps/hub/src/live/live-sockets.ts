@@ -27,7 +27,7 @@ export function createLiveSockets({
 }) {
   const open = new Map<string, Set<Socket>>();
   let onFirst: (workspaceId: string) => void = () => {};
-  let latest = new Map<string, Map<LiveEvent['type'], string>>();
+  let latest = new Map<string, Map<string, string>>();
 
   // A session can end while its page is open, and no request would notice.
   const recheck = setInterval(() => {
@@ -72,11 +72,11 @@ export function createLiveSockets({
     whenFirstOpens(start: (workspaceId: string) => void) {
       onFirst = start;
     },
-    /** Pages that open later get the last event of each type first. */
+    /** Pages that open later get the last event of each key first. */
     send(workspaceId: string, event: LiveEvent) {
       const message = JSON.stringify(event);
       const events = latest.get(workspaceId) ?? new Map();
-      latest.set(workspaceId, events.set(event.type, message));
+      latest.set(workspaceId, events.set(eventKey(event), message));
       for (const socket of [...(open.get(workspaceId) ?? [])]) {
         if (isSignedIn(socket)) socket.send(message);
       }
@@ -92,3 +92,9 @@ export function createLiveSockets({
 }
 
 export type LiveSockets = ReturnType<typeof createLiveSockets>;
+
+function eventKey(event: LiveEvent): string {
+  if (event.type === 'ai_review') return `ai_review:${event.changeId}`;
+  if (event.type === 'follow_up') return `follow_up:${event.thread.id}`;
+  return event.type;
+}

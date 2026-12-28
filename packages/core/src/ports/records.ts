@@ -1,4 +1,12 @@
-import type { LibraryKind, MachineCheck, Project, Remark, Submission } from '@eng/contracts';
+import type {
+  AiReview,
+  FollowUpThread,
+  LibraryKind,
+  MachineCheck,
+  Project,
+  Remark,
+  Submission,
+} from '@eng/contracts';
 import type { Anchor } from '@eng/diff';
 import type {
   ForgeChange,
@@ -91,6 +99,15 @@ export interface StoredSubmission extends Submission {
   progress: PostingProgress | null;
 }
 
+export interface StoredAiReview extends Omit<AiReview, 'canFollowUp'> {
+  /** Claude session ID used to fork follow-up threads. Never exposed to the browser. */
+  sessionId: string | null;
+  /** Checkout path on the machine where the review ran. */
+  checkoutFolder: string;
+}
+
+export type StoredFollowUpThread = FollowUpThread;
+
 /** One of the workspace's machines. Other workspaces may have the same one, on their own terms. */
 export interface StoredMachine {
   id: string;
@@ -132,4 +149,6 @@ export interface ReviewStores {
   readonly remarks: ChangeRecords<StoredRemark>;
   readonly viewedFiles: ChangeRecords<StoredViewedFile>;
   readonly submissions: ChangeRecords<StoredSubmission>;
+  readonly aiReviews: ChangeRecords<StoredAiReview>;
+  readonly followUps: ChangeRecords<StoredFollowUpThread>;
 }

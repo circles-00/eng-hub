@@ -1,8 +1,10 @@
 import type { AuditAction, ConnectionService, Project } from '@eng/contracts';
 import type {
+  StoredAiReview,
   StoredChange,
   StoredDetail,
   StoredDiff,
+  StoredFollowUpThread,
   StoredItem,
   StoredLists,
   StoredMachine,
@@ -61,4 +63,12 @@ export const submissions = sqliteTable(
   'submissions',
   changeRecords<StoredSubmission>(),
   (table) => [index('submissions_change').on(table.changeId)],
+);
+export const aiReviews = sqliteTable('ai_reviews', changeRecords<StoredAiReview>(), (table) => [
+  index('ai_reviews_change').on(table.changeId),
+]);
+export const followUps = sqliteTable(
+  'follow_ups',
+  changeRecords<StoredFollowUpThread>(),
+  (table) => [index('follow_ups_change').on(table.changeId)],
 );

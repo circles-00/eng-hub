@@ -1,0 +1,84 @@
+.panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-3) var(--space-4);
+}
+
+.target {
+  display: grid;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.where {
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+  overflow-wrap: anywhere;
+}
+
+.subject {
+  font-weight: var(--strong);
+  overflow-wrap: anywhere;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-y: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.message {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--corner);
+  background: var(--bg);
+}
+
+.message[data-mine] {
+  background: var(--accent-soft);
+}
+
+.author {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-weight: var(--strong);
+}
+
+.time {
+  margin-left: auto;
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
+.empty {
+  color: var(--text-muted);
+}
+
+.composer {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.composerActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.dialogBody {
+  display: grid;
+  gap: var(--space-3);
+  max-height: 70dvh;
+}

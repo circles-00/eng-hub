@@ -14,7 +14,14 @@ import type { StoredChange, StoredDetail, StoredDiff } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { fromForge, openAccount } from './account';
-import { findChange, latestSubmission, toChange } from './change-state';
+import {
+  findChange,
+  findProjectForChange,
+  latestAiReview,
+  latestSubmission,
+  toAiReview,
+  toChange,
+} from './change-state';
 import { moveRemarks, toRemark } from './remarks';
 import { diffId, findDiff, findLookedDiff, fingerprintOf, forgetOldDiffs } from './versions';
 
@@ -125,8 +132,10 @@ function show(
   const diff = findDiff(workspace, id, headCommit);
   if (!diff) throw new Error('A change is shown with its diff');
   const earlier = findLookedDiff(workspace, change, headCommit);
+  const ai = latestAiReview(workspace, id);
   return {
     change: toChange(workspace, change),
+    projectId: findProjectForChange(workspace, change)?.id ?? null,
     description: detail.description,
     open: detail.open,
     headCommit,
@@ -134,6 +143,8 @@ function show(
     complete: diff.complete,
     threads,
     remarks: workspace.remarks.listFor(id).map(toRemark),
+    aiReview: ai ? toAiReview(ai) : null,
+    followUps: workspace.followUps.listFor(id),
     submission: latestSubmission(workspace, id) ?? null,
     newCommits:
       looked && looked.commit !== headCommit

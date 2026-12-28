@@ -40,6 +40,11 @@ const actions: Record<AuditAction, string> = {
   review_partly_posted: 'Posted part of a review',
   review_not_posted: 'Did not post a review',
   review_interrupted: 'Lost contact while posting a review',
+  ai_review_started: 'Started an AI review',
+  ai_review_finished: 'Finished an AI review',
+  ai_review_failed: 'AI review failed',
+  ai_review_cancelled: 'Cancelled an AI review',
+  ai_review_interrupted: 'AI review stopped when the hub restarted',
 };
 
 export function AuditPage() {

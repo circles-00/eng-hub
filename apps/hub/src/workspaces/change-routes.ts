@@ -8,6 +8,7 @@ import {
   unhideChangesRoute,
 } from '@eng/contracts';
 import {
+  type AiReviewRunner,
   type Clock,
   createReviewInbox,
   done,
@@ -21,18 +22,27 @@ import {
 } from '@eng/core';
 import { workspaceRoute } from './workspace-route';
 
-export function changeRoutes({ openForge, clock }: { openForge: OpenForge; clock: Clock }) {
+export function changeRoutes({
+  openForge,
+  clock,
+  aiReviews,
+}: {
+  openForge: OpenForge;
+  clock: Clock;
+  aiReviews: Pick<AiReviewRunner, 'settle'>;
+}) {
   const inbox = createReviewInbox({ openForge, clock });
   return [
-    workspaceRoute(listChangesRoute, async (workspace, { query }) =>
-      done(
+    workspaceRoute(listChangesRoute, async (workspace, { query }) => {
+      aiReviews.settle(workspace);
+      return done(
         await inbox.read(workspace, {
           list: query.list,
           isUrgent: query.refresh !== undefined,
           isSaved: query.saved !== undefined,
         }),
-      ),
-    ),
+      );
+    }),
     workspaceRoute(hideChangesRoute, (workspace, { body }) =>
       hideChanges(workspace, clock, body.changeIds),
     ),

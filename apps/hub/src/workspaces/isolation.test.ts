@@ -7,6 +7,7 @@ import {
   addWorldChange,
   createFakeForge,
   createFakeMachines,
+  createFakeReviewEngine,
   createForgeWorld,
   fakeFingerprint,
   requestReview,
@@ -25,9 +26,11 @@ device('laptop').repositories.push({
   remote: 'git@forge.example:acme/web.git',
   branch: 'main',
 });
+const fakeEngine = createFakeReviewEngine();
 let sharedItemId: string;
 const hub = await createTestHub({
   machines,
+  reviewEngine: fakeEngine.engine,
   openForge({ token }) {
     const forge = forges.get(token);
     if (!forge) throw new Error('No forge for this token');
@@ -96,8 +99,18 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
   [`POST ${change}/submissions`]: ({ remarkId }, mark) => ({
     commit,
     verdict: 'comment',
-    summary: '',
+    summary: mark,
     comments: [{ remarkId, place, body: mark }],
+  }),
+  [`POST ${change}/ai-reviews`]: ({ machineId }) => ({ machineId }),
+  'POST /api/w/:workspaceId/ai-reviews/batch': ({ changeId, machineId }) => ({
+    changeIds: [changeId],
+    machineId,
+  }),
+  [`POST ${change}/follow-ups`]: ({ reviewId }, mark) => ({
+    reviewId,
+    place,
+    question: `Question from ${mark}`,
   }),
 };
 
@@ -155,6 +168,26 @@ async function createFull(mark: string) {
     device: 'laptop',
     login: { user: mark, fingerprint: fakeFingerprint('laptop') },
   });
+  await make('PUT', `/projects/${project.id}/checkouts/${machine.id}`, { folder: '~/web' });
+  const aiReview = await make('POST', `/changes/${changeId}/ai-reviews`, {
+    machineId: machine.id,
+  });
+  // Wait for the fake AI review to finish so follow-ups and subsequent starts can run cleanly.
+  for (let i = 0; i < 40; i += 1) {
+    const opened = await make('GET', `/changes/${changeId}?saved=yes`);
+    if (opened.aiReview?.state === 'finished') break;
+    await Bun.sleep(10);
+  }
+  const thread = await make('POST', `/changes/${changeId}/follow-ups`, {
+    reviewId: aiReview.id,
+    place,
+    question: mark,
+  });
+  for (let i = 0; i < 40; i += 1) {
+    const opened = await make('GET', `/changes/${changeId}?saved=yes`);
+    if (opened.followUps[0]?.state === 'idle') break;
+    await Bun.sleep(10);
+  }
   const item = await make('POST', '/library', { kind: 'skill', name: mark, description: mark });
   const { changedAt } = await make('PUT', `/library/${item.id}/file`, {
     path: 'notes.md',
@@ -172,6 +205,8 @@ async function createFull(mark: string) {
     remarkId: remark.id,
     submissionId: submission.id,
     machineId: machine.id,
+    reviewId: aiReview.id,
+    threadId: thread.id,
   };
   return { mark, ids };
 }

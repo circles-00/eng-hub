@@ -1,4 +1,13 @@
-import { type LiveEvent, listMachinesRoute, liveEventSchema, livePath } from '@eng/contracts';
+import {
+  type ChangeLists,
+  type LiveEvent,
+  listChangesRoute,
+  listMachinesRoute,
+  liveEventSchema,
+  livePath,
+  type OpenChange,
+  openChangeRoute,
+} from '@eng/contracts';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { hubQuery } from './queries';
@@ -53,16 +62,67 @@ export function useLive(workspaceId: string, isOn: boolean) {
   }, [workspaceId, isOn, queryClient]);
 }
 
-function apply(queryClient: QueryClient, workspaceId: string, { online }: LiveEvent) {
-  const { queryKey } = hubQuery(listMachinesRoute, { params: { workspaceId } });
-  queryClient.setQueryData(
-    queryKey,
-    (known) =>
-      known && {
-        machines: known.machines.map((machine) => ({
-          ...machine,
-          online: online[machine.id] ?? machine.online,
-        })),
+function apply(queryClient: QueryClient, workspaceId: string, event: LiveEvent) {
+  if (event.type === 'machines_online') {
+    const { queryKey } = hubQuery(listMachinesRoute, { params: { workspaceId } });
+    queryClient.setQueryData(
+      queryKey,
+      (known) =>
+        known && {
+          machines: known.machines.map((machine) => ({
+            ...machine,
+            online: event.online[machine.id] ?? machine.online,
+          })),
+        },
+    );
+    return;
+  }
+
+  if (event.type === 'ai_review') {
+    const { changeId, review } = event;
+    const summary = {
+      state: review.state,
+      findings: review.findingsAdded,
+      verdict: review.verdict,
+    };
+    queryClient.setQueriesData<OpenChange>(
+      { queryKey: [openChangeRoute.path, { params: { workspaceId, changeId } }] },
+      (known) =>
+        known && { ...known, aiReview: review, change: { ...known.change, aiReview: summary } },
+    );
+    queryClient.setQueriesData<ChangeLists>(
+      { queryKey: [listChangesRoute.path, { params: { workspaceId } }] },
+      (known) =>
+        known && {
+          ...known,
+          groups: known.groups.map((group) => ({
+            ...group,
+            changes: group.changes.map((change) =>
+              change.id === changeId ? { ...change, aiReview: summary } : change,
+            ),
+          })),
+        },
+    );
+    if (review.state === 'finished') {
+      void queryClient.invalidateQueries({
+        queryKey: [openChangeRoute.path, { params: { workspaceId, changeId } }],
+      });
+    }
+    return;
+  }
+
+  if (event.type === 'follow_up') {
+    const { changeId, thread } = event;
+    queryClient.setQueriesData<OpenChange>(
+      { queryKey: [openChangeRoute.path, { params: { workspaceId, changeId } }] },
+      (known) => {
+        if (!known) return known;
+        const exists = known.followUps.some((item) => item.id === thread.id);
+        const followUps = exists
+          ? known.followUps.map((item) => (item.id === thread.id ? thread : item))
+          : [...known.followUps, thread];
+        return { ...known, followUps };
       },
-  );
+    );
+  }
 }

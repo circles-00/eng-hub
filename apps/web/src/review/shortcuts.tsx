@@ -11,6 +11,7 @@ const shortcuts = {
   '[': 'Previous file',
   v: 'Mark the file as viewed, or not',
   c: 'Comment on the chosen lines',
+  f: 'Ask a follow-up on the chosen lines or finding',
   a: 'Accept the finding, or undo that',
   e: 'Edit the finding',
   x: 'Dismiss the finding, or undo that',

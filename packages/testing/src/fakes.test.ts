@@ -3,6 +3,7 @@ import {
   createFakeMachines,
   createFakePasskeys,
   createFakePasswords,
+  createFakeReviewEngine,
   createFakeSessions,
   createFakeWorkspaceContexts,
   createFakeWorkspaces,
@@ -12,6 +13,7 @@ import {
   testPasskeyRepository,
   testPasswordHasher,
   testPasswordRepository,
+  testReviewEngine,
   testSessionRepository,
   testWorkspaceContexts,
   testWorkspaceRepository,
@@ -36,5 +38,37 @@ testMachines(async () => {
     wake: async () => Object.assign(laptop, { awake: true }),
     changeIdentity: async () => Object.assign(laptop, { identity: 'reinstalled' }),
     stop: async () => {},
+  };
+});
+
+testReviewEngine('fake review engine', async () => {
+  const fake = createFakeReviewEngine();
+  return {
+    engine: fake.engine,
+    makeReviewRequest: (overrides = {}) => ({
+      reviewId: 'rev-1',
+      workspaceId: 'acme',
+      machine: { id: 'm1', device: 'hub', login: null },
+      checkoutFolder: '/home/sam/web',
+      claudeFolder: null,
+      libraryFolder: '.local/share/eng-system/acme/library',
+      rulesText: 'Review carefully.',
+      headCommit: 'a'.repeat(40),
+      baseBranch: 'main',
+      change: {
+        title: 'Retry failed refunds',
+        description: 'Retry timeouts.',
+        sourceBranch: 'fix/WEB-42',
+        targetBranch: 'main',
+      },
+      diff: 'diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-old\n+new',
+      existingComments: [],
+      ticket: null,
+      onProgress: () => {},
+      ...overrides,
+    }),
+    holdNextReview: () => fake.setReview({ hold: true }),
+    expireSessions: () => fake.expireSessions(),
+    stop: async () => fake.release(),
   };
 });

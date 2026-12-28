@@ -1,6 +1,15 @@
 import type { OpenChange, Remark, Severity, Thread } from '@eng/contracts';
 import { Badge, Button, ConfirmDialog, ExternalLink, StatusMark } from '@eng/ui';
-import { Check, ChevronDown, ChevronRight, FileText, Pencil, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  MessageSquare,
+  Pencil,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { formatAgo } from '../shared/format-time';
 import layout from '../shared/layout.module.css';
@@ -40,8 +49,10 @@ export function NoteCard({ note }: { note: Note }) {
 }
 
 function NewComment({ note }: { note: Note & { kind: 'typed' } }) {
-  const { open, remarks } = useReview();
+  const { open, remarks, openFollowUp } = useReview();
+  const { typed } = useTyping();
   const { id, place, begunOn } = note;
+  const canFollowUp = open.aiReview?.canFollowUp === true;
   return (
     <div className={styles.note}>
       <CommentForm
@@ -55,6 +66,19 @@ function NewComment({ note }: { note: Note & { kind: 'typed' } }) {
           label: 'Save comment',
           run: (text) => remarks.add.mutateAsync({ commit: open.headCommit, place, text }),
         }}
+        extra={
+          canFollowUp && (
+            <Button
+              icon={MessageSquare}
+              onClick={() => {
+                if ((typed.typed[id] ?? '').trim() === '') typed.clear(id);
+                openFollowUp({ kind: 'place', place });
+              }}
+            >
+              Ask follow-up
+            </Button>
+          )
+        }
       />
     </div>
   );
@@ -171,13 +195,15 @@ export function EditForm({ remark, remarks }: { remark: Remark; remarks: Remarks
 }
 
 function FindingCard({ finding }: { finding: Remark }) {
-  const { open, canEdit, remarks, activeId, setActive, decide } = useReview();
+  const { open, canEdit, remarks, activeId, setActive, decide, openFollowUp } = useReview();
   const { typed, start } = useTyping();
   const { id, text, severity, decision, posted } = finding;
   const isOpen = id === activeId;
   const name = `remark:${id}`;
   const isEditing = typed.typed[name] !== undefined;
   const canChange = canEdit && !posted && !isBeingPosted(open, id);
+  const existingThread = open.followUps.find((thread) => thread.remarkId === id);
+  const canFollowUp = open.aiReview?.canFollowUp === true || existingThread !== undefined;
   const Arrow = isOpen ? ChevronDown : ChevronRight;
 
   return (
@@ -211,18 +237,36 @@ function FindingCard({ finding }: { finding: Remark }) {
               {posted?.url && <OnForge url={posted.url} />}
             </>
           )}
-          {canChange && !isEditing && (
+          {!isEditing && (canChange || canFollowUp) && (
             <div className={layout.actions}>
-              <Button variant="approve" icon={Check} onClick={() => decide(finding, 'accepted')}>
-                {decision === 'accepted' ? 'Undo accept' : 'Accept'}
-              </Button>
-              <Button variant="danger" icon={X} onClick={() => decide(finding, 'dismissed')}>
-                {decision === 'dismissed' ? 'Undo dismiss' : 'Dismiss'}
-              </Button>
-              <Button icon={Pencil} onClick={() => start(name, text)}>
-                Edit
-              </Button>
-              {finding.outdated && <PutOnFile remark={finding} />}
+              {canChange && (
+                <>
+                  <Button
+                    variant="approve"
+                    icon={Check}
+                    onClick={() => decide(finding, 'accepted')}
+                  >
+                    {decision === 'accepted' ? 'Undo accept' : 'Accept'}
+                  </Button>
+                  <Button variant="danger" icon={X} onClick={() => decide(finding, 'dismissed')}>
+                    {decision === 'dismissed' ? 'Undo dismiss' : 'Dismiss'}
+                  </Button>
+                  <Button icon={Pencil} onClick={() => start(name, text)}>
+                    Edit
+                  </Button>
+                  {finding.outdated && <PutOnFile remark={finding} />}
+                </>
+              )}
+              {canFollowUp && (
+                <Button
+                  icon={MessageSquare}
+                  onClick={() => openFollowUp({ kind: 'finding', remark: finding })}
+                >
+                  {existingThread && existingThread.messages.length > 0
+                    ? `Follow-up (${existingThread.messages.length})`
+                    : 'Ask follow-up'}
+                </Button>
+              )}
             </div>
           )}
         </div>

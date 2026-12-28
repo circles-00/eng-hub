@@ -4,12 +4,16 @@ import {
   type ChangeLists,
   hideChangesRoute,
   listChangesRoute,
+  listMachinesRoute,
+  listProjectsRoute,
+  startBatchAiReviewsRoute,
   unhideChangesRoute,
 } from '@eng/contracts';
 import {
   ActionBar,
   Button,
   ButtonLink,
+  Dialog,
   EmptyState,
   IconButton,
   Notice,
@@ -19,14 +23,15 @@ import {
   Switch,
   Tabs,
 } from '@eng/ui';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { Eye, EyeOff, RefreshCw, SquareCheck, Undo2, X } from 'lucide-react';
+import { Eye, EyeOff, Play, RefreshCw, SquareCheck, Undo2, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, slowMs, useHubMutation } from '../hub/queries';
 import { setting } from '../shared/browser-memory';
 import { formatAgo } from '../shared/format-time';
+import layout from '../shared/layout.module.css';
 import { useWorkspacePage } from '../shell/workspace';
 import { ChangeList } from './change-list';
 import { allChanges, useChangeLists } from './change-lists';
@@ -94,8 +99,11 @@ function Changes({ list }: { list: ChangeListName }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>();
   const lastPressed = useRef<string>(undefined);
   const [moved, setMoved] = useState<{ ids: string[]; to: 'hidden' | 'shown' }>();
+  const [batchReviewing, setBatchReviewing] = useState(false);
+  const [batchResult, setBatchResult] = useState<{ started: number; skipped: number }>();
   const finish = () => {
     setSelected(undefined);
+    setBatchReviewing(false);
     lastPressed.current = undefined;
   };
   const hide = useHubMutation(hideChangesRoute);
@@ -169,6 +177,7 @@ function Changes({ list }: { list: ChangeListName }) {
                       icon={SquareCheck}
                       onClick={() => {
                         setMoved(undefined);
+                        setBatchResult(undefined);
                         setSelected(new Set());
                       }}
                     >
@@ -226,6 +235,15 @@ function Changes({ list }: { list: ChangeListName }) {
                 <Button icon={X} onClick={finish}>
                   Cancel
                 </Button>
+                {list !== 'hidden' && (
+                  <Button
+                    icon={Play}
+                    disabled={chosen.length === 0}
+                    onClick={() => setBatchReviewing(true)}
+                  >
+                    Start AI review
+                  </Button>
+                )}
                 <Button
                   variant="main"
                   icon={target === 'hidden' ? EyeOff : Eye}
@@ -234,6 +252,34 @@ function Changes({ list }: { list: ChangeListName }) {
                   onClick={() => move(chosen, target)}
                 >
                   {target === 'hidden' ? 'Hide' : 'Bring back'}
+                </Button>
+              </ActionBar>
+            )}
+            {chosen && batchReviewing && (
+              <BatchAiReviewDialog
+                workspaceId={workspaceId}
+                changeIds={chosen}
+                groups={groups}
+                onClose={() => setBatchReviewing(false)}
+                onStarted={(started, skipped) => {
+                  setBatchResult({ started, skipped });
+                  finish();
+                }}
+              />
+            )}
+            {!chosen && batchResult && (
+              <ActionBar
+                label="AI review started"
+                status={
+                  batchResult.started === 0
+                    ? `Could not start AI review (${batchResult.skipped} skipped)`
+                    : batchResult.skipped > 0
+                      ? `Started AI review for ${countOf(Array(batchResult.started).fill(''))}, skipped ${batchResult.skipped}`
+                      : `Started AI review for ${countOf(Array(batchResult.started).fill(''))}`
+                }
+              >
+                <Button variant="quiet" onClick={() => setBatchResult(undefined)}>
+                  Close
                 </Button>
               </ActionBar>
             )}
@@ -378,4 +424,118 @@ function NothingHere({ list, connected, onlyDrafts, hidden }: NothingHereProps) 
         </EmptyState>
       );
   }
+}
+
+interface BatchAiReviewDialogProps {
+  workspaceId: string;
+  changeIds: string[];
+  groups: ChangeLists['groups'];
+  onClose: () => void;
+  onStarted: (started: number, skipped: number) => void;
+}
+
+function BatchAiReviewDialog({
+  workspaceId,
+  changeIds,
+  groups,
+  onClose,
+  onStarted,
+}: BatchAiReviewDialogProps) {
+  const params = { workspaceId };
+  const machinesQuery = useQuery(hubQuery(listMachinesRoute, { params }));
+  const projectsQuery = useQuery(hubQuery(listProjectsRoute, { params }));
+  const startBatch = useHubMutation(startBatchAiReviewsRoute, undefined, slowMs);
+  const machines = machinesQuery.data?.machines ?? [];
+  const projects = projectsQuery.data?.projects ?? [];
+  const [pickedMachineId, setPickedMachineId] = useState<string>();
+  const machineId =
+    (pickedMachineId && machines.some((m) => m.id === pickedMachineId)
+      ? pickedMachineId
+      : undefined) ?? machines[0]?.id;
+
+  const projectByChange = new Map<string, string | null>();
+  for (const group of groups) {
+    for (const change of group.changes) projectByChange.set(change.id, group.projectId);
+  }
+  const readyCount = machineId
+    ? changeIds.filter((id) => {
+        const projectId = projectByChange.get(id);
+        const project = projectId ? projects.find((item) => item.id === projectId) : undefined;
+        return project !== undefined && machineId in project.checkouts;
+      }).length
+    : 0;
+  const missingCount = changeIds.length - readyCount;
+
+  function submit() {
+    if (!machineId) return;
+    startBatch.mutate(
+      { params, body: { changeIds, machineId } },
+      {
+        onSuccess: (result) => onStarted(result.started.length, result.skipped.length),
+      },
+    );
+  }
+
+  return (
+    <Dialog
+      title={`Start AI review for ${countOf(changeIds)}`}
+      open
+      onOpenChange={(open) => !open && onClose()}
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          {machines.length > 0 && (
+            <Button
+              variant="main"
+              icon={Play}
+              disabled={!machineId || readyCount === 0}
+              pending={startBatch.isPending}
+              onClick={submit}
+            >
+              {`Start AI review (${readyCount})`}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className={layout.form}>
+        {machines.length === 0 ? (
+          <p>
+            No machines are connected to this workspace yet.{' '}
+            <ButtonLink
+              variant="quiet"
+              link={<Link to="/w/$workspaceId/machines" params={params} />}
+            >
+              Go to Machines
+            </ButtonLink>
+          </p>
+        ) : (
+          <>
+            <Select
+              label="Machine"
+              value={machineId ?? ''}
+              onChange={setPickedMachineId}
+              options={machines.map((machine) => ({
+                value: machine.id,
+                label: machine.online === false ? `${machine.device} (offline)` : machine.device,
+              }))}
+            />
+            {missingCount > 0 && (
+              <Notice
+                kind="warning"
+                title={
+                  readyCount === 0
+                    ? 'None of the selected changes have a checkout on this machine.'
+                    : `${missingCount === 1 ? '1 selected change has' : `${missingCount} selected changes have`} no checkout on this machine and will be skipped.`
+                }
+              >
+                Link repository checkouts on this machine under Machines first.
+              </Notice>
+            )}
+          </>
+        )}
+        {startBatch.error && <Notice kind="error" title={startBatch.error.message} />}
+      </div>
+    </Dialog>
+  );
 }
