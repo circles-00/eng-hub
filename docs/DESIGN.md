@@ -82,13 +82,15 @@ Mobile screens are designed for the phone, not squeezed from desktop. Details op
 
 **Review, mobile.** Starts with a summary: verdict, ticket coverage, findings by severity. Then one file at a time, unified, wrapping by default with a toggle. Tap a line to comment, long-press and drag for a range. A bottom bar moves between findings and files, and shows the draft count. Accept and dismiss are buttons; swipes may duplicate them but are never the only way.
 
-**Submit.** A plain list of exactly what will be posted, grouped by file, each editable or removable, then the verdict and one submit button.
+**Pending review.** Accept and dismiss act at once, mark the finding, and move to the next one; pressing again undoes it. Nothing leaves the hub yet. A bar that is always visible shows the state ("6 accepted, 2 dismissed, 3 undecided") and holds the one main button, "Review and submit".
+
+**Submit.** This screen is the confirmation for a review, so no second dialog follows. A plain list of exactly what will be posted, grouped by file, each editable or removable, then the verdict and one submit button.
 
 **Agent.** Desktop: terminal beside its changes. Mobile: terminal on top, prompt box fixed above the keyboard, key buttons above that. A "needs you" state shows the last output and the likely keys at once.
 
 **Today.** One ordered list, not a grid of cards. Each row: what it is, why it is here, one action. When empty, it says you are clear and offers the next ticket.
 
-**Confirmation.** One dialog, used the same way everywhere, for: accepting or dismissing a finding, every write to GitHub, GitLab or Jira, every deletion, stopping an agent, and removing or revoking anything. It says exactly what will happen, to what, and where ("Post 4 comments to web #1284 on GitHub"), and whether it can be undone. The final button repeats the action, never "OK" or "Yes". Enter confirms and Esc cancels, except that destructive actions start with Cancel focused. On phones it is a bottom sheet. If something changed since the dialog opened, it says so instead of continuing. Things that are private and trivially reversed don't ask: starting a timer, marking a file viewed, typing drafts, filters and view settings.
+**Confirmation.** One dialog, used the same way everywhere, for: every write to GitHub, GitLab or Jira, every deletion, stopping an agent, and removing or revoking anything. It says exactly what will happen, to what, and where ("Post 4 comments to web #1284 on GitHub"), and whether it can be undone. The final button repeats the action, never "OK" or "Yes". Enter confirms and Esc cancels, except that destructive actions start with Cancel focused. On phones it is a bottom sheet. If something changed since the dialog opened, it says so instead of continuing. Things that are private and easily reversed don't ask: accepting, editing or dismissing a finding, starting a timer, marking a file viewed, typing drafts, filters and view settings.
 
 **Quick add.** `⌘K` on desktop, a button on mobile. Typing `waiting on Ana for API keys, friday` is understood and shown as editable fields before saving. Parsing is local and predictable, not AI.
 

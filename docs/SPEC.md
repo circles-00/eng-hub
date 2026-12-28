@@ -60,7 +60,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 - **RV-2** Start an AI review of a change. It runs on a chosen machine against a clean checkout of the exact head commit, shows live progress, can be cancelled, and survives closing the browser. **Live.**
 - **RV-3** The review receives the diff, the workspace's review rules and the linked Jira ticket. It reports which ticket requirements are met, partly met, missing or not verifiable.
 - **RV-4** Findings have severity (blocker, suggestion, nit), an explanation, evidence, and optionally a suggested fix. Each is tied to a line that exists in the diff; one that can't be placed is shown at file or change level, never dropped.
-- **RV-5** Each finding can be accepted, edited, or dismissed. Dismissed findings do not return in later reviews of the same change unless that code changed.
+- **RV-5** Each finding can be accepted, edited, or dismissed in one action without a dialog. Decisions are saved on the hub at once as part of a pending review, survive closing the app, are the same on phone and desktop, and can be changed until submitted. Dismissed findings do not return in later reviews of the same change unless that code changed.
 - **RV-6** Ask follow-ups on any finding, or on any lines the user selects, in a thread beside the code. The answer has the review's context and streams in. **Live.**
 - **RV-7** "Fix this" on one or more findings starts an agent in a separate git worktree with a prompt the user can edit first. The finding links to that agent and to the resulting diff.
 - **RV-8** Review by hand: unified and side-by-side diffs, syntax highlighting, expandable context, word-level changes, line and range comments, a viewed mark per file, and jumping between files, changes and findings by keyboard.
@@ -104,7 +104,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 - **SY-7** One failing machine, forge or Jira site affects only its own parts of the screen, which say what is wrong and offer a retry.
 - **SY-8** Every main flow meets WCAG 2.2 AA, works by keyboard, and works in light and dark.
 - **SY-9** Setup, daily use, moving hosts and recovery are documented, and the setup guide has been followed from scratch on a clean container.
-- **SY-10** Accepting or dismissing a finding, every write to GitHub, GitLab or Jira, every deletion, and stopping or removing anything asks for confirmation first, naming exactly what will happen and where. Agents and background jobs cannot trigger these writes.
+- **SY-10** Every write to GitHub, GitLab or Jira, every deletion, and stopping or removing anything asks for confirmation first, naming exactly what will happen and where. Agents and background jobs cannot trigger these writes.
 
 ## Done
 
