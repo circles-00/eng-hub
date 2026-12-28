@@ -8,17 +8,22 @@ import { contextLines } from './rows';
 
 const step = 20;
 
+/** Code that follows on from line to line, for highlighting. */
+type Block = readonly DiffLine[];
+
 interface FilePatch {
   hunks: Hunk[];
+  blocks: Block[];
   newLines: ReadonlySet<number>;
 }
 
 interface Context {
+  blocks: Block[];
   lines: ReadonlyMap<number, DiffLine>;
   total: number | undefined;
 }
 
-const nothing: Context = { lines: new Map(), total: undefined };
+const nothing: Context = { blocks: [], lines: new Map(), total: undefined };
 
 /** The lines of every file. The first files can be read while the others still load. */
 export function useFileLines(workspaceId: string, open: OpenChange) {
@@ -35,10 +40,14 @@ export function useFileLines(workspaceId: string, open: OpenChange) {
     queryFn: async ({ pageParam, signal }) => {
       const query = { commit, from: pageParam };
       const { patches, next } = await callHub(readPatchesRoute, { params, query }, signal, slowMs);
-      const files = patches.map(({ path, patch, newLines }): [string, FilePatch] => [
-        path,
-        { hunks: parseHunks(patch ?? ''), newLines: new Set(newLines) },
-      ]);
+      const files = patches.map(({ path, patch, newLines }): [string, FilePatch] => {
+        const hunks = parseHunks(patch ?? '');
+        const blocks = hunks.flatMap(({ lines }) => [
+          lines.filter(({ kind }) => kind !== 'added'),
+          lines.filter(({ kind }) => kind !== 'removed'),
+        ]);
+        return [path, { hunks, blocks, newLines: new Set(newLines) }];
+      });
       return { files, next };
     },
     initialPageParam: 0,
@@ -74,7 +83,11 @@ export function useFileLines(workspaceId: string, open: OpenChange) {
         const before = current?.commit === commit ? current.files : new Map<string, Context>();
         const known = before.get(path) ?? nothing;
         const added = loaded.map((line): [number, DiffLine] => [line.new, line]);
-        const context = { lines: new Map([...known.lines, ...added]), total };
+        const context = {
+          blocks: [...known.blocks, loaded],
+          lines: new Map([...known.lines, ...added]),
+          total,
+        };
         return { commit, files: new Map(before).set(path, context) };
       });
     } catch (problem) {
@@ -83,14 +96,15 @@ export function useFileLines(workspaceId: string, open: OpenChange) {
     }
   }
 
+  const patchOf = (path: string) => patches.get(path);
+  const contextOf = (path: string) => files?.get(path) ?? nothing;
   return {
-    patchOf: (path: string) => patches.get(path),
-    contextOf: (path: string) => files?.get(path) ?? nothing,
+    patchOf,
+    contextOf,
+    blocksOf: (path: string) => [...(patchOf(path)?.blocks ?? []), ...contextOf(path).blocks],
     showContext,
-    /** Changes whenever `patchOf` or `contextOf` would answer differently. */
-    version: useMemo(() => ({ patches, files }), [patches, files]),
     problem: error?.message ?? contextProblem,
-    retry: () => (error ? readMore() : setContextProblem(undefined)),
+    retry: () => (error ? void readMore() : setContextProblem(undefined)),
   };
 }
 

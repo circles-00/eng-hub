@@ -1,6 +1,6 @@
-import type { Remark, Severity, Thread } from '@eng/contracts';
+import type { OpenChange, Remark, Severity, Thread } from '@eng/contracts';
 import { Badge, Button, ConfirmDialog, ExternalLink, StatusMark } from '@eng/ui';
-import { Check, ChevronDown, ChevronRight, Pencil, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, FileText, Pencil, Trash2, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { formatAgo } from '../shared/format-time';
 import layout from '../shared/layout.module.css';
@@ -10,6 +10,8 @@ import { Markdown } from './markdown';
 import styles from './notes.module.css';
 import { isBeingPosted, useReview } from './review-context';
 import type { Note } from './rows';
+import { useTyping } from './typing-context';
+import type { Remarks } from './use-remarks';
 
 const severityMarks: Record<Severity, ReactNode> = {
   critical: <StatusMark kind="failure">Critical</StatusMark>,
@@ -39,11 +41,15 @@ export function NoteCard({ note }: { note: Note }) {
 
 function NewComment({ note }: { note: Note & { kind: 'typed' } }) {
   const { open, remarks } = useReview();
-  const { id, place } = note;
+  const { id, place, begunOn } = note;
   return (
     <div className={styles.note}>
       <CommentForm
         label={`Comment on ${lowerFirst(describePlace(place))}`}
+        hint={
+          begunOn &&
+          `You began it on ${lowerFirst(describePlace(begunOn))}, before the new commits.`
+        }
         name={id}
         save={{
           label: 'Save comment',
@@ -57,7 +63,8 @@ function NewComment({ note }: { note: Note & { kind: 'typed' } }) {
 const lowerFirst = (text: string) => text.slice(0, 1).toLowerCase() + text.slice(1);
 
 function CommentCard({ comment }: { comment: Remark }) {
-  const { open, canEdit, remarks, typed, startTyping } = useReview();
+  const { open, canEdit, remarks } = useReview();
+  const { typed, start } = useTyping();
   const [asking, setAsking] = useState(false);
   const { id, text, posted, mayBePosted } = comment;
   const name = `remark:${id}`;
@@ -73,7 +80,7 @@ function CommentCard({ comment }: { comment: Remark }) {
           <PlaceOf remark={comment} />
         </p>
         {isEditing ? (
-          <EditForm remark={comment} />
+          <EditForm remark={comment} remarks={remarks} />
         ) : (
           <>
             <Markdown>{text}</Markdown>
@@ -84,9 +91,10 @@ function CommentCard({ comment }: { comment: Remark }) {
       </div>
       {canChange && !isEditing && (
         <div className={layout.actions}>
-          <Button icon={Pencil} onClick={() => startTyping(name, text)}>
+          <Button icon={Pencil} onClick={() => start(name, text)}>
             Edit
           </Button>
+          {comment.outdated && <PutOnFile remark={comment} />}
           <Button variant="danger" icon={Trash2} onClick={() => setAsking(true)}>
             Remove
           </Button>
@@ -106,11 +114,7 @@ interface RemoveCommentDialogProps {
   comment: Remark;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  remove: {
-    mutate: (comment: Remark, options: { onSuccess: () => void }) => void;
-    isPending: boolean;
-    error: Error | null;
-  };
+  remove: Remarks['remove'];
 }
 
 export function RemoveCommentDialog({
@@ -135,8 +139,25 @@ export function RemoveCommentDialog({
   );
 }
 
-function EditForm({ remark }: { remark: Remark }) {
-  const { remarks } = useReview();
+/** Gives an outdated remark a place again, so that it can be posted. */
+function PutOnFile({ remark }: { remark: Remark }) {
+  const { open, remarks } = useReview();
+  const { label, place } = newPlaceFor(remark, open);
+  return (
+    <Button icon={FileText} onClick={() => remarks.change.mutate({ remark, place })}>
+      {label}
+    </Button>
+  );
+}
+
+export function newPlaceFor({ place }: Remark, { files }: OpenChange) {
+  const isPart = place.kind !== 'change' && files.some(({ path }) => path === place.path);
+  return isPart
+    ? { label: 'Put it on the whole file', place: { kind: 'file' as const, path: place.path } }
+    : { label: 'Put it on the whole change', place: { kind: 'change' as const } };
+}
+
+export function EditForm({ remark, remarks }: { remark: Remark; remarks: Remarks }) {
   return (
     <CommentForm
       label={remark.author === 'ai' ? 'Text to post' : 'Comment'}
@@ -150,7 +171,8 @@ function EditForm({ remark }: { remark: Remark }) {
 }
 
 function FindingCard({ finding }: { finding: Remark }) {
-  const { open, canEdit, typed, activeId, setActive, decide, startTyping } = useReview();
+  const { open, canEdit, remarks, activeId, setActive, decide } = useReview();
+  const { typed, start } = useTyping();
   const { id, text, severity, decision, posted } = finding;
   const isOpen = id === activeId;
   const name = `remark:${id}`;
@@ -176,7 +198,7 @@ function FindingCard({ finding }: { finding: Remark }) {
         <div className={styles.details}>
           <PlaceOf remark={finding} />
           {isEditing ? (
-            <EditForm remark={finding} />
+            <EditForm remark={finding} remarks={remarks} />
           ) : (
             <>
               <Detail title="Why" text={finding.explanation} />
@@ -196,9 +218,10 @@ function FindingCard({ finding }: { finding: Remark }) {
               <Button variant="danger" icon={X} onClick={() => decide(finding, 'dismissed')}>
                 {decision === 'dismissed' ? 'Undo dismiss' : 'Dismiss'}
               </Button>
-              <Button icon={Pencil} onClick={() => startTyping(name, text)}>
+              <Button icon={Pencil} onClick={() => start(name, text)}>
                 Edit
               </Button>
+              {finding.outdated && <PutOnFile remark={finding} />}
             </div>
           )}
         </div>

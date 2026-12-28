@@ -25,6 +25,7 @@ const ReviewPage = lazyRouteComponent(() => import('./review/review-page'), 'Rev
 const ReviewsPage = lazyRouteComponent(() => import('./reviews/reviews-page'), 'ReviewsPage');
 const SettingsPage = lazyRouteComponent(() => import('./workspaces/settings-page'), 'SettingsPage');
 const SetupPage = lazyRouteComponent(() => import('./login/setup-page'), 'SetupPage');
+const SubmitPage = lazyRouteComponent(() => import('./review/submit-page'), 'SubmitPage');
 const SignInPage = lazyRouteComponent(() => import('./login/sign-in-page'), 'SignInPage');
 const WelcomePage = lazyRouteComponent(() => import('./workspaces/welcome-page'), 'WelcomePage');
 const WorkspacesPage = lazyRouteComponent(
@@ -89,6 +90,14 @@ const routeTree = rootRoute.addChildren([
         path: 'reviews/$changeId',
         component: ReviewPage,
         validateSearch: reviewSearch,
+        staticData: { space: 'screen' },
+      }),
+      createRoute({
+        ...insideData,
+        path: 'reviews/$changeId/submit',
+        component: SubmitPage,
+        validateSearch: reviewsSearch,
+        staticData: { space: 'wide' },
       }),
       createRoute({ ...insideData, path: 'projects', component: ProjectsPage }),
       createRoute({ ...insideData, path: 'audit', component: AuditPage }),
@@ -109,5 +118,10 @@ export const router = createRouter({
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router;
+  }
+
+  interface StaticDataRouteOption {
+    /** `wide` gives one opened thing the space of the sidebar. `screen` also scrolls inside. */
+    space?: 'wide' | 'screen';
   }
 }

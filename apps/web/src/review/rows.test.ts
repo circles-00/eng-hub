@@ -56,7 +56,13 @@ function draw(row: Row): string {
   }
 }
 
-const typed = (id: string, place: Place): Note => ({ kind: 'typed', id, place, outdated: false });
+const typed = (id: string, place: Place): Note => ({
+  kind: 'typed',
+  id,
+  place,
+  outdated: false,
+  begunOn: undefined,
+});
 const lines = (side: 'old' | 'new', end: number): Place => ({
   kind: 'lines',
   path: 'a.ts',

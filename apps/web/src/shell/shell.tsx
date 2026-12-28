@@ -1,7 +1,7 @@
 import { listWorkspacesRoute, type Workspace } from '@eng/contracts';
 import { AppShell, applyTheme, applyWorkspaceColour, ButtonLink, MenuLink } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, Outlet, useMatches, useNavigate, useParams } from '@tanstack/react-router';
 import {
   FolderGit2,
   GitPullRequest,
@@ -56,6 +56,7 @@ export function WorkspaceShell() {
 function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Workspace[] }) {
   const navigate = useNavigate();
   const { dark, switchTheme } = useDarkTheme();
+  const space = useMatches({ select: (matches) => matches.at(-1)?.staticData.space });
   const params = { workspaceId: workspace.id };
   const options = workspaces
     .filter(({ id, archived }) => !archived || id === workspace.id)
@@ -67,6 +68,8 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
   return (
     <CurrentWorkspace value={workspace}>
       <AppShell
+        compact={space !== undefined}
+        fill={space === 'screen'}
         workspaces={options}
         workspace={workspace.id}
         onWorkspaceChange={(workspaceId) =>

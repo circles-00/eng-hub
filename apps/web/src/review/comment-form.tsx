@@ -3,25 +3,28 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { HubError } from '../hub/call-hub';
 import layout from '../shared/layout.module.css';
 import styles from './notes.module.css';
-import { useReview } from './review-context';
+import { useTyping } from './typing-context';
 
 interface CommentFormProps {
   label: string;
+  hint?: string | undefined;
   /** Under which name the text is kept while it is typed. */
   name: string;
   save: { label: string; run: (text: string) => Promise<unknown> };
 }
 
-export function CommentForm({ label, name, save }: CommentFormProps) {
-  const { typed, focusKey } = useReview();
+export function CommentForm({ label, hint, name, save }: CommentFormProps) {
+  const { typed, focusKey, clearFocus } = useTyping();
   const text = typed.typed[name] ?? '';
   const [problem, setProblem] = useState<string>();
   const [isPending, setPending] = useState(false);
   const field = useRef<HTMLDivElement>(null);
   const wantsFocus = focusKey === name;
   useEffect(() => {
-    if (wantsFocus) field.current?.querySelector('textarea')?.focus({ preventScroll: true });
-  }, [wantsFocus]);
+    if (!wantsFocus) return;
+    field.current?.querySelector('textarea')?.focus({ preventScroll: true });
+    clearFocus();
+  }, [wantsFocus, clearFocus]);
 
   async function submit() {
     if (text.trim() === '' || isPending) return;
@@ -46,6 +49,7 @@ export function CommentForm({ label, name, save }: CommentFormProps) {
     <div ref={field} className={styles.form}>
       <TextArea
         label={label}
+        hint={hint}
         value={text}
         maxLength={60_000}
         onChange={(event) => typed.set(name, event.target.value)}

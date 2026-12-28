@@ -15,7 +15,7 @@ export type Note =
   | { kind: 'thread'; id: string; place: Place; outdated: boolean; thread: Thread }
   | { kind: 'remark'; id: string; place: Place; outdated: boolean; remark: Remark }
   /** A comment that is being written. */
-  | { kind: 'typed'; id: string; place: Place; outdated: false };
+  | { kind: 'typed'; id: string; place: Place; outdated: false; begunOn: Place | undefined };
 
 export interface FileLines {
   file: ChangedFile;

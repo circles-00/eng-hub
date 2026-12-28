@@ -27,4 +27,13 @@ export function setting<Value extends string>(
   };
 }
 
+/** A size of this browser, in pixels. */
+export function size(name: string, usual: number) {
+  const key = `eng.${name}`;
+  return {
+    read: () => Number(localStorage.getItem(key)) || usual,
+    remember: (value: number) => localStorage.setItem(key, String(value)),
+  };
+}
+
 export const rememberTheme = (chosen: Theme) => localStorage.setItem(theme, chosen);
