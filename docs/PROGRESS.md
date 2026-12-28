@@ -6,6 +6,17 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **Now running:** S2 (verifier, at bc6493c), S3 (builder, screens). **Last pass:** 2026-12-28.
 
+## Next steps
+
+Kept current for whoever continues.
+
+1. **S2**, `task/S2-machines` at bc6493c: built, all checks pass. Being verified. If the log below has no verification result, verify it once: injection through ssh, host key pinning, key handling, library path tricks, the socket, workspace isolation, hanging machines, then normal use. Fix what blocks, then merge.
+2. **S3 screens**, `task/S3-review`: projects, inbox, review and submit pages are committed. Left: the final e2e run, one screenshot review and round of fixes, RV-13 measurements. Then its one verification, including the server side: posting exactly once, only what the user saw, isolation, and the phone flow.
+3. Merge S2 first, then S3. Expect conflicts in router, shell, call-hub, queries, `e2e/hub.ts` and `forge-hub.ts`. Afterwards add the Jira keys field to the Projects page (WS-5) and update ARCHITECTURE.md for decision 0011.
+4. Then S4 (AI review) and S6 (day) together, then S5 (agents, decision 0003 is required reading), S7, S8. S4 and S5 both build on S2's machines, so don't run those two together before the shared parts exist.
+
+Look at the user's design preferences in the log and in DESIGN.md before building any screen.
+
 ## Needs the user
 
 Work continues on everything else while these are open.
