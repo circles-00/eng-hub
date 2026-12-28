@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { addWorldTicket } from '@eng/testing';
+import { addWorldTicket, setUpDay } from '@eng/testing';
 import type { OpenForge } from '../ports/forge';
 import { checkConnection } from '../reviews/account';
 import { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './notes';
-import { setUpDay } from './test-day';
 import { listTickets, readTicket, readTicketRecord, transitionTicket } from './tickets';
 import {
   addTimeEntry,

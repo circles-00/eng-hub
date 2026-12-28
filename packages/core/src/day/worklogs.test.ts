@@ -1,9 +1,8 @@
 import { expect, test } from 'bun:test';
 import type { WorklogToSend } from '@eng/contracts';
-import { addWorldTicket } from '@eng/testing';
+import { addWorldTicket, setUpDay } from '@eng/testing';
 import type { IssueTracker, OpenIssueTracker } from '../ports/issue-tracker';
 import { removeConnection } from '../workspace/connections';
-import { setUpDay } from './test-day';
 import { addTimeEntry, changeTimeEntry, removeTimeEntry, toTimeEntry } from './timer';
 import { createWorklogSender } from './worklogs';
 

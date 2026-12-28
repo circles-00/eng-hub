@@ -1,15 +1,15 @@
 import {
-  createFakeClock,
-  createFakeIssueTracker,
-  createFakeRunningTimer,
-  createFakeWorkspaceContexts,
-  createFakeWorkspaces,
-  createJiraWorld,
-} from '@eng/testing';
-import type { OpenIssueTracker } from '../ports/issue-tracker';
-import { type WorkspaceContext, WorkspaceDamaged } from '../ports/workspace-context';
-import { saveConnection } from '../workspace/connections';
-import { createWorkspace } from '../workspace/workspaces';
+  createWorkspace,
+  type OpenIssueTracker,
+  saveConnection,
+  type WorkspaceContext,
+  WorkspaceDamaged,
+} from '@eng/core';
+import { createFakeClock } from './clock';
+import { createFakeRunningTimer, createFakeWorkspaces } from './hub-repositories';
+import { createFakeIssueTracker } from './issue-tracker';
+import { createJiraWorld } from './jira-world';
+import { createFakeWorkspaceContexts } from './workspace-contexts';
 
 /** Workspaces that each have a Jira site of their own, for tests. */
 export function setUpDay() {

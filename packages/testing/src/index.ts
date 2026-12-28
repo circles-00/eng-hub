@@ -11,6 +11,7 @@ export { type MachinesUnderTest, testMachines } from './contracts/machines';
 export { testPasswordHasher } from './contracts/password-hasher';
 export { testWorkspaceContexts } from './contracts/workspace-contexts';
 export { createFakeClock } from './fakes/clock';
+export { setUpDay } from './fakes/day';
 export { createFakeForge } from './fakes/forge';
 export {
   addNote,
