@@ -28,13 +28,14 @@ import { formatDayAndTime } from '../shared/format-time';
 import { useWorkspace, useWorkspacePage } from '../shell/workspace';
 import styles from './day.module.css';
 import { TimerToggleButton, useDayShell } from './day-shell-context';
-import { entryElapsedSeconds, formatTimeRange, formatTracked } from './format-duration';
+import { browserTimeZone, formatTracked } from './format-duration';
 import { JiraFailure } from './jira-failure';
 import { ticketQuery, useTicket } from './jira-queries';
+import { LogTimeButton } from './log-time-button';
 import { NoteRow } from './note-row';
 import { SafeText } from './safe-text';
-import { SyncMark } from './sync-mark';
 import { ticketLink } from './ticket-link';
+import { TimeEntryList } from './time-entry-list';
 
 const from = '/w/$workspaceId/data/tickets/$ticketKey';
 
@@ -52,7 +53,7 @@ export function TicketPage() {
   const query = useQuery(
     hubQuery(readTicketRecordRoute, {
       params: { workspaceId: workspace.id },
-      query: { ticketKey: key, connectionId: site },
+      query: { ticketKey: key, connectionId: site, tz: browserTimeZone() },
     }),
   );
   const connectionId = ticket?.connectionId ?? site;
@@ -78,11 +79,10 @@ export function TicketPage() {
           link: <Link to="/w/$workspaceId/tickets" params={{ workspaceId: workspace.id }} />,
         }}
       >
-        <TimerToggleButton
-          ticketKey={key}
-          ticketSummary={summary}
-          connectionId={connectionId}
+        <TimerToggleButton ticketKey={key} ticketSummary={summary} connectionId={connectionId} />
+        <LogTimeButton
           main
+          ticket={{ key, summary: summary ?? null, connectionId: connectionId ?? null }}
         />
       </PageHeader>
       {failed
@@ -174,39 +174,11 @@ export function TicketPage() {
                   )}
                 </Panel>
 
-                <Panel
-                  title="Tracked time"
-                  flush
-                  action={
-                    <Link
-                      to="/w/$workspaceId/time"
-                      params={{ workspaceId: workspace.id }}
-                      className={styles.plainLink}
-                    >
-                      Manage time
-                    </Link>
-                  }
-                >
+                <Panel title="Tracked time" flush>
                   {record.timeEntries.length === 0 ? (
-                    <EmptyState title="No time tracked on this ticket yet" />
+                    <EmptyState title="No time logged on this ticket yet" />
                   ) : (
-                    <List label="Tracked time">
-                      {record.timeEntries.map((entry) => (
-                        <ListRow
-                          key={entry.id}
-                          title={entry.comment || 'Tracked work'}
-                          detail={formatTimeRange(entry.startedAt, entry.endedAt)}
-                          meta={
-                            <span className={styles.inlineRow}>
-                              <span className={styles.tabular}>
-                                {formatTracked(entryElapsedSeconds(entry, Date.now()))}
-                              </span>
-                              <SyncMark entry={entry} />
-                            </span>
-                          }
-                        />
-                      ))}
-                    </List>
+                    <TimeEntryList label="Tracked time" entries={record.timeEntries} hideTicket />
                   )}
                 </Panel>
               </>

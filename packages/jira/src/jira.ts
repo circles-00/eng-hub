@@ -1,27 +1,22 @@
-import type { TicketStatusCategory } from '@eng/contracts';
+import type { TicketStatus, TicketStatusCategory } from '@eng/contracts';
 import type {
   IssueTracker,
   IssueTrackerProblem,
   IssueTrackerResult,
-  MarkedWorklog,
   TrackerComment,
   TrackerTicket,
   TrackerTicketDetail,
   TrackerTransition,
   TrackerUser,
-  TrackerWorklog,
-  WorklogInput,
+  TrackerWorkflow,
 } from '@eng/core';
 import { z } from 'zod';
-import { adfToText, formatJiraTimestamp, normalizeJiraTimestamp, textToAdf } from './adf';
+import { adfToText, normalizeJiraTimestamp } from './adf';
 
 const timeoutMs = 25_000;
 const mostRedirects = 3;
 const ticketsPerPage = 100;
 const mostTicketPages = 10;
-/** The property of a worklog that says which of the hub's tries made it. */
-const markerKey = 'eng-system';
-
 const myselfSchema = z.object({
   accountId: z.string().min(1),
   displayName: z.string().min(1),
@@ -29,6 +24,7 @@ const myselfSchema = z.object({
 });
 
 const statusSchema = z.object({
+  id: z.string().optional(),
   name: z.string(),
   statusCategory: z
     .object({
@@ -87,21 +83,27 @@ const transitionsSchema = z.object({
   ),
 });
 
-const worklogSchema = z.object({
-  id: z.string().min(1),
-  started: z.string(),
-  timeSpentSeconds: z.number().int().min(0),
-  comment: z.unknown().optional(),
-  properties: z.array(z.object({ key: z.string(), value: z.unknown() })).default([]),
+/** The statuses of each issue type. */
+const projectStatusesSchema = z.array(z.object({ statuses: z.array(statusSchema) }));
+
+const boardSchema = z.object({
+  id: z.number().int(),
+  /** `simple` is the board of a team-managed project. Private boards don't say. */
+  type: z.string().optional(),
+  location: z.object({ projectKey: z.string().optional() }).optional(),
 });
 
-const worklogPageSchema = z.object({
-  total: z.number().int(),
-  maxResults: z.number().int(),
-  worklogs: z.array(worklogSchema),
+const boardsSchema = z.object({ values: z.array(boardSchema) });
+
+const boardConfigurationSchema = z.object({
+  columnConfig: z.object({
+    columns: z.array(z.object({ statuses: z.array(z.object({ id: z.string() })) })),
+  }),
 });
 
-const markerSchema = z.object({ attempt: z.string() });
+const sprintsSchema = z.object({ values: z.array(z.unknown()) });
+
+const isMine = 'assignee = currentUser()';
 
 export interface CreateJiraOptions {
   /** Base URL of the Jira Cloud site, without trailing slash. */
@@ -121,7 +123,7 @@ export function createJira({ address, email, token, siteUrl }: CreateJiraOptions
   const auth = `Basic ${Buffer.from(`${email}:${token}`).toString('base64')}`;
 
   async function send(request: {
-    method?: 'GET' | 'POST' | 'PUT';
+    method?: 'GET' | 'POST';
     path: string;
     json?: unknown;
   }): Promise<IssueTrackerResult<string>> {
@@ -154,18 +156,14 @@ export function createJira({ address, email, token, siteUrl }: CreateJiraOptions
       }
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      const problem = failed('unreachable', `Jira (${siteHost}) did not answer.`).problem;
-      return {
-        ok: false,
-        problem: isBeforeSending(error) ? { ...problem, neverSent: true } : problem,
-      };
+      return failed('unreachable', `Jira (${siteHost}) did not answer.`);
     }
     return failed('unexpected', `Jira (${siteHost}) redirected the hub to another address.`);
   }
 
   async function read<Schema extends z.ZodType>(
     schema: Schema,
-    request: { method?: 'GET' | 'POST' | 'PUT'; path: string; json?: unknown },
+    request: { method?: 'GET' | 'POST'; path: string; json?: unknown },
   ): Promise<IssueTrackerResult<z.output<Schema>>> {
     const answer = await send(request);
     if (!answer.ok) return answer;
@@ -175,6 +173,40 @@ export function createJira({ address, email, token, siteUrl }: CreateJiraOptions
       return failed('unexpected', `Jira (${siteHost}) sent an unexpected response (${where}).`);
     }
     return { ok: true, value: parsed.data };
+  }
+
+  async function search(
+    jql: string,
+  ): Promise<IssueTrackerResult<{ tickets: TrackerTicket[]; complete: boolean }>> {
+    const tickets: TrackerTicket[] = [];
+    let nextPageToken: string | null | undefined;
+    for (let page = 0; page < mostTicketPages; page += 1) {
+      const answer = await read(searchSchema, {
+        method: 'POST',
+        path: '/rest/api/3/search/jql',
+        json: {
+          jql: `${jql} ORDER BY updated DESC`,
+          maxResults: ticketsPerPage,
+          fields: ['summary', 'status', 'priority', 'issuetype', 'project', 'assignee', 'updated'],
+          ...(nextPageToken ? { nextPageToken } : {}),
+        },
+      });
+      if (!answer.ok) return answer;
+      tickets.push(...answer.value.issues.map((issue) => toTrackerTicket(issue, browseBase)));
+      nextPageToken = answer.value.nextPageToken;
+      if (!nextPageToken) break;
+    }
+    return { ok: true, value: { tickets, complete: !nextPageToken } };
+  }
+
+  /** False on boards without sprints, null when Jira doesn't say. */
+  async function readHasSprints({ id, type }: Board): Promise<boolean | null> {
+    if (type === 'kanban') return false;
+    const sprints = await read(sprintsSchema, {
+      path: `/rest/agile/1.0/board/${id}/sprint?maxResults=1`,
+    });
+    if (sprints.ok) return sprints.value.values.length > 0;
+    return sprints.problem.kind === 'refused' ? false : null;
   }
 
   return {
@@ -192,36 +224,64 @@ export function createJira({ address, email, token, siteUrl }: CreateJiraOptions
     },
 
     async listAssigned() {
-      const tickets = new Map<string, TrackerTicket>();
-      let nextPageToken: string | null | undefined;
-      for (let page = 0; page < mostTicketPages; page += 1) {
-        const answer = await read(searchSchema, {
-          method: 'POST',
-          path: '/rest/api/3/search/jql',
-          json: {
-            jql: 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC',
-            maxResults: ticketsPerPage,
-            fields: [
-              'summary',
-              'status',
-              'priority',
-              'issuetype',
-              'project',
-              'assignee',
-              'updated',
-            ],
-            ...(nextPageToken ? { nextPageToken } : {}),
-          },
-        });
-        if (!answer.ok) return answer;
-        // One that changes in the meantime can move to another page.
-        for (const issue of answer.value.issues) {
-          tickets.set(issue.key, toTrackerTicket(issue, browseBase));
-        }
-        nextPageToken = answer.value.nextPageToken;
-        if (!nextPageToken) break;
+      const [open, sprint] = await Promise.all([
+        search(`${isMine} AND statusCategory != Done`),
+        // A site without Jira Software has no Sprint field, and refuses this.
+        search(`${isMine} AND sprint in openSprints()`),
+      ]);
+      if (!open.ok) return open;
+      const current = sprint.ok ? sprint.value.tickets : [];
+      const currentKeys = new Set(current.map(({ key }) => key));
+      // By key, as most are in both, and one that changes in the meantime can move to another page.
+      const tickets = new Map([...open.value.tickets, ...current].map((item) => [item.key, item]));
+      return {
+        ok: true,
+        value: {
+          tickets: [...tickets.values()].map((ticket) => ({
+            ...ticket,
+            inCurrentSprint: currentKeys.has(ticket.key),
+          })),
+          complete: open.value.complete && (!sprint.ok || sprint.value.complete),
+          sprintsRead: sprint.ok,
+        },
+      };
+    },
+
+    async readWorkflow(projectKey: string): Promise<IssueTrackerResult<TrackerWorkflow>> {
+      const project = encodeURIComponent(projectKey);
+      const [issueTypes, boards] = await Promise.all([
+        read(projectStatusesSchema, { path: `/rest/api/3/project/${project}/statuses` }),
+        read(boardsSchema, { path: `/rest/agile/1.0/board?projectKeyOrId=${project}` }),
+      ]);
+      if (!issueTypes.ok) return issueTypes;
+      if (!boards.ok && isPassing(boards.problem)) return boards;
+      const statuses = new Map(
+        issueTypes.value
+          .flatMap((type) => type.statuses)
+          .map((status) => [status.id, toTicketStatus(status)]),
+      );
+      const byCategory = [...statuses.values()].sort(
+        (a, b) => categoryOrder.indexOf(a.category) - categoryOrder.indexOf(b.category),
+      );
+      const board = boards.ok && mainBoard(boards.value.values, projectKey);
+      if (!board) return { ok: true, value: { statuses: byCategory, hasSprints: null } };
+
+      const [configuration, hasSprints] = await Promise.all([
+        read(boardConfigurationSchema, { path: `/rest/agile/1.0/board/${board.id}/configuration` }),
+        readHasSprints(board),
+      ]);
+      if (!configuration.ok) {
+        if (isPassing(configuration.problem)) return configuration;
+        return { ok: true, value: { statuses: byCategory, hasSprints } };
       }
-      return { ok: true, value: { tickets: [...tickets.values()], complete: !nextPageToken } };
+      // A board can show several projects, and then has columns with statuses of the others.
+      const onBoard = configuration.value.columnConfig.columns
+        .flatMap((column) => column.statuses)
+        .flatMap(({ id }) => statuses.get(id) ?? []);
+      return {
+        ok: true,
+        value: { statuses: onBoard.length > 0 ? onBoard : byCategory, hasSprints },
+      };
     },
 
     async readTicket(key: string): Promise<IssueTrackerResult<TrackerTicketDetail>> {
@@ -270,67 +330,31 @@ export function createJira({ address, email, token, siteUrl }: CreateJiraOptions
       if (!answer.ok) return answer;
       return { ok: true, value: undefined };
     },
-
-    async addWorklog(
-      key: string,
-      input: WorklogInput,
-      marker: string,
-    ): Promise<IssueTrackerResult<TrackerWorklog>> {
-      const answer = await read(worklogSchema, {
-        method: 'POST',
-        path: `/rest/api/3/issue/${encodeURIComponent(key)}/worklog`,
-        json: {
-          started: formatJiraTimestamp(input.startedAt),
-          timeSpentSeconds: input.timeSpentSeconds,
-          ...(input.comment.trim() ? { comment: textToAdf(input.comment) } : {}),
-          properties: [{ key: markerKey, value: { attempt: marker } }],
-        },
-      });
-      if (!answer.ok) return answer;
-      return { ok: true, value: toTrackerWorklog(answer.value) };
-    },
-
-    async listWorklogs(key: string): Promise<IssueTrackerResult<MarkedWorklog[]>> {
-      const worklogs: MarkedWorklog[] = [];
-      for (;;) {
-        const answer = await read(worklogPageSchema, {
-          path: `/rest/api/3/issue/${encodeURIComponent(key)}/worklog?expand=properties&startAt=${worklogs.length}`,
-        });
-        if (!answer.ok) return answer;
-        for (const worklog of answer.value.worklogs) {
-          const property = worklog.properties.find((item) => item.key === markerKey);
-          const marker = markerSchema.safeParse(property?.value);
-          worklogs.push({
-            ...toTrackerWorklog(worklog),
-            marker: marker.success ? marker.data.attempt : null,
-          });
-        }
-        const { total, maxResults, worklogs: page } = answer.value;
-        if (page.length === 0 || (worklogs.length >= total && page.length < maxResults)) {
-          return { ok: true, value: worklogs };
-        }
-      }
-    },
-
-    async updateWorklog(
-      key: string,
-      worklogId: string,
-      input: WorklogInput,
-    ): Promise<IssueTrackerResult<TrackerWorklog>> {
-      const answer = await read(worklogSchema, {
-        method: 'PUT',
-        path: `/rest/api/3/issue/${encodeURIComponent(key)}/worklog/${encodeURIComponent(worklogId)}`,
-        json: {
-          started: formatJiraTimestamp(input.startedAt),
-          timeSpentSeconds: input.timeSpentSeconds,
-          // Left out, Jira would keep the comment it has.
-          comment: textToAdf(input.comment),
-        },
-      });
-      if (!answer.ok) return answer;
-      return { ok: true, value: toTrackerWorklog(answer.value) };
-    },
   };
+}
+
+type Board = z.output<typeof boardSchema>;
+
+const categoryOrder: readonly TicketStatusCategory[] = ['todo', 'in_progress', 'done'];
+const boardTypeOrder = ['scrum', 'simple', 'kanban'];
+
+/** The board that lives in the project before one that only shows it, then the oldest. */
+function mainBoard(boards: Board[], projectKey: string): Board | undefined {
+  const isElsewhere = ({ location }: Board) => Number(location?.projectKey !== projectKey);
+  const typeRank = ({ type = '' }: Board) =>
+    boardTypeOrder.indexOf(type) + 1 || boardTypeOrder.length + 1;
+  return [...boards].sort(
+    (a, b) => isElsewhere(a) - isElsewhere(b) || typeRank(a) - typeRank(b) || a.id - b.id,
+  )[0];
+}
+
+/** It may work a moment later, so nothing should be concluded from it. */
+function isPassing({ kind }: IssueTrackerProblem): boolean {
+  return kind === 'unreachable' || kind === 'rate_limited' || kind === 'unexpected';
+}
+
+function toTicketStatus(status: z.output<typeof statusSchema>): TicketStatus {
+  return { name: status.name, category: mapStatusCategory(status.statusCategory?.key) };
 }
 
 function toTrackerTicket(issue: z.output<typeof issueSchema>, browseBase: string): TrackerTicket {
@@ -346,15 +370,6 @@ function toTrackerTicket(issue: z.output<typeof issueSchema>, browseBase: string
     assignee: issue.fields.assignee?.displayName ?? null,
     updatedAt: normalizeJiraTimestamp(issue.fields.updated),
     url: `${browseBase}/browse/${encodeURIComponent(issue.key)}`,
-  };
-}
-
-function toTrackerWorklog(worklog: z.output<typeof worklogSchema>): TrackerWorklog {
-  return {
-    id: worklog.id,
-    startedAt: normalizeJiraTimestamp(worklog.started),
-    timeSpentSeconds: worklog.timeSpentSeconds,
-    comment: adfToText(worklog.comment),
   };
 }
 
@@ -393,7 +408,7 @@ function problemFrom(response: Response, text: string, siteHost: string): IssueT
   if (status === 404) {
     return {
       kind: 'not_found',
-      message: `Jira (${siteHost}) could not find that ticket or worklog.`,
+      message: `Jira (${siteHost}) could not find that ticket.`,
     };
   }
   if (status >= 500 || status === 408) {
@@ -412,12 +427,6 @@ function problemFrom(response: Response, text: string, siteHost: string): IssueT
     kind: 'unexpected',
     message: `Jira (${siteHost}) gave an unexpected status (${status}).`,
   };
-}
-
-/** What Bun calls it when it could not connect or found no such host. */
-function isBeforeSending(error: Error): boolean {
-  const code = 'code' in error ? error.code : undefined;
-  return code === 'ConnectionRefused';
 }
 
 function jiraErrorMessage(text: string): string {

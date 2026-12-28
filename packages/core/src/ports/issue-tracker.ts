@@ -1,4 +1,4 @@
-import type { TicketStatusCategory } from '@eng/contracts';
+import type { TicketStatus, TicketStatusCategory } from '@eng/contracts';
 
 // Jira Cloud behind one interface. Times are ISO 8601 in UTC.
 
@@ -13,8 +13,6 @@ export interface IssueTrackerProblem {
     | 'unexpected';
   message: string;
   retryAt?: string;
-  /** Jira can't have done what was asked, because the request never got there. */
-  neverSent?: true;
 }
 
 export type IssueTrackerResult<Value> =
@@ -39,6 +37,25 @@ export interface TrackerTicket {
   url: string;
 }
 
+export interface TrackerListedTicket extends TrackerTicket {
+  inCurrentSprint: boolean;
+}
+
+export interface TrackerTickets {
+  tickets: TrackerListedTicket[];
+  /** False when there are too many to read. */
+  complete: boolean;
+  /** False when Jira didn't say which tickets are in a current sprint. */
+  sprintsRead: boolean;
+}
+
+export interface TrackerWorkflow {
+  /** In the order of the project's board, or without one by category and then as Jira lists them. */
+  statuses: TicketStatus[];
+  /** Null when Jira doesn't say. */
+  hasSprints: boolean | null;
+}
+
 export interface TrackerComment {
   id: string;
   author: string;
@@ -60,47 +77,17 @@ export interface TrackerTicketDetail extends TrackerTicket {
   transitions: TrackerTransition[];
 }
 
-export interface WorklogInput {
-  /** ISO 8601 UTC timestamp. */
-  startedAt: string;
-  /** Whole seconds >= 60. */
-  timeSpentSeconds: number;
-  comment: string;
-}
-
-export interface TrackerWorklog {
-  id: string;
-  startedAt: string;
-  timeSpentSeconds: number;
-  comment: string;
-}
-
-/** Null when it isn't ours. */
-export type MarkedWorklog = TrackerWorklog & { marker: string | null };
-
 export interface IssueTracker {
   /** Verifies credentials and returns the authenticated account. */
   whoAmI(): Promise<IssueTrackerResult<TrackerUser>>;
-  /** Assigned open tickets for the current user. Not `complete` when there are too many to read. */
-  listAssigned(): Promise<IssueTrackerResult<{ tickets: TrackerTicket[]; complete: boolean }>>;
+  /** The user's open tickets, and the finished ones of current sprints. */
+  listAssigned(): Promise<IssueTrackerResult<TrackerTickets>>;
+  /** The statuses of a project, in the order the team works through them. */
+  readWorkflow(projectKey: string): Promise<IssueTrackerResult<TrackerWorkflow>>;
   /** Reads full ticket details including description, comments and available transitions. */
   readTicket(key: string): Promise<IssueTrackerResult<TrackerTicketDetail>>;
   /** Moves a ticket using one of its available transitions. */
   transitionTicket(key: string, transitionId: string): Promise<IssueTrackerResult<void>>;
-  /** Creates a worklog entry on a ticket. `listWorklogs` shows the marker with it. */
-  addWorklog(
-    key: string,
-    input: WorklogInput,
-    marker: string,
-  ): Promise<IssueTrackerResult<TrackerWorklog>>;
-  /** Every worklog on a ticket that the user may see. */
-  listWorklogs(key: string): Promise<IssueTrackerResult<MarkedWorklog[]>>;
-  /** Updates an existing worklog entry on a ticket without creating a duplicate. */
-  updateWorklog(
-    key: string,
-    worklogId: string,
-    input: WorklogInput,
-  ): Promise<IssueTrackerResult<TrackerWorklog>>;
 }
 
 export type OpenIssueTracker = (connection: {

@@ -158,91 +158,406 @@ test('single global running timer switches across workspaces and notifies (DY-3)
   await expect(page.getByRole('group', { name: 'Running timer' })).toHaveCount(0);
 });
 
-test('time entries, totals, idempotent worklog send, partial failure retry, and edit-update (DY-4, DY-5, SY-10)', async ({
+test('logs time by hand from a ticket, the list and the Time page, and edits and deletes it (DY-3, DY-4, DY-5, SY-10)', async ({
   app: { page },
   act,
+  hasTouch,
 }) => {
   const workspaceId = workspaceOf(page);
   await act({ do: 'seedProject', workspaceId, repository: 'acme/web', jiraKeys: ['WEB'] });
-  await act({ do: 'addTicket', site: 'acme', key: 'WEB-1', summary: 'One' });
-  await act({ do: 'addTicket', site: 'acme', key: 'WEB-2', summary: 'Two' });
+  await act({ do: 'addTicket', site: 'acme', key: 'WEB-1', summary: 'Fix sign in' });
+  await act({
+    do: 'addTicket',
+    site: 'acme',
+    key: 'WEB-2',
+    summary: 'Rework navigation',
+    sprint: null,
+  });
   await connectJira(page, 'Acme Jira', acmeSite);
+  const dialog = page.getByRole('dialog', { name: 'Log time' });
+  const save = dialog.getByRole('button', { name: 'Log time' });
 
+  // From the list, with one tap for the amount.
+  await openSection(page, 'Tickets');
+  await page.getByRole('button', { name: 'Log time on WEB-1' }).click();
+  await expect(dialog.getByLabel('Time spent')).toBeFocused();
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: '1h', exact: true }).click();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/^Logged 1h on WEB-1 for /)).toBeVisible();
+
+  // From the ticket itself, with a note.
+  await page.getByRole('link', { name: 'Fix sign in' }).click();
+  await page.getByRole('button', { name: 'Log time', exact: true }).click();
+  await save.click();
+  await expect(dialog.getByText('Enter how long it took.')).toBeVisible();
+  await dialog.getByLabel('Time spent').fill('45');
+  await save.click();
+  await expect(dialog.getByText('Hours or minutes? Write 45h or 45m.')).toBeVisible();
+  await dialog.getByLabel('Time spent').fill('45m');
+  await dialog.getByLabel('Note (optional)').fill('Pairing');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const tracked = page.getByRole('list', { name: 'Tracked time' });
+  await expect(tracked.getByRole('listitem')).toHaveCount(2);
+  await expect(tracked).toContainText('Pairing');
+  // Nobody said when it began, so no time of day is shown.
+  await expect(tracked).not.toContainText(/\d:\d\d/);
+
+  // On the Time page the ticket is chosen: recent ones first, then the sprint, then the others.
   await openSection(page, 'Time');
-  const today = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const datePart = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-
-  async function addEntry(ticket: string, startTime: string, endTime: string, note: string) {
-    await page.getByRole('button', { name: 'Add entry', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add time entry' });
-    await dialog.getByLabel('Ticket key').fill(ticket);
-    await dialog.getByLabel('Start').fill(`${datePart}T${startTime}`);
-    await dialog.getByLabel('End').fill(`${datePart}T${endTime}`);
-    await dialog.getByLabel('Note (optional)').fill(note);
-    await dialog.getByRole('button', { name: 'Add entry' }).click();
-    await expect(dialog).toBeHidden();
-  }
-
-  await addEntry('WEB-1', '09:00', '10:00', 'Initial work');
-  await addEntry('WEB-2', '10:00', '10:30', 'Second task');
-
-  // Verify day & week totals by ticket and by project.
-  await expect(page.getByText('acme/web')).toBeVisible();
-  await expect(page.getByText('1h 30m').first()).toBeVisible();
-  await page.getByRole('tab', { name: /^Week/ }).click();
-  await expect(page.getByText('Week totals by project')).toBeVisible();
+  const entries = page.getByRole('list', { name: 'Time entries' });
+  await expect(entries.getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Log time', exact: true }).click();
+  const search = dialog.getByRole('combobox', { name: 'Ticket' });
+  await expect(search).toBeFocused();
+  await expect(dialog.getByRole('option')).toHaveText([
+    'Fix sign inWEB-1 · Recent',
+    'Rework navigationWEB-2',
+  ]);
   await expectAccessible(page);
+  await search.fill('nav');
+  await expect(dialog.getByRole('option')).toHaveCount(1);
+  if (hasTouch) await dialog.getByRole('option').tap();
+  else await search.press('Enter');
+  await expect(dialog.getByLabel('Time spent')).toBeFocused();
+  await dialog.getByLabel('Time spent').fill('1:30');
+  await dialog.getByLabel('Start (optional)').fill('09:00');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const timed = entries.getByRole('listitem').filter({ hasText: 'Rework navigation' });
+  await expect(timed).toContainText(/09:00.*10:30/);
+  await expect(timed).toContainText('1h 30m');
+  await expect(page.getByText('3h 15m').first()).toBeVisible();
+  await expect(page.getByRole('row', { name: /acme\/web 3h 15m/ })).toBeVisible();
 
-  // Partial failure on WEB-2: WEB-1 sends, WEB-2 fails, Retry sends only WEB-2 with no duplicates!
-  await act({ do: 'failWorklog', site: 'acme', key: 'WEB-2' });
-  await page.getByRole('button', { name: 'Select unsent (2)' }).click();
-  await page.getByRole('button', { name: 'Send 2 to Jira' }).click();
-  const preview = page.getByRole('dialog', { name: 'Send 2 worklogs to Jira?' });
-  await expect(preview).toContainText('acme.atlassian.net');
-  await expect(preview).toContainText('WEB-1');
-  await expect(preview).toContainText('WEB-2');
-  await preview.getByRole('button', { name: 'Send 2 worklogs to Jira' }).click();
-  await expect(preview).toBeHidden();
-
-  await expect(page.getByText('1 worklog sent to Jira, 1 not confirmed by Jira')).toBeVisible();
-  await act({ do: 'failWorklog', site: 'acme', key: null });
-  await page.getByRole('button', { name: 'Try again (1)' }).click();
-  const retryDialog = page.getByRole('dialog', { name: 'Send 1 worklog to Jira?' });
-  // It may still be on its way, so the hub waits unless the user decides otherwise.
-  await retryDialog.getByLabel('Send again if the hub can’t find it in Jira').check();
-  await expectAccessible(page);
-  await retryDialog.getByRole('button', { name: 'Send 1 worklog to Jira' }).click();
-  await expect(page.getByText('1 worklog sent to Jira', { exact: true })).toBeVisible();
-
-  expect(await act({ do: 'worklogs', site: 'acme', key: 'WEB-1' })).toHaveLength(1);
-  expect(await act({ do: 'worklogs', site: 'acme', key: 'WEB-2' })).toHaveLength(1);
-
-  // Edit synced WEB-1 -> Modified -> resend updates SAME worklog (still length 1!).
-  await page.getByRole('button', { name: 'Edit WEB-1 entry' }).click();
-  const edit = page.getByRole('dialog', { name: 'Edit WEB-1 entry' });
-  await edit.getByLabel('End').fill(`${datePart}T10:30`);
+  // Editing uses the same form. Without its start, only the day is left.
+  await page.getByRole('button', { name: 'Edit WEB-2 entry' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit time' });
+  await expect(edit.getByLabel('Time spent')).toHaveValue('1h 30m');
+  await edit.getByLabel('Start (optional)').fill('');
+  await edit.getByRole('button', { name: '2h', exact: true }).click();
   await edit.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByText('Edited since sent')).toBeVisible();
+  await expect(edit).toBeHidden();
+  await expect(timed).toContainText('2h');
+  await expect(timed).not.toContainText('09:00');
 
-  await page.getByRole('checkbox', { name: 'Select WEB-1 entry' }).check();
-  await page.getByRole('button', { name: 'Send 1 to Jira' }).click();
-  const updatePreview = page.getByRole('dialog', { name: 'Send 1 worklog to Jira?' });
-  await expect(updatePreview).toContainText('Updates its worklog');
-  await updatePreview.getByRole('button', { name: 'Send 1 worklog to Jira' }).click();
-  await expect(updatePreview).toBeHidden();
+  await page.getByRole('tab', { name: 'Week' }).click();
+  await expect(page.getByText('3h 45m').first()).toBeVisible();
+  await expectAccessible(page);
 
-  const web1Worklogs = (await act({ do: 'worklogs', site: 'acme', key: 'WEB-1' })) as {
-    timeSpentSeconds: number;
-  }[];
-  expect(web1Worklogs).toHaveLength(1);
-  expect(web1Worklogs[0]?.timeSpentSeconds).toBe(5_400);
-
-  // Delete entry asks confirmation (SY-10).
   await page.getByRole('button', { name: 'Delete WEB-2 entry' }).click();
-  const delDialog = page.getByRole('dialog', { name: 'Delete time entry for WEB-2?' });
-  await delDialog.getByRole('button', { name: 'Delete entry' }).click();
-  await expect(delDialog).toBeHidden();
+  const confirm = page.getByRole('dialog', { name: 'Delete time entry for WEB-2?' });
+  await expect(confirm).toContainText('This removes 2h on WEB-2');
+  await confirm.getByRole('button', { name: 'Delete entry' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(entries.getByRole('listitem')).toHaveCount(2);
+  await expect(page.getByText(/worklog|not sent/i)).toHaveCount(0);
+});
+
+test('logs time on any key while Jira is down, on the day that is shown (DY-3, SY-7)', async ({
+  app: { page },
+  act,
+}) => {
+  await connectJira(page, 'Acme Jira', acmeSite);
+  await act({ do: 'setOutage', site: 'acme', outage: 'down' });
+  await openSection(page, 'Time');
+  await page.getByLabel('Day', { exact: true }).and(page.locator('input')).fill('2026-01-05');
+  await page.getByRole('button', { name: 'Log time', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Log time' });
+  await expect(dialog.getByText(/Can’t read tickets from acme.atlassian.net/)).toBeVisible();
+  await expect(dialog.getByLabel('Day')).toHaveValue('2026-01-05');
+  await dialog.getByRole('combobox', { name: 'Ticket' }).fill('ops-12');
+  await dialog.getByRole('option', { name: /OPS-12/ }).click();
+  await dialog.getByLabel('Time spent').fill('2h');
+  await dialog.getByRole('button', { name: 'Log time' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('list', { name: 'Time entries' })).toContainText('OPS-12');
+});
+
+test('trying again after a lost answer logs the time once, as the form shows it (DY-3)', async ({
+  app: { page },
+}) => {
+  let isLost = true;
+  await page.route('**/time/entries', async (route) => {
+    if (isLost) {
+      await route.fetch();
+      await route.abort();
+    } else await route.continue();
+  });
+  await openSection(page, 'Time');
+  const dialog = page.getByRole('dialog', { name: 'Log time' });
+  const log = async (key: string) => {
+    await page.getByRole('button', { name: 'Log time', exact: true }).click();
+    await dialog.getByRole('combobox', { name: 'Ticket' }).fill(key);
+    await dialog.getByRole('option', { name: new RegExp(key) }).click();
+    await dialog.getByRole('button', { name: '1h', exact: true }).click();
+  };
+  const save = dialog.getByRole('button', { name: 'Log time' });
+  const entries = page.getByRole('list', { name: 'Time entries' }).getByRole('listitem');
+
+  await log('OPS-1');
+  await save.click();
+  await expect(dialog.getByText("The hub didn't answer.")).toBeVisible();
+  isLost = false;
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(entries).toHaveCount(1);
+
+  // What was typed after the lost answer is kept too.
+  isLost = true;
+  await log('OPS-2');
+  await save.click();
+  await expect(dialog.getByText("The hub didn't answer.")).toBeVisible();
+  await dialog.getByRole('button', { name: '2h', exact: true }).click();
+  await dialog.getByLabel('Note (optional)').fill('Longer than thought');
+  isLost = false;
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(entries).toHaveCount(2);
+  await expect(entries.first()).toContainText('Longer than thought');
+  await expect(entries.first()).toContainText('2h');
+
+  // Closing the form after a lost answer shows what was saved, and the next one is a new entry.
+  isLost = true;
+  await log('OPS-3');
+  await save.click();
+  await expect(dialog.getByText("The hub didn't answer.")).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(entries).toHaveCount(3);
+  isLost = false;
+  await log('OPS-3');
+  await save.click();
+  await expect(entries).toHaveCount(4);
+});
+
+test('a long note shows in full, and a day of another year shows its year (DY-4)', async ({
+  app: { page },
+}) => {
+  await openSection(page, 'Time');
+  const day = page.getByLabel('Day', { exact: true }).and(page.locator('input'));
+  await day.fill('2024-02-29');
+  await page.getByRole('button', { name: 'Log time', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Log time' });
+  await dialog.getByRole('combobox', { name: 'Ticket' }).fill('OPS-12');
+  await dialog.getByRole('option', { name: /OPS-12/ }).click();
+  await dialog.getByRole('button', { name: '1h', exact: true }).click();
+  const note = `${'Looked into the retry queue and the vendor calls. '.repeat(12)}The end`;
+  await dialog.getByLabel('Note (optional)').fill(note);
+  await dialog.getByRole('button', { name: 'Log time' }).click();
+  await expect(dialog).toBeHidden();
+
+  const isInFull = () =>
+    page.getByText(note).evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const text = range.getBoundingClientRect();
+      for (let box = element.parentElement; box; box = box.parentElement) {
+        if (getComputedStyle(box).overflow === 'visible') continue;
+        const { right, bottom } = box.getBoundingClientRect();
+        if (text.right > right + 1 || text.bottom > bottom + 1) return false;
+        if (box.matches('li')) break;
+      }
+      return text.right <= window.innerWidth;
+    });
+  expect(await isInFull()).toBe(true);
+  await expect(page.getByRole('heading', { name: /2024/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Delete OPS-12 entry' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete time entry for OPS-12?' });
+  await expect(confirm).toContainText('2024');
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.getByRole('link', { name: 'OPS-12' }).first().click();
+  await expect(page.getByRole('list', { name: 'Tracked time' })).toContainText('2024');
+  expect(await isInFull()).toBe(true);
+});
+
+test('time that was once sent to Jira stays, as do its lines in the audit log (DY-5)', async ({
+  app: { page },
+  act,
+}) => {
+  await act({ do: 'seedSentTime', workspaceId: workspaceOf(page), ticketKey: 'WEB-9' });
+  await openSection(page, 'Time');
+  await page.getByRole('tab', { name: 'Week' }).click();
+  await expect(page.getByRole('list', { name: 'Time entries' })).toContainText('Sent long ago');
+  await page.getByRole('button', { name: 'Edit WEB-9 entry' }).click();
+  await page.getByLabel('Note (optional)').fill('Still editable');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('list', { name: 'Time entries' })).toContainText('Still editable');
+  await openSection(page, 'Audit log');
+  await expect(page.getByRole('list', { name: 'Audit log' })).toContainText(
+    'Sent a worklog to Jira',
+  );
+});
+
+const workflow = [
+  { name: 'To do', category: 'todo' },
+  { name: 'In progress', category: 'in_progress' },
+  { name: 'Code review', category: 'in_progress' },
+  { name: 'Done', category: 'done' },
+] as const;
+
+test('tickets follow the workflow, and the filters last (DY-1)', async ({ app: { page }, act }) => {
+  await act({
+    do: 'setWorkflow',
+    site: 'acme',
+    projectKey: 'WEB',
+    type: 'scrum',
+    statuses: [...workflow],
+  });
+  const statusOf = [workflow[2], workflow[0], workflow[3], workflow[1], workflow[2], workflow[0]];
+  for (const [index, { name, category }] of statusOf.entries()) {
+    await act({
+      do: 'addTicket',
+      site: 'acme',
+      key: `WEB-${index + 1}`,
+      summary: `${name} number ${index + 1}`,
+      status: name,
+      statusCategory: category,
+      sprint: index < 4 ? 'active' : null,
+    });
+  }
+  await connectJira(page, 'Acme Jira', acmeSite);
+  await openSection(page, 'Tickets');
+  const groups = page.getByRole('main').getByRole('heading', { level: 2 });
+  await expect(groups).toHaveText(['To do (1)', 'In progress (1)', 'Code review (1)', 'Done (1)']);
+  const sprint = page.getByRole('switch', { name: 'Current sprint' });
+  await expect(sprint).toBeChecked();
+  await expect(page.getByText('2 of 6 hidden')).toBeVisible();
+  await expectAccessible(page);
+
+  // What to type fits, whatever the size of the screen.
+  const search = page.getByLabel('Search tickets');
+  const placeholderRoom = await search.evaluate((input: HTMLInputElement) => {
+    const { font, paddingLeft, paddingRight } = getComputedStyle(input);
+    const pen = document.createElement('canvas').getContext('2d');
+    if (!pen) return 0;
+    pen.font = font;
+    const text = pen.measureText(input.placeholder).width;
+    return (
+      input.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight) - text
+    );
+  });
+  expect(placeholderRoom).toBeGreaterThan(0);
+
+  // The filters leave the list on the screen, also on a phone.
+  const firstRow = await page.getByRole('link', { name: 'To do number 2' }).boundingBox();
+  expect(firstRow?.y).toBeLessThan((page.viewportSize()?.height ?? 0) / 2);
+
+  await sprint.click();
+  await expect(groups).toHaveText(['To do (2)', 'In progress (1)', 'Code review (2)', 'Done (1)']);
+  await page.getByLabel('Status').selectOption('Code review');
+  await page.getByLabel('Search tickets').fill('web-5');
+  await expect(groups).toHaveText(['Code review (1)']);
+
+  await page.reload();
+  await expect(groups).toHaveText(['Code review (1)']);
+  await expect(sprint).not.toBeChecked();
+  await expect(page.getByLabel('Search tickets')).toHaveValue('web-5');
+  await page.getByLabel('Search tickets').fill('nothing like it');
+  await expect(page.getByText('No tickets match these filters')).toBeVisible();
+  await page.getByRole('button', { name: 'Show all', exact: true }).click();
+  await expect(groups).toHaveCount(4);
+  await expect(page.getByText(/hidden/)).toHaveCount(0);
+});
+
+test('takes over the order of a slow board by itself, and a new one with Refresh (DY-1)', async ({
+  app: { page },
+  act,
+}) => {
+  const setWorkflow = (statuses: (typeof workflow)[number][]) =>
+    act({ do: 'setWorkflow', site: 'acme', projectKey: 'WEB', type: 'scrum', statuses });
+  const [todo, progress, review] = workflow;
+  await setWorkflow([todo, review, progress]);
+  await act({ do: 'delayBoards', site: 'acme', ms: 5_000 });
+  for (const [index, { name, category }] of [progress, review].entries()) {
+    await act({
+      do: 'addTicket',
+      site: 'acme',
+      key: `WEB-${index + 1}`,
+      summary: name,
+      status: name,
+      statusCategory: category,
+    });
+  }
+  await connectJira(page, 'Acme Jira', acmeSite);
+  await openSection(page, 'Tickets');
+  const groups = page.getByRole('main').getByRole('heading', { level: 2 });
+  await expect(groups).toHaveCount(2, { timeout: 10_000 });
+  await expect(groups).toHaveText(['Code review (1)', 'In progress (1)'], { timeout: 20_000 });
+
+  await act({ do: 'delayBoards', site: 'acme', ms: 0 });
+  await setWorkflow([todo, progress, review]);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(groups).toHaveText(['In progress (1)', 'Code review (1)']);
+
+  // A remembered status keeps its name when no ticket has it any more.
+  await page.getByLabel('Status').selectOption('Code review');
+  await act({
+    do: 'addTicket',
+    site: 'acme',
+    key: 'WEB-2',
+    summary: 'Moved on',
+    status: progress.name,
+    statusCategory: progress.category,
+  });
+  await page.reload();
+  await expect(page.getByText('No tickets match these filters')).toBeVisible();
+  await expect(page.getByLabel('Status').locator('option:checked')).toHaveText(
+    'Code review (no tickets)',
+  );
+});
+
+test('says so when a project has no sprints (DY-1)', async ({ app: { page }, act }) => {
+  await act({
+    do: 'setWorkflow',
+    site: 'acme',
+    projectKey: 'OPS',
+    type: 'kanban',
+    statuses: [...workflow],
+  });
+  await act({ do: 'addTicket', site: 'acme', key: 'OPS-1', summary: 'Rotate keys', sprint: null });
+  await connectJira(page, 'Acme Jira', acmeSite);
+  await openSection(page, 'Tickets');
+  await expect(page.getByText('None of these tickets are in a current sprint')).toBeVisible();
+  await expect(page.getByText('OPS has no sprints.')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Show 1 ticket', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Rotate keys' })).toBeVisible();
+
+  // Only projects that lose tickets to the sprint are named, and that leaves the button whole.
+  await act({ do: 'addTicket', site: 'acme', key: 'WEB-1', summary: 'In the sprint' });
+  await act({ do: 'addTicket', site: 'acme', key: 'WEB-2', summary: 'Not yet', sprint: null });
+  for (const projectKey of ['PLATFORM', 'INFRASTRUCTURE']) {
+    await act({
+      do: 'setWorkflow',
+      site: 'acme',
+      projectKey,
+      type: 'kanban',
+      statuses: [...workflow],
+    });
+    await act({
+      do: 'addTicket',
+      site: 'acme',
+      key: `${projectKey}-1`,
+      summary: `On ${projectKey}`,
+      sprint: null,
+    });
+  }
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('switch', { name: 'Current sprint' }).click();
+  await expect(
+    page.getByText('4 of 5 hidden. INFRASTRUCTURE, OPS, and PLATFORM have no sprints'),
+  ).toBeVisible();
+  const showAll = page.getByRole('button', { name: 'Show all', exact: true });
+  const lines = await showAll.evaluate((button) => {
+    const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode();
+    const range = document.createRange();
+    if (text) range.selectNodeContents(text);
+    return range.getClientRects().length;
+  });
+  expect(lines).toBe(1);
 });
 
 test('Quick add, Today order, partial Jira outage (SY-7), and read-only All workspaces view (DY-6, DY-7, DY-8)', async ({
@@ -326,63 +641,6 @@ test('Quick add, Today order, partial Jira outage (SY-7), and read-only All work
   const confirmDel = page.getByRole('dialog', { name: 'Delete this waiting-on item?' });
   await confirmDel.getByRole('button', { name: 'Delete item' }).click();
   await expect(confirmDel).toBeHidden();
-});
-
-/** An entry of an hour that started two hours ago. */
-async function addHour(page: Page, ticketKey: string, comment: string) {
-  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
-  const response = await page.request.post(`/api/w/${workspaceOf(page)}/time/entries`, {
-    headers: { origin: new URL(page.url()).origin },
-    data: { ticketKey, comment, startedAt: hoursAgo(2), endedAt: hoursAgo(1) },
-  });
-  expect(response.ok()).toBe(true);
-}
-
-test('a worklog that Jira saved without answering is not sent twice (DY-5)', async ({
-  app: { page },
-  act,
-}) => {
-  await act({ do: 'addTicket', site: 'acme', key: 'WEB-1', summary: 'One' });
-  await act({ do: 'loseAnswer', site: 'acme', key: 'WEB-1' });
-  await connectJira(page, 'Acme Jira', acmeSite);
-  await addHour(page, 'WEB-1', 'Once');
-  await openSection(page, 'Time');
-  await page.getByRole('tab', { name: 'Week' }).click();
-  await page.getByRole('checkbox', { name: 'Select WEB-1 entry' }).check();
-  await page.getByRole('button', { name: 'Send 1 to Jira' }).click();
-  await page.getByRole('button', { name: 'Send 1 worklog to Jira' }).click();
-  await expect(page.getByText('1 worklog sent to Jira', { exact: true })).toBeVisible();
-  await expect(page.getByText('Sent to Jira', { exact: true })).toBeVisible();
-  expect(await act({ do: 'worklogs', site: 'acme', key: 'WEB-1' })).toHaveLength(1);
-});
-
-test('an entry edited elsewhere while the preview is open is not sent (SY-10)', async ({
-  app: { page },
-  act,
-  context,
-}) => {
-  await act({ do: 'addTicket', site: 'acme', key: 'WEB-1', summary: 'One' });
-  await connectJira(page, 'Acme Jira', acmeSite);
-  await addHour(page, 'WEB-1', 'As shown');
-  await openSection(page, 'Time');
-  await page.getByRole('tab', { name: 'Week' }).click();
-  await page.getByRole('checkbox', { name: 'Select WEB-1 entry' }).check();
-  await page.getByRole('button', { name: 'Send 1 to Jira' }).click();
-  const preview = page.getByRole('dialog', { name: 'Send 1 worklog to Jira?' });
-  await expect(preview).toContainText('As shown');
-
-  const other = await context.newPage();
-  await other.goto(page.url());
-  await other.getByRole('tab', { name: 'Week' }).click();
-  await other.getByRole('button', { name: 'Edit WEB-1 entry' }).click();
-  await other.getByLabel('Note (optional)').fill('Not seen');
-  await other.getByRole('button', { name: 'Save changes' }).click();
-  await expect(other.getByText('Not seen')).toBeVisible();
-
-  await preview.getByRole('button', { name: 'Send 1 worklog to Jira' }).click();
-  await expect(preview).toContainText('changed since this list was shown');
-  await expectAccessible(page);
-  expect(await act({ do: 'worklogs', site: 'acme', key: 'WEB-1' })).toHaveLength(0);
 });
 
 test('a slow or failing Jira leaves Today and the ticket page usable (SY-7)', async ({

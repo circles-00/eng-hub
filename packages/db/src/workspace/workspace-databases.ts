@@ -27,6 +27,7 @@ import {
   machines,
   projects,
   remarks,
+  removedTimeEntries,
   secrets,
   sharedItemsOn,
   submissions,
@@ -84,6 +85,7 @@ export function openWorkspaceDatabases({
       aiReviews: openChangeRecords(db, aiReviews),
       followUps: openChangeRecords(db, followUps),
       timeEntries: openRecords(db, timeEntries),
+      removedTimeEntries: openRecords(db, removedTimeEntries),
       dayNotes: openRecords(db, dayNotes),
       atomically: (work) => db.$client.transaction(work).immediate(),
     };

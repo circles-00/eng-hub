@@ -172,35 +172,6 @@ export function adfToText(value: unknown): string {
   return renderBlocks([root]).join('\n\n').trim();
 }
 
-/** Converts plain text into a valid Jira Cloud ADF document. */
-export function textToAdf(text: string): Record<string, unknown> {
-  const trimmed = text.trim();
-  const paragraphs = trimmed ? trimmed.split(/\r?\n\r?\n/) : [];
-  return {
-    type: 'doc',
-    version: 1,
-    content:
-      paragraphs.length === 0
-        ? []
-        : paragraphs.map((paragraph) => ({
-            type: 'paragraph',
-            content: paragraph
-              .split(/\r?\n/)
-              .flatMap((line, index, all) => [
-                ...(line ? [{ type: 'text', text: line }] : []),
-                ...(index < all.length - 1 ? [{ type: 'hardBreak' }] : []),
-              ]),
-          })),
-  };
-}
-
-/** Formats an ISO timestamp for Jira REST API v3 worklogs (`yyyy-MM-ddTHH:mm:ss.SSS+0000`). */
-export function formatJiraTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) throw new Error('Invalid timestamp');
-  return date.toISOString().replace('Z', '+0000');
-}
-
 /** Normalises a Jira timestamp (`+0000` or `+0200` or `Z`) to ISO 8601 UTC (`Z`). */
 export function normalizeJiraTimestamp(raw: string): string {
   const fixed = raw.replace(/([+-]\d{2})(\d{2})$/, '$1:$2');

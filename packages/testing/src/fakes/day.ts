@@ -1,4 +1,5 @@
 import {
+  createWorkflows,
   createWorkspace,
   type OpenIssueTracker,
   saveConnection,
@@ -64,6 +65,13 @@ export function setUpDay() {
     makeWorkspace,
     connect,
     damaged,
-    services: { runningTimer, workspaces, contexts, clock, openIssueTracker },
+    services: {
+      runningTimer,
+      workspaces,
+      contexts,
+      clock,
+      openIssueTracker,
+      workflows: createWorkflows(clock),
+    },
   };
 }

@@ -77,4 +77,5 @@ export const followUps = sqliteTable(
   (table) => [index('follow_ups_change').on(table.changeId)],
 );
 export const timeEntries = sqliteTable('time_entries', records<StoredTimeEntry>());
+export const removedTimeEntries = sqliteTable('removed_time_entries', records<{ id: string }>());
 export const dayNotes = sqliteTable('day_notes', records<StoredDayNote>());

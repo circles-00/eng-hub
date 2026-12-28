@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { livePath } from '@eng/contracts';
-import type { OpenForge, OpenIssueTracker } from '@eng/core';
+import { newId, type OpenForge, type OpenIssueTracker } from '@eng/core';
 import {
   addWorldChange,
   addWorldTicket,
@@ -129,25 +129,12 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     connectionId: jiraConnectionId,
   }),
   'POST /api/w/:workspaceId/time/entries': () => ({
+    entryId: 'addedbythetest',
     ticketKey: 'WEB-1',
-    startedAt: '2026-01-05T09:00:00.000Z',
-    endedAt: '2026-01-05T10:00:00.000Z',
+    spent: { kind: 'day', day: '2026-01-05', seconds: 3_600 },
     comment: 'Added by the test',
   }),
   'PATCH /api/w/:workspaceId/time/entries/:entryId': () => ({ comment: 'Updated by the test' }),
-  'POST /api/w/:workspaceId/time/worklogs': ({ entryId, jiraConnectionId, ticketKey }, mark) => ({
-    entries: [
-      {
-        entryId,
-        ticketKey,
-        startedAt: '2026-01-05T09:00:00.000Z',
-        endedAt: '2026-01-05T10:00:00.000Z',
-        comment: mark,
-        worklogId: null,
-        connectionId: jiraConnectionId,
-      },
-    ],
-  }),
   'POST /api/w/:workspaceId/notes': () => ({
     kind: 'blocker',
     text: 'Added by the test',
@@ -250,9 +237,9 @@ async function createFull(mark: string) {
     basedOn: item.changedAt,
   });
   const timeEntry = await make('POST', '/time/entries', {
+    entryId: newId(),
     ticketKey,
-    startedAt: '2026-01-05T09:00:00.000Z',
-    endedAt: '2026-01-05T10:00:00.000Z',
+    spent: { kind: 'day', day: '2026-01-05', seconds: 3_600 },
     comment: mark,
   });
   const dayNote = await make('POST', '/notes', {
