@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S1 (builder, its one round of fixes), S3 (builder, everything except screens). **Last pass:** 2026-12-28.
+**Now running:** S2 (builder), S3 (builder, everything except screens). **Last pass:** 2026-12-28.
 
 ## Needs the user
 
@@ -32,8 +32,8 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | T01 | Monorepo, checks, empty hub and web apps | | | merged |
 | T02 | Proof: live Claude through headless herdr to a browser | | T01 | merged |
 | T03 | Design tokens, base components, gallery | SY-8 | T01 | merged |
-| S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | building |
-| S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | waiting |
+| S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | merged |
+| S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | building |
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | building |
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | waiting |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | waiting |
@@ -48,7 +48,7 @@ Small things that didn't block a merge.
 - `scripts/check-references.ts`: check "allowed" before "deeper" so the advice is right.
 - `HUB_HOST` accepts any address (S7 must enforce SY-2).
 - HEAD responses report content-length 0.
-- Login: a way to change the password and to reset it from the machine; without one, a lost password locks the user out. Any tailnet device can trigger the global login delay.
+- Any tailnet device can trigger the global login delay.
 - A database locked by another process freezes the hub for about 5 s, then gives a 500.
 - Workspace names accept text-direction control characters. A missing request body gives a technical message.
 - The web bundle is over 500 kB: split it by page.
@@ -60,6 +60,9 @@ Status: `open`, `needs-live`, `user-check`, `passed`. Add a row when work on a c
 
 | ID | Status | Evidence |
 | --- | --- | --- |
+| WS-1 to WS-4 | passed | 5057bcd: independent verifier used and attacked a running hub at 03b746d; e2e 90 pass on the merged code |
+| SY-1 | passed | Same. The one defect, an old login surviving a password change or reset, was fixed; the orchestrator repeated the attack on the merged code: 0 of 16 rounds left a live session. Real passkey devices not tested |
+| SY-6 | open | Works for workspace and connection changes; machine and outside actions still to come |
 
 ## Log
 
@@ -86,3 +89,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: T03 merged after the orchestrator reviewed desktop and phone screenshots; the user has not approved the look yet. For S3 screens: resizable panels, keyboard shortcuts, Hidden tab, Select mode, steady columns between projects.
 - 2026-12-28: S1 screens finished at 03b746d, sent to its one verification. For Later: switching workspace discards unsaved form text; web bundle is over 500 kB.
 - 2026-12-28: S1 verification: all criteria pass except SY-1, where a login with the old password can survive a password change. Returned once; the orchestrator rechecks the fix, then merges.
+- 2026-12-28: S1 merged at 5057bcd. S2 started. e2e takes about 100 s: keep it separate from other checks, and watch its time.
