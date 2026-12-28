@@ -1,11 +1,16 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, expect, type Mock, spyOn, test } from 'bun:test';
 import { healthRoute } from '@eng/contracts';
 import { callHub } from './call-hub';
 
-const fetchSpy = spyOn(globalThis, 'fetch');
+let fetchSpy: Mock<typeof fetch>;
 
+beforeEach(() => {
+  fetchSpy = spyOn(globalThis, 'fetch');
+});
+
+// Every test file shares one global scope, so a spy left behind breaks the others.
 afterEach(() => {
-  fetchSpy.mockReset();
+  fetchSpy.mockRestore();
 });
 
 function callHealth() {
