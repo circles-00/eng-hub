@@ -1,4 +1,4 @@
-import type { MachineAccess, MachineProblem } from '../ports/machines';
+import type { MachineAccess, MachineProblem } from '../ports/machine-access';
 import { refused } from '../result';
 
 type Named = Pick<MachineAccess, 'device' | 'login'>;

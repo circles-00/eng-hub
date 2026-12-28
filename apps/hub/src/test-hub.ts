@@ -2,8 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiErrorSchema, type RouteContract, type RouteResponse } from '@eng/contracts';
-import type { Clock, Machines, OpenForge, OpenIssueTracker, ReviewEngine } from '@eng/core';
-import { createFakeAgentRuntime } from '@eng/testing';
+import type {
+  AgentRuntime,
+  Clock,
+  Machines,
+  OpenForge,
+  OpenIssueTracker,
+  ReviewEngine,
+} from '@eng/core';
 import pino from 'pino';
 import { type AppOptions, createApp } from './app';
 import { openStorage } from './open-storage';
@@ -42,6 +48,20 @@ const noMachines: Machines = {
   },
 };
 
+const noAgents = () => {
+  throw new Error('This test did not expect the hub to run an agent');
+};
+
+const noAgentRuntime: AgentRuntime = {
+  start: noAgents,
+  stop: noAgents,
+  prompt: noAgents,
+  question: noAgents,
+  answer: noAgents,
+  watch: noAgents,
+  openTerminal: noAgents,
+};
+
 const noReviewEngine: ReviewEngine = {
   review() {
     throw new Error('This test did not expect the hub to run an AI review');
@@ -77,7 +97,6 @@ export async function createTestHub(
   const logLines: string[] = [];
   const logger = pino({ level: 'debug' }, { write: (line) => logLines.push(line) });
   const clock = options.clock ?? { now: () => new Date() };
-  const agentRuntime = options.agentRuntime ?? createFakeAgentRuntime().runtime;
   const start = async () => {
     const stopping = new AbortController();
     const storage = await openStorage({
@@ -93,7 +112,7 @@ export async function createTestHub(
       openForge: options.openForge ?? noForge,
       openIssueTracker: options.openIssueTracker ?? noIssueTracker,
       machines: options.machines ?? noMachines,
-      agentRuntime,
+      agentRuntime: options.agentRuntime ?? noAgentRuntime,
       stopping: stopping.signal,
       reviewEngine: options.reviewEngine ?? noReviewEngine,
       ticketReader: options.ticketReader,

@@ -1,4 +1,4 @@
-import type { MachineAccess, MachineProblem } from './machines';
+import type { MachineAccess, MachineProblem } from './machine-access';
 
 /** `git`: Git refused, and the message says why. */
 export type GitProblem =

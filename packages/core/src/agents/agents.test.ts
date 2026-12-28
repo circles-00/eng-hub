@@ -338,7 +338,7 @@ test('findings become one prompt that names no files to Claude by accident', asy
     evidence: null,
     suggestion: null,
     possibleDuplicateOf: null,
-    decision: 'open',
+    decision: 'undecided',
     posted: null,
     mayBePosted: false,
     createdAt: clock.now().toISOString(),

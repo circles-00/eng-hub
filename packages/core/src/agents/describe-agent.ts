@@ -1,7 +1,7 @@
 import type { Agent, AgentState } from '@eng/contracts';
 import { machineProblemText } from '../machines/problems';
 import type { AgentProblem } from '../ports/agent-runtime';
-import type { MachineAccess } from '../ports/machines';
+import type { MachineAccess } from '../ports/machine-access';
 import type { StoredAgent } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { type Result, refused } from '../result';

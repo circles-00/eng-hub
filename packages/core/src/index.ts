@@ -135,17 +135,15 @@ export type {
   TrackerWorklog,
   WorklogInput,
 } from './ports/issue-tracker';
+export type { MachineAccess, MachineProblem, MachineResult } from './ports/machine-access';
 export type {
   Command,
   CommandResult,
   FolderFile,
   ForwardedSocket,
   FoundRepository,
-  MachineAccess,
   MachineDirectory,
   MachineExecutor,
-  MachineProblem,
-  MachineResult,
   MachineSurvey,
   Machines,
   RunningCommand,

@@ -1,6 +1,6 @@
 import type { Place, Severity, TicketCoverage, Verdict } from '@eng/contracts';
 import type { NewFinding } from '../reviews/remarks';
-import type { MachineAccess, MachineProblem } from './machines';
+import type { MachineAccess, MachineProblem } from './machine-access';
 import type { WorkspaceContext } from './workspace-context';
 
 export interface TicketDetail {

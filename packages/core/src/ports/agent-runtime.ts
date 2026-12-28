@@ -1,5 +1,5 @@
 import type { AgentPermissions, AgentQuestion } from '@eng/contracts';
-import type { MachineAccess, MachineProblem } from './machines';
+import type { MachineAccess, MachineProblem } from './machine-access';
 
 /** Where a workspace keeps its agents running on a machine. Folders start at the home folder. */
 export interface AgentHost {

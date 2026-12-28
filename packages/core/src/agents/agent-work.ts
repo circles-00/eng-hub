@@ -29,7 +29,6 @@ interface Services {
 
 /** What agents did to files: showing it, and throwing it away. */
 export function createAgentWork({ machines, clock, agents }: Services) {
-  const { workingCopies } = machines;
   const kept = new Map<string, ForgeFile[]>();
 
   function findWork(workspace: WorkspaceContext, id: string) {
@@ -55,7 +54,7 @@ export function createAgentWork({ machines, clock, agents }: Services) {
     if (!worktree || !work) return done(undefined);
     const { folder } = work;
     const { branch } = worktree;
-    const loss = await workingCopies.loss(machine, { checkout, folder, branch });
+    const loss = await machines.workingCopies.loss(machine, { checkout, folder, branch });
     if (!loss.ok) return refusedByGit(loss.problem, machine);
     return done({ ...loss.value, folder, branch, checkout });
   }
@@ -65,10 +64,10 @@ export function createAgentWork({ machines, clock, agents }: Services) {
       const found = findWork(workspace, id);
       if (!found.ok) return found;
       const { machine, work } = found.value;
-      const state = await workingCopies.state(machine, work.folder, work.base);
+      const state = await machines.workingCopies.state(machine, work.folder, work.base);
       if (!state.ok) return refusedByGit(state.problem, machine);
       const { version, base, commits, uncommitted } = state.value;
-      const diff = await workingCopies.diff(machine, work.folder, base, version);
+      const diff = await machines.workingCopies.diff(machine, work.folder, base, version);
       if (!diff.ok) return refusedByGit(diff.problem, machine);
       const files = parseDiff(diff.value).map(toFile);
       const key = `${id}:${version}`;
@@ -121,7 +120,7 @@ export function createAgentWork({ machines, clock, agents }: Services) {
         return refused('invalid', `Ask for 1 to ${mostLines} lines.`);
       }
       const { machine, work } = found.value;
-      const text = await workingCopies.readFile(machine, work.folder, version, path);
+      const text = await machines.workingCopies.readFile(machine, work.folder, version, path);
       if (!text.ok) return refusedByGit(text.problem, machine);
       const lines = text.value.split('\n');
       if (lines.at(-1) === '') lines.pop();
@@ -189,7 +188,11 @@ export function createAgentWork({ machines, clock, agents }: Services) {
       if (!after.ok) return after;
       if (lossId(after.value) !== agreed) return changed();
       if (after.value) {
-        const removed = await workingCopies.remove(machine, after.value, after.value.branchCommit);
+        const removed = await machines.workingCopies.remove(
+          machine,
+          after.value,
+          after.value.branchCommit,
+        );
         if (!removed.ok) return refusedByGit(removed.problem, machine);
       }
       agents.forget(workspace, latest.value, 'agent_removed');
