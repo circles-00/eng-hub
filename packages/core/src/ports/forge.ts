@@ -171,6 +171,8 @@ export interface Forge {
   readonly name: ForgeName;
   /** The user name the token belongs to. */
   whoAmI(): Promise<ForgeResult<string>>;
+  /** Names of the repositories the user works with, the last active ones first. */
+  listRepositories(): Promise<ForgeResult<string[]>>;
   findRepository(repository: string): Promise<ForgeResult<ForgeRepository>>;
   /** Open changes that ask for the user's review, or have been reviewed by them. */
   listToReview(): Promise<ForgeResult<ForgeChange[]>>;

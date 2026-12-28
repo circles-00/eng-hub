@@ -191,6 +191,8 @@ test('a repository is added from the list, edited and removed', async ({
   await openSection(page, 'Projects');
   await page.getByRole('button', { name: 'Add project' }).click();
   const add = page.getByRole('dialog', { name: 'Add project' });
+  await expect(add.getByText(/^Choose one of \d+, or type to search/)).toBeVisible();
+  await expect(add.locator('option[value="northwind/storefront"]')).toBeAttached();
   await add.getByLabel('Repository').fill('nowhere');
   await add.getByRole('button', { name: 'Add project' }).click();
   await expect(add.getByText('Write it as owner/name')).toBeVisible();
@@ -243,4 +245,22 @@ test('a connection is checked, and a forge that fails keeps the list', async ({
   await page.getByRole('button', { name: 'Check Company GitLab' }).click();
   await expect(page.getByText('Company GitLab does not work')).toBeVisible();
   await expect(page.getByText('Check failed just now')).toBeVisible();
+});
+
+test('without projects the page says so, and a repository is chosen from a list', async ({
+  app: { page },
+  connected,
+}) => {
+  expect(connected.github).not.toBe('');
+  await openReviews(page);
+  await expect(page.getByText('No projects here yet')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('main').getByRole('link', { name: 'Go to Projects' }).click();
+  await page.getByRole('button', { name: 'Add project' }).first().click();
+  const add = page.getByRole('dialog', { name: 'Add project' });
+  await expect(add.getByText(/^Choose one of \d+, or type to search/)).toBeVisible();
+  const name = await add.locator('datalist option').first().getAttribute('value');
+  await add.getByLabel('Repository').fill(name ?? '');
+  await add.getByRole('button', { name: 'Add project' }).click();
+  await expect(page.getByRole('list', { name: 'Projects' })).toContainText(name ?? '');
 });

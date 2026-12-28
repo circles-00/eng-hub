@@ -114,6 +114,17 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
       expect(await forge.readChange({ repository: 'acme/web', number: 9 })).toMatchObject(missing);
     });
 
+    test('every repository of the user is listed, over more than one page', async () => {
+      const { world, forge } = start();
+      for (let number = 1; number <= 120; number += 1) {
+        world.repositories.set(`acme/part-${number}`, { defaultBranch: 'main', files: new Map() });
+      }
+      const names = await read(forge.listRepositories());
+      expect(names).toHaveLength(121);
+      expect(names).toContain('acme/web');
+      expect(names).toContain('acme/part-120');
+    });
+
     test('a change has its text, state and commits', async () => {
       const { world, forge } = start();
       const change = addWorldChange(world, { open: false, description: 'Why.' });
@@ -232,6 +243,7 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
       world.outage = outage;
       const answers = await Promise.all([
         forge.whoAmI(),
+        forge.listRepositories(),
         forge.findRepository('acme/web'),
         forge.listToReview(),
         forge.listMine(),

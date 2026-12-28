@@ -5,6 +5,25 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { fromForge, openAccount } from './account';
 
+/** What can be added as a project with a connection. */
+export async function listRepositories(
+  workspace: WorkspaceContext,
+  openForge: OpenForge,
+  connectionId: string,
+): Promise<Result<{ repositories: string[] }>> {
+  const forge = openAccount(workspace, openForge, connectionId);
+  if (!forge.ok) return forge;
+  const found = await forge.value.listRepositories();
+  if (!found.ok) return fromForge(found.problem);
+  const added = new Set(
+    workspace.projects
+      .list()
+      .filter((project) => project.connectionId === connectionId)
+      .map(({ repository }) => repository),
+  );
+  return done({ repositories: found.value.filter((repository) => !added.has(repository)) });
+}
+
 export async function addProject(
   workspace: WorkspaceContext,
   openForge: OpenForge,

@@ -50,6 +50,7 @@ export function createFakeForge(world: ForgeWorld): Forge {
   return {
     name: 'github',
     whoAmI: () => answer(() => world.me),
+    listRepositories: () => answer(() => [...world.repositories.keys()]),
     findRepository: (wanted) =>
       answer(() => {
         const found = [...world.repositories].find(

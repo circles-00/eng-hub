@@ -392,6 +392,7 @@ interface NothingHereProps {
 function NothingHere({ list, connected, onlyDrafts, author, onShowAll, hidden }: NothingHereProps) {
   const { id: workspaceId } = useWorkspacePage('Reviews');
   const params = { workspaceId };
+  const projects = useQuery(hubQuery(listProjectsRoute, { params }));
   if (!connected) {
     return (
       <EmptyState
@@ -420,6 +421,21 @@ function NothingHere({ list, connected, onlyDrafts, author, onShowAll, hidden }:
     );
   }
   if (onlyDrafts) return <EmptyState title="Only drafts, which you don't show" />;
+  if (projects.data?.projects.length === 0 && list !== 'hidden') {
+    return (
+      <EmptyState
+        title={list === 'mine' ? 'You have no open changes' : 'No projects here yet'}
+        action={
+          <ButtonLink variant="main" link={<Link to="/w/$workspaceId/projects" params={params} />}>
+            Go to Projects
+          </ButtonLink>
+        }
+      >
+        {list === 'to_review' && 'Nothing is waiting for your review. '}
+        Add your repositories as projects to see everything that is open in them.
+      </EmptyState>
+    );
+  }
   switch (list) {
     case 'to_review':
       return (

@@ -122,6 +122,22 @@ export function createGithub({
     name: 'github',
     whoAmI,
 
+    async listRepositories() {
+      const names: string[] = [];
+      const schema = z.array(z.object({ full_name: z.string(), archived: z.boolean() }));
+      for (let page = 1; page <= mostPages; page += 1) {
+        const answer = await http.read(schema, {
+          path: '/user/repos',
+          query: { sort: 'pushed', per_page: '100', page: String(page) },
+        });
+        if (!answer.ok) return answer;
+        const { value, headers } = answer.value;
+        names.push(...value.filter(({ archived }) => !archived).map((each) => each.full_name));
+        if (!headers.get('link')?.includes('rel="next"')) break;
+      }
+      return { ok: true, value: names };
+    },
+
     async findRepository(repository) {
       const schema = z.object({
         repository: z.object({

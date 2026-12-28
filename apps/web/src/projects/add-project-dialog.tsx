@@ -1,9 +1,10 @@
-import { addProjectRoute, type Connection } from '@eng/contracts';
+import { addProjectRoute, type Connection, listRepositoriesRoute } from '@eng/contracts';
 import { Button, Dialog, Notice, Select, TextField } from '@eng/ui';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { z } from 'zod';
 import { serviceNames } from '../connections/services';
-import { slowMs, useHubMutation } from '../hub/queries';
+import { hubQuery, slowMs, useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
 
@@ -33,6 +34,13 @@ interface AddProjectDialogProps {
 export function AddProjectDialog({ workspaceId, connections, onClose }: AddProjectDialogProps) {
   const [connectionId, setConnectionId] = useState(connections[0]?.id ?? '');
   const service = connections.find(({ id }) => id === connectionId)?.service;
+  const params = { workspaceId, connectionId };
+  const found = useQuery({
+    ...hubQuery(listRepositoriesRoute, { params }, slowMs),
+    // Typing the name works without it.
+    retry: false,
+    meta: { isBackground: true },
+  });
   const add = useHubMutation(addProjectRoute, onClose, slowMs);
   const { errors, onSubmit } = useForm(formSchema, (fields) =>
     add.mutate({ params: { workspaceId }, body: { connectionId, ...fields } }),
@@ -65,12 +73,19 @@ export function AddProjectDialog({ workspaceId, connections, onClose }: AddProje
         <TextField
           label="Repository"
           name="repository"
+          list={`${formId}-repositories`}
+          hint={hintFor(found)}
           placeholder={service === 'gitlab' ? 'group/subgroup/name' : 'owner/name'}
           error={errors.repository}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
         />
+        <datalist id={`${formId}-repositories`}>
+          {found.data?.repositories.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
         <TextField
           label="Base branch"
           name="baseBranch"
@@ -84,4 +99,17 @@ export function AddProjectDialog({ workspaceId, connections, onClose }: AddProje
       </form>
     </Dialog>
   );
+}
+
+interface Found {
+  data: { repositories: string[] } | undefined;
+  error: Error | null;
+}
+
+function hintFor({ data, error }: Found): string {
+  if (error) return `Type its name. The list could not be read: ${error.message}`;
+  if (!data) return 'Loading your repositories…';
+  const count = data.repositories.length;
+  if (count === 0) return 'No other repositories found with this connection. You can type a name.';
+  return `Choose one of ${count}, or type to search.`;
 }

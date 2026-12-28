@@ -402,6 +402,19 @@ export function serveGithub(world: ForgeWorld, token: string) {
 
   return serveWorld(world, token, (request, url) => {
     if (url.pathname === '/graphql') return answerQuery(request);
+    if (url.pathname === '/user/repos') {
+      const page = Number(url.searchParams.get('page') ?? 1);
+      const perPage = Number(url.searchParams.get('per_page') ?? 30);
+      const names = [...world.repositories.keys()];
+      const repositories = names
+        .slice((page - 1) * perPage, page * perPage)
+        .map((name) => ({ full_name: name, archived: false }));
+      const next = `<${url.origin}/user/repos?page=${page + 1}>; rel="next"`;
+      return Response.json(
+        repositories,
+        page * perPage < names.length ? { headers: { link: next } } : {},
+      );
+    }
     const files = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/files$/.exec(url.pathname);
     if (files) return answerFiles(url, files[1] ?? '', Number(files[2]));
     const contents = /^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/.exec(url.pathname);

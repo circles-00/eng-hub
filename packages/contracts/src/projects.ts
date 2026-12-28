@@ -51,6 +51,13 @@ export const listProjectsRoute = {
   response: z.object({ projects: z.array(projectSchema) }),
 } as const satisfies RouteContract;
 
+/** Those that a connection can see and that are not projects yet, the last active ones first. */
+export const listRepositoriesRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/connections/:connectionId/repositories',
+  response: z.object({ repositories: z.array(z.string()) }),
+} as const satisfies RouteContract;
+
 export const addProjectRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/projects',
