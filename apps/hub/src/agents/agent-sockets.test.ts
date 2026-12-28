@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import {
   addMachineRoute,
+  attachFileRoute,
+  type ConversationItem,
+  type ConversationOutput,
+  conversationOutputSchema,
   createWorkspaceRoute,
+  largestAttachment,
   listAgentsRoute,
   startAgentRoute,
   type TerminalOutput,
@@ -68,6 +73,8 @@ async function startAgent(name: string) {
       projectId: 'web',
       machineId,
       worktree: false,
+      tool: 'claude',
+      model: null,
       permissions: 'manual',
       prompt: name,
     },
@@ -182,4 +189,89 @@ test('signing out ends the terminal, and nothing typed after it arrives', async 
   page.send({ type: 'keys', text: 'late' });
   expect(await page.closed).toBe(4401);
   expect(fake.agent(agentId).typed).toBe('');
+});
+
+/** What a page has of a conversation, put together as the page does it. */
+async function openConversation(id: string, agentId: string) {
+  const address = new URL(`/api/w/${id}/agents/${agentId}/conversation`, server.url);
+  address.protocol = 'ws:';
+  const socket = new WebSocket(address, {
+    headers: { origin: server.url.origin, cookie: `__Host-eng-session=${session}` },
+  });
+  sockets.push(socket);
+  const outputs: ConversationOutput[] = [];
+  let start = 0;
+  let items: ConversationItem[] = [];
+  socket.onmessage = ({ data }) => {
+    const output = conversationOutputSchema.parse(JSON.parse(data));
+    outputs.push(output);
+    if (output.type !== 'items') return;
+    if (output.replaces === 'older') items = [...output.items, ...items];
+    else if (output.replaces === 'all') items = output.items;
+    else items = [...items.slice(0, output.start - start), ...output.items];
+    if (output.replaces !== 'end') start = output.start;
+  };
+  await new Promise((resolve) => {
+    socket.onopen = resolve;
+  });
+  const askOlder = () => socket.send(JSON.stringify({ type: 'older' }));
+  return { outputs, askOlder, ids: () => items.map((item) => item.id), start: () => start };
+}
+
+const answer = (at: number, text = `Answer ${at}`) =>
+  ({ id: `a${at}`, kind: 'answer', text }) as const;
+
+test('a long conversation comes in parts, and then only what is new', async () => {
+  const { id, agentId } = await startAgent('Work');
+  fake.say(agentId, ...Array.from({ length: 150 }, (_, at) => answer(at)));
+  const page = await openConversation(id, agentId);
+  await until(() => page.ids().length === 60);
+  expect([page.start(), page.ids()[0]]).toEqual([91, 'a90']);
+  page.askOlder();
+  page.askOlder();
+  page.askOlder();
+  await until(() => page.start() === 0);
+  expect(page.ids()).toHaveLength(151);
+  expect(new Set(page.ids()).size).toBe(151);
+
+  fake.say(agentId, answer(149, 'Longer'), answer(150));
+  await until(() => page.ids().length === 152);
+  expect(page.outputs.at(-1)).toEqual({
+    type: 'items',
+    start: 150,
+    items: [answer(149, 'Longer'), answer(150)],
+    replaces: 'end',
+  });
+});
+
+test('a conversation says when its machine is away, and when it can not be read', async () => {
+  const { id, agentId } = await startAgent('Work');
+  const page = await openConversation(id, agentId);
+  await until(() => page.ids().length === 1);
+  fake.setUnreachable('laptop', 'no_answer');
+  await until(() => page.outputs.at(-1)?.type === 'waiting');
+  fake.setUnreachable('laptop');
+  await until(() => page.outputs.at(-1)?.type === 'items');
+  expect(page.ids()).toHaveLength(1);
+  fake.hideConversation(agentId);
+  await until(() => page.outputs.at(-1)?.type === 'unreadable');
+});
+
+test('a file of 5 MB reaches an agent, and nothing else may be that large', async () => {
+  const { id, agentId } = await startAgent('Work');
+  const path = `/api/w/${id}/agents/${agentId}`;
+  const content = Buffer.alloc(largestAttachment).toString('base64');
+  const put = await hub.request('POST', `${path}/files`, {
+    session,
+    body: { name: 'photo.png', content },
+  });
+  expect(await readAs(attachFileRoute, put)).toEqual({ path: '/files/photo.png' });
+  const tooLarge = Buffer.alloc(largestAttachment + 9_000).toString('base64');
+  for (const [route, body] of [
+    ['files', { name: 'photo.png', content: tooLarge }],
+    ['prompt', { text: content }],
+  ] as const) {
+    const refused = await hub.request('POST', `${path}/${route}`, { session, body });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+  }
 });

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
+  type AgentTool,
+  agentTools,
   itemNameSchema,
   itemPathSchema,
   type LibraryItemDetail,
@@ -29,7 +31,8 @@ export interface LibraryServices extends MachineServices {
 
 /**
  * What a machine gets: a folder that Claude loads as a plugin. Claude reads no rules from
- * plugins, so they are in `rules.md`, for its system prompt.
+ * plugins, so they are in `rules.md`, for its system prompt. `AGENTS.md` says the same to the other
+ * tools, and which skills there are.
  */
 function libraryFiles(workspace: WorkspaceContext, shared: Library): FolderFile[] {
   const items = itemsInUse(workspace, shared);
@@ -46,6 +49,7 @@ function libraryFiles(workspace: WorkspaceContext, shared: Library): FolderFile[
       content: encode(`${JSON.stringify(manifest, null, 2)}\n`),
     },
     { path: 'rules.md', content: encode(rulesOf(items)) },
+    { path: 'AGENTS.md', content: encode(instructionsOf(items)) },
     ...items.flatMap(({ kind, name, files }) =>
       kind === 'rule'
         ? []
@@ -55,6 +59,41 @@ function libraryFiles(workspace: WorkspaceContext, shared: Library): FolderFile[
           })),
     ),
   ];
+}
+
+function instructionsOf(items: readonly StoredItem[]): string {
+  const skills = items
+    .filter(({ kind }) => kind === 'skill')
+    .map(
+      (item) =>
+        `- ${item.name}: ${describeItem(item).description}\n  File: ${skillPath(item.name, mainPath(item))}\n`,
+    );
+  const catalogue = [
+    '# Skills\n\nThese are instructions for certain kinds of work. When one fits what you are doing, read its file first and follow it. The files are relative to the folder of this file, and files that a skill names are relative to its own.\n\n',
+    ...skills,
+  ];
+  return [rulesOf(items), skills.length > 0 ? catalogue.join('') : ''].filter(Boolean).join('\n');
+}
+
+/** Codex gets them as one argument, and Antigravity cuts off what is longer. */
+const longestInstructions = { codex: 90_000, agy: 24_000 };
+
+/** What of the workspace's library an agent with this tool goes without, for the user to know. */
+export function notGiven(
+  workspace: WorkspaceContext,
+  shared: Library,
+  tool: AgentTool,
+): string | null {
+  if (tool === 'claude') return null;
+  const items = itemsInUse(workspace, shared);
+  const { name } = agentTools[tool];
+  if (Buffer.byteLength(instructionsOf(items)) > longestInstructions[tool]) {
+    return `The rules and skills of this workspace are too long for ${name}, so it does not follow all of them.`;
+  }
+  const profiles = items.filter(({ kind }) => kind === 'agent').map((item) => item.name);
+  return profiles.length > 0
+    ? `${name} has no use for agent profiles, so it works without ${profiles.join(', ')}.`
+    : null;
 }
 
 /** The same rules and skills in words, for the tools that don't load such a folder. */

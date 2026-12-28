@@ -1,6 +1,7 @@
 import type {
   AgentPermissions,
   AgentSource,
+  AgentTool,
   AiReview,
   DayNoteKind,
   FollowUpThread,
@@ -229,8 +230,13 @@ export interface StoredAgent {
   } | null;
   /** Where it works, as a full path, and the commit that was there when it started. */
   work: { folder: string; base: string } | null;
-  /** Claude's own name for the conversation. */
-  conversation: string;
+  tool: AgentTool;
+  /** Null leaves it to the tool. */
+  model: string | null;
+  /** The tool's own name for the conversation. Null until it has one. */
+  conversation: string | null;
+  /** An earlier version of the hub started it, and it may still run where this one can't see it. */
+  startedEarlier: boolean;
   /**
    * - `starting`: the hub is at one of the steps of starting it.
    * - `running`: it was started, and was still there when last seen.

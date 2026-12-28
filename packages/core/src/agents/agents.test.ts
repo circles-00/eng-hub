@@ -45,14 +45,15 @@ async function setUp() {
   };
   const events: AgentEvent[] = [];
   const errors: unknown[] = [];
+  const side = day.makeWorkspace('Side', 'https://side.atlassian.net').context;
   const open = (more: { machines?: Machines } = {}) =>
     createAgents({
       ...library,
       ...more,
       runtime: fake.runtime,
+      otherWorkspaces: (id) => [workspace, side].filter((each) => each.id !== id),
       publish: (id, event) => {
-        expect(id).toBe(workspace.id);
-        events.push(event);
+        if (id === workspace.id) events.push(event);
       },
       onError: (error) => errors.push(error),
     });
@@ -82,6 +83,8 @@ async function setUp() {
     projectId: 'web',
     machineId,
     worktree: true,
+    tool: 'claude',
+    model: null,
     permissions: 'manual',
     prompt: "Fix the 'login' $(rm -rf ~); and more\nSecond line",
   };
@@ -101,7 +104,7 @@ async function setUp() {
   const { services, workspaces } = day;
   return {
     ...{ agents, workspace, workspaces, contexts, clock, fake, device, copies, library, machineId },
-    ...{ events, errors, open, wanted, read, start, news, work, services, jira: made },
+    ...{ events, errors, open, wanted, read, start, news, work, services, jira: made, side },
   };
 }
 
@@ -125,8 +128,8 @@ test('an agent starts with the library, a worktree of its own and the chosen per
   expect(agent.branch).toMatch(/^agent\/fix-the-login-rm-rf-and-more-[\w-]{6}$/);
   const { launch, host } = fake.agent(id);
   expect(launch).toMatchObject({ permissions: 'manual', folder: agent.folder });
-  expect(launch.library).toBe(`${host.folder}/library`);
-  expect(host.folder).toContain(workspace.id);
+  expect(launch?.library).toBe(`${launch?.workspaceFolder}/library`);
+  expect(host.session).toContain(workspace.id);
   expect([...device('laptop').files.keys()].some((path) => path.endsWith('rules.md'))).toBe(true);
   expect(copies.has(agent.folder ?? '')).toBe(true);
   expect(workspace.audit.page({ size: 1 }).entries[0]?.action).toBe('agent_started');
@@ -145,7 +148,7 @@ test('without a worktree it works in the checkout, and removing it removes no fi
 
 test('what stops it from starting is said, and it can be continued', async () => {
   const { start, read, fake, agents, workspace, copies, errors } = await setUp();
-  fake.failStart({ kind: 'no_claude' });
+  fake.failStart({ kind: 'no_tool', tool: 'claude' });
   const id = await start();
   expect(read(id)).toMatchObject({
     state: 'stopped',
@@ -393,4 +396,125 @@ test('missing checkout folder points the user to Machines', async () => {
       message: expect.stringContaining('Set its folder under Machines.'),
     },
   });
+});
+
+test('each tool starts with its model, and says what of the library it goes without', async () => {
+  const { start, read, fake, agents, workspace, wanted } = await setUp();
+  workspace.library.save({
+    ...{ id: 'profile', kind: 'agent', name: 'reviewer', changedAt: new Date().toISOString() },
+    files: [{ path: 'reviewer.md', content: 'Review it.', encoding: 'utf8' }],
+  });
+  const id = await start({ tool: 'codex', model: 'gpt-6-luna' });
+  expect(read(id)).toMatchObject({ tool: 'codex', model: 'gpt-6-luna', outside: false });
+  expect(read(id).problem).toContain('works without reviewer');
+  expect(fake.agent(id).launch).toMatchObject({ tool: 'codex', conversation: null });
+  expect(agents.start(workspace, { ...wanted, tool: 'codex', permissions: 'plan' })).toMatchObject({
+    problem: { code: 'invalid' },
+  });
+});
+
+test('another model or mode starts it again with its conversation, only while it waits', async () => {
+  const { start, read, fake, agents, workspace } = await setUp();
+  const id = await start({ tool: 'agy' });
+  const settings = { model: 'flash', permissions: 'acceptEdits' } as const;
+  expect(await agents.configure(workspace, id, settings)).toMatchObject({
+    problem: { code: 'conflict' },
+  });
+  fake.set(id, { activity: 'waiting' });
+  const conversation = fake.agent(id).seen.conversation?.id;
+  expect(await agents.configure(workspace, id, settings)).toMatchObject({ ok: true });
+  await until(() => read(id).state === 'idle');
+  expect(read(id)).toMatchObject(settings);
+  expect(fake.agent(id).launch).toMatchObject({ ...settings, conversation });
+  expect(fake.agent(id).prompts).toEqual([]);
+});
+
+test('it is stopped at what it does, given a file, and its conversation is followed', async () => {
+  const { start, read, fake, agents, workspace } = await setUp();
+  const id = await start();
+  const told: unknown[] = [];
+  const stop = agents.follow(workspace, id, (sighting, isMissing) =>
+    told.push(sighting?.ok ? sighting.items.map(({ kind }) => kind) : isMissing),
+  );
+  await until(() => told.length > 0);
+  expect(told.at(-1)).toEqual(['prompt']);
+  expect(await agents.interrupt(workspace, id)).toMatchObject({ ok: true });
+  expect(read(id).state).not.toBe('working');
+  expect(told.at(-1)).toEqual(['prompt', 'note']);
+  const file = { name: 'notes.txt', content: new Uint8Array() };
+  expect(await agents.attach(workspace, id, file)).toEqual({
+    ok: true,
+    value: { path: '/files/notes.txt' },
+  });
+  fake.set(id, { conversation: null });
+  fake.hideConversation(id);
+  stop();
+  const count = told.length;
+  fake.set(id, { activity: 'working' });
+  expect(told).toHaveLength(count);
+  const actions = workspace.audit.page({ size: 2 }).entries.map(({ action }) => action);
+  expect(actions).toEqual(['agent_got_file', 'agent_interrupted']);
+});
+
+test('one of an earlier version of the hub is ended before it goes on', async () => {
+  const { start, read, fake, agents, workspace } = await setUp();
+  const id = await start();
+  await agents.stop(workspace, id);
+  const stored = workspace.agents.find(id);
+  if (!stored) throw new Error('It is gone');
+  workspace.agents.save({ ...stored, startedEarlier: true, problem: 'It may still be at work.' });
+  fake.setUnreachable('laptop', 'no_answer');
+  agents.continue(workspace, id);
+  await until(() => read(id).state === 'stopped');
+  expect(fake.isRunning(id)).toBe(false);
+  expect(workspace.agents.find(id)?.startedEarlier).toBe(true);
+  fake.setUnreachable('laptop');
+  agents.continue(workspace, id);
+  await until(() => fake.isRunning(id));
+  expect(fake.endedEarlier).toEqual([stored.conversation ?? '']);
+  expect(workspace.agents.find(id)?.startedEarlier).toBe(false);
+});
+
+test('sessions started elsewhere are listed where their folder belongs, and nowhere else', async () => {
+  const { fake, agents, workspace, side, machineId, events, library } = await setUp();
+  const machine = workspace.machines.find(machineId);
+  if (!machine) throw new Error('It is gone');
+  const theirs = await addMachine(
+    side,
+    { ...library, isClaudeTaken: () => false },
+    { device: 'laptop', login: { user: 'sam', fingerprint: fakeFingerprint('laptop') } },
+  );
+  if (!theirs.ok) throw new Error(theirs.problem.message);
+  const project = workspace.projects.find('web');
+  if (!project) throw new Error('It is gone');
+  side.projects.save({
+    ...project,
+    ...{ id: 'api', repository: 'side/api', checkouts: { [theirs.value.id]: '/home/sam/api' } },
+  });
+  fake.addOutside(machine, 't1', { folder: '/home/sam/web/src', doing: 'Tidy up' });
+  fake.addOutside(machine, 't2', { folder: '/home/sam/api', doing: 'A secret' });
+  fake.addOutside(machine, 't3', { folder: '/tmp', tool: 'codex' });
+  agents.listAll(workspace);
+  await until(() => agents.listAll(workspace).length === 2);
+  const [one, other] = agents.listAll(workspace);
+  expect(one).toMatchObject({
+    ...{ title: 'Tidy up', outside: true, repository: 'acme/web', state: 'idle' },
+    ...{ permissions: null, source: null },
+  });
+  expect(other).toMatchObject({ title: 'Codex', repository: null });
+  expect(agents.list(workspace)).toEqual([]);
+  expect(JSON.stringify(events)).not.toContain('A secret');
+
+  const id = one?.id ?? '';
+  expect(await agents.prompt(workspace, id, 'Go on')).toMatchObject({ ok: true });
+  expect(fake.agent('t1').prompts).toEqual(['Go on']);
+  expect(await agents.prompt(side, id, 'Go on')).toMatchObject({ problem: { code: 'not_found' } });
+  const settings = { model: null, permissions: 'auto' } as const;
+  expect(await agents.configure(workspace, id, settings)).toMatchObject({
+    problem: { code: 'conflict' },
+  });
+  expect(await agents.stop(workspace, id)).toMatchObject({ value: { state: 'stopped' } });
+  expect(fake.isRunning('t1')).toBe(false);
+  expect(agents.read(workspace, id)).toMatchObject({ problem: { code: 'not_found' } });
+  agents.close();
 });

@@ -1,26 +1,43 @@
-import type { AgentPermissions, AgentQuestion } from '@eng/contracts';
+import type { AgentPermissions, AgentQuestion, AgentTool, ConversationItem } from '@eng/contracts';
 import type { MachineAccess, MachineProblem } from './machine-access';
 
-/** Where a workspace keeps its agents running on a machine. Folders start at the home folder. */
+/** Where agents run on a machine. */
 export interface AgentHost {
   machine: MachineAccess;
-  /** Belongs to this workspace alone. */
-  session: string;
-  folder: string;
+  /** Belongs to one workspace alone. Null for what was started there without the hub. */
+  session: string | null;
 }
 
 export interface AgentLaunch {
   agentId: string;
-  /** Claude's own name for the conversation, a UUID. It goes on when the machine has it. */
-  conversation: string;
+  tool: AgentTool;
+  /**
+   * The tool's own name for the conversation. It goes on when the machine has it. Null when the
+   * tool has yet to name it.
+   */
+  conversation: string | null;
   /** What a new conversation starts with. */
   prompt: string;
   permissions: AgentPermissions;
+  /** Null leaves it to the tool. */
+  model: string | null;
   /** The full path it works in. */
   folder: string;
-  /** The synced rules and skills, from the home folder. */
+  /** This and the next two start at the home folder. What the workspace keeps there. */
+  workspaceFolder: string;
+  /** The synced rules and skills. */
   library: string;
-  /** From the home folder. Null for the machine's own Claude settings. */
+  /** Null for the machine's own Claude settings. */
+  claudeFolder: string | null;
+}
+
+/** Says where to read a conversation. */
+export interface ConversationPlace {
+  tool: AgentTool;
+  id: string;
+  /** The full path the agent works in. */
+  folder: string;
+  /** Claude's own folder, from the home folder or as a full path. Null for the usual one. */
   claudeFolder: string | null;
 }
 
@@ -33,6 +50,12 @@ export interface SeenAgent {
   turn: number;
   /** In its own words, so untrusted. */
   doing: string | null;
+  tool: AgentTool;
+  /** The full path it works in. */
+  folder: string;
+  startedAt: string;
+  /** Null until it has one, or when it can't be told. */
+  conversation: Pick<ConversationPlace, 'id' | 'claudeFolder'> | null;
 }
 
 /** All agents that run, by ID, or why they can't be seen. */
@@ -43,9 +66,11 @@ export type AgentProblem =
   | { kind: 'machine'; problem: MachineProblem }
   /** The program that keeps agents running can't be started there. */
   | { kind: 'no_runner' }
-  | { kind: 'no_claude' }
-  /** Claude ended right after it was started, and what it said is gone. */
-  | { kind: 'ended_at_once' }
+  | { kind: 'no_tool'; tool: AgentTool }
+  /** It ended right after it was started. `said` is the end of what it showed, untrusted. */
+  | { kind: 'ended_at_once'; tool: AgentTool; said: string }
+  /** The tool's connections to other services could not be switched off, so it was not started. */
+  | { kind: 'not_isolated'; tool: AgentTool }
   /** The agent does not run. */
   | { kind: 'not_running' }
   /** It asked something, so a prompt would answer that. */
@@ -76,20 +101,37 @@ export interface AgentTerminal {
   press(keys: string): void;
   /** Text that presses no keys, whatever is in it. */
   paste(text: string): void;
-  /** Lines to go back, or forward when below zero. */
-  scroll(lines: number): void;
   /** Settles when it is over, whoever ended it. */
   closed: Promise<void>;
   close(): void;
 }
 
-/** Keeps agents running on machines while nobody watches. */
+/** What is known of a conversation: all of it, or why it can't be read now. */
+export type ConversationSighting =
+  | { ok: true; items: readonly ConversationItem[] }
+  | { ok: false; problem: { kind: 'machine'; problem: MachineProblem } | { kind: 'unreadable' } };
+
+export interface FollowedConversation {
+  /** Tells what the agent does now, which says when there is something new to read. */
+  agentIs(activity: AgentActivity | 'ended'): void;
+  stop(): void;
+}
+
+/** Plugs into agents that run on machines by themselves, whether or not anybody watches. */
 export interface AgentRuntime {
   /** Does nothing when the agent already runs. */
   start(host: AgentHost, launch: AgentLaunch): Promise<AgentResult<void>>;
   /** Ends it at once. One that doesn't run is fine too. */
   stop(host: AgentHost, agentId: string): Promise<AgentResult<void>>;
   prompt(host: AgentHost, agentId: string, text: string): Promise<AgentResult<void>>;
+  /** Ends what it does now, and not the agent. */
+  interrupt(host: AgentHost, agentId: string): Promise<AgentResult<void>>;
+  /** Puts a file on its machine, for as long as it runs. Returns the full path. */
+  attach(
+    host: AgentHost,
+    agentId: string,
+    file: { name: string; content: Uint8Array },
+  ): Promise<AgentResult<string>>;
   /** Null when it asks nothing that can be answered with one of a few keys. */
   question(host: AgentHost, agentId: string): Promise<AgentResult<AgentQuestion | null>>;
   /** Presses the key only while it still asks this question. Returns the words of the answer. */
@@ -103,11 +145,22 @@ export interface AgentRuntime {
    * `start` or `stop` returned, nothing from before that is told.
    */
   watch(host: AgentHost, onSighting: (sighting: AgentSighting) => void): { stop(): void };
-  /** Takes the terminal over from any earlier one of the same agent. */
+  /** Any number may be open. The size of the last one counts. */
   openTerminal(
     host: AgentHost,
     agentId: string,
     size: TerminalSize,
     onScreen: (screen: TerminalScreen) => void,
   ): Promise<AgentResult<AgentTerminal>>;
+  /**
+   * Ends what an earlier version of the hub started with this conversation, which only its own
+   * runner could see.
+   */
+  endEarlier(machine: MachineAccess, conversation: string): Promise<AgentResult<void>>;
+  /** Reads what the tool itself keeps of a conversation, so it needs no agent that runs. */
+  follow(
+    machine: MachineAccess,
+    place: ConversationPlace,
+    onSighting: (sighting: ConversationSighting) => void,
+  ): FollowedConversation;
 }

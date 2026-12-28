@@ -1,11 +1,14 @@
-import type {
-  Agent,
-  AgentEvent,
-  AgentPermissions,
-  AgentQuestion,
-  AgentSource,
+import {
+  type Agent,
+  type AgentEvent,
+  type AgentPermissions,
+  type AgentQuestion,
+  type AgentSource,
+  type AgentTool,
+  type AuditAction,
+  agentTools,
 } from '@eng/contracts';
-import { type LibraryServices, syncLibrary } from '../library/sync';
+import { type LibraryServices, notGiven, syncLibrary } from '../library/sync';
 import { describeMachine, placeOnMachine } from '../machines/machines';
 import { noSuchMachine } from '../machines/problems';
 import { newId } from '../new-id';
@@ -16,6 +19,8 @@ import type {
   AgentRuntime,
   AgentSighting,
   AgentTerminal,
+  ConversationSighting,
+  FollowedConversation,
   SeenAgent,
   TerminalScreen,
   TerminalSize,
@@ -26,10 +31,18 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { noSuchProject } from '../reviews/projects';
 import { agentProblemText, describeAgent, findAgent, noSuchAgent } from './describe-agent';
+import {
+  createOutsideAgents,
+  isOutsideId,
+  type OtherWorkspaces,
+  type ViewedConversation,
+} from './outside-agents';
 import { findFindings } from './propose-agent';
 
 export interface AgentServices extends LibraryServices {
   runtime: AgentRuntime;
+  /** For telling whether a session belongs to another workspace. */
+  otherWorkspaces: OtherWorkspaces;
   /** Tells the open pages of a workspace, and whoever passes news on to the user elsewhere. */
   publish: (workspaceId: string, event: AgentEvent) => void;
   onError: (error: unknown) => void;
@@ -40,6 +53,8 @@ export interface WantedAgent {
   projectId: string;
   machineId: string;
   worktree: boolean;
+  tool: AgentTool;
+  model: string | null;
   permissions: AgentPermissions;
   prompt: string;
 }
@@ -48,6 +63,11 @@ interface Watched {
   workspace: WorkspaceContext;
   last: AgentSighting | undefined;
   stop: () => void;
+}
+
+/** Whoever shows a conversation, and what it was last told about. */
+interface Follower {
+  refresh(): void;
 }
 
 const longestTitle = 100;
@@ -62,7 +82,15 @@ export function createAgents(services: AgentServices) {
   /** How many pages show an agent now. */
   const looking = new Map<string, number>();
 
+  const followers = new Map<string, Set<Follower>>();
   const now = () => clock.now().toISOString();
+  const outside = createOutsideAgents({
+    ...services,
+    publish(workspaceId, event) {
+      publish(workspaceId, event);
+      refreshFollowers(event.type === 'agent' ? event.agent.id : event.agentId);
+    },
+  });
   const keyOf = (workspace: WorkspaceContext, machineId: string) => `${workspace.id}/${machineId}`;
 
   function describe(workspace: WorkspaceContext, agent: StoredAgent): Agent {
@@ -87,12 +115,12 @@ export function createAgents(services: AgentServices) {
     if (isOther) after.changedAt = now();
     workspace.agents.save(after);
     publish(workspace.id, { type: 'agent', agent: describe(workspace, after), news });
+    refreshFollowers(id);
     return after;
   }
 
   function hostOn(workspace: WorkspaceContext, machine: StoredMachine): AgentHost {
-    const { folder, session } = placeOnMachine(workspace, machine);
-    return { machine, folder, session };
+    return { machine, session: placeOnMachine(workspace, machine).session };
   }
 
   function watch(workspace: WorkspaceContext, machine: StoredMachine): void {
@@ -140,18 +168,22 @@ export function createAgents(services: AgentServices) {
   function seeAgent(
     workspace: WorkspaceContext,
     agent: StoredAgent,
-    seen: SeenAgent | undefined,
+    now: SeenAgent | undefined,
     wasOffline = false,
   ): void {
     const { id, seen: before } = agent;
-    if (!seen) {
+    if (!now) {
       if (agent.phase === 'running') {
         change(workspace, id, { phase: 'stopped', seen: null, unread: false });
       }
       return;
     }
+    const { activity, turn, doing } = now;
+    const seen = { activity, turn, doing };
+    // It begins another one when the user clears it.
+    const conversation = now.conversation?.id ?? agent.conversation;
     const isRunning = agent.phase === 'running';
-    const isSame = isRunning && before && Bun.deepEquals(before, seen);
+    const isSame = isRunning && conversation === agent.conversation && Bun.deepEquals(before, seen);
     if (isSame && !wasOffline) return;
     const isNewTurn = before?.turn !== seen.turn;
     // It may have worked and finished between two looks.
@@ -164,7 +196,7 @@ export function createAgents(services: AgentServices) {
       seen.activity === 'waiting' && isElsewhere && (finished || (agent.unread && !isNewTurn));
     // It runs although the hub thought otherwise, as after a restart in the middle of starting it.
     const recovered = isRunning ? {} : { phase: 'running' as const, step: null, problem: null };
-    change(workspace, id, { ...recovered, seen, unread }, isElsewhere ? news : null);
+    change(workspace, id, { ...recovered, seen, unread, conversation }, isElsewhere ? news : null);
   }
 
   /** Goes through the steps. Each is checked first, because the user may have stopped it. */
@@ -205,24 +237,36 @@ export function createAgents(services: AgentServices) {
       }
     }
 
-    agent = step('Starting Claude');
+    const starting = `Starting ${agentTools[agent.tool].name}`;
+    agent = step(starting);
     if (!agent?.work) return stopped;
     const host = hostOn(workspace, machine);
+    if (agent.startedEarlier && agent.conversation) {
+      const ended = await runtime.endEarlier(machine, agent.conversation);
+      if (!ended.ok) return refusedByRuntime(ended.problem, machine);
+      change(workspace, id, { startedEarlier: false });
+    }
+    const { folder: workspaceFolder, claudeFolder } = placeOnMachine(workspace, machine);
     const started = await runtime.start(host, {
       agentId: id,
+      tool: agent.tool,
       conversation: agent.conversation,
       prompt: agent.prompt,
       permissions: agent.permissions,
+      model: agent.model,
       folder: agent.work.folder,
-      library: `${host.folder}/library`,
-      claudeFolder: placeOnMachine(workspace, machine).claudeFolder,
+      workspaceFolder,
+      library: `${workspaceFolder}/library`,
+      claudeFolder,
     });
     if (!started.ok) return refusedByRuntime(started.problem, machine);
-    if (!step('Starting Claude')) {
+    if (!step(starting)) {
       await runtime.stop(host, id);
       return stopped;
     }
-    change(workspace, id, { phase: 'running', step: null, seen: null });
+    const missing = notGiven(workspace, services.shared, agent.tool);
+    const problem = [agent.problem, missing].filter(Boolean).join(' ') || null;
+    change(workspace, id, { phase: 'running', step: null, seen: null, problem });
     return done(undefined);
   }
 
@@ -232,7 +276,7 @@ export function createAgents(services: AgentServices) {
     id: string,
     action: 'agent_started' | 'agent_continued',
   ): void {
-    const work = (async () => {
+    const work = Promise.resolve().then(async () => {
       let result: Result<void>;
       try {
         result = await prepare(workspace, id);
@@ -258,13 +302,13 @@ export function createAgents(services: AgentServices) {
       const last = watched.get(keyOf(workspace, machine.id))?.last;
       const seen = last?.ok ? last.agents.get(id) : undefined;
       if (seen) seeAgent(workspace, agent, seen);
-    })();
+    });
     starting.set(id, work);
     work.catch(onError);
   }
 
-  /** An agent that is there, on a machine that still is too. */
-  function reach(workspace: WorkspaceContext, id: string) {
+  /** One of the hub that is there, on a machine that still is too. */
+  function reachOwn(workspace: WorkspaceContext, id: string) {
     const agent = findAgent(workspace, id);
     if (!agent.ok) return agent;
     const machine = workspace.machines.find(agent.value.machineId);
@@ -272,18 +316,60 @@ export function createAgents(services: AgentServices) {
     return done({ agent: agent.value, machine, host: hostOn(workspace, machine) });
   }
 
+  /** Also one that was started elsewhere. `name` is what its runner knows it by. */
+  function reach(workspace: WorkspaceContext, id: string) {
+    if (isOutsideId(id)) return outside.reach(workspace, id);
+    const own = reachOwn(workspace, id);
+    if (!own.ok) return own;
+    const { agent, machine, host } = own.value;
+    return done({ machine, host, name: id, isRunning: agent.phase === 'running' });
+  }
+
+  /** Where its conversation is, and what it does now. */
+  function viewConversation(workspace: WorkspaceContext, id: string): ViewedConversation {
+    if (isOutsideId(id)) return outside.viewConversation(workspace, id);
+    const own = reachOwn(workspace, id);
+    if (!own.ok) return { place: null, activity: 'ended', isMissing: true };
+    const { agent, machine } = own.value;
+    const { phase, seen, conversation, tool, work } = agent;
+    const { claudeFolder } = placeOnMachine(workspace, machine);
+    return {
+      machine,
+      place:
+        conversation && work ? { tool, id: conversation, folder: work.folder, claudeFolder } : null,
+      activity: phase === 'stopped' ? 'ended' : (seen?.activity ?? 'waiting'),
+      isMissing: conversation === null && (seen?.turn ?? 0) > 0,
+    };
+  }
+
+  function refreshFollowers(id: string): void {
+    for (const { refresh } of followers.get(id) ?? []) refresh();
+  }
+
   /** Does something with an agent that runs. */
   async function ask<Value>(
     workspace: WorkspaceContext,
     id: string,
-    work: (host: AgentHost) => Promise<AgentResult<Value>>,
+    work: (host: AgentHost, name: string) => Promise<AgentResult<Value>>,
   ): Promise<Result<Value>> {
     const reached = reach(workspace, id);
     if (!reached.ok) return reached;
-    const { agent, host, machine } = reached.value;
-    if (agent.phase !== 'running') return refusedByRuntime({ kind: 'not_running' }, machine);
-    const result = await work(host);
+    const { isRunning, name, host, machine } = reached.value;
+    if (!isRunning) return refusedByRuntime({ kind: 'not_running' }, machine);
+    const result = await work(host, name);
     return result.ok ? done(result.value) : refusedByRuntime(result.problem, machine);
+  }
+
+  /** Notes what the user did with an agent, if it is still there. */
+  function record(
+    workspace: WorkspaceContext,
+    id: string,
+    action: AuditAction,
+    what?: string,
+  ): void {
+    const agent = workspace.agents.find(id);
+    const subject = agent ? subjectOf(agent) : outside.subjectOf(workspace, id);
+    if (subject) workspace.audit.record(action, what ? `${subject}: ${what}` : subject);
   }
 
   const agents = {
@@ -300,16 +386,23 @@ export function createAgents(services: AgentServices) {
       }
     },
 
+    /** Those of the hub. */
     list: (workspace: WorkspaceContext): Agent[] =>
       workspace.agents.list().map((agent) => describe(workspace, agent)),
-
+    /** Also those that were started elsewhere. For a while after this, changes to them are told. */
+    listAll: (workspace: WorkspaceContext): Agent[] => [
+      ...agents.list(workspace),
+      ...outside.list(workspace),
+    ],
     read(workspace: WorkspaceContext, id: string): Result<Agent> {
+      if (isOutsideId(id)) return outside.read(workspace, id);
       const agent = findAgent(workspace, id);
       return agent.ok ? done(describe(workspace, agent.value)) : agent;
     },
 
     start(workspace: WorkspaceContext, wanted: WantedAgent): Result<Agent> {
-      const { source, machineId, permissions, prompt } = wanted;
+      const { source, machineId, permissions, prompt, tool, model } = wanted;
+      if (!agentTools[tool].permissions.includes(permissions)) return notOffered(tool);
       const project = workspace.projects.find(wanted.projectId);
       if (!project) return noSuchProject();
       const machine = workspace.machines.find(machineId);
@@ -342,6 +435,8 @@ export function createAgents(services: AgentServices) {
         id,
         title,
         prompt,
+        tool,
+        model,
         permissions,
         source,
         machineId,
@@ -350,7 +445,9 @@ export function createAgents(services: AgentServices) {
         checkout,
         worktree: isApart ? { branch: `agent/${name}`, place, from } : null,
         work: null,
-        conversation: crypto.randomUUID(),
+        // Claude lets the hub name it, and then an agent that never answered can still go on.
+        conversation: tool === 'claude' ? crypto.randomUUID() : null,
+        startedEarlier: false,
         phase: 'starting',
         step: null,
         problem: null,
@@ -366,7 +463,7 @@ export function createAgents(services: AgentServices) {
 
     /** Goes on where it stopped. */
     continue(workspace: WorkspaceContext, id: string): Result<Agent> {
-      const reached = reach(workspace, id);
+      const reached = reachOwn(workspace, id);
       if (!reached.ok) return reached;
       const { agent, machine } = reached.value;
       if (agent.phase !== 'stopped' || starting.has(id)) {
@@ -377,10 +474,48 @@ export function createAgents(services: AgentServices) {
       return agents.read(workspace, id);
     },
 
+    /** No tool takes these while it runs in a way that can be checked, so it starts again. */
+    async configure(
+      workspace: WorkspaceContext,
+      id: string,
+      { model, permissions }: Pick<StoredAgent, 'model' | 'permissions'>,
+    ): Promise<Result<Agent>> {
+      if (isOutsideId(id)) {
+        return refused(
+          'conflict',
+          'This session was started elsewhere, so only its terminal can change this.',
+        );
+      }
+      const reached = reachOwn(workspace, id);
+      if (!reached.ok) return reached;
+      const { agent, machine, host } = reached.value;
+      if (!agentTools[agent.tool].permissions.includes(permissions)) return notOffered(agent.tool);
+      const isRunning = agent.phase === 'running';
+      if (starting.has(id) || (isRunning && agent.seen?.activity !== 'waiting')) {
+        return refused('conflict', 'It is at work. Stop what it does, or wait until it is done.');
+      }
+      if (isRunning) {
+        change(workspace, id, { phase: 'starting', seen: null, problem: null });
+        const stopped = await runtime.stop(host, id);
+        if (!stopped.ok) {
+          change(workspace, id, { phase: 'running' });
+          return refusedByRuntime(stopped.problem, machine);
+        }
+      }
+      if (!change(workspace, id, { model, permissions })) return noSuchAgent();
+      if (isRunning) launch(workspace, machine, id, 'agent_continued');
+      return agents.read(workspace, id);
+    },
     async stop(workspace: WorkspaceContext, id: string): Promise<Result<Agent>> {
-      const reached = reach(workspace, id);
+      if (isOutsideId(id)) return outside.stop(workspace, id);
+      const reached = reachOwn(workspace, id);
       if (!reached.ok) return reached;
       const { agent, host, machine } = reached.value;
+      if (agent.startedEarlier && agent.conversation) {
+        const ended = await runtime.endEarlier(machine, agent.conversation);
+        if (!ended.ok) return refusedByRuntime(ended.problem, machine);
+        change(workspace, id, { startedEarlier: false });
+      }
       if (agent.phase === 'stopped' && !starting.has(id)) return agents.read(workspace, id);
       const ended = { phase: 'stopped', step: null, seen: null, unread: false } as const;
       if (starting.has(id)) {
@@ -396,25 +531,41 @@ export function createAgents(services: AgentServices) {
     },
 
     async prompt(workspace: WorkspaceContext, id: string, text: string) {
-      const sent = await ask(workspace, id, (host) => runtime.prompt(host, id, text));
+      const sent = await ask(workspace, id, (host, name) => runtime.prompt(host, name, text));
       if (!sent.ok) return sent;
-      const agent = workspace.agents.find(id);
-      if (agent) workspace.audit.record('agent_prompted', `${subjectOf(agent)}: ${titleOf(text)}`);
+      record(workspace, id, 'agent_prompted', titleOf(text));
       return done({ done: true as const });
     },
 
+    async interrupt(workspace: WorkspaceContext, id: string) {
+      const ended = await ask(workspace, id, runtime.interrupt);
+      if (!ended.ok) return ended;
+      record(workspace, id, 'agent_interrupted');
+      return done({ done: true as const });
+    },
+
+    async attach(
+      workspace: WorkspaceContext,
+      id: string,
+      file: { name: string; content: Uint8Array },
+    ): Promise<Result<{ path: string }>> {
+      const put = await ask(workspace, id, (host, name) => runtime.attach(host, name, file));
+      if (!put.ok) return put;
+      record(workspace, id, 'agent_got_file', file.name);
+      return done({ path: put.value });
+    },
+
     question: (workspace: WorkspaceContext, id: string): Promise<Result<AgentQuestion | null>> =>
-      ask(workspace, id, (host) => runtime.question(host, id)),
+      ask(workspace, id, runtime.question),
 
     async answer(
       workspace: WorkspaceContext,
       id: string,
       answer: { questionId: string; key: string },
     ) {
-      const pressed = await ask(workspace, id, (host) => runtime.answer(host, id, answer));
+      const pressed = await ask(workspace, id, (host, name) => runtime.answer(host, name, answer));
       if (!pressed.ok) return pressed;
-      const agent = workspace.agents.find(id);
-      if (agent) workspace.audit.record('agent_answered', `${subjectOf(agent)}: ${pressed.value}`);
+      record(workspace, id, 'agent_answered', pressed.value);
       return done({ done: true as const });
     },
 
@@ -424,7 +575,43 @@ export function createAgents(services: AgentServices) {
       size: TerminalSize,
       onScreen: (screen: TerminalScreen) => void,
     ): Promise<Result<AgentTerminal>> =>
-      ask(workspace, id, (host) => runtime.openTerminal(host, id, size, onScreen)),
+      ask(workspace, id, (host, name) => runtime.openTerminal(host, name, size, onScreen)),
+
+    /**
+     * Tells what is said in it from now on, also when it begins another conversation. Undefined
+     * while there is none, or none that can be found when `isMissing`. Returns how to stop.
+     */
+    follow(
+      workspace: WorkspaceContext,
+      id: string,
+      tell: (sighting: ConversationSighting | undefined, isMissing: boolean) => void,
+    ): () => void {
+      let followed: FollowedConversation | undefined;
+      let current: string | undefined;
+      const follower: Follower = {
+        refresh() {
+          const { machine, place, activity, isMissing } = viewConversation(workspace, id);
+          const next = JSON.stringify([place, isMissing]);
+          if (next !== current) {
+            current = next;
+            followed?.stop();
+            followed = undefined;
+            if (machine && place) {
+              followed = runtime.follow(machine, place, (sighting) => tell(sighting, false));
+            } else tell(undefined, isMissing);
+          }
+          followed?.agentIs(activity);
+        },
+      };
+      const others = followers.get(id) ?? new Set();
+      followers.set(id, others.add(follower));
+      follower.refresh();
+      return () => {
+        followed?.stop();
+        others.delete(follower);
+        if (others.size === 0) followers.delete(id);
+      };
+    },
 
     /** While someone looks at an agent, what it does is not news. Returns how to stop looking. */
     look(workspace: WorkspaceContext, id: string): () => void {
@@ -454,6 +641,7 @@ export function createAgents(services: AgentServices) {
     close(): void {
       for (const { stop } of watched.values()) stop();
       watched.clear();
+      outside.close();
     },
   };
   return agents;
@@ -478,14 +666,19 @@ const slugOf = (title: string) =>
     .slice(0, 40)
     .replaceAll(/^-+|-+$/g, '') || 'work';
 
+function notOffered(tool: AgentTool) {
+  return refused('invalid', `${agentTools[tool].name} has no such way to work.`);
+}
+
 const unavailable = new Set<AgentProblem['kind']>([
   'machine',
   'no_runner',
-  'no_claude',
+  'no_tool',
+  'not_isolated',
   'ended_at_once',
 ]);
 
-function refusedByRuntime(problem: AgentProblem, machine: StoredMachine) {
+export function refusedByRuntime(problem: AgentProblem, machine: StoredMachine) {
   return refused(
     unavailable.has(problem.kind) ? 'unavailable' : 'conflict',
     agentProblemText(problem, machine),

@@ -1,0 +1,119 @@
+import { expect, test } from 'bun:test';
+import { itemsOfUpdates } from './agy';
+import { claudeReader } from './claude';
+import { itemsOfTurn } from './codex';
+
+// Records as the tools keep them, cut down to what is read. Each tells the same story.
+
+const folder = '/home/sam/web';
+const story = [
+  { kind: 'prompt', text: 'Change two' },
+  { kind: 'step', title: 'Edit a.txt', state: 'done', changes: [{ path: 'a.txt' }] },
+  { kind: 'step', title: 'bun test', state: 'done', input: 'bun test', output: 'pass' },
+  { kind: 'answer', text: 'Done.' },
+];
+
+test('claude', () => {
+  const reader = claudeReader(folder);
+  const say = (type: string, uuid: string, content: unknown, more: object = {}) =>
+    reader.read({ type, uuid, message: { content }, ...more });
+  const use = (id: string, name: string, input: object) =>
+    say('assistant', id, [{ type: 'tool_use', id, name, input }]);
+  const result = (id: string, content: string, more: object = {}) =>
+    say('user', `${id}-r`, [{ type: 'tool_result', tool_use_id: id, content }], more);
+  say('user', '1', 'Change two');
+  say('user', '2', 'About the tool itself', { isMeta: true });
+  use('edit', 'Edit', { file_path: `${folder}/a.txt`, old_string: 'two', new_string: 'three' });
+  const hunk = { oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-two', '+three'] };
+  result('edit', 'ok', {
+    toolUseResult: { filePath: `${folder}/a.txt`, structuredPatch: [hunk] },
+  });
+  use('run', 'Bash', { command: 'bun test' });
+  expect(reader.items().at(-1)).toMatchObject({ state: 'running', output: null });
+  result('run', 'pass');
+  say('assistant', '3', [{ type: 'text', text: 'Done.' }]);
+  reader.read('not a record');
+  expect(reader.items()).toMatchObject(story);
+  expect(reader.items()[1]).toMatchObject({
+    changes: [{ status: 'modified', patch: '@@ -1,1 +1,1 @@\n-two\n+three' }],
+  });
+
+  say('user', '4', '<command-name>/compact</command-name><command-args></command-args>');
+  reader.read({ type: 'system', uuid: '5', subtype: 'compact_boundary' });
+  say('user', '6', [{ type: 'text', text: '[Request interrupted by user]' }]);
+  expect(reader.items().slice(4)).toMatchObject([
+    { kind: 'prompt', text: '/compact' },
+    { kind: 'note' },
+    { kind: 'note' },
+  ]);
+});
+
+test('codex, which tells a command twice when it had to ask for it', () => {
+  const command = { type: 'commandExecution', command: "zsh -lc 'bun test'" };
+  const blocked = { ...command, id: '3', status: 'failed', commandActions: [] };
+  const patch = '@@ -1 +1 @@\n-two\n+three\n';
+  const items = [
+    { type: 'userMessage', id: '1', content: [{ type: 'text', text: 'Change two' }] },
+    { type: 'reasoning', id: 'r' },
+    {
+      type: 'fileChange',
+      id: '2',
+      status: 'completed',
+      changes: [{ path: `${folder}/a.txt`, kind: { type: 'update' }, diff: patch }],
+    },
+    blocked,
+    {
+      ...command,
+      id: '4',
+      status: 'completed',
+      commandActions: [{ command: 'bun test' }],
+      aggregatedOutput: 'pass',
+    },
+    { type: 'agentMessage', id: '5', text: 'Done.' },
+  ];
+  expect(itemsOfTurn({ id: 't', status: 'completed', items }, folder)).toMatchObject(story);
+  const asking = { id: 't', status: 'inProgress', items: [blocked] };
+  expect(itemsOfTurn(asking, folder)).toMatchObject([{ state: 'running' }]);
+  const stopped = { id: 't', status: 'interrupted', items: [] };
+  expect(itemsOfTurn(stopped, folder)).toMatchObject([{ kind: 'note' }]);
+  const unknown = { type: 'newKind', id: '9' };
+  expect(itemsOfTurn({ id: 't', status: 'completed', items: [unknown] }, folder)).toMatchObject([
+    { kind: 'step', title: 'new kind' },
+  ]);
+});
+
+test('agy, whose step under way is told as failed', () => {
+  const text = (sessionUpdate: string, messageId: string, words: string) => ({
+    sessionUpdate,
+    messageId,
+    content: { type: 'text', text: words },
+  });
+  const run = {
+    sessionUpdate: 'tool_call',
+    toolCallId: '3',
+    title: 'bun test',
+    rawInput: { CommandLine: 'bun test' },
+  };
+  const updates = [
+    text('user_message_chunk', '1', 'Change '),
+    text('user_message_chunk', '1', 'two'),
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: '2',
+      title: 'Edit',
+      kind: 'edit',
+      status: 'completed',
+      content: [{ type: 'diff', path: `${folder}/a.txt`, oldText: 'two', newText: 'three' }],
+    },
+    {
+      ...run,
+      status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: 'pass' } }],
+    },
+    text('agent_message_chunk', '4', 'Done.'),
+  ];
+  expect(itemsOfUpdates(updates, folder, false)).toMatchObject(story);
+  const failed = [{ ...run, status: 'failed' }];
+  expect(itemsOfUpdates(failed, folder, true)).toMatchObject([{ state: 'running' }]);
+  expect(itemsOfUpdates(failed, folder, false)).toMatchObject([{ state: 'failed' }]);
+});

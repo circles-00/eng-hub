@@ -1,101 +1,85 @@
-import type { AgentTerminal, RunningCommand, TerminalScreen } from '@eng/core';
+import type { AgentResult, AgentTerminal, TerminalScreen, TerminalSize } from '@eng/core';
 import { z } from 'zod';
-import { asPaste, onlyScreen } from './clean-text';
+import { asPaste, screenFilter } from './clean-text';
+import type { Connection } from './connection';
 
-const messageSchema = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('terminal.frame'),
-    full: z.boolean(),
-    width: z.number(),
-    height: z.number(),
-    bytes: z.string(),
-  }),
-  /** Someone else took it over, or the agent is gone. The program itself stays. */
-  z.object({ type: z.literal('terminal.closed') }),
-]);
+const attachMs = 10_000;
+/** Lines from before that come with a whole screen, to scroll back in. */
+const history = 2_000;
 
-/** Cursor keys whose wire bytes depend on DECCKM cursor-key mode, which frames do not report. */
-const cursorKeys: Record<string, string> = {
-  '\u001b[A': 'up',
-  '\u001b[B': 'down',
-  '\u001b[C': 'right',
-  '\u001b[D': 'left',
-  '\u001bOA': 'up',
-  '\u001bOB': 'down',
-  '\u001bOC': 'right',
-  '\u001bOD': 'left',
-};
+const attachedSchema = z.object({ channel: z.number() });
 
-/** Speaks the lines of JSON that a controlled terminal reads and writes. */
-export function driveTerminal(
-  running: RunningCommand,
+/** Shows a terminal, and lets go of it when it is closed. The program in it goes on. */
+export async function openTerminal(
+  connection: Connection,
+  terminal: string,
+  first: TerminalSize,
   onScreen: (screen: TerminalScreen) => void,
-  sendKey?: (key: string) => Promise<unknown>,
-): { terminal: AgentTerminal; isAttached: Promise<boolean> } {
-  const attached = Promise.withResolvers<boolean>();
-  // One after the other, so that keys arrive in the order they were pressed.
-  let written: Promise<void> = Promise.resolve();
-  const send = (message: Record<string, unknown>) => {
-    written = written
-      .then(() => running.write(`${JSON.stringify(message)}\n`))
-      // It has ended, which `closed` tells.
-      .catch(() => running.stop());
-  };
+): Promise<AgentResult<AgentTerminal>> {
+  const closed = Promise.withResolvers<void>();
+  let channel: number | undefined;
+  let isClosed = false;
+  let attaching: Promise<unknown> = Promise.resolve();
 
-  const reading = (async () => {
-    const decoder = new TextDecoder();
-    let rest = '';
-    for await (const chunk of running.output) {
-      const lines = (rest + decoder.decode(chunk, { stream: true })).split('\n');
-      rest = lines.pop() ?? '';
-      for (const line of lines) {
-        const message = messageSchema.safeParse(parseJson(line));
-        if (!message.success) continue;
-        if (message.data.type === 'terminal.closed') return;
-        const { full, width, height, bytes } = message.data;
-        const text = onlyScreen(Buffer.from(bytes, 'base64').toString('utf8'));
-        attached.resolve(true);
-        onScreen({ full, columns: width, rows: height, text });
-      }
+  /** A program draws only what changed after a new size, so a whole screen takes a new start. */
+  async function attach({ columns, rows }: TerminalSize): Promise<AgentResult<void>> {
+    if (isClosed) return { ok: true, value: undefined };
+    const attached = await connection.ask(
+      'terminal.attach',
+      { terminal, cols: columns, rows, history },
+      attachMs,
+    );
+    if (!attached.ok) return attached;
+    const before = channel;
+    const { channel: opened } = attachedSchema.parse(attached.value);
+    if (before !== undefined) connection.hangUp(before);
+    if (isClosed) {
+      connection.hangUp(opened);
+      return { ok: true, value: undefined };
     }
-  })();
-
-  const closed = reading.finally(() => {
-    attached.resolve(false);
-    return running.stop();
-  });
-  const terminal: AgentTerminal = {
-    resize: ({ columns, rows }) => send({ type: 'terminal.resize', cols: columns, rows }),
-    press(keys) {
-      const logical = cursorKeys[keys];
-      if (logical && sendKey) {
-        written = written
-          .then(async () => {
-            await sendKey(logical);
-          })
-          .catch(() => {});
+    channel = opened;
+    const decoder = new TextDecoder();
+    const filter = screenFilter();
+    let full = true;
+    connection.listen(opened, (part) => {
+      if ('ended' in part) {
+        if (channel === opened) end();
         return;
       }
-      send({ type: 'terminal.input', bytes: Buffer.from(keys, 'utf8').toString('base64') });
-    },
-    paste: (text) => send({ type: 'terminal.input', text: asPaste(text) }),
-    scroll: (lines) =>
-      send({
-        type: 'terminal.scroll',
-        direction: lines > 0 ? 'up' : 'down',
-        lines: Math.abs(lines),
-      }),
-    closed,
-    close: running.stop,
-  };
-  return { terminal, isAttached: attached.promise };
-}
-
-/** The program may also say in plain words why it can't attach. */
-function parseJson(line: string): unknown {
-  try {
-    return JSON.parse(line);
-  } catch {
-    return undefined;
+      const text = filter(decoder.decode(part.data, { stream: true }));
+      if (text === '') return;
+      onScreen({ full, columns, rows, text });
+      full = false;
+    });
+    return { ok: true, value: undefined };
   }
+
+  function end() {
+    isClosed = true;
+    closed.resolve();
+  }
+
+  function type(keys: string) {
+    if (channel !== undefined) connection.type(channel, keys);
+  }
+
+  const attached = await attach(first);
+  if (!attached.ok) return attached;
+  return {
+    ok: true,
+    value: {
+      resize(size) {
+        attaching = attaching.then(async () => {
+          if (!(await attach(size)).ok) end();
+        });
+      },
+      press: type,
+      paste: (text) => type(asPaste(text)),
+      closed: closed.promise,
+      close() {
+        if (channel !== undefined && !isClosed) connection.hangUp(channel);
+        end();
+      },
+    },
+  };
 }

@@ -61,6 +61,10 @@ const noAgentRuntime: AgentRuntime = {
   answer: noAgents,
   watch: noAgents,
   openTerminal: noAgents,
+  interrupt: noAgents,
+  attach: noAgents,
+  endEarlier: noAgents,
+  follow: noAgents,
 };
 
 const noReviewEngine: ReviewEngine = {

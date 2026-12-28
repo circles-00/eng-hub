@@ -1,4 +1,4 @@
-import type { Agent, AgentState } from '@eng/contracts';
+import { type Agent, type AgentState, agentTools } from '@eng/contracts';
 import { machineProblemText } from '../machines/problems';
 import type { AgentProblem } from '../ports/agent-runtime';
 import type { MachineAccess } from '../ports/machine-access';
@@ -8,7 +8,7 @@ import { type Result, refused } from '../result';
 
 /** `reachable` is false once its machine did not answer. */
 export function describeAgent(agent: StoredAgent, reachable: boolean): Agent {
-  const { id, title, machineId, device, repository, source, permissions } = agent;
+  const { id, title, machineId, device, repository, source, permissions, tool, model } = agent;
   const { startedAt, changedAt, problem, step, seen, work, worktree } = agent;
   return {
     id,
@@ -19,6 +19,9 @@ export function describeAgent(agent: StoredAgent, reachable: boolean): Agent {
     turn: seen?.turn ?? 0,
     machineId,
     device,
+    tool,
+    model,
+    outside: false,
     repository,
     source,
     permissions,
@@ -31,7 +34,10 @@ export function describeAgent(agent: StoredAgent, reachable: boolean): Agent {
 
 const states = { working: 'working', asking: 'needs_you', unclear: 'unclear' } as const;
 
-function stateOf({ phase, seen, unread }: StoredAgent, reachable: boolean): AgentState {
+export function stateOf(
+  { phase, seen, unread }: Pick<StoredAgent, 'phase' | 'seen' | 'unread'>,
+  reachable: boolean,
+): AgentState {
   if (phase !== 'running') return phase;
   if (!reachable) return 'offline';
   if (!seen) return 'starting';
@@ -57,10 +63,16 @@ export function agentProblemText(
       return machineProblemText(problem.problem, machine);
     case 'no_runner':
       return `The program that keeps agents running does not start on ${machine.device}. Check the machine under Machines, which shows how to install it.`;
-    case 'no_claude':
-      return `Claude Code is not installed on ${machine.device}. The machine's page shows how to install it.`;
-    case 'ended_at_once':
-      return `Claude ended right after it was started on ${machine.device}. Run claude there yourself to see why. It may need an update or a sign-in.`;
+    case 'no_tool':
+      return `${agentTools[problem.tool].name} is not installed on ${machine.device}.`;
+    case 'ended_at_once': {
+      const name = agentTools[problem.tool].name;
+      return problem.said
+        ? `${name} ended right after it was started on ${machine.device}. It said: ${problem.said}`
+        : `${name} ended right after it was started on ${machine.device}, and said nothing. Run it there yourself to see why. It may need an update or a sign-in.`;
+    }
+    case 'not_isolated':
+      return `${agentTools[problem.tool].name} was not started. The hub could not switch off its connections to other services on ${machine.device}, and with them it could post there without asking you.`;
     case 'not_running':
       return 'This agent has stopped. Continue it first.';
     case 'asking':

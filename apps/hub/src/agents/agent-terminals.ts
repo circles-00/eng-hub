@@ -87,7 +87,6 @@ export function createAgentTerminals(agents: Agents, onError: (error: unknown) =
         keepOpen().catch(onError);
         return;
       }
-      if (input.type === 'scroll') return terminal?.scroll(input.lines);
       // Whoever types sees it at their own size.
       if (viewer.size && !Bun.deepEquals(viewer.size, size)) resize(viewer.size);
       if (input.type === 'keys') terminal?.press(input.text);
@@ -143,7 +142,7 @@ export function createAgentTerminals(agents: Agents, onError: (error: unknown) =
 
 export type AgentTerminals = ReturnType<typeof createAgentTerminals>;
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {

@@ -69,4 +69,4 @@ export {
 export type { FakeWork } from './fakes/working-copies';
 export { createFakeWorkspaceContexts } from './fakes/workspace-contexts';
 export { type SshMachine, type SshNetwork, startSshNetwork } from './machines/ssh-network';
-export { installStandInClaude } from './machines/stand-in-claude';
+export { installStandInTools } from './machines/stand-in-tools';

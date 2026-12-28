@@ -61,8 +61,8 @@ testAgentRuntime(async () => {
   };
   return {
     runtime: fake.runtime,
-    host: { machine, session: 'eng-work', folder: 'work' },
-    otherHost: { machine, session: 'eng-side', folder: 'side' },
+    host: { machine, session: 'eng-work' },
+    otherHost: { machine, session: 'eng-side' },
     folder: '/home/sam/web',
     work: async (id) => fake.set(id, { activity: 'waiting' }),
     ask: async (id) => fake.set(id, { activity: 'asking' }, question),
