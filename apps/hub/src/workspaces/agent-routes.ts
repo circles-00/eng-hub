@@ -27,7 +27,9 @@ interface Options extends ProposalServices {
 
 export function agentRoutes({ agents, work, ...services }: Options) {
   return [
-    workspaceRoute(listAgentsRoute, (workspace) => done({ agents: agents.listAll(workspace) })),
+    workspaceRoute(listAgentsRoute, async (workspace) =>
+      done({ agents: await agents.listAll(workspace) }),
+    ),
     workspaceRoute(proposeAgentRoute, (workspace, { body }) =>
       proposeAgent(workspace, services, body.source),
     ),

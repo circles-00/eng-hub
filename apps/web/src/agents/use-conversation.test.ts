@@ -1,0 +1,36 @@
+import { expect, test } from 'bun:test';
+import type { ConversationItem } from '@eng/contracts';
+import { type Conversation, takeOutput } from './use-conversation';
+
+const item = (id: string, text = id): ConversationItem => ({ id, kind: 'answer', text });
+const ids = ({ items }: Conversation) => items?.map(({ id }) => id).join('');
+
+test('a conversation is put together from its parts', () => {
+  const empty = { items: undefined, start: 0, unreadable: undefined, isLive: false };
+  const latest = takeOutput(empty, {
+    type: 'items',
+    start: 2,
+    items: [item('c'), item('d')],
+    replaces: 'all',
+  });
+  const older = takeOutput(latest, {
+    type: 'items',
+    start: 0,
+    items: [item('a'), item('b')],
+    replaces: 'older',
+  });
+  expect([ids(older), older.start]).toEqual(['abcd', 0]);
+  const changed = takeOutput(older, {
+    type: 'items',
+    start: 3,
+    items: [item('d', 'longer'), item('e')],
+    replaces: 'end',
+  });
+  expect(ids(changed)).toBe('abcde');
+  expect(changed.items?.[3]).toEqual(item('d', 'longer'));
+
+  const away = takeOutput(changed, { type: 'waiting' });
+  expect([ids(away), away.isLive]).toEqual(['abcde', false]);
+  const lost = takeOutput(changed, { type: 'unreadable', message: 'Not known' });
+  expect([lost.items, lost.unreadable]).toEqual([undefined, 'Not known']);
+});

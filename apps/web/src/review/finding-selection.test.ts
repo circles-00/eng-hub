@@ -79,7 +79,7 @@ test('agentForFinding links every finding in a multi-finding agent to that agent
     device: 'laptop',
     repository: 'northwind/storefront',
     source: { kind: 'findings', changeId: 'c1', remarkIds: ['f1', 'f2'] },
-    permissions: 'manual',
+    ...{ tool: 'claude' as const, model: null, outside: false, permissions: 'manual' as const },
     folder: '/tmp/worktree',
     branch: 'agent/fix-2',
     startedAt: '2026-12-28T10:00:00Z',

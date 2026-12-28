@@ -1,0 +1,219 @@
+.frame {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.scroller {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.scroller:focus-visible {
+  outline-offset: -2px;
+}
+
+.items {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  max-width: 860px;
+  margin-inline: auto;
+  padding: var(--space-4);
+}
+
+.older {
+  display: grid;
+  justify-items: center;
+}
+
+.latest {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-3);
+  border-radius: var(--corner);
+  background: var(--panel);
+}
+
+.prompt {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--panel-corner);
+  background: var(--accent-tint);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.prompt[data-sending] {
+  color: var(--text-muted);
+}
+
+.answer {
+  padding-inline: var(--space-1);
+}
+
+/* One line for each step, close together, so that the words around them stand out. */
+.step + .step {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.step > summary {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 32px;
+  padding-inline: var(--space-1) var(--space-2);
+  border-radius: var(--corner);
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.step > summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (hover: hover) {
+  .step > summary:hover {
+    background: var(--accent-tint);
+    color: var(--text);
+  }
+}
+
+.step svg {
+  flex: none;
+}
+
+.step[open] .arrow {
+  rotate: 90deg;
+}
+
+.step[data-state="failed"] .state {
+  color: var(--danger);
+}
+
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font: var(--regular) var(--type-13) var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lines {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.inside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-2) var(--space-6);
+}
+
+.text {
+  max-height: 320px;
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  border-radius: var(--corner);
+  background: var(--bg);
+  color: var(--text);
+  font: var(--regular) var(--type-13) var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.changes {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+}
+
+.note {
+  color: var(--text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--panel-corner);
+  background: var(--bg);
+}
+
+.plan h2 {
+  font: var(--strong) var(--type-body) var(--sans);
+}
+
+.plan ul {
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+}
+
+.plan li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.plan li > svg {
+  margin-top: 4px;
+}
+
+.plan li[data-state="now"] {
+  font-weight: var(--strong);
+}
+
+.plan li[data-state="done"] {
+  color: var(--text-muted);
+}
+
+.working {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .working > svg,
+  .step[data-state="running"] .state {
+    animation: turn 1.2s linear infinite;
+  }
+}
+
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (pointer: coarse) {
+  .step > summary {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .items {
+    padding: var(--space-3);
+  }
+
+  .inside {
+    padding-left: 0;
+  }
+}

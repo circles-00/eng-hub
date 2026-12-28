@@ -1,6 +1,7 @@
 import {
   type Agent,
   type AgentLoss,
+  agentTools,
   readAgentLossRoute,
   removeAgentRoute,
   stopAgentRoute,
@@ -18,8 +19,15 @@ interface EndDialogProps {
   onClose: () => void;
 }
 
-export function StopAgentDialog({ workspaceId, agent, onClose }: EndDialogProps) {
-  const stop = useHubMutation(stopAgentRoute, onClose);
+interface StopAgentDialogProps extends EndDialogProps {
+  onStopped: () => void;
+}
+
+export function StopAgentDialog(props: StopAgentDialogProps) {
+  const { workspaceId, agent, onClose, onStopped } = props;
+  const { outside, tool, title, device } = agent;
+  const { name } = agentTools[tool];
+  const stop = useHubMutation(stopAgentRoute, onStopped);
   return (
     <ConfirmDialog
       title="Stop this agent?"
@@ -31,8 +39,11 @@ export function StopAgentDialog({ workspaceId, agent, onClose }: EndDialogProps)
       onConfirm={() => stop.mutate({ params: { workspaceId, agentId: agent.id } })}
     >
       <p>
-        "{agent.title}" stops on {agent.device}. What it is doing right now is lost. Its files and
-        its conversation stay, and you can continue it later.
+        "{title}" stops on {device}. What it is doing right now is lost. Its files and its
+        conversation stay, and{' '}
+        {outside
+          ? `${name} can continue it there. The hub did not start it, so it leaves this list.`
+          : 'you can continue it later.'}
       </p>
     </ConfirmDialog>
   );

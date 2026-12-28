@@ -390,10 +390,10 @@ export function createAgents(services: AgentServices) {
     list: (workspace: WorkspaceContext): Agent[] =>
       workspace.agents.list().map((agent) => describe(workspace, agent)),
     /** Also those that were started elsewhere. For a while after this, changes to them are told. */
-    listAll: (workspace: WorkspaceContext): Agent[] => [
-      ...agents.list(workspace),
-      ...outside.list(workspace),
-    ],
+    async listAll(workspace: WorkspaceContext): Promise<Agent[]> {
+      const elsewhere = await outside.list(workspace);
+      return [...agents.list(workspace), ...elsewhere];
+    },
     read(workspace: WorkspaceContext, id: string): Result<Agent> {
       if (isOutsideId(id)) return outside.read(workspace, id);
       const agent = findAgent(workspace, id);

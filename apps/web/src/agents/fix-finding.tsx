@@ -21,7 +21,7 @@ export function agentForFinding(
   findingId: string,
 ): Agent | undefined {
   return agents?.findLast(
-    ({ source }) => source.kind === 'findings' && source.remarkIds.includes(findingId),
+    ({ source }) => source?.kind === 'findings' && source.remarkIds.includes(findingId),
   );
 }
 

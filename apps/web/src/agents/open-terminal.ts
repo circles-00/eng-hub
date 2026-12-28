@@ -6,11 +6,13 @@ import type { TerminalLink } from './terminal-link';
 
 const fontSize = 13;
 const smallestFont = 6;
+/** Lines from before. As many as the hub sends with a whole screen, and room for what follows. */
+const scrollback = 5_000;
 const font = '"IBM Plex Mono"';
 /** How many characters of keys fit in one message. */
 const mostKeys = 4_096;
 
-/** Claude's own colours are made for a dark screen, so it is dark in both themes. */
+/** The tools' own colours are made for a dark screen, so it is dark in both themes. */
 const theme = {
   background: '#131413',
   foreground: '#eef0ed',
@@ -55,8 +57,7 @@ export async function openTerminal(box: HTMLElement, options: Options): Promise<
     fontSize,
     theme,
     minimumContrastRatio: 4.5,
-    // The machine keeps what was said before, and sends it when the user scrolls.
-    scrollback: 0,
+    scrollback,
   });
   openInPage(terminal, box);
   const { textarea } = terminal;
@@ -101,7 +102,9 @@ export async function openTerminal(box: HTMLElement, options: Options): Promise<
   observer.observe(box);
   measure();
 
-  const stopShowing = link.onScreen(({ columns, rows, text }) => {
+  const stopShowing = link.onScreen(({ full, columns, rows, text }) => {
+    // It comes with all that was there before.
+    if (full) terminal.reset();
     if (columns !== terminal.cols || rows !== terminal.rows) {
       terminal.resize(columns, rows);
       fitScreen();
@@ -124,7 +127,7 @@ export async function openTerminal(box: HTMLElement, options: Options): Promise<
     if (!event.ctrlKey && !event.metaKey) return true;
     if (event.key === 'v') return false;
     if (event.key !== 'c' || !terminal.hasSelection()) return true;
-    // The browser copies. Pressed again, it reaches Claude.
+    // The browser copies. Pressed again, it reaches the agent.
     setTimeout(() => terminal.clearSelection());
     return false;
   });
@@ -142,13 +145,7 @@ export async function openTerminal(box: HTMLElement, options: Options): Promise<
     { capture: true, signal },
   );
 
-  const scroll = scroller(cell.height, (lines) => link.send({ type: 'scroll', lines }));
-  terminal.attachCustomWheelEventHandler((event) => {
-    event.preventDefault();
-    const pixels = { 0: 1, 1: cell.height, 2: box.clientHeight }[event.deltaMode] ?? 1;
-    scroll(-event.deltaY * pixels);
-    return false;
-  });
+  let moved = 0;
   let touched: number | undefined;
   box.addEventListener(
     'touchstart',
@@ -162,8 +159,11 @@ export async function openTerminal(box: HTMLElement, options: Options): Promise<
     ({ touches }) => {
       const at = touches[0]?.clientY;
       if (touched === undefined || at === undefined) return;
-      scroll(at - touched);
+      moved += touched - at;
       touched = at;
+      const lines = Math.trunc(moved / cell.height);
+      moved -= lines * cell.height;
+      terminal.scrollLines(lines);
     },
     { passive: true, signal },
   );
@@ -174,23 +174,5 @@ export async function openTerminal(box: HTMLElement, options: Options): Promise<
     clearTimeout(timer);
     stopShowing();
     terminal.dispose();
-  };
-}
-
-/** Turns movement in pixels into whole lines, at most once for each frame. */
-function scroller(lineHeight: number, move: (lines: number) => void) {
-  let pixels = 0;
-  let isWaiting = false;
-  return (moved: number) => {
-    pixels += moved;
-    if (isWaiting) return;
-    isWaiting = true;
-    requestAnimationFrame(() => {
-      isWaiting = false;
-      const lines = Math.max(-200, Math.min(200, Math.trunc(pixels / lineHeight)));
-      if (lines === 0) return;
-      pixels -= lines * lineHeight;
-      move(lines);
-    });
   };
 }

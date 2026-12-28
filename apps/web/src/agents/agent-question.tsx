@@ -1,6 +1,7 @@
 import { type Agent, answerQuestionRoute, readQuestionRoute } from '@eng/contracts';
 import { Button, ListPlaceholder, Notice } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import styles from './agents.module.css';
 
@@ -8,7 +9,7 @@ interface AgentQuestionProps {
   workspaceId: string;
   agent: Agent;
   /** What to do when only the terminal can show what it asks. */
-  otherwise: string;
+  otherwise: ReactNode;
 }
 
 /** What an agent asks, with its answers as buttons. */
@@ -49,7 +50,7 @@ export function AgentQuestion({ workspaceId, agent, otherwise }: AgentQuestionPr
           </div>
         </>
       ) : (
-        !problem && <p>{otherwise}</p>
+        !problem && otherwise
       )}
       {problem && (
         <Notice

@@ -494,9 +494,8 @@ test('sessions started elsewhere are listed where their folder belongs, and nowh
   fake.addOutside(machine, 't1', { folder: '/home/sam/web/src', doing: 'Tidy up' });
   fake.addOutside(machine, 't2', { folder: '/home/sam/api', doing: 'A secret' });
   fake.addOutside(machine, 't3', { folder: '/tmp', tool: 'codex' });
-  agents.listAll(workspace);
-  await until(() => agents.listAll(workspace).length === 2);
-  const [one, other] = agents.listAll(workspace);
+  const [one, other, ...more] = await agents.listAll(workspace);
+  expect(more).toEqual([]);
   expect(one).toMatchObject({
     ...{ title: 'Tidy up', outside: true, repository: 'acme/web', state: 'idle' },
     ...{ permissions: null, source: null },

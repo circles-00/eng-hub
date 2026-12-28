@@ -2,7 +2,8 @@ import {
   type AgentPermissions,
   type AgentProposal,
   type AgentSource,
-  agentPermissionsSchema,
+  agentToolSchema,
+  agentTools,
   listMachinesRoute,
   listProjectsRoute,
   proposeAgentRoute,
@@ -14,10 +15,16 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { Bot } from 'lucide-react';
 import { useState } from 'react';
 import { hubQuery, useHubMutation } from '../hub/queries';
+import { ModelFields } from '../review/model-fields';
+import { findToolOnMachine } from '../review/review-tools';
+import { setting } from '../shared/browser-memory';
 import { useDraft } from '../shared/use-draft';
+import { useSetting } from '../shared/use-setting';
 import { useWorkspace } from '../shell/workspace';
-import { permissionWords } from './agent-words';
+import { modelChoice, PermissionsField } from './agent-settings-dialog';
 import styles from './agents.module.css';
+
+const lastTool = setting('agent.tool', agentToolSchema.options, 'claude');
 
 interface StartAgentDialogProps {
   /** What it is for. Without it, the user picks a project. */
@@ -81,7 +88,10 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
   const [chosenProject, setProject] = useState(proposal.projectId ?? '');
   const [chosenMachine, setMachine] = useState('');
   const [wantsWorktree, setWorktree] = useState(true);
-  const [permissions, setPermissions] = useState<AgentPermissions>('manual');
+  const [tool, setTool] = useSetting(lastTool);
+  const [model, setModel] = useState(() => modelChoice(null));
+  const [wanted, setPermissions] = useState<AgentPermissions>('manual');
+  const permissions = agentTools[tool].permissions.includes(wanted) ? wanted : 'manual';
   const draft = useDraft(
     `new-agent.${workspaceId}.${source ? JSON.stringify(source) : 'any'}`,
     proposal.prompt,
@@ -115,6 +125,8 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
         projectId: project.id,
         machineId: machine.id,
         worktree,
+        tool,
+        model: model.model,
         permissions,
         prompt: draft.text,
       },
@@ -132,7 +144,9 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
           <Button
             variant="main"
             icon={Bot}
-            disabled={!project || !machine || draft.text.trim() === ''}
+            disabled={
+              !project || !machine || draft.text.trim() === '' || model.modelError !== undefined
+            }
             pending={start.isPending}
             onClick={submit}
           >
@@ -204,15 +218,28 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
           onChange={(event) => setWorktree(event.target.checked)}
         />
         <Select
-          label="What it may do"
-          hint={permissionWords[permissions].hint}
-          options={agentPermissionsSchema.options.map((value) => ({
-            value,
-            label: permissionWords[value].label,
-          }))}
-          value={permissions}
-          onChange={setPermissions}
+          label="Tool"
+          options={agentToolSchema.options.map((value) => {
+            const { name } = agentTools[value];
+            const isMissing = machine && findToolOnMachine(machine, value)?.path === null;
+            return { value, label: isMissing ? `${name} (not on ${machine.device})` : name };
+          })}
+          value={tool}
+          onChange={(next) => {
+            setTool(next);
+            setModel(modelChoice(null));
+          }}
         />
+        <ModelFields
+          workspaceId={workspaceId}
+          machine={machine}
+          tool={tool}
+          value={model}
+          onChange={setModel}
+          hasEffort={false}
+          showMachineHints={false}
+        />
+        <PermissionsField tool={tool} value={permissions} onChange={setPermissions} />
         {problem && <Notice kind="error" title={problem.message} />}
       </div>
     </Dialog>

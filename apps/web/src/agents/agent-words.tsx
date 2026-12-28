@@ -1,4 +1,4 @@
-import type { Agent, AgentPermissions, AgentState } from '@eng/contracts';
+import { type Agent, type AgentPermissions, type AgentState, agentTools } from '@eng/contracts';
 import { StatusMark } from '@eng/ui';
 import type { ComponentProps } from 'react';
 
@@ -32,13 +32,20 @@ export function inOrder(agents: readonly Agent[]): Agent[] {
 
 export const permissionWords: Record<AgentPermissions, { label: string; hint: string }> = {
   plan: { label: 'Only plan', hint: 'It reads and proposes. It changes nothing.' },
-  manual: { label: 'Ask first', hint: 'It asks before it changes a file or runs a command.' },
+  manual: {
+    label: 'Ask first',
+    hint: 'It asks before it changes a file or runs a command that could.',
+  },
   acceptEdits: {
     label: 'Edit files freely',
     hint: 'It changes files in its folder without asking, and asks before other commands.',
   },
   auto: {
     label: 'Decide by itself',
-    hint: 'Claude judges what is safe and does that without asking. Use it for work you trust it with.',
+    hint: 'It works without asking, within the limits of its tool. Use it for work you trust it with.',
   },
 };
+
+/** Where it works, and with which tool. */
+export const placeOf = ({ tool, repository, folder, device }: Agent) =>
+  `${agentTools[tool].name} in ${repository ?? folder ?? 'an unknown folder'} on ${device}`;

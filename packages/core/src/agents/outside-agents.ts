@@ -37,12 +37,16 @@ interface Watched {
   last: AgentSighting | undefined;
   /** What the pages were told. */
   told: Map<string, Agent>;
+  /** Settles once it was seen what runs there, or that takes long. */
+  isKnown: Promise<void>;
   stop: () => void;
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 /** How long changes are told after somebody asked. An open page asks more often than this. */
 const watchForMs = 3 * 60_000;
+/** How long a list waits for a machine that was not looked at yet. */
+const firstLookMs = 1_500;
 
 /** A terminal is only the same one when it began at the same moment. */
 const idOf = (machineId: string, terminal: string, { startedAt }: SeenAgent) =>
@@ -152,10 +156,12 @@ export function createOutsideAgents(services: OutsideServices) {
     return entry;
 
     function begin(): Watched {
+      const known = Promise.withResolvers<void>();
       const created: Watched = {
         workspace,
         last: undefined,
         told: new Map(),
+        isKnown: Promise.race([known.promise, Bun.sleep(firstLookMs)]),
         stop: () => {},
         timer: undefined,
       };
@@ -163,6 +169,7 @@ export function createOutsideAgents(services: OutsideServices) {
       created.stop = runtime.watch(hostOn(machine), (sighting) => {
         try {
           see(created, machine.id, sighting);
+          known.resolve();
         } catch (error) {
           onError(error);
         }
@@ -186,10 +193,14 @@ export function createOutsideAgents(services: OutsideServices) {
   const subjectOf = ({ title, device }: Agent) => `${title} on ${device}, started elsewhere`;
 
   return {
-    list: (workspace: WorkspaceContext): Agent[] =>
-      workspace.machines
-        .list()
-        .flatMap((machine) => agentsIn(watch(workspace, machine), machine.id)),
+    async list(workspace: WorkspaceContext): Promise<Agent[]> {
+      const machines = workspace.machines.list();
+      await Promise.all(machines.map((machine) => watch(workspace, machine).isKnown));
+      return machines.flatMap(({ id }) => {
+        const entry = watched.get(`${workspace.id}/${id}`);
+        return entry ? agentsIn(entry, id) : [];
+      });
+    },
 
     read(workspace: WorkspaceContext, id: string): Result<Agent> {
       const found = find(workspace, id);
