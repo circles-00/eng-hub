@@ -83,7 +83,7 @@ export type Command = { service: Service } & (
   | { do: 'ai_release' }
   | { do: 'ai_expire_sessions' }
   | { do: 'ticket'; ticket: TicketDetail }
-  | { do: 'repo_on_machine'; machine: string; path: string; remote: string }
+  | { do: 'repo_on_machine'; machine: string; path: string; remote: string | null }
 );
 
 const control = Bun.serve({

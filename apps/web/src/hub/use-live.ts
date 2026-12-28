@@ -10,6 +10,7 @@ import {
 } from '@eng/contracts';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { mergeAiReview, mergeFollowUp } from './merge-live';
 import { hubQuery } from './queries';
 
 const firstWaitMs = 1_000;
@@ -79,17 +80,32 @@ function apply(queryClient: QueryClient, workspaceId: string, event: LiveEvent) 
   }
 
   if (event.type === 'ai_review') {
-    const { changeId, review } = event;
+    const { changeId, review, remarks } = event;
+    queryClient.setQueriesData<OpenChange>(
+      { queryKey: [openChangeRoute.path, { params: { workspaceId, changeId } }] },
+      (known) => {
+        if (!known) return known;
+        const merged = mergeAiReview(known.aiReview, review);
+        return {
+          ...known,
+          aiReview: merged,
+          ...(remarks !== undefined && merged.id === review.id ? { remarks } : {}),
+          change: {
+            ...known.change,
+            aiReview: {
+              state: merged.state,
+              findings: merged.findingsAdded,
+              verdict: merged.verdict,
+            },
+          },
+        };
+      },
+    );
     const summary = {
       state: review.state,
       findings: review.findingsAdded,
       verdict: review.verdict,
     };
-    queryClient.setQueriesData<OpenChange>(
-      { queryKey: [openChangeRoute.path, { params: { workspaceId, changeId } }] },
-      (known) =>
-        known && { ...known, aiReview: review, change: { ...known.change, aiReview: summary } },
-    );
     queryClient.setQueriesData<ChangeLists>(
       { queryKey: [listChangesRoute.path, { params: { workspaceId } }] },
       (known) =>
@@ -103,11 +119,6 @@ function apply(queryClient: QueryClient, workspaceId: string, event: LiveEvent) 
           })),
         },
     );
-    if (review.state === 'finished') {
-      void queryClient.invalidateQueries({
-        queryKey: [openChangeRoute.path, { params: { workspaceId, changeId } }],
-      });
-    }
     return;
   }
 
@@ -117,10 +128,11 @@ function apply(queryClient: QueryClient, workspaceId: string, event: LiveEvent) 
       { queryKey: [openChangeRoute.path, { params: { workspaceId, changeId } }] },
       (known) => {
         if (!known) return known;
-        const exists = known.followUps.some((item) => item.id === thread.id);
-        const followUps = exists
-          ? known.followUps.map((item) => (item.id === thread.id ? thread : item))
-          : [...known.followUps, thread];
+        const existing = known.followUps.find((item) => item.id === thread.id);
+        const merged = mergeFollowUp(existing, thread);
+        const followUps = existing
+          ? known.followUps.map((item) => (item.id === thread.id ? merged : item))
+          : [...known.followUps, merged];
         return { ...known, followUps };
       },
     );

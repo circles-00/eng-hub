@@ -10,6 +10,7 @@ import {
 } from '@eng/contracts';
 import { useMutation } from '@tanstack/react-query';
 import { callHub } from '../hub/call-hub';
+import { mergeAiReview, mergeFollowUp } from '../hub/merge-live';
 import { slowMs } from '../hub/queries';
 
 type Edit = (change: (current: OpenChange) => OpenChange) => void;
@@ -27,26 +28,30 @@ export function useAiReview(workspaceId: string, changeId: string, edit: Edit) {
   const params = { workspaceId, changeId };
 
   function setReview(review: AiReview) {
-    edit((current) => ({
-      ...current,
-      aiReview: review,
-      change: {
-        ...current.change,
-        aiReview: {
-          state: review.state,
-          findings: review.findingsAdded,
-          verdict: review.verdict,
+    edit((current) => {
+      const merged = mergeAiReview(current.aiReview, review);
+      return {
+        ...current,
+        aiReview: merged,
+        change: {
+          ...current.change,
+          aiReview: {
+            state: merged.state,
+            findings: merged.findingsAdded,
+            verdict: merged.verdict,
+          },
         },
-      },
-    }));
+      };
+    });
   }
 
   function upsertThread(thread: FollowUpThread) {
     edit((current) => {
-      const exists = current.followUps.some((item) => item.id === thread.id);
-      const followUps = exists
-        ? current.followUps.map((item) => (item.id === thread.id ? thread : item))
-        : [...current.followUps, thread];
+      const existing = current.followUps.find((item) => item.id === thread.id);
+      const merged = mergeFollowUp(existing, thread);
+      const followUps = existing
+        ? current.followUps.map((item) => (item.id === thread.id ? merged : item))
+        : [...current.followUps, merged];
       return { ...current, followUps };
     });
   }

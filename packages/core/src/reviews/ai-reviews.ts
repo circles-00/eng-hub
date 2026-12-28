@@ -16,7 +16,7 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { findChange, findProjectForChange, latestAiReview, toAiReview } from './change-state';
 import { openChange } from './open-change';
-import { addFindings } from './remarks';
+import { addFindings, toRemark } from './remarks';
 import { composeReviewRules } from './review-rules';
 import { findTicketKey } from './ticket-key';
 import { findDiff } from './versions';
@@ -363,6 +363,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
       type: 'ai_review',
       changeId: review.changeId,
       review: toAiReview(finished),
+      remarks: workspace.remarks.listFor(review.changeId).map(toRemark),
     });
   }
 

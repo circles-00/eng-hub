@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { aiReviewSchema, followUpThreadSchema } from './ai-reviews';
+import { remarkSchema } from './reviews';
 
 /**
  * What happens in one workspace while a page is open, over a WebSocket. Every event carries the
@@ -17,6 +18,8 @@ const aiReviewEventSchema = z.object({
   type: z.literal('ai_review'),
   changeId: z.string(),
   review: aiReviewSchema,
+  /** Current remarks on the change when a review finishes, so findings appear at once. */
+  remarks: z.array(remarkSchema).optional(),
 });
 
 const followUpEventSchema = z.object({

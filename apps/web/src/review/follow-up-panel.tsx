@@ -200,7 +200,7 @@ export function FollowUpDialog({ target, onClose }: FollowUpDialogProps) {
       title="Follow-up"
       open
       onOpenChange={(open) => !open && onClose()}
-      actions={<Button onClick={onClose}>Close</Button>}
+      actions={<Button onClick={onClose}>Done</Button>}
     >
       <div className={styles.dialogBody}>
         <FollowUpPanel target={target} />
