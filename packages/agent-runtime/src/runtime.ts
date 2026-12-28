@@ -21,6 +21,7 @@ import { driveTerminal } from './terminal';
 const lookEveryMs = 1_000;
 const lookAgainMs = 5_000;
 const answerMs = 4_000;
+const endMs = 200;
 const startMs = 40_000;
 const appearMs = 15_000;
 const reactMs = 1_500;
@@ -106,8 +107,19 @@ export function createAgentRuntime({
     const answer = await request(opened.value.path, method, params, answerMs);
     if (answer.ok) return { ok: true, value: answer.result };
     // The connection may look open for minutes after a machine went to sleep.
-    if (answer.reason === 'silent') opened.value.close();
-    return failedAsk(answer);
+    if (answer.reason === 'silent') {
+      sessionOf(host).socket = undefined;
+      opened.value.close();
+    }
+    // A connection that ends looks like a server that does not run, which would mean that all
+    // agents ended.
+    const isLost =
+      answer.reason === 'no_server' &&
+      (await Promise.race([
+        opened.value.closed.then(() => true),
+        Bun.sleep(endMs).then(() => false),
+      ]));
+    return failedAsk(isLost ? { ok: false, reason: 'silent' } : answer);
   }
 
   async function snapshot(host: AgentHost): Promise<AgentResult<Snapshot>> {

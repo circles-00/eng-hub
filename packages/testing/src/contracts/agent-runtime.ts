@@ -150,10 +150,13 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
     }, 60_000);
 
     test('it goes on while its machine sleeps, and is seen again after that', async () => {
+      const told = sightings.length;
       await under.sleep();
       await until(() => sightings.at(-1)?.ok === false);
       await under.wake();
       await until(() => seen('one'));
+      const since = sightings.slice(told);
+      expect(since.filter((each) => each.ok && !each.agents.has('one'))).toEqual([]);
     }, 90_000);
 
     test('nothing from before is told after it was stopped', async () => {
