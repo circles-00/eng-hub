@@ -83,7 +83,8 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 - **RV-19** The user chooses which coding tool and model does an AI review. Claude Code, Codex and Antigravity (`agy`) are supported first, then Gemini CLI, OpenCode, Cursor and Pi. **Live** for each tool offered.
   - A machine's page shows which of them it has, their versions, and whether they are signed in where that can be told without reading credentials.
   - The workspace has a default tool and model. It can be changed when a review is started, for one or several, and only what the chosen machine has can be picked. Models come from the tool itself where it lists them, and can also be typed.
-  - Every tool gets the same rules, ticket, diff and form of answer. The review names the tool and model that made it, and follow-ups go to the same ones.
+  - Rules and skills are defined once, for the workspace with optional overrides per project (SK-6), and every tool gets the same ones, whether or not it has rules or skills of its own. None is written for one tool, and a tool's own settings, rules and skills on the machine are not used. If one can't be given to a tool, the review says so instead of leaving it out silently.
+  - Every tool also gets the same ticket, diff and form of answer. The review names the tool and model that made it, and follow-ups go to the same ones.
   - Each is held to the same limits as Claude: it can't write, run code of the change, or read outside the checkout and the workspace's library. A tool that can't be held to them on a machine isn't offered there, and the page says why.
 
 ### Agents (AG)
