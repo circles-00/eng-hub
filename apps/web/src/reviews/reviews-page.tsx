@@ -153,33 +153,29 @@ function Changes({ list }: { list: ChangeListName }) {
             )}
             {all.length > 0 && (
               <div className={styles.tools}>
-                <div className={styles.controls}>
-                  <div className={styles.filters}>
-                    <Select
-                      label="Author"
-                      hideLabel
-                      options={authorOptions(all, arrangement.author)}
-                      value={arrangement.author}
-                      onChange={(author) => rearrange({ author })}
-                    />
-                    <Select
-                      label="Order"
-                      hideLabel
-                      options={orders}
-                      value={arrangement.order}
-                      onChange={(order) => rearrange({ order })}
-                    />
-                  </div>
-                  {drafts > 0 && (
-                    <Switch
-                      label={`Show drafts (${drafts})`}
-                      checked={arrangement.drafts === 'yes'}
-                      onChange={(event) =>
-                        rearrange({ drafts: event.target.checked ? 'yes' : 'no' })
-                      }
-                    />
-                  )}
+                <div className={styles.filters}>
+                  <Select
+                    label="Author"
+                    hideLabel
+                    options={authorOptions(all, arrangement.author)}
+                    value={arrangement.author}
+                    onChange={(author) => rearrange({ author })}
+                  />
+                  <Select
+                    label="Order"
+                    hideLabel
+                    options={orders}
+                    value={arrangement.order}
+                    onChange={(order) => rearrange({ order })}
+                  />
                 </div>
+                {drafts > 0 && (
+                  <Switch
+                    label={`Show drafts (${drafts})`}
+                    checked={arrangement.drafts === 'yes'}
+                    onChange={(event) => rearrange({ drafts: event.target.checked ? 'yes' : 'no' })}
+                  />
+                )}
                 <div className={styles.controls}>
                   <Updated sources={sources} />
                   <IconButton
