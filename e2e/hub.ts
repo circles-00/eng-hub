@@ -1,5 +1,8 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { test as base } from '@playwright/test';
@@ -17,23 +20,34 @@ interface Hub {
 export const test = base.extend<{ hub: Hub }>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
   hub: async ({}, use) => {
-    let running = await startHub('0');
+    const folder = await mkdtemp(join(tmpdir(), 'eng-e2e-'));
+    let running = await startHub('0', folder);
     const { url } = running;
     await use({
       url,
       stop: () => stopHub(running.process),
       restart: async () => {
-        running = await startHub(new URL(url).port);
+        running = await startHub(new URL(url).port, folder);
       },
     });
     await stopHub(running.process);
+    await rm(folder, { recursive: true });
   },
   baseURL: async ({ hub }, use) => use(hub.url),
 });
 
-async function startHub(port: string): Promise<{ url: string; process: ChildProcess }> {
+async function startHub(
+  port: string,
+  folder: string,
+): Promise<{ url: string; process: ChildProcess }> {
   const hub = spawn('bun', [main], {
-    env: { ...process.env, HUB_HOST: '127.0.0.1', HUB_PORT: port },
+    env: {
+      ...process.env,
+      HUB_HOST: '127.0.0.1',
+      HUB_PORT: port,
+      HUB_DATA_DIR: join(folder, 'data'),
+      HUB_KEY_FILE: join(folder, 'hub.key'),
+    },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   for await (const line of createInterface({ input: hub.stdout })) {
