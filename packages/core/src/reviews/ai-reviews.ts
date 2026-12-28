@@ -635,22 +635,24 @@ export function createAiReviewRunner(services: AiReviewServices) {
         const updatedAt = clock.now().toISOString();
         current = saveThread(workspace, { ...current, streaming: streamed, updatedAt });
       };
-      const result = await engine.followUp({
-        ...runOf(workspace, review, machine),
-        turnId,
-        sessionId,
-        context: {
-          place: current.place,
-          finding: findingContext,
-          codeExcerpt,
-          previousMessages,
-        },
-        question,
-        onChunk(chunk) {
-          streamed += chunk;
-          timer ??= setTimeout(sendOn, streamEveryMs);
-        },
-      }).finally(() => clearTimeout(timer));
+      const result = await engine
+        .followUp({
+          ...runOf(workspace, review, machine),
+          turnId,
+          sessionId,
+          context: {
+            place: current.place,
+            finding: findingContext,
+            codeExcerpt,
+            previousMessages,
+          },
+          question,
+          onChunk(chunk) {
+            streamed += chunk;
+            timer ??= setTimeout(sendOn, streamEveryMs);
+          },
+        })
+        .finally(() => clearTimeout(timer));
 
       if (cancelledTurns.has(turnId)) return;
       const doneAt = clock.now().toISOString();

@@ -193,7 +193,8 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
             place: onRetry(12, 14),
             text: 'A refund can be paid twice when a request times out.',
             explanation: 'A timed-out call may still succeed at the payment provider.',
-            evidence: 'src/refunds/retry.ts lines 12-14 retry sendRefund without an idempotency key.',
+            evidence:
+              'src/refunds/retry.ts lines 12-14 retry sendRefund without an idempotency key.',
             suggestion: 'Pass `order.id` as the idempotency key.',
             possibleDuplicateOf: 'marta on line 14',
           },
@@ -215,7 +216,9 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
   });
 
   await aiSection.getByRole('button', { name: 'Run AI review again' }).click();
-  await expect(aiSection.getByText('Retry loop needs an idempotency key before shipping.')).toBeVisible();
+  await expect(
+    aiSection.getByText('Retry loop needs an idempotency key before shipping.'),
+  ).toBeVisible();
   const coverage = page.getByRole('region', { name: 'Ticket coverage for WEB-42' });
   await expect(coverage).toContainText('Met');
   await expect(coverage).toContainText('Partly met');

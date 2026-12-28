@@ -63,7 +63,8 @@ export async function readClaudeStream(
 
     if (type === 'assistant' && isRecord(parsed.message) && Array.isArray(parsed.message.content)) {
       for (const block of parsed.message.content) {
-        if (!isRecord(block) || block.type !== 'tool_use' || typeof block.name !== 'string') continue;
+        if (!isRecord(block) || block.type !== 'tool_use' || typeof block.name !== 'string')
+          continue;
         const step = describeToolUse(block.name, isRecord(block.input) ? block.input : {}, folder);
         if (step) callbacks.onProgress?.(step);
       }
