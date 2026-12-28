@@ -31,6 +31,7 @@ import { CheckoutsPanel } from './checkouts-panel';
 import { IdentityPanel } from './identity-panel';
 import { OnlineMark, PartMark, partNames, systemName } from './machine-words';
 import styles from './machines.module.css';
+import { ReviewToolsPanel } from './review-tools-panel';
 
 export function MachinePage() {
   const { machineId } = useParams({ from: '/w/$workspaceId/data/machines/$machineId' });
@@ -70,6 +71,7 @@ function MachineDetails({ machine }: { machine: Machine }) {
   return (
     <>
       <ReadinessPanel machine={machine} />
+      <ReviewToolsPanel machine={machine} />
       <LibraryPanel machine={machine} />
       <CheckoutsPanel machine={machine} />
       <PlacePanel machine={machine} />

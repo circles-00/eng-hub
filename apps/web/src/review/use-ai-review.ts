@@ -6,6 +6,7 @@ import {
   type FollowUpThread,
   type OpenChange,
   type Place,
+  type StartAiReview,
   startAiReviewRoute,
 } from '@eng/contracts';
 import { useMutation } from '@tanstack/react-query';
@@ -57,8 +58,8 @@ export function useAiReview(workspaceId: string, changeId: string, edit: Edit) {
   }
 
   const start = useMutation({
-    mutationFn: (machineId: string) =>
-      callHub(startAiReviewRoute, { params, body: { machineId } }, undefined, slowMs),
+    mutationFn: (body: StartAiReview) =>
+      callHub(startAiReviewRoute, { params, body }, undefined, slowMs),
     onSuccess: setReview,
   });
 
