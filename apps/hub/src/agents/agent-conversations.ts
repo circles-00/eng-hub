@@ -16,7 +16,8 @@ const notReadable =
 
 /** Shows a page what is said in an agent, and sends only what is new. */
 export function createAgentConversations(agents: Agents) {
-  function use(workspace: WorkspaceContext, agentId: string): SocketUse {
+  /** `from` is the first item that the page had before. It gets all from there on. */
+  function use(workspace: WorkspaceContext, agentId: string, from?: string): SocketUse {
     let items: readonly ConversationItem[] | undefined;
     /** The first item that the page has. */
     let start = 0;
@@ -40,7 +41,7 @@ export function createAgentConversations(agents: Agents) {
             ? notReadable
             : undefined;
         // What was read stays on the page, and what comes next still adds to it.
-        if (message === undefined) return tell({ type: 'waiting' });
+        if (message === undefined) return tell({ type: 'waiting', isAway: sighting !== undefined });
         items = undefined;
         return tell({ type: 'unreadable', message });
       }
@@ -48,7 +49,8 @@ export function createAgentConversations(agents: Agents) {
       items = sighting.items;
       const isSame = before?.[start]?.id === items[start]?.id;
       if (!before || !isSame) {
-        start = Math.max(0, items.length - partSize);
+        const known = before ? -1 : items.findIndex(({ id }) => id === from);
+        start = known < 0 ? Math.max(0, items.length - partSize) : known;
         return tell({ type: 'items', start, items: items.slice(start), replaces: 'all' });
       }
       let first = start;

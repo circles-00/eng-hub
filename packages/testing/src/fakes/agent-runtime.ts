@@ -65,6 +65,9 @@ export function createFakeAgentRuntime() {
   const opens = new Map<string, Opened | string>();
   const added: AgentCommand[] = [];
   const unreachable = new Map<string, MachineProblem>();
+  /** How long it takes until a conversation is read. */
+  let readMs = 0;
+  let pieces = 1;
   let turn = 0;
   let startProblem: AgentProblem | undefined;
 
@@ -341,9 +344,26 @@ export function createFakeAgentRuntime() {
     },
     follow({ device }, { id }, tell) {
       const reader = { id, device, tell };
-      readers.add(reader);
-      queueMicrotask(() => readers.has(reader) && read(reader));
-      return { agentIs: () => {}, stop: () => void readers.delete(reader) };
+      let isStopped = false;
+      const begin = async () => {
+        if (readMs > 0) await Bun.sleep(readMs);
+        for (let at = 1; at < pieces && !isStopped; at += 1) {
+          const { items } = conversations.get(id) ?? { items: [] };
+          tell({ ok: true, items: items.slice(0, Math.ceil((items.length * at) / pieces)) });
+          await Bun.sleep(80);
+        }
+        if (isStopped) return;
+        readers.add(reader);
+        read(reader);
+      };
+      queueMicrotask(begin);
+      return {
+        agentIs: () => {},
+        stop() {
+          isStopped = true;
+          readers.delete(reader);
+        },
+      };
     },
   };
 
@@ -367,6 +387,11 @@ export function createFakeAgentRuntime() {
     say(agentId: string, ...items: ConversationItem[]) {
       say(find(agentId), ...items);
       tellAll();
+    },
+    /** Every conversation takes this long to be read from now on. */
+    setReadTime(ms: number, parts = 1) {
+      readMs = ms;
+      pieces = parts;
     },
     /** Its tool starts to keep conversations in another way. */
     hideConversation(agentId: string) {

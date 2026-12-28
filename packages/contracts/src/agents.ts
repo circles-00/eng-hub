@@ -683,7 +683,10 @@ export const conversationItemSchema = z.discriminatedUnion('kind', [
 
 export type ConversationItem = z.infer<typeof conversationItemSchema>;
 
-/** The conversation of an agent, over a WebSocket of its own. */
+/**
+ * The conversation of an agent, over a WebSocket of its own. A page that comes back names the first
+ * item it has with `?from=`, and gets all from there on.
+ */
 export const conversationPath = '/api/w/:workspaceId/agents/:agentId/conversation';
 
 /** A page asks for what came before the first item it has. */
@@ -702,8 +705,8 @@ export const conversationOutputSchema = z.discriminatedUnion('type', [
      */
     replaces: z.enum(['all', 'end', 'older']),
   }),
-  /** There is none yet, or its machine does not answer. */
-  z.object({ type: z.literal('waiting') }),
+  /** Its machine does not answer when `isAway`. Otherwise there is none yet. */
+  z.object({ type: z.literal('waiting'), isAway: z.boolean() }),
   /** It can't be read. The terminal still shows it. */
   z.object({ type: z.literal('unreadable'), message: z.string() }),
 ]);

@@ -94,6 +94,6 @@ export async function readLines({ output }: RunningCommand, onLine: (line: strin
   for await (const chunk of output) {
     const lines = (rest + decoder.decode(chunk, { stream: true })).split('\n');
     rest = lines.pop() ?? '';
-    for (const line of lines) if (line) onLine(line);
+    for (const line of lines) onLine(line);
   }
 }

@@ -423,3 +423,30 @@ function contentOf(file: File): Promise<string> {
   reader.readAsDataURL(file);
   return promise;
 }
+
+/** As large as the real one, before it is known what the agent is. */
+export function ComposerPlaceholder() {
+  const isPhone = usePhone();
+  return (
+    <div className={styles.composer}>
+      <div className={styles.row}>
+        {isPhone && <IconButton label="More to send" icon={Plus} disabled />}
+        <TextArea label="Prompt" hideLabel placeholder="Tell it what to do" rows={1} disabled />
+        <Button variant="main" icon={SendHorizontal} disabled>
+          Send
+        </Button>
+        {isPhone && <span className={styles.settings} />}
+      </div>
+      {!isPhone && (
+        <div className={styles.tools}>
+          <Button variant="quiet" icon={Paperclip} disabled>
+            Attach
+          </Button>
+          <Button variant="quiet" icon={SquareSlash} disabled>
+            Commands
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

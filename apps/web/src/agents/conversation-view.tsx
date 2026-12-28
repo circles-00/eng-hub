@@ -1,5 +1,5 @@
 import type { Agent, ConversationItem } from '@eng/contracts';
-import { Button, EmptyState, ListPlaceholder } from '@eng/ui';
+import { Button, EmptyState, Placeholder, PlaceholderBar } from '@eng/ui';
 import {
   ArrowDown,
   Check,
@@ -7,96 +7,36 @@ import {
   Circle,
   CircleDot,
   LoaderCircle,
+  RotateCw,
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, memo, type ReactNode, useEffect, useState } from 'react';
 import { Markdown } from '../review/markdown';
 import type { SentPrompt } from './composer';
 import styles from './conversation.module.css';
 import { countLines, StepDiff } from './step-diff';
 import type { Conversation } from './use-conversation';
+import { useOpened } from './use-opened';
+import { useReadingPlace } from './use-reading-place';
 
 interface ConversationViewProps {
   agent: Agent;
-  conversation: Conversation & { askOlder: () => void };
+  conversation: Conversation & { askOlder: () => void; tryAgain: () => void };
   /** What was just sent, until the conversation has it. */
   sending: SentPrompt | undefined;
   onShowTerminal: () => void;
 }
 
-/** This close to the end, the view stays at the end. */
-const nearEnd = 80;
-
-/** What was being read in each agent, for coming back to it. Not kept for one read to its end. */
-const places = new Map<string, { item: string; offset: number }>();
+/** After this long without a word from the hub, something is wrong. */
+const slowMs = 10_000;
 
 /** What was said and done, the same for every tool. */
 export function ConversationView(props: ConversationViewProps) {
   const { agent, conversation, sending, onShowTerminal } = props;
   const { items, start, unreadable, isLive, askOlder } = conversation;
-  const box = useRef<HTMLElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const isAtEnd = useRef(true);
-  const returnTo = useRef(places.get(agent.id));
-  const [isAway, setAway] = useState(false);
+  const reading = useReadingPlace(agent.id, items, isLive);
   const isRunning = agent.state !== 'stopped';
-
-  // What came before is put above, and what is being read stays where it is.
-  const above = useRef({ start, height: 0 });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: everything that is drawn can move the end.
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    const place = items && returnTo.current;
-    const index = items?.findIndex(({ id }) => id === place?.item) ?? -1;
-    // It can be further back than what comes at first.
-    if (place && index < 0 && start > 0) askOlder();
-    else if (items) returnTo.current = undefined;
-    const child = list.current?.children[index + olderButton(start)];
-    if (place && index >= 0 && child instanceof HTMLElement) {
-      element.scrollTop = child.offsetTop - place.offset;
-      isAtEnd.current = false;
-    } else if (start < above.current.start) {
-      element.scrollTop += element.scrollHeight - above.current.height;
-    } else if (isAtEnd.current) element.scrollTop = element.scrollHeight;
-    above.current = { start, height: element.scrollHeight };
-  }, [items, start, sending, agent.state]);
-
-  useEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    // The question or the keyboard takes some of its height.
-    const observer = new ResizeObserver(() => {
-      if (isAtEnd.current) element.scrollTop = element.scrollHeight;
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  function onScroll() {
-    const element = box.current;
-    if (!element) return;
-    isAtEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < nearEnd;
-    setAway(!isAtEnd.current);
-    if (isAtEnd.current || !items) {
-      places.delete(agent.id);
-      return;
-    }
-    const children = [...(list.current?.children ?? [])];
-    const child = children.find(
-      (each) =>
-        each instanceof HTMLElement && each.offsetTop + each.offsetHeight > element.scrollTop,
-    );
-    const item = child && items[children.indexOf(child) - olderButton(start)];
-    if (item && child instanceof HTMLElement) {
-      places.set(agent.id, { item: item.id, offset: child.offsetTop - element.scrollTop });
-    }
-  }
-
-  function goToEnd() {
-    box.current?.scrollTo({ top: box.current.scrollHeight });
-  }
 
   const showTerminal = isRunning && (
     <Button icon={SquareTerminal} onClick={onShowTerminal}>
@@ -104,29 +44,29 @@ export function ConversationView(props: ConversationViewProps) {
     </Button>
   );
   return (
-    <div className={styles.frame} data-old={(!isLive && items !== undefined) || undefined}>
+    <div className={styles.frame}>
       <section
-        ref={box}
+        ref={reading.box}
         className={styles.scroller}
         aria-label="Conversation"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard has to reach it.
         tabIndex={0}
-        onScroll={onScroll}
+        {...reading.handlers}
       >
+        {start > 0 && (
+          <div className={styles.older}>
+            <Button onClick={askOlder}>Show earlier messages</Button>
+          </div>
+        )}
         {unreadable !== undefined ? (
           <EmptyState title="This conversation can't be shown here" action={showTerminal}>
             {unreadable}
           </EmptyState>
         ) : items === undefined ? (
-          <ListPlaceholder label="Reading the conversation" rows={3} />
+          <Unread agent={agent} conversation={conversation} />
         ) : (
-          <div ref={list} className={styles.items}>
-            {start > 0 && (
-              <div className={styles.older}>
-                <Button onClick={askOlder}>Show earlier messages</Button>
-              </div>
-            )}
-            {items.length === 0 && !sending && (
+          <div ref={reading.list} className={styles.items}>
+            {items.length === 0 && !sending && agent.state !== 'working' && (
               <EmptyState title="Nothing was said yet">
                 {isRunning
                   ? 'What you and the agent say appears here.'
@@ -134,7 +74,7 @@ export function ConversationView(props: ConversationViewProps) {
               </EmptyState>
             )}
             {items.map((item) => (
-              <Item key={item.id} item={item} />
+              <Item key={item.id} item={item} part={`${agent.id}/${item.id}`} />
             ))}
             {sending !== undefined && (
               <div className={styles.prompt} data-sending={sending.said === null || undefined}>
@@ -151,9 +91,9 @@ export function ConversationView(props: ConversationViewProps) {
           </div>
         )}
       </section>
-      {isAway && (
+      {reading.isAway && (
         <div className={styles.latest}>
-          <Button icon={ArrowDown} onClick={goToEnd}>
+          <Button icon={ArrowDown} onClick={reading.goToEnd}>
             Jump to latest
           </Button>
         </div>
@@ -162,11 +102,77 @@ export function ConversationView(props: ConversationViewProps) {
   );
 }
 
-/** It is the first in the list while there is more to show. */
-const olderButton = (start: number) => (start > 0 ? 1 : 0);
+/** Until the conversation is there. */
+function Unread({ agent, conversation }: Pick<ConversationViewProps, 'agent' | 'conversation'>) {
+  const { isAway, tryAgain } = conversation;
+  const [tries, setTries] = useState(0);
+  const [slowTry, setSlowTry] = useState<number>();
+  useEffect(() => {
+    const timer = setTimeout(() => setSlowTry(tries), slowMs);
+    return () => clearTimeout(timer);
+  }, [tries]);
+  const isSilent = isAway || (agent.state === 'offline' && tries === 0);
+  if (!isSilent && slowTry !== tries) return <ConversationPlaceholder />;
+  return (
+    <div role="alert">
+      <EmptyState
+        title="The conversation can't be read now"
+        action={
+          <Button
+            icon={RotateCw}
+            onClick={() => {
+              setTries(tries + 1);
+              tryAgain();
+            }}
+          >
+            Try again
+          </Button>
+        }
+      >
+        {isSilent
+          ? `${agent.device} does not answer. It may be asleep or off the network.`
+          : `${agent.device} takes long to send it. It may be asleep or have a slow connection.`}{' '}
+        Nothing is lost, and it shows here by itself once it arrives.
+      </EmptyState>
+    </div>
+  );
+}
+
+/** In the shape of what comes: a message, the answer to it, and steps. */
+export function ConversationPlaceholder() {
+  return (
+    <Placeholder label="Reading the conversation">
+      <div className={styles.items}>
+        {placeholderAnswers.map((lines) => (
+          <Fragment key={lines.join()}>
+            <div className={styles.prompt}>
+              <PlaceholderBar width="38%" />
+            </div>
+            <div>
+              {lines.map((width) => (
+                <div key={width}>
+                  <PlaceholderBar width={width} />
+                </div>
+              ))}
+            </div>
+            <div className={styles.head}>
+              <PlaceholderBar width={16} />
+              <PlaceholderBar width="24%" />
+            </div>
+          </Fragment>
+        ))}
+      </div>
+    </Placeholder>
+  );
+}
+
+const placeholderAnswers = [
+  ['92%', '97%', '61%'],
+  ['88%', '95%', '90%', '34%'],
+];
 
 const Item = memo(
-  function Item({ item }: { item: ConversationItem }) {
+  function Item({ item, part }: { item: ConversationItem; part: string }) {
     switch (item.kind) {
       case 'prompt':
         return (
@@ -176,12 +182,12 @@ const Item = memo(
         );
       case 'answer':
         return (
-          <section className={styles.answer} aria-label="The agent">
-            <Markdown>{item.text}</Markdown>
+          <section aria-label="The agent">
+            <Markdown wide>{item.text}</Markdown>
           </section>
         );
       case 'step':
-        return <Step step={item} />;
+        return <Step step={item} part={part} />;
       case 'plan':
         return <Plan steps={item.steps} />;
       case 'note':
@@ -208,21 +214,19 @@ function Output({ text }: { text: string }) {
 type StepItem = ConversationItem & { kind: 'step' };
 
 /** A change shows what it changed. Any other step is one line that can be opened. */
-function Step({ step }: { step: StepItem }) {
+function Step({ step, part }: { step: StepItem; part: string }) {
   const { state, changes } = step;
   if (changes.length === 0) {
-    return (
-      <Details className={styles.step} state={state} head={<StepHead step={step} />} step={step} />
-    );
+    return <Details state={state} head={<StepHead step={step} />} step={step} part={part} />;
   }
   return (
     <section className={styles.change} data-state={state}>
       <div className={styles.head}>
         <StepHead step={step} />
       </div>
-      <StepDiff changes={changes} />
+      <StepDiff changes={changes} part={part} />
       {(step.input || step.output || step.cut) && (
-        <Details className={styles.step} head="Command and result" step={step} />
+        <Details head="Command and result" step={step} part={part} />
       )}
     </section>
   );
@@ -245,19 +249,20 @@ function StepHead({ step }: { step: StepItem }) {
 }
 
 interface DetailsProps {
-  className: string | undefined;
   state?: StepItem['state'];
   head: ReactNode;
   step: StepItem;
+  part: string;
 }
 
 /** What is in it is only drawn once it is open. */
-function Details({ className, state, head, step }: DetailsProps) {
-  const [isOpen, setOpen] = useState(false);
+function Details({ state, head, step, part }: DetailsProps) {
+  const [isOpen, setOpen] = useOpened(part);
   const { input, output, cut } = step;
   return (
     <details
-      className={className}
+      className={styles.step}
+      open={isOpen}
       data-state={state}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >

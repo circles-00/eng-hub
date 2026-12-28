@@ -1,7 +1,7 @@
 import { cloneElement, type ReactNode } from 'react';
 import styles from './list.module.css';
 import type { Opener } from './opener';
-import hidden from './styles/hidden.module.css';
+import { Placeholder, PlaceholderBar } from './placeholder';
 
 export function List({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -94,28 +94,29 @@ export function ListRow({
 /** Holds the place of a `List` while it loads. */
 export function ListPlaceholder({ label, rows }: { label: string; rows: number }) {
   return (
-    <div className={styles.frame} role="status">
-      <span className={hidden.hidden}>{label}</span>
-      <div className={`${styles.list} ${styles.placeholder}`} aria-hidden>
-        {Array.from({ length: rows }, (_, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: these rows are all the same.
-          <div key={index} className={styles.row}>
-            <div className={styles.line}>
-              <div className={styles.mark}>
-                <span className={styles.bar} />
-              </div>
-              <div className={styles.text}>
-                <div className={styles.title}>
-                  <span className={styles.bar} />
+    <Placeholder label={label}>
+      <div className={styles.frame}>
+        <div className={styles.list}>
+          {Array.from({ length: rows }, (_, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: these rows are all the same.
+            <div key={index} className={styles.row}>
+              <div className={styles.line}>
+                <div className={styles.mark}>
+                  <PlaceholderBar width={88} />
                 </div>
-                <div className={styles.detail}>
-                  <span className={styles.bar} />
+                <div className={styles.text}>
+                  <div className={styles.title}>
+                    <PlaceholderBar width="40%" />
+                  </div>
+                  <div className={styles.detail}>
+                    <PlaceholderBar width="65%" />
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
-    </div>
+    </Placeholder>
   );
 }

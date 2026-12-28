@@ -26,7 +26,7 @@ export function useLive(workspaceId: string, isOn: boolean) {
     if (!isOn) return;
     let wasOpen = false;
     const address = livePath.replace(':workspaceId', encodeURIComponent(workspaceId));
-    const { close } = keepSocket(address, {
+    const { close } = keepSocket(() => address, {
       onOpen() {
         // Nobody tells what agents did while there was no connection.
         if (wasOpen) refresh(queryClient, [listAgentsRoute.path, ...showingAgents]);

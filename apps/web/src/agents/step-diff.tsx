@@ -4,6 +4,7 @@ import { Button, Dialog } from '@eng/ui';
 import { Maximize2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import styles from './step-diff.module.css';
+import { useOpened } from './use-opened';
 import { usePhone } from './use-phone';
 
 type Changes = (ConversationItem & { kind: 'step' })['changes'];
@@ -16,8 +17,8 @@ const firstFiles = 3;
 const signs = { same: ' ', added: '+', removed: '−' };
 
 /** What one step changed in files, right in the conversation. */
-export function StepDiff({ changes }: { changes: Changes }) {
-  const [isAll, setAll] = useState(false);
+export function StepDiff({ changes, part }: { changes: Changes; part: string }) {
+  const [isAll, setAll] = useOpened(`${part}/files`);
   const withDiff = changes.filter(({ patch }) => patch !== null);
   const without = changes.filter(({ patch }) => patch === null);
   const shown = isAll ? withDiff : withDiff.slice(0, firstFiles);
@@ -28,7 +29,7 @@ export function StepDiff({ changes }: { changes: Changes }) {
       aria-label={`Changes in ${changes.map(({ path }) => path).join(', ')}`}
     >
       {shown.map((change) => (
-        <FileDiff key={change.path} change={change} />
+        <FileDiff key={change.path} change={change} part={`${part}/${change.path}`} />
       ))}
       {left > 0 && (
         <div>
@@ -57,10 +58,10 @@ export function StepDiff({ changes }: { changes: Changes }) {
   );
 }
 
-function FileDiff({ change }: { change: Change }) {
+function FileDiff({ change, part }: { change: Change; part: string }) {
   const { path, patch, status } = change;
   const isPhone = usePhone();
-  const [isAll, setAll] = useState(false);
+  const [isAll, setAll] = useOpened(part);
   const [isOpen, setOpen] = useState(false);
   const hunks = useMemo(() => parseHunks(patch ?? ''), [patch]);
   const count = hunks.reduce((sum, { lines }) => sum + lines.length, 0);

@@ -222,3 +222,40 @@ test('a step that waits for approval is not called failed, also not at first', a
   expect(await seen.promise).toMatchObject({ items: [{ state: 'running' }] });
   followed.stop();
 });
+
+test('a conversation that arrives in pieces is told once all of it is there', async () => {
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  const write = (text: string) => writer.write(new TextEncoder().encode(text));
+  const lineOf = (text: string) =>
+    `${JSON.stringify({ type: 'user', uuid: text, message: { content: [{ type: 'text', text }] } })}\n`;
+  const seen: number[] = [];
+  const followed = followConversation(
+    {
+      run: () => Promise.reject(new Error('Nothing is run')),
+      stream: async () => ({
+        ok: true,
+        value: {
+          output: readable,
+          write: async () => {},
+          endInput() {},
+          ended: Promise.resolve({ ok: true, value: { exitCode: 0, errors: '' } }),
+          stop() {},
+        },
+      }),
+    },
+    { id: 'laptop', device: 'laptop', login: null },
+    { tool: 'claude', id: 'one', folder, claudeFolder: null },
+    (told) => told.ok && seen.push(told.items.length),
+  );
+  await write('      3\n');
+  await write(lineOf('one'));
+  await Bun.sleep(150);
+  await write(lineOf('two'));
+  await Bun.sleep(150);
+  expect(seen).toEqual([]);
+  await write(`\n${lineOf('new')}`);
+  await Bun.sleep(150);
+  expect(seen).toEqual([3]);
+  followed.stop();
+});

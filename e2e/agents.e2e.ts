@@ -678,10 +678,11 @@ test('what is sent while it works waits, is sent now or taken back, and goes the
   const now = (where: Page) => where.getByRole('button', { name: /^Send now: first/ });
   await expect(now(other)).toBeVisible();
   await other.waitForTimeout(800);
-  const late = now(other)
-    .click({ timeout: 2_000 })
-    .catch(() => 'It was gone already');
-  await Promise.all([now(page).click(), late]);
+  const press = (where: Page) =>
+    now(where)
+      .click({ timeout: 2_000 })
+      .catch(() => 'It was gone already');
+  await Promise.all([press(page), press(other)]);
   await expect.poll(told).toEqual(['Go', long]);
   await expect(waiting.getByRole('listitem')).toHaveCount(1);
   await other.close();
@@ -750,15 +751,19 @@ test('Enter sends or queues with a keyboard, and makes a new line with a finger'
   }
   await expect(waiting).toContainText('one');
   await expect(page.getByText(/^Ctrl\+Enter sends what waits now, which stops/)).toBeVisible();
+  // Sending now never passes a message that already waits: both go in order.
   await prompt.fill('two');
   await expect(page.getByText(/^Enter queues it until the agent is done/)).toBeVisible();
   await prompt.press('Control+Enter');
-  await expect.poll(told).toEqual(['Go', 'two']);
-  await expect(waiting).toContainText('one');
+  await expect.poll(told).toEqual(['Go', 'one', 'two']);
+  await expect(waiting).toBeHidden();
   // With an empty box it sends what waits.
+  await prompt.fill('later');
+  await prompt.press('Enter');
+  await expect(waiting).toContainText('later');
   await expect(prompt).toHaveValue('');
   await prompt.press('Control+Enter');
-  await expect.poll(told).toEqual(['Go', 'two', 'one']);
+  await expect.poll(told).toEqual(['Go', 'one', 'two', 'later']);
 
   // Held down it sends once.
   await github({ do: 'agent', id, seen: { activity: 'waiting' } });
@@ -770,7 +775,7 @@ test('Enter sends or queues with a keyboard, and makes a new line with a finger'
     await page.waitForTimeout(60);
   }
   await page.keyboard.up('Enter');
-  await expect.poll(told).toEqual(['Go', 'two', 'one', 'three']);
+  await expect.poll(told).toEqual(['Go', 'one', 'two', 'later', 'three']);
 
   // The box grows, and then scrolls.
   const height = async () => (await prompt.boundingBox())?.height ?? 0;

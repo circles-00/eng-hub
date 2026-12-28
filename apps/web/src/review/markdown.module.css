@@ -7,6 +7,10 @@
   overflow-wrap: anywhere;
 }
 
+.markdown[data-wide] {
+  max-width: none;
+}
+
 .markdown :is(h1, h2, h3, h4, h5, h6) {
   color: var(--text);
   font: var(--strong) var(--type-body) var(--sans);
@@ -33,8 +37,22 @@
   overflow-x: auto;
 }
 
+.table table {
+  width: 100%;
+}
+
 .table :is(th, td) {
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--line);
   text-align: left;
+  vertical-align: top;
+}
+
+.table :is(th, td)[data-short] {
+  white-space: nowrap;
+}
+
+/* Narrower than this, it would be a column of single words. */
+.table :is(th, td):not([data-short]) {
+  min-width: 20ch;
 }

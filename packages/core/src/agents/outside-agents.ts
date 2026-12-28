@@ -34,6 +34,8 @@ export interface ViewedConversation {
   activity: AgentActivity | 'ended';
   /** It should have a conversation, and none was found. */
   isMissing: boolean;
+  /** True when its machine does not answer, so the hub can't tell whether it has a conversation. */
+  isAway?: boolean;
 }
 
 interface Watched {
@@ -257,7 +259,15 @@ export function createOutsideAgents(services: OutsideServices) {
       const found = find(workspace, id);
       if (!found.ok) return { place: null, activity: 'ended', isMissing: true };
       const { machine, agent, seen } = found.value;
-      if (!seen) return { machine, place: null, activity: 'waiting', isMissing: false };
+      if (!seen) {
+        return {
+          machine,
+          place: null,
+          activity: 'waiting',
+          isMissing: false,
+          isAway: agent.state === 'offline',
+        };
+      }
       const { conversation, activity, tool, turn } = seen;
       return {
         machine,

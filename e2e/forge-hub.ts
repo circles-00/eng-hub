@@ -235,6 +235,7 @@ export type Command = { service: Service } & (
   | { do: 'agent_told'; id: string }
   | { do: 'agent_says'; id: string; items: ConversationItem[] }
   | { do: 'agent_unreadable'; id: string }
+  | { do: 'agent_reading'; ms: number; parts?: number }
   | {
       do: 'agent_outside';
       workspaceId: string;
@@ -339,6 +340,8 @@ function run(command: Command): unknown {
     }
     case 'agent_says':
       return void fakeAgents.say(command.id, ...command.items);
+    case 'agent_reading':
+      return void fakeAgents.setReadTime(command.ms, command.parts);
     case 'agent_unreadable':
       return void fakeAgents.hideConversation(command.id);
     case 'agent_outside': {

@@ -751,15 +751,20 @@ export function createAgents(services: AgentServices) {
       let current: string | undefined;
       const follower: Follower = {
         refresh() {
-          const { machine, place, activity, isMissing } = viewConversation(workspace, id);
-          const next = JSON.stringify([place, isMissing]);
+          const { machine, place, activity, isMissing, isAway } = viewConversation(workspace, id);
+          const next = JSON.stringify([place, isMissing, isAway]);
           if (next !== current) {
             current = next;
             followed?.stop();
             followed = undefined;
             if (machine && place) {
               followed = runtime.follow(machine, place, (sighting) => tell(sighting, false));
-            } else tell(undefined, isMissing);
+            } else {
+              const away = isAway
+                ? ({ ok: false, problem: { kind: 'machine', problem: 'no_answer' } } as const)
+                : undefined;
+              tell(away, isMissing);
+            }
           }
           followed?.agentIs(activity);
         },

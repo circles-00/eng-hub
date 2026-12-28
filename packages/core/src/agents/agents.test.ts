@@ -803,3 +803,18 @@ test('one started elsewhere changes what it may do while it runs, and keeps what
   expect(agents.unsent(workspace)).toEqual([]);
   agents.close();
 });
+
+test('following an outside session whose machine sleeps reports it as away, not empty', async () => {
+  const { fake, agents, workspace, machineId } = await setUp();
+  const machine = workspace.machines.find(machineId);
+  if (!machine) throw new Error('It is gone');
+  fake.addOutside(machine, 't1', { folder: '/home/sam/web', activity: 'waiting' });
+  const [one] = await agents.listAll(workspace);
+  const id = one?.id ?? '';
+  fake.setUnreachable('laptop', 'no_answer');
+  const seen: unknown[] = [];
+  const stop = agents.follow(workspace, id, (sighting) => seen.push(sighting));
+  expect(seen.at(-1)).toEqual({ ok: false, problem: { kind: 'machine', problem: 'no_answer' } });
+  stop();
+  agents.close();
+});

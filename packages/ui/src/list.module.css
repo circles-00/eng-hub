@@ -234,32 +234,3 @@
     grid-column: 3 / -1;
   }
 }
-
-/* Bars are drawn inside a line of text, so a row is as tall as the one that replaces it. */
-.bar {
-  display: inline-block;
-  width: 40%;
-  height: 0.7em;
-  border-radius: 3px;
-  background: var(--pressed);
-}
-
-.mark .bar {
-  align-self: center;
-  width: 88px;
-}
-
-.detail .bar {
-  width: 65%;
-}
-
-.placeholder {
-  animation: wait 200ms steps(1) backwards;
-}
-
-/* A quick answer never shows them. */
-@keyframes wait {
-  from {
-    visibility: hidden;
-  }
-}

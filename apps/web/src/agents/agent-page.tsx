@@ -11,6 +11,7 @@ import {
   Notice,
   PageHeader,
   Panel,
+  PlaceholderBar,
   SidePanel,
 } from '@eng/ui';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
@@ -39,8 +40,8 @@ import styles from './agent-page.module.css';
 import { AgentQuestion } from './agent-question';
 import { AgentTerminal } from './agent-terminal';
 import { AgentStateMark, placeOf } from './agent-words';
-import { Composer } from './composer';
-import { ConversationView } from './conversation-view';
+import { Composer, ComposerPlaceholder } from './composer';
+import { ConversationPlaceholder, ConversationView } from './conversation-view';
 import { RemoveAgentDialog, StopAgentDialog } from './end-dialogs';
 import { KeyBar } from './key-bar';
 import { useTerminalLink } from './terminal-link';
@@ -67,6 +68,7 @@ export function AgentPage() {
   const query = useAgents(workspaceId);
   const agent = query.data?.agents.find(({ id }) => id === agentId);
   if (agent) return <OpenAgent key={agent.id} agent={agent} />;
+  if (query.isPending) return <LoadingAgent />;
   const unsent = query.data?.unsent.filter((prompt) => prompt.agentId === agentId) ?? [];
   return (
     <div className={styles.page}>
@@ -83,6 +85,41 @@ export function AgentPage() {
           )}
         </Loaded>
       </Panel>
+    </div>
+  );
+}
+
+/** The page of an agent before anything is known of it, with every part in its place. */
+function LoadingAgent() {
+  const { id: workspaceId } = useWorkspace();
+  const isWide = useMedia('(min-width: 1024px)');
+  const isPhone = usePhone();
+  const [shown] = useSetting(changesShown);
+  const [width, setWidth] = useSetting(changesWidth);
+  return (
+    <div className={styles.page}>
+      <div className={styles.top}>
+        <PageHeader
+          title="Agent"
+          detail={!isPhone && <PlaceholderBar width={240} />}
+          back={backToAgents(workspaceId)}
+        />
+      </div>
+      <div className={styles.panes}>
+        <div className={styles.main}>
+          <div className={styles.loading}>
+            <ConversationPlaceholder />
+          </div>
+          <div className={styles.controls}>
+            <ComposerPlaceholder />
+          </div>
+        </div>
+        {isWide && shown === 'yes' && (
+          <SidePanel title="Changes" side="right" width={width} onWidthChange={setWidth}>
+            {null}
+          </SidePanel>
+        )}
+      </div>
     </div>
   );
 }

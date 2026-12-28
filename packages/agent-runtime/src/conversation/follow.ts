@@ -76,11 +76,12 @@ export function followConversation(
 
 const notYet = 94;
 
-/** Ends with the connection, which only closes its input. */
+/** First says how many lines there are. Ends with the connection, which only closes its input. */
 const tailScript = `
 case $1 in /*) config=$1 ;; *) config=$HOME/$1 ;; esac
 for file in "$config"/projects/*/"$2.jsonl"; do
   [ -f "$file" ] || continue
+  wc -l <"$file"
   tail -n +1 -F "$file" 2>/dev/null &
   cat >/dev/null
   kill $! 2>/dev/null
@@ -97,6 +98,8 @@ function readClaude(
 ): Reading {
   const reader = claudeReader(folder);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** How many lines of what is there already are still to come. */
+  let left: number | undefined;
   const running = stream(machine, {
     program: '/bin/sh',
     args: ['-c', tailScript, 'sh', claudeFolder ?? '.claude', id],
@@ -105,8 +108,13 @@ function readClaude(
     ended: running.then(async (started) => {
       if (!started.ok) return { kind: 'machine', problem: started.problem };
       await readLines(started.value, (line) => {
-        reader.read(parseJson(line));
-        // A long conversation comes in many pieces.
+        if (left === undefined) left = Number(line);
+        else {
+          reader.read(parseJson(line));
+          left -= 1;
+        }
+        // Half of a long one would show how it began, and then run through all of it.
+        if (left > 0) return;
         timer ??= setTimeout(() => {
           timer = undefined;
           tell(reader.items());
