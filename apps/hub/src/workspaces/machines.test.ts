@@ -4,6 +4,7 @@ import {
   checkMachineRoute,
   createWorkspaceRoute,
   listAuditRoute,
+  listDevicesRoute,
   listMachinesRoute,
   type Machine,
   trustMachineRoute,
@@ -134,9 +135,93 @@ test('a new identity is trusted only after the user confirmed that one', async (
   expect(login?.fingerprint).toBe(fakeFingerprint('reinstalled'));
 });
 
-test('without Tailscale, the page says so', async () => {
-  network.machines.directory.list = async () => ({ ok: false, problem: 'no_network' });
-  const response = await send('GET', `${work}/devices`);
-  expect(response.status).toBe(502);
-  expect(await messageFrom(response)).toContain('Tailscale is not running');
+const devices = async (workspace = work, search = 'no') =>
+  readAs(listDevicesRoute, await send('GET', `${workspace}/devices?search=${search}`));
+
+/** Seen on the local network beside Tailscale, or instead of it. */
+function showLocally(name: string, identity: string) {
+  const device = {
+    name,
+    hostKey: `ssh-ed25519 ${identity}`,
+    isHub: false,
+    online: true,
+    system: '',
+    canRunAgents: true,
+    networks: ['local' as const],
+    address: '192.168.1.20',
+  };
+  const { directory } = network.machines;
+  directory.list = async () => ({
+    devices: [device],
+    tailscale: 'not_running',
+    localNetwork: 'searched',
+  });
+  directory.readIdentity = async () => ({
+    ok: true,
+    value: {
+      hostKey: device.hostKey,
+      fingerprint: fakeFingerprint(identity),
+      device,
+    },
+  });
+}
+
+test('the local network is only searched when the page asks', async () => {
+  expect((await devices()).localNetwork).toBe('not_searched');
+  expect((await devices(work, 'yes')).localNetwork).toBe('searched');
 });
+
+test('a machine is known by its key, whatever it is called on the other network', async () => {
+  await addLaptop();
+  const side = await createWorkspace('Side');
+  showLocally('laptop.local', 'laptop');
+  expect(await devices()).toMatchObject({
+    tailscale: 'not_running',
+    devices: [{ name: 'laptop.local', address: '192.168.1.20', added: 'laptop' }],
+  });
+  const body = {
+    device: '192.168.1.20',
+    login: { user: 'sam', fingerprint: fakeFingerprint('laptop') },
+  };
+  const again = await add(body);
+  expect(again.status).toBe(409);
+  expect(await messageFrom(again)).toContain('already in this workspace as laptop');
+
+  // Another workspace gets its own Claude settings there, and the name rather than the address.
+  const second = await readAs(addMachineRoute, await add(body, side));
+  expect(second).toMatchObject({ device: 'laptop.local', system: '' });
+  expect(second.claudeFolder).toBe(`${second.folder}/claude`);
+});
+
+test('the first check tells the system of a machine that Tailscale does not know', async () => {
+  showLocally('laptop', 'laptop');
+  const { id } = await addLaptop();
+  const checked = await send('POST', `${work}/machines/${id}/check`);
+  expect((await readAs(checkMachineRoute, checked)).system).toBe('linux');
+});
+
+test('checking a machine that does not answer looks for it on the network', async () => {
+  const { id } = await addLaptop();
+  const searches: unknown[] = [];
+  const { directory } = network.machines;
+  const { list: listAll } = directory;
+  directory.list = (options) => {
+    searches.push(options?.search);
+    return listAll(options);
+  };
+  await send('POST', `${work}/machines/${id}/check`);
+  expect(searches).toEqual([]);
+  network.device('laptop').awake = false;
+  await send('POST', `${work}/machines/${id}/check`);
+  expect(searches).toEqual([true]);
+});
+
+test.each(['-oProxyCommand=x', '192.168.1.20;id', 'sam@laptop', ''])(
+  '%p is not a device',
+  async (device) => {
+    const { login } = wanted('laptop');
+    expect((await add({ device, login })).status).toBe(400);
+    const path = `${work}/device-identity?device=${encodeURIComponent(device)}`;
+    expect((await send('GET', path)).status).toBe(400);
+  },
+);

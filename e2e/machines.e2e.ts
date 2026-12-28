@@ -63,6 +63,46 @@ test('a new machine is prepared, confirmed, added and checked', async ({ app: { 
   await expect(claude).toContainText('Ready');
 });
 
+test('a machine on the local network is added by address, and followed', async ({
+  app: { page },
+  act,
+}) => {
+  test.setTimeout(90_000);
+  await act({ do: 'tailscale', state: 'missing' });
+  await openSection(page, 'Machines');
+  await expect(page.getByText('Tailscale is not installed where the hub runs')).toBeVisible();
+  await page.getByRole('button', { name: 'Look on the local network' }).click();
+  await expect(page.getByRole('link', { name: 'Set up spare.local' })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('link', { name: 'Set up spare.local' }).click();
+
+  const script = await page.getByRole('region', { name: 'the setup command' }).innerText();
+  await act({ do: 'run', machine: 'spare', text: script });
+  await page.getByLabel('Name or address').fill('-oProxyCommand=id');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Enter a name such as laptop.local')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByLabel('Name or address').fill('127.0.1.4');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add 127.0.1.4' });
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  const fingerprint = await act({ do: 'fingerprint', machine: 'spare' });
+  await expect(dialog.getByText(String(fingerprint))).toBeVisible();
+  await dialog.getByRole('button', { name: 'It matches, add machine' }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'spare.local' })).toBeVisible();
+  const parts = page.getByRole('list', { name: 'What agents need on this machine' });
+  const ssh = parts.getByRole('listitem').filter({ hasText: 'SSH' });
+  await expect(ssh).toContainText('Ready');
+  await act({ do: 'move', machine: 'spare', address: '127.0.1.9' });
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByText('Checked just now')).toBeVisible();
+  await expect(ssh).toContainText('Ready');
+  await openSection(page, 'Machines');
+  const row = page.getByRole('list', { name: 'Machines' }).getByRole('listitem');
+  await expect(row).toContainText('Online', { timeout: 30_000 });
+});
+
 test('a machine that sleeps and wakes shows without reloading', async ({ app: { page }, act }) => {
   test.setTimeout(90_000);
   await addLaptop(page, act);
