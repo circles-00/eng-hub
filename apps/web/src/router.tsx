@@ -2,6 +2,10 @@ import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/
 import { z } from 'zod';
 import { AuditPage } from './audit/audit-page';
 import { ConnectionsPage } from './connections/connections-page';
+import { TicketPage } from './day/ticket-page';
+import { TicketsPage } from './day/tickets-page';
+import { TimePage } from './day/time-page';
+import { TodayPage } from './day/today-page';
 import { SharedItemPage, WorkspaceItemPage } from './library/item-page';
 import { LibraryPage } from './library/library-page';
 import { LoginPage } from './login/login-page';
@@ -54,10 +58,14 @@ const routeTree = rootRoute.addChildren([
       ...inside,
       path: '/',
       beforeLoad: ({ params }) => {
-        throw redirect({ to: '/w/$workspaceId/connections', params, replace: true });
+        throw redirect({ to: '/w/$workspaceId/today', params, replace: true });
       },
     }),
     dataRoute.addChildren([
+      createRoute({ ...insideData, path: 'today', component: TodayPage }),
+      createRoute({ ...insideData, path: 'tickets', component: TicketsPage }),
+      createRoute({ ...insideData, path: 'tickets/$ticketKey', component: TicketPage }),
+      createRoute({ ...insideData, path: 'time', component: TimePage }),
       createRoute({ ...insideData, path: 'connections', component: ConnectionsPage }),
       createRoute({ ...insideData, path: 'machines', component: MachinesPage }),
       createRoute({ ...insideData, path: 'machines/add', component: AddMachinePage }),

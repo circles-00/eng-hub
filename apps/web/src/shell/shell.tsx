@@ -1,19 +1,24 @@
-import { listWorkspacesRoute, type Workspace } from '@eng/contracts';
+import { listWorkspacesRoute, readTodayRoute, type Workspace } from '@eng/contracts';
 import { AppShell, applyTheme, applyWorkspaceColour, ButtonLink, MenuLink } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router';
 import {
   BookOpen,
+  Clock,
   History,
   KeyRound,
   Laptop,
   LayoutGrid,
+  ListTodo,
   Moon,
   Plug,
   Settings,
   Sun,
+  Ticket,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { DayShellProvider, DayShellStatus, StoppedTimerBanner } from '../day/day-shell-context';
+import { browserTimeZone } from '../day/format-duration';
 import { HubNotice } from '../hub/hub-notice';
 import { Loaded } from '../hub/loaded';
 import { hubQuery } from '../hub/queries';
@@ -61,82 +66,115 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
     .filter(({ id, archived }) => !archived || id === workspace.id)
     .map(({ id, name }) => ({ value: id, label: name }));
 
+  const todayQuery = useQuery({
+    ...hubQuery(readTodayRoute, {
+      params: { workspaceId: workspace.id },
+      query: { tz: browserTimeZone() },
+    }),
+    enabled: !workspace.damaged,
+  });
+  const needsYouCount = todayQuery.data
+    ? todayQuery.data.needsYou.agents.length +
+      todayQuery.data.needsYou.followUpsDue.length +
+      todayQuery.data.needsYou.blockers.length
+    : 0;
+
   useEffect(() => applyWorkspaceColour(workspace.colour), [workspace.colour]);
   useLive(workspace.id, !workspace.damaged);
   useEffect(() => rememberLastWorkspace(workspace.id), [workspace.id]);
 
   return (
     <CurrentWorkspace value={workspace}>
-      <AppShell
-        workspaces={options}
-        workspace={workspace.id}
-        onWorkspaceChange={(workspaceId) =>
-          // The same section, in the other workspace.
-          navigate({
-            to: '.',
-            params: (current: Record<string, string>) => ({ ...current, workspaceId }),
-            search: {},
-          })
-        }
-        workspaceLinks={
-          <MenuLink
-            icon={LayoutGrid}
-            link={<Link to="/w/$workspaceId/workspaces" params={params} />}
-          >
-            Manage workspaces
-          </MenuLink>
-        }
-        sections={[
-          {
-            label: 'Connections',
-            icon: Plug,
-            link: <Link to="/w/$workspaceId/connections" params={params} />,
-          },
-          {
-            label: 'Machines',
-            icon: Laptop,
-            link: <Link to="/w/$workspaceId/machines" params={params} />,
-          },
-          {
-            label: 'Rules and skills',
-            icon: BookOpen,
-            link: <Link to="/w/$workspaceId/library" params={params} />,
-          },
-          {
-            label: 'Audit log',
-            icon: History,
-            link: <Link to="/w/$workspaceId/audit" params={params} />,
-          },
-          {
-            label: 'Settings',
-            icon: Settings,
-            link: <Link to="/w/$workspaceId/settings" params={params} />,
-          },
-        ]}
-        rest={[
-          {
-            label: 'Workspaces',
-            icon: LayoutGrid,
-            link: <Link to="/w/$workspaceId/workspaces" params={params} />,
-          },
-          {
-            label: 'Sign-in',
-            icon: KeyRound,
-            link: <Link to="/w/$workspaceId/sign-in" params={params} />,
-          },
-          {
-            label: dark ? 'Light theme' : 'Dark theme',
-            icon: dark ? Sun : Moon,
-            link: <button type="button" onClick={switchTheme} />,
-          },
-        ]}
-      >
-        <HubNotice />
-        {workspace.archived && !workspace.damaged && <ArchivedNotice workspace={workspace} />}
-        {/* Nothing typed for one workspace may end up in another. */}
-        <Outlet key={workspace.id} />
-        <SwitchGuard workspaces={workspaces} />
-      </AppShell>
+      <DayShellProvider>
+        <AppShell
+          workspaces={options}
+          workspace={workspace.id}
+          onWorkspaceChange={(workspaceId) =>
+            // The same section, in the other workspace.
+            navigate({
+              to: '.',
+              params: (current: Record<string, string>) => ({ ...current, workspaceId }),
+              search: {},
+            })
+          }
+          status={<DayShellStatus />}
+          workspaceLinks={
+            <MenuLink
+              icon={LayoutGrid}
+              link={<Link to="/w/$workspaceId/workspaces" params={params} />}
+            >
+              Manage workspaces
+            </MenuLink>
+          }
+          sections={[
+            {
+              label: 'Today',
+              icon: ListTodo,
+              count: needsYouCount || undefined,
+              link: <Link to="/w/$workspaceId/today" params={params} />,
+            },
+            {
+              label: 'Tickets',
+              icon: Ticket,
+              link: <Link to="/w/$workspaceId/tickets" params={params} />,
+            },
+            {
+              label: 'Time',
+              icon: Clock,
+              link: <Link to="/w/$workspaceId/time" params={params} />,
+            },
+            {
+              label: 'Connections',
+              icon: Plug,
+              link: <Link to="/w/$workspaceId/connections" params={params} />,
+            },
+            {
+              label: 'Machines',
+              icon: Laptop,
+              link: <Link to="/w/$workspaceId/machines" params={params} />,
+            },
+            {
+              label: 'Rules and skills',
+              icon: BookOpen,
+              link: <Link to="/w/$workspaceId/library" params={params} />,
+            },
+            {
+              label: 'Audit log',
+              icon: History,
+              link: <Link to="/w/$workspaceId/audit" params={params} />,
+            },
+            {
+              label: 'Settings',
+              icon: Settings,
+              link: <Link to="/w/$workspaceId/settings" params={params} />,
+            },
+          ]}
+          rest={[
+            {
+              label: 'Workspaces',
+              icon: LayoutGrid,
+              link: <Link to="/w/$workspaceId/workspaces" params={params} />,
+            },
+            {
+              label: 'Sign-in',
+              icon: KeyRound,
+              link: <Link to="/w/$workspaceId/sign-in" params={params} />,
+            },
+            {
+              label: dark ? 'Light theme' : 'Dark theme',
+              icon: dark ? Sun : Moon,
+              link: <button type="button" onClick={switchTheme} />,
+            },
+          ]}
+        >
+          <HubNotice />
+          <StoppedTimerBanner />
+          {workspace.archived && !workspace.damaged && <ArchivedNotice workspace={workspace} />}
+          {/* Nothing typed for one workspace may end up in another. */}
+          <Outlet key={workspace.id} />
+          <SwitchGuard workspaces={workspaces} />
+        </AppShell>
+      </DayShellProvider>
     </CurrentWorkspace>
   );
 }
