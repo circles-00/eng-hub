@@ -24,8 +24,8 @@ A working tool used many times a day, often for thirty seconds on a phone. It sh
 | `line` | `#DEDFDA` | `#343735` |
 | `text` | `#191B1A` | `#EEF0ED` |
 | `text-muted` | `#565B58` | `#ABB1AD` |
-| `danger` | `#B3261E` | `#F2938C` |
-| `warn` | `#8A5A00` | `#E3B45C` |
+| `danger` | `#A8221B` | `#F2938C` |
+| `warn` | `#855600` | `#E3B45C` |
 | `ok` | `#1E6E42` | `#7CC79A` |
 | `info` | `#1D5FBF` | `#7DB0F5` |
 

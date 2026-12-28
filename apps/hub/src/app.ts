@@ -2,13 +2,13 @@ import { type Health, healthRoute } from '@eng/contracts';
 import { refused, type WorkspaceContexts, type WorkspaceRepository } from '@eng/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { secureHeaders } from 'hono/secure-headers';
 import { refuse } from './http/add-route';
 import { checkOrigin } from './http/check-origin';
 import type { HubEnv } from './http/hub-env';
 import { requireSession } from './http/session-cookie';
 import { internalError } from './internal-error';
 import { createLoginRoutes, type LoginOptions } from './login/routes';
+import { securityHeaders } from './security-headers';
 import { webApp } from './web-app';
 import { auditRoutes } from './workspaces/audit-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
@@ -41,18 +41,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
       'request',
     );
   });
-  app.use(
-    secureHeaders({
-      contentSecurityPolicy: {
-        defaultSrc: ["'self'"],
-        baseUri: ["'none'"],
-        formAction: ["'self'"],
-        frameAncestors: ["'none'"],
-        objectSrc: ["'none'"],
-      },
-    }),
-  );
-
+  app.use('/api/*', securityHeaders);
   app.use('/api/*', async (c, next) => {
     await next();
     c.header('Cache-Control', 'no-store');

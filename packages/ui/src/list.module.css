@@ -1,0 +1,202 @@
+/* Rows follow the width of the list, not of the screen, so a list in a side panel stacks too. */
+.frame {
+  container-type: inline-size;
+}
+
+.list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(40%) auto;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.line {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-template-areas: "mark text meta action";
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  transition: background-color var(--motion-fast);
+}
+
+.line:has(.detail) {
+  min-height: 56px;
+  padding-block: 6px;
+}
+
+.openable:has(.title :focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .openable:hover {
+    background: var(--accent-tint);
+  }
+}
+
+@media (hover: hover) {
+  .openable:hover .title {
+    color: var(--link);
+  }
+}
+
+.openable:has(.title :active),
+.current,
+.current:hover {
+  background: var(--accent-soft);
+}
+
+.mark {
+  display: flex;
+  grid-area: mark;
+  padding-right: var(--space-4);
+}
+
+.text {
+  grid-area: text;
+  min-width: 0;
+}
+
+.title {
+  overflow: hidden;
+  font-weight: var(--strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title > :is(a, button) {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font-weight: inherit;
+  text-align: inherit;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: inherit;
+  cursor: pointer;
+}
+
+/* The whole line opens it. */
+.title > :is(a, button)::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.detail {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  grid-area: meta;
+  min-width: 0;
+  padding-left: var(--space-4);
+  overflow: hidden;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action {
+  position: relative;
+  display: flex;
+  grid-area: action;
+  justify-content: end;
+  padding-left: var(--space-4);
+}
+
+.expanded {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+
+@container (max-width: 640px) {
+  .line,
+  .line:has(.detail) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "text text text"
+      "mark meta action";
+    align-content: center;
+    row-gap: 6px;
+    padding-block: 10px;
+  }
+
+  /* Nothing needs the second line. */
+  .line:not(:has(.mark, .action)) {
+    grid-template-areas: "text text meta";
+  }
+
+  .title,
+  .title > :is(a, button),
+  .detail {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .line:has(.mark, .action) .meta {
+    padding-left: 0;
+    white-space: normal;
+  }
+
+  .line:has(.mark) .meta:last-child {
+    grid-column: 2 / -1;
+  }
+}
+
+/* Bars are drawn inside a line of text, so a row is as tall as the one that replaces it. */
+.bar {
+  display: inline-block;
+  width: 40%;
+  height: 0.7em;
+  border-radius: 3px;
+  background: var(--pressed);
+}
+
+.mark .bar {
+  align-self: center;
+  width: 88px;
+}
+
+.detail .bar {
+  width: 65%;
+}
+
+.placeholder {
+  animation: wait 200ms steps(1) backwards;
+}
+
+/* A quick answer never shows them. */
+@keyframes wait {
+  from {
+    visibility: hidden;
+  }
+}

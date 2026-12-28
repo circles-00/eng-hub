@@ -1,0 +1,85 @@
+import { cloneElement, type ReactNode } from 'react';
+import styles from './list.module.css';
+import type { Opener } from './opener';
+import hidden from './styles/hidden.module.css';
+
+export function List({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className={styles.frame}>
+      <ul className={styles.list} aria-label={label}>
+        {children}
+      </ul>
+    </div>
+  );
+}
+
+interface ListRowProps {
+  title: string;
+  /** The whole row can be pressed. */
+  opener?: Opener;
+  mark?: ReactNode;
+  detail?: ReactNode;
+  meta?: ReactNode;
+  action?: ReactNode;
+  current?: boolean;
+  /** Shown under the row while it is open. */
+  children?: ReactNode;
+}
+
+export function ListRow({
+  title,
+  opener,
+  mark,
+  detail,
+  meta,
+  action,
+  current = false,
+  children,
+}: ListRowProps) {
+  const classes = [styles.line, opener && styles.openable, current && styles.current];
+  return (
+    <li className={styles.row}>
+      <div className={classes.filter(Boolean).join(' ')}>
+        {mark && <div className={styles.mark}>{mark}</div>}
+        <div className={styles.text}>
+          <div className={styles.title}>
+            {opener ? cloneElement(opener, undefined, title) : title}
+          </div>
+          {detail && <div className={styles.detail}>{detail}</div>}
+        </div>
+        {meta && <div className={styles.meta}>{meta}</div>}
+        {action && <div className={styles.action}>{action}</div>}
+      </div>
+      {children && <div className={styles.expanded}>{children}</div>}
+    </li>
+  );
+}
+
+/** Holds the place of a `List` while it loads. */
+export function ListPlaceholder({ label, rows }: { label: string; rows: number }) {
+  return (
+    <div className={styles.frame} role="status">
+      <span className={hidden.hidden}>{label}</span>
+      <div className={`${styles.list} ${styles.placeholder}`} aria-hidden>
+        {Array.from({ length: rows }, (_, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: these rows are all the same.
+          <div key={index} className={styles.row}>
+            <div className={styles.line}>
+              <div className={styles.mark}>
+                <span className={styles.bar} />
+              </div>
+              <div className={styles.text}>
+                <div className={styles.title}>
+                  <span className={styles.bar} />
+                </div>
+                <div className={styles.detail}>
+                  <span className={styles.bar} />
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

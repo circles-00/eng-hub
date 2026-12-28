@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { test as base } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 
 const main = fileURLToPath(new URL('../apps/hub/src/main.ts', import.meta.url));
+const galleryServer = fileURLToPath(new URL('./gallery-server.ts', import.meta.url));
 
 interface Hub {
   url: string;
@@ -21,13 +22,17 @@ export const test = base.extend<{ hub: Hub }>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
   hub: async ({}, use) => {
     const folder = await mkdtemp(join(tmpdir(), 'eng-e2e-'));
-    let running = await startHub('0', folder);
+    const ownData = {
+      HUB_DATA_DIR: join(folder, 'data'),
+      HUB_KEY_FILE: join(folder, 'hub.key'),
+    };
+    let running = await startHub('0', main, ownData);
     const { url } = running;
     await use({
       url,
       stop: () => stopHub(running.process),
       restart: async () => {
-        running = await startHub(new URL(url).port, folder);
+        running = await startHub(new URL(url).port, main, ownData);
       },
     });
     await stopHub(running.process);
@@ -36,18 +41,36 @@ export const test = base.extend<{ hub: Hub }>({
   baseURL: async ({ hub }, use) => use(hub.url),
 });
 
+/** Serves the sample app, and fails if the browser reported any problem. */
+export const galleryTest = base.extend<{ gallery: Page }, { galleryUrl: string }>({
+  galleryUrl: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
+    async ({}, use) => {
+      const { url, process } = await startHub('0', galleryServer);
+      await use(url);
+      await stopHub(process);
+    },
+    { scope: 'worker' },
+  ],
+  baseURL: async ({ galleryUrl }, use) => use(galleryUrl),
+  gallery: async ({ page }, use) => {
+    const problems: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') problems.push(message.text());
+    });
+    page.on('pageerror', (error) => problems.push(error.message));
+    await use(page);
+    expect(problems).toEqual([]);
+  },
+});
+
 async function startHub(
   port: string,
-  folder: string,
+  script: string,
+  environment: Record<string, string> = {},
 ): Promise<{ url: string; process: ChildProcess }> {
-  const hub = spawn('bun', [main], {
-    env: {
-      ...process.env,
-      HUB_HOST: '127.0.0.1',
-      HUB_PORT: port,
-      HUB_DATA_DIR: join(folder, 'data'),
-      HUB_KEY_FILE: join(folder, 'hub.key'),
-    },
+  const hub = spawn('bun', [script], {
+    env: { ...process.env, HUB_HOST: '127.0.0.1', HUB_PORT: port, ...environment },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   for await (const line of createInterface({ input: hub.stdout })) {

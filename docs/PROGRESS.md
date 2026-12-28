@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** T03 (builder), S3 (builder, everything except screens). **Last pass:** 2026-12-28.
+**Now running:** S1 (builder, screens), S3 (builder, everything except screens). **Last pass:** 2026-12-28.
 
 ## Needs the user
 
@@ -31,7 +31,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | --- | --- | --- | --- | --- |
 | T01 | Monorepo, checks, empty hub and web apps | | | merged |
 | T02 | Proof: live Claude through headless herdr to a browser | | T01 | merged |
-| T03 | Design tokens, base components, gallery | SY-8 | T01 | building |
+| T03 | Design tokens, base components, gallery | SY-8 | T01 | merged |
 | S1 | App you can log into: ports and contracts, databases, login, secrets, audit log, shell, workspaces | WS-1 to WS-4, SY-1 SY-6 | T03 | building |
 | S2 | Machines, projects, rules and skills | MA, WS-5, SK | T02 S1 | waiting |
 | S3 | Changes list, GitHub and GitLab, diff viewer, review by hand, submit; desktop and mobile | RV-1 RV-8 to RV-16 RV-18 | S1 | building |
@@ -80,3 +80,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: At the user's request, added RV-18: select several changes and hide them.
 - 2026-12-28: S1 server side finished at e0aab15 on task/S1-app; screens wait for T03. User is away and asked for a handover to agy at 97% usage: docs/HANDOFF.md, with scripts and log in ~/.local/state/eng-system-build.
 - 2026-12-28: S1 server side merged; check and e2e pass. Independent verification of S1 happens once its screens are in. S3 started without its screens. The user is away, so S1 screens go ahead with the new design when T03 merges, without waiting for approval.
+- 2026-12-28: T03 merged after the orchestrator reviewed desktop and phone screenshots; the user has not approved the look yet. For S3 screens: resizable panels, keyboard shortcuts, Hidden tab, Select mode, steady columns between projects.

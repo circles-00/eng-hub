@@ -1,0 +1,34 @@
+import { ArrowUpRight } from 'lucide-react';
+import { Slot } from 'radix-ui';
+import type { ComponentProps, ReactElement } from 'react';
+import styles from './link.module.css';
+
+interface OwnProps {
+  /** Not part of a sentence, so it gets a full touch target. */
+  standalone?: boolean;
+}
+
+/** Give it one router link as its child, for a page of ours. */
+export function Link({ standalone = false, children }: OwnProps & { children: ReactElement }) {
+  return <Slot.Root className={linkClass(standalone)}>{children}</Slot.Root>;
+}
+
+interface ExternalLinkProps
+  extends OwnProps,
+    Omit<ComponentProps<'a'>, 'className' | 'rel' | 'style' | 'target'> {
+  href: string;
+}
+
+/** Leaves the app, so it opens beside it. */
+export function ExternalLink({ standalone = false, children, ...props }: ExternalLinkProps) {
+  return (
+    <a {...props} className={linkClass(standalone)} target="_blank" rel="noopener noreferrer">
+      {children}
+      <ArrowUpRight size={16} role="img" aria-label="(opens in a new tab)" />
+    </a>
+  );
+}
+
+function linkClass(standalone: boolean) {
+  return standalone ? `${styles.link} ${styles.standalone}` : `${styles.link}`;
+}

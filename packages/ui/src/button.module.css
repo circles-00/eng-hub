@@ -1,0 +1,169 @@
+.button {
+  display: inline-grid;
+  place-items: center;
+  max-width: 100%;
+  min-height: var(--control-height);
+  padding: 4px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--corner);
+  font-weight: var(--strong);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button > * {
+  grid-area: 1 / 1;
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.label > svg {
+  flex: none;
+}
+
+.main {
+  background: var(--accent);
+  color: var(--on-strong);
+}
+
+@media (hover: hover) {
+  .main:hover {
+    background: var(--accent-hover);
+  }
+}
+
+.main:active {
+  background: var(--accent-pressed);
+}
+
+.normal {
+  border-color: var(--fill-line);
+  background: var(--fill);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .normal:hover {
+    border-color: var(--fill-line-hover);
+    background: var(--fill-hover);
+  }
+}
+
+.normal:active,
+.normal[aria-expanded="true"] {
+  border-color: var(--control);
+  background: var(--fill-pressed);
+}
+
+.quiet {
+  background: transparent;
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .quiet:hover {
+    background: var(--fill);
+  }
+}
+
+.quiet:active,
+.quiet[aria-expanded="true"] {
+  background: var(--fill-hover);
+}
+
+.quiet[aria-current="page"] {
+  background: var(--accent-soft);
+}
+
+.approve {
+  border-color: var(--ok-line);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+@media (hover: hover) {
+  .approve:hover {
+    border-color: var(--ok);
+    background: var(--ok-soft-hover);
+  }
+}
+
+.approve:active {
+  border-color: var(--ok);
+  background: var(--ok-soft-pressed);
+}
+
+.danger {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+@media (hover: hover) {
+  .danger:hover {
+    border-color: var(--danger);
+    background: var(--danger-soft-hover);
+  }
+}
+
+.danger:active {
+  border-color: var(--danger);
+  background: var(--danger-soft-pressed);
+}
+
+.danger-filled {
+  background: var(--danger-strong);
+  color: var(--on-strong);
+}
+
+@media (hover: hover) {
+  .danger-filled:hover {
+    background: var(--danger-strong-hover);
+  }
+}
+
+.danger-filled:active {
+  background: var(--danger-strong-pressed);
+}
+
+/* Written so that it wins over every variant above. */
+.button.button.button:is(:disabled, [aria-disabled="true"]) {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--text-muted);
+  cursor: default;
+}
+
+/* The label keeps its place, so the button keeps its size. */
+.button[aria-busy="true"] .label {
+  opacity: 0;
+}
+
+@media (pointer: coarse) and (max-width: 639px) {
+  .main,
+  .danger-filled {
+    min-height: 48px;
+  }
+}
+
+.spinner {
+  animation: turn 800ms steps(8) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}

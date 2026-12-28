@@ -1,0 +1,45 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* Keeps the page still when its scrollbar goes, between pages and behind a dialog. */
+  scrollbar-gutter: stable;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--regular) var(--type-body) var(--sans);
+}
+
+:where(h1, h2, h3, h4, h5, h6, p, ul, ol, dl, dd, blockquote, pre, figure) {
+  margin: 0;
+}
+
+:where(button, input, textarea, select) {
+  color: inherit;
+  font: inherit;
+}
+
+:where(button, a, input, textarea, select, summary) {
+  transition-duration: var(--motion-fast);
+  transition-property: background-color, border-color, color, text-decoration-color;
+}
+
+:where(code, pre) {
+  color: var(--code);
+  font-family: var(--mono);
+  font-size: 0.93em;
+  font-weight: var(--regular);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
