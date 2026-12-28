@@ -1,18 +1,23 @@
+import type { HubEnv } from './http/hub-env';
 import { internalError } from './internal-error';
+import type { LiveSocket, LiveSockets } from './live/live-sockets';
 import type { Logger } from './logger';
 
 interface ServeOptions {
   host: string;
   port: number;
   logger: Logger;
-  fetch: (request: Request) => Response | Promise<Response>;
+  /** Without it, no request can become a socket. */
+  live?: LiveSockets;
+  fetch: (request: Request, bindings: HubEnv['Bindings']) => Response | Promise<Response>;
 }
 
-export function serve({ host, port, logger, fetch }: ServeOptions): Bun.Server<undefined> {
+export function serve({ host, port, logger, live, fetch }: ServeOptions): Bun.Server<LiveSocket> {
   return Bun.serve({
     hostname: host,
     port,
-    fetch,
+    fetch: (request, server) => fetch(request, { server }),
+    websocket: live?.handler ?? { data: {} as LiveSocket, message() {} },
     // Posting a review waits for GitHub or GitLab, and the default of 10 seconds is too short for it.
     idleTimeout: 240,
     // Otherwise Bun may answer a failure with a page that shows source code and paths.

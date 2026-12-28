@@ -1,3 +1,16 @@
+export {
+  createItem,
+  type Library,
+  listLibrary,
+  readItem,
+  removeItem,
+  removeItemFile,
+  saveItemFile,
+  sharedLibrary,
+  switchSharedItem,
+  workspaceLibrary,
+} from './library/items';
+export { currentLibrary, importSkill, type LibraryServices, syncLibrary } from './library/sync';
 export { createPasswordLogin } from './login/password-login';
 export {
   endSessions,
@@ -7,6 +20,18 @@ export {
   sessionLengthMs,
   startSession,
 } from './login/sessions';
+export { findRepositories, removeCheckout, setCheckout } from './machines/checkouts';
+export {
+  addMachine,
+  checkMachine,
+  describeMachine,
+  isClaudeTaken,
+  type MachineServices,
+  placeOnMachine,
+  removeMachine,
+  trustMachine,
+} from './machines/machines';
+export { machineProblemText, noSuchMachine, refusedByMachine } from './machines/problems';
 export { newId } from './new-id';
 export type { Clock } from './ports/clock';
 export type {
@@ -41,6 +66,21 @@ export type {
   StoredWorkspace,
   WorkspaceRepository,
 } from './ports/hub-repositories';
+export type {
+  Command,
+  CommandResult,
+  FolderFile,
+  ForwardedSocket,
+  FoundRepository,
+  MachineAccess,
+  MachineDirectory,
+  MachineExecutor,
+  MachineProblem,
+  MachineResult,
+  MachineSurvey,
+  Machines,
+  RunningCommand,
+} from './ports/machines';
 export type { PasswordHasher } from './ports/password-hasher';
 export type {
   ChangeRecords,
@@ -49,7 +89,10 @@ export type {
   StoredChange,
   StoredDetail,
   StoredDiff,
+  StoredItem,
+  StoredItemFile,
   StoredLists,
+  StoredMachine,
   StoredRemark,
   StoredSubmission,
   StoredViewedFile,

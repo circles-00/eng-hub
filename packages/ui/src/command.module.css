@@ -1,0 +1,30 @@
+.command {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: start;
+  min-width: 0;
+}
+
+.text {
+  flex: 1 1 240px;
+  min-width: 0;
+  max-height: 40dvh;
+  margin: 0;
+  padding: 7px var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--bg);
+  color: var(--text);
+  font: var(--regular) var(--type-13) var(--mono);
+}
+
+.told {
+  flex-basis: 100%;
+  color: var(--text-muted);
+}
+
+.told:empty {
+  display: none;
+}

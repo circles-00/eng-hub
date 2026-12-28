@@ -70,6 +70,13 @@
   resize: none;
 }
 
+/* 16 px on phones, as a smaller size makes them zoom in. */
+.file {
+  min-height: calc(12lh + var(--space-4) + 2px);
+  max-height: 70dvh;
+  font: var(--regular) var(--type-body) var(--mono);
+}
+
 /* Where it can't grow by itself, the user can pull it. */
 @supports not (field-sizing: content) {
   .area {

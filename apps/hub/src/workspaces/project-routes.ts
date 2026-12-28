@@ -1,13 +1,32 @@
 import {
   addProjectRoute,
   changeProjectRoute,
+  findRepositoriesRoute,
   listProjectsRoute,
+  removeCheckoutRoute,
   removeProjectRoute,
+  setCheckoutRoute,
 } from '@eng/contracts';
-import { addProject, changeProject, done, type OpenForge, removeProject } from '@eng/core';
+import {
+  addProject,
+  changeProject,
+  done,
+  findRepositories,
+  type Machines,
+  type OpenForge,
+  removeCheckout,
+  removeProject,
+  setCheckout,
+} from '@eng/core';
 import { workspaceRoute } from './workspace-route';
 
-export const projectRoutes = (openForge: OpenForge) => [
+export const projectRoutes = ({
+  openForge,
+  machines,
+}: {
+  openForge: OpenForge;
+  machines: Machines;
+}) => [
   workspaceRoute(listProjectsRoute, (workspace) => done({ projects: workspace.projects.list() })),
   workspaceRoute(addProjectRoute, (workspace, { body }) => addProject(workspace, openForge, body)),
   workspaceRoute(changeProjectRoute, (workspace, { params, body }) =>
@@ -16,4 +35,11 @@ export const projectRoutes = (openForge: OpenForge) => [
   workspaceRoute(removeProjectRoute, (workspace, { params }) =>
     removeProject(workspace, params.projectId),
   ),
+  workspaceRoute(findRepositoriesRoute, (workspace, { params, query }) =>
+    findRepositories(workspace, machines.survey, params.machineId, query.folder),
+  ),
+  workspaceRoute(setCheckoutRoute, (workspace, { params, body }) =>
+    setCheckout(workspace, machines.survey, params, body.folder),
+  ),
+  workspaceRoute(removeCheckoutRoute, (workspace, { params }) => removeCheckout(workspace, params)),
 ];

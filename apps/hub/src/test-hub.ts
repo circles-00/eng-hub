@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiErrorSchema, type RouteContract, type RouteResponse } from '@eng/contracts';
-import type { Clock, OpenForge } from '@eng/core';
+import type { Clock, Machines, OpenForge } from '@eng/core';
 import pino from 'pino';
 import { type AppOptions, createApp } from './app';
 import { openStorage } from './open-storage';
@@ -21,9 +21,24 @@ const noForge: OpenForge = () => {
   throw new Error('This test did not expect the hub to use GitHub or GitLab');
 };
 
+const noMachines: Machines = {
+  setupScript: '',
+  get directory(): never {
+    throw new Error('This test did not expect the hub to look for machines');
+  },
+  get executor(): never {
+    throw new Error('This test did not expect the hub to use a machine');
+  },
+  get survey(): never {
+    throw new Error('This test did not expect the hub to look at a machine');
+  },
+};
+
 /** The whole hub on real files in a folder of its own, for tests. */
 export async function createTestHub(
-  options: Partial<Pick<AppOptions, 'publicOrigin' | 'webRoot' | 'openForge'>> & {
+  options: Partial<
+    Pick<AppOptions, 'publicOrigin' | 'webRoot' | 'openForge' | 'machines' | 'isOnline'>
+  > & {
     clock?: Clock;
   } = {},
 ) {
@@ -43,6 +58,9 @@ export async function createTestHub(
       clock,
       logger,
       openForge: options.openForge ?? noForge,
+      machines: options.machines ?? noMachines,
+      isOnline: options.isOnline ?? (() => null),
+      hubUser: 'sam',
       setupCode,
       publicOrigin: options.publicOrigin,
       webRoot: options.webRoot ?? join(folder, 'web'),

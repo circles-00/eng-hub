@@ -9,6 +9,7 @@ import {
 } from '@eng/contracts';
 
 const timeoutMs = 10_000;
+const slowTimeoutMs = 60_000;
 
 type Problem =
   { reason: 'unreachable' | 'unexpected' } | { reason: 'refused'; error: ApiError['error'] };
@@ -47,7 +48,7 @@ export async function callHub<Route extends RouteContract>(
   input: RouteInput<Route>,
   signal?: AbortSignal,
 ): Promise<RouteResponse<Route>> {
-  const timeout = AbortSignal.timeout(timeoutMs);
+  const timeout = AbortSignal.timeout(route.slow ? slowTimeoutMs : timeoutMs);
   const { params, query, body }: LooseInput = input;
   let response: Response;
   let answer: unknown;

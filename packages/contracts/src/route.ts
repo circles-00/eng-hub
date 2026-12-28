@@ -8,6 +8,8 @@ export interface RouteContract<Response extends z.ZodType = z.ZodType> {
   readonly query?: z.ZodType<Record<string, string | number | undefined>>;
   readonly body?: z.ZodType;
   readonly response: Response;
+  /** It waits for another machine, so the browser gives it more time. */
+  readonly slow?: true;
 }
 
 type ParamNames<Path extends string> = Path extends `${infer Segment}/${infer Rest}`

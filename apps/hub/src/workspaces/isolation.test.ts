@@ -1,8 +1,16 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
+import { livePath } from '@eng/contracts';
 import type { OpenForge } from '@eng/core';
-import { addWorldChange, createFakeForge, createForgeWorld, requestReview } from '@eng/testing';
+import {
+  addWorldChange,
+  createFakeForge,
+  createFakeMachines,
+  createForgeWorld,
+  fakeFingerprint,
+  requestReview,
+} from '@eng/testing';
 import { createTestHub } from '../test-hub';
 
 // Tries every route inside a workspace with another workspace's IDs. New routes are picked up by
@@ -10,7 +18,16 @@ import { createTestHub } from '../test-hub';
 
 /** Each token has a forge of its own, so whatever one workspace shows of the other's is a leak. */
 const forges = new Map<string, ReturnType<OpenForge>>();
+const { machines, device } = createFakeMachines(['laptop', 'spare']);
+device('laptop').files.set('skills/review/SKILL.md', new TextEncoder().encode('Review'));
+device('laptop').repositories.push({
+  path: '/home/sam/web',
+  remote: 'git@forge.example:acme/web.git',
+  branch: 'main',
+});
+let sharedItemId: string;
 const hub = await createTestHub({
+  machines,
   openForge({ token }) {
     const forge = forges.get(token);
     if (!forge) throw new Error('No forge for this token');
@@ -21,6 +38,8 @@ let session: string;
 
 beforeAll(async () => {
   session = await hub.setUp();
+  const item = { kind: 'rule', name: 'shared', description: 'For everyone' };
+  sharedItemId = JSON.parse((await send('POST', '/api/shared-library', item)).text).id;
 });
 
 afterAll(() => hub.close());
@@ -45,6 +64,31 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
   'PATCH /api/w/:workspaceId/projects/:projectId': () => ({ baseBranch: 'develop' }),
   'POST /api/w/:workspaceId/changes/hide': ({ changeId }) => ({ changeIds: [changeId] }),
   'POST /api/w/:workspaceId/changes/unhide': ({ changeId }) => ({ changeIds: [changeId] }),
+  'POST /api/w/:workspaceId/machines': () => ({
+    device: 'spare',
+    login: { user: 'sam', fingerprint: fakeFingerprint('spare') },
+  }),
+  'PUT /api/w/:workspaceId/machines/:machineId/identity': () => ({
+    fingerprint: fakeFingerprint('laptop'),
+  }),
+  'PUT /api/w/:workspaceId/projects/:projectId/checkouts/:machineId': () => ({ folder: '~/web' }),
+  'POST /api/w/:workspaceId/library': (_, mark) => ({
+    kind: 'rule',
+    name: `added-by-${mark}`,
+    description: 'Added by the test',
+  }),
+  'PUT /api/w/:workspaceId/library/:itemId/file': ({ changedAt }) => ({
+    path: 'SKILL.md',
+    text: 'Changed by the test',
+    basedOn: changedAt,
+  }),
+  // The same item for both, because the shared library belongs to no workspace.
+  'PUT /api/w/:workspaceId/shared-library': () => ({ itemId: sharedItemId, on: true }),
+  'POST /api/w/:workspaceId/library-import': ({ machineId }) => ({
+    machineId,
+    folder: '~/skills/review',
+    to: 'workspace',
+  }),
   [`PUT ${change}/look`]: () => ({ commit }),
   [`PUT ${change}/viewed`]: () => ({ commit, path: 'src/total.ts', viewed: true }),
   [`POST ${change}/remarks`]: () => ({ commit, place, text: 'Added by the test' }),
@@ -58,6 +102,10 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
 };
 
 const queries: Record<string, string> = {
+  'GET /api/w/:workspaceId/device-identity': 'device=spare',
+  'DELETE /api/w/:workspaceId/library/:itemId/file': 'path=notes.md',
+  'GET /api/w/:workspaceId/machines/:machineId/skills': 'folder=~/skills',
+  'GET /api/w/:workspaceId/machines/:machineId/repositories': 'folder=~/',
   [`GET ${change}/patches`]: `commit=${commit}`,
   [`GET ${change}/lines`]: `commit=${commit}&path=src/total.ts&start=1&end=2`,
 };
@@ -102,7 +150,20 @@ async function createFull(mark: string) {
   const review = { commit, verdict: 'comment', summary: mark, comments: [] };
   const submission = await make('POST', `/changes/${changeId}/submissions`, review);
   const remark = await make('POST', `/changes/${changeId}/remarks`, { commit, place, text: mark });
+  // The same device in both workspaces, which must still not know of each other.
+  const machine = await make('POST', '/machines', {
+    device: 'laptop',
+    login: { user: mark, fingerprint: fakeFingerprint('laptop') },
+  });
+  const item = await make('POST', '/library', { kind: 'skill', name: mark, description: mark });
+  const { changedAt } = await make('PUT', `/library/${item.id}/file`, {
+    path: 'notes.md',
+    text: mark,
+    basedOn: item.changedAt,
+  });
   const ids: Ids = {
+    itemId: item.id,
+    changedAt,
     workspaceId: workspace.id,
     // Nothing uses this one, so it can be removed.
     connectionId: (await connect()).id,
@@ -110,6 +171,7 @@ async function createFull(mark: string) {
     changeId,
     remarkId: remark.id,
     submissionId: submission.id,
+    machineId: machine.id,
   };
   return { mark, ids };
 }
@@ -142,40 +204,49 @@ test('there are routes to try', () => {
   expect(outside.map(({ path }) => path)).toEqual(['/api/workspaces/:workspaceId']);
 });
 
-test.each(routes)('$name reaches only its own workspace', async ({ method, path, name }) => {
-  count += 1;
-  const mine = await createFull(`mine-${count}`);
-  const theirs = await createFull(`theirs-${count}`);
-  const before = contentsOf(theirs);
-  const bodyFor = (ids: Ids) => bodies[name]?.(ids, mine.mark);
-  const body = bodyFor(mine.ids);
-  const search = queries[name] ? `?${queries[name]}` : '';
-  const { workspaceId, ...theirThings } = theirs.ids;
-  const namesOneThing = path.slice(inWorkspace.length).includes(':');
-  if (namesOneThing) {
-    const ids = { ...mine.ids, ...theirThings };
-    const crossed = await send(method, addressOf(path, ids) + search, body);
-    expect(crossed.status).toBe(404);
-    expect(crossed.text).not.toContain(theirs.mark);
-  } else if (!Bun.deepEquals(body, bodyFor(theirs.ids))) {
-    const crossed = await send(method, addressOf(path, mine.ids), bodyFor(theirs.ids));
-    expect(crossed.status).toBe(404);
-    expect(crossed.text).not.toContain(theirs.mark);
-  }
-  // One thing of theirs inside one of ours, such as their comment on our change.
-  const last = [...path.matchAll(/:(\w+)/g)].at(-1)?.[1] ?? '';
-  const nested = { ...mine.ids, [last]: theirs.ids[last] ?? '' };
-  if (namesOneThing) {
-    expect((await send(method, addressOf(path, nested) + search, body)).status).toBe(404);
-  }
+const isSocket = ({ path }: { path: string }) => path === livePath;
 
-  // The same request with its own IDs works, so it was the ID that was refused above.
-  const own = await send(method, addressOf(path, mine.ids) + search, body);
-  if (own.status === 400) throw new Error(`Add a body for "${name}" to bodies: ${own.text}`);
-  expect(own.status).toBe(200);
-  expect(own.text).not.toContain(theirs.mark);
-  expect(contentsOf(theirs)).toEqual(before);
-
-  const unknown = addressOf(path, { ...mine.ids, workspaceId: 'nope' }) + search;
-  expect((await send(method, unknown, body)).status).toBe(404);
+test('the socket is the only route that this file does not try', () => {
+  expect(routes.filter(isSocket)).toHaveLength(1);
 });
+
+test.each(routes.filter((route) => !isSocket(route)))(
+  '$name reaches only its own workspace',
+  async ({ method, path, name }) => {
+    count += 1;
+    const mine = await createFull(`mine-${count}`);
+    const theirs = await createFull(`theirs-${count}`);
+    const before = contentsOf(theirs);
+    const bodyFor = (ids: Ids) => bodies[name]?.(ids, mine.mark);
+    const body = bodyFor(mine.ids);
+    const search = queries[name] ? `?${queries[name]}` : '';
+    const { workspaceId, ...theirThings } = theirs.ids;
+    const namesOneThing = path.slice(inWorkspace.length).includes(':');
+    if (namesOneThing) {
+      const ids = { ...mine.ids, ...theirThings };
+      const crossed = await send(method, addressOf(path, ids) + search, body);
+      expect(crossed.status).toBe(404);
+      expect(crossed.text).not.toContain(theirs.mark);
+    } else if (!Bun.deepEquals(body, bodyFor(theirs.ids))) {
+      const crossed = await send(method, addressOf(path, mine.ids), bodyFor(theirs.ids));
+      expect(crossed.status).toBe(404);
+      expect(crossed.text).not.toContain(theirs.mark);
+    }
+    // One thing of theirs inside one of ours, such as their comment on our change.
+    const last = [...path.matchAll(/:(\w+)/g)].at(-1)?.[1] ?? '';
+    const nested = { ...mine.ids, [last]: theirs.ids[last] ?? '' };
+    if (namesOneThing) {
+      expect((await send(method, addressOf(path, nested) + search, body)).status).toBe(404);
+    }
+
+    // The same request with its own IDs works, so it was the ID that was refused above.
+    const own = await send(method, addressOf(path, mine.ids) + search, body);
+    if (own.status === 400) throw new Error(`Add a body for "${name}" to bodies: ${own.text}`);
+    expect(own.status).toBe(200);
+    expect(own.text).not.toContain(theirs.mark);
+    expect(contentsOf(theirs)).toEqual(before);
+
+    const unknown = addressOf(path, { ...mine.ids, workspaceId: 'nope' }) + search;
+    expect((await send(method, unknown, body)).status).toBe(404);
+  },
+);

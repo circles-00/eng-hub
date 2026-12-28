@@ -1,0 +1,157 @@
+import { z } from 'zod';
+import { doneSchema } from './done';
+import { machineFolderSchema, machineSchema } from './machines';
+import type { RouteContract } from './route';
+
+export const libraryKinds = ['rule', 'skill', 'agent'] as const;
+
+const kindSchema = z.enum(libraryKinds);
+
+export type LibraryKind = z.infer<typeof kindSchema>;
+
+/** It becomes the name of a file or folder on machines. */
+export const itemNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Enter a name.')
+  .max(64, 'Use at most 64 characters.')
+  .regex(
+    /^[a-z0-9]+(-[a-z0-9]+)*$/,
+    'Use small letters, digits and single dashes, as in code-style.',
+  );
+
+/** Inside an item, so it can lead nowhere else. */
+export const itemPathSchema = z
+  .string()
+  .trim()
+  .min(1, 'Enter a file name.')
+  .max(200, 'This is too long to be a file name.')
+  .regex(/^[^\\\p{Cc}]*$/u, 'Not a file name.')
+  .refine(
+    (path) => path.split('/').every((part) => !['', '.', '..'].includes(part)),
+    'Write it as file.md or folder/file.md.',
+  );
+
+export const itemTextSchema = z.string().max(200_000, 'Use at most 200,000 characters.');
+
+const itemSchema = z.object({
+  id: z.string(),
+  kind: kindSchema,
+  name: z.string(),
+  /** Its own words about what it is for. May be empty. */
+  description: z.string(),
+  changedAt: z.iso.datetime(),
+});
+
+export type LibraryItem = z.infer<typeof itemSchema>;
+
+const itemDetailSchema = itemSchema.extend({
+  /** The main file first. */
+  files: z.array(
+    z.object({
+      path: z.string(),
+      /** Null when it isn't text, such as an image. */
+      text: z.string().nullable(),
+      size: z.number(),
+    }),
+  ),
+});
+
+export type LibraryItemDetail = z.infer<typeof itemDetailSchema>;
+
+const sharedItemSchema = itemSchema.extend({
+  /** Switched on for this workspace. */
+  on: z.boolean(),
+  /** The workspace has its own item of this kind and name, which is used instead. */
+  replaced: z.boolean(),
+});
+
+export type SharedLibraryItem = z.infer<typeof sharedItemSchema>;
+
+export const listLibraryRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/library',
+  response: z.object({ items: z.array(itemSchema), shared: z.array(sharedItemSchema) }),
+} as const satisfies RouteContract;
+
+/** The same for a workspace's own library and for the shared one. */
+function itemRoutes<Place extends string>(place: Place) {
+  return {
+    create: {
+      method: 'POST',
+      path: `/api/${place}`,
+      body: z.object({
+        kind: kindSchema,
+        name: itemNameSchema,
+        description: z
+          .string()
+          .trim()
+          .min(1, 'Say what it is for.')
+          .max(500, 'Use at most 500 characters.'),
+      }),
+      response: itemDetailSchema,
+    },
+    read: { method: 'GET', path: `/api/${place}/:itemId`, response: itemDetailSchema },
+    saveFile: {
+      method: 'PUT',
+      path: `/api/${place}/:itemId/file`,
+      body: z.object({
+        path: itemPathSchema,
+        text: itemTextSchema,
+        /** The item's `changedAt` that the text is based on, so that no other change is lost. */
+        basedOn: z.iso.datetime(),
+      }),
+      response: itemDetailSchema,
+    },
+    removeFile: {
+      method: 'DELETE',
+      path: `/api/${place}/:itemId/file`,
+      query: z.object({ path: itemPathSchema }),
+      response: itemDetailSchema,
+    },
+    remove: { method: 'DELETE', path: `/api/${place}/:itemId`, response: doneSchema },
+  } as const satisfies Record<string, RouteContract>;
+}
+
+export const workspaceItemRoutes = itemRoutes('w/:workspaceId/library');
+export const sharedItemRoutes = itemRoutes('shared-library');
+
+export const switchSharedItemRoute = {
+  method: 'PUT',
+  path: '/api/w/:workspaceId/shared-library',
+  body: z.object({ itemId: z.string(), on: z.boolean() }),
+  response: doneSchema,
+} as const satisfies RouteContract;
+
+export const findSkillsRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/machines/:machineId/skills',
+  query: z.object({ folder: machineFolderSchema }),
+  /** Full paths of folders. */
+  response: z.object({ skills: z.array(z.string()) }),
+  slow: true,
+} as const satisfies RouteContract;
+
+export const importSkillRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/library-import',
+  body: z.object({
+    machineId: z.string(),
+    folder: machineFolderSchema,
+    to: z.enum(['workspace', 'shared']),
+  }),
+  response: z.object({
+    item: itemDetailSchema,
+    /** How many links and special files were not copied. */
+    leftOut: z.number(),
+  }),
+  slow: true,
+} as const satisfies RouteContract;
+
+/** Makes the machine's copy of the rules and skills what they are now. */
+export const syncLibraryRoute = {
+  method: 'PUT',
+  path: '/api/w/:workspaceId/machines/:machineId/library',
+  response: machineSchema,
+  slow: true,
+} as const satisfies RouteContract;

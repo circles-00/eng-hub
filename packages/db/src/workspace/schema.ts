@@ -3,12 +3,15 @@ import type {
   StoredChange,
   StoredDetail,
   StoredDiff,
+  StoredItem,
   StoredLists,
+  StoredMachine,
   StoredRemark,
   StoredSubmission,
   StoredViewedFile,
 } from '@eng/core';
 import { blob, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { records } from '../record-columns';
 
 export const connections = sqliteTable('connections', {
   position: integer().primaryKey({ autoIncrement: true }),
@@ -30,19 +33,13 @@ export const auditEntries = sqliteTable('audit_entries', {
   subject: text().notNull(),
 });
 
-/** Read and written whole, so each is one JSON value beside the columns it is found by. */
-function records<Item>() {
-  return {
-    position: integer().primaryKey({ autoIncrement: true }),
-    id: text().notNull().unique(),
-    item: text({ mode: 'json' }).$type<Item>().notNull(),
-  };
-}
-
 function changeRecords<Item>() {
   return { ...records<Item>(), changeId: text('change_id').notNull() };
 }
 
+export const machines = sqliteTable('machines', records<StoredMachine>());
+export const library = sqliteTable('library', records<StoredItem>());
+export const sharedItemsOn = sqliteTable('shared_items_on', records<{ id: string }>());
 export const projects = sqliteTable('projects', records<Project>());
 export const changes = sqliteTable('changes', records<StoredChange>());
 export const changeLists = sqliteTable('change_lists', records<StoredLists>());

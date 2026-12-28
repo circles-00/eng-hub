@@ -14,7 +14,7 @@ export function createFakeWorkspaceContexts(clock: Clock): WorkspaceContexts {
   return {
     create(workspaceId) {
       if (contexts.has(workspaceId)) throw new Error('This workspace already exists');
-      const context = createFakeWorkspaceContext(clock);
+      const context = createFakeWorkspaceContext(workspaceId, clock);
       contexts.set(workspaceId, context);
       return context;
     },
@@ -26,7 +26,7 @@ export function createFakeWorkspaceContexts(clock: Clock): WorkspaceContexts {
   };
 }
 
-function createFakeWorkspaceContext(clock: Clock): WorkspaceContext {
+function createFakeWorkspaceContext(id: string, clock: Clock): WorkspaceContext {
   let connections = new Map<string, StoredConnection>();
   let secrets = new Map<string, string>();
   let entries: AuditEntry[] = [];
@@ -53,6 +53,7 @@ function createFakeWorkspaceContext(clock: Clock): WorkspaceContext {
   }
 
   return {
+    id,
     connections: {
       list: () => [...connections.values()],
       find: (id) => connections.get(id),
@@ -83,6 +84,9 @@ function createFakeWorkspaceContext(clock: Clock): WorkspaceContext {
         };
       },
     },
+    machines: records(),
+    library: records(),
+    sharedItemsOn: records(),
     projects: records(),
     changes: records(),
     changeLists: records(),

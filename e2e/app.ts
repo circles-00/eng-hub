@@ -39,12 +39,10 @@ export async function createWorkspace(page: Page, name: string): Promise<void> {
 
 /** Opens a section from the sidebar, or on phones from the tabs or More. */
 export async function openSection(page: Page, name: string): Promise<void> {
-  const link = page.getByRole('link', { name, exact: true });
+  // It can have a count behind it.
+  const link = page.getByRole('link', { name: new RegExp(`^${name}( \\d+ need you)?$`) });
   if (!(await link.isVisible())) await page.getByRole('button', { name: 'More' }).click();
-  await page
-    .getByRole('link', { name, exact: true })
-    .or(page.getByRole('menuitem', { name, exact: true }))
-    .click();
+  await link.or(page.getByRole('menuitem', { name, exact: true })).click();
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }
 

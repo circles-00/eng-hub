@@ -1,5 +1,7 @@
 import type { WorkspaceColour } from '@eng/contracts';
+import type { StoredItem } from '@eng/core';
 import { blob, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { records } from '../record-columns';
 
 export const workspaces = sqliteTable('workspaces', {
   position: integer().primaryKey({ autoIncrement: true }),
@@ -38,3 +40,6 @@ export const passkeys = sqliteTable('passkeys', {
   createdAt: text('created_at').notNull(),
   lastUsedAt: text('last_used_at'),
 });
+
+/** Rules, skills and agent profiles for every workspace that switches them on. */
+export const sharedItems = sqliteTable('shared_items', records<StoredItem>());

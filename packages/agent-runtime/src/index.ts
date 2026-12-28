@@ -1,1 +1,1 @@
-export {};
+export { agentProgram } from './program';

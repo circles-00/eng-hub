@@ -1,6 +1,7 @@
 import {
   Badge,
   Button,
+  Command,
   EmptyState,
   List,
   ListPlaceholder,
@@ -83,6 +84,7 @@ export function Messages() {
           <StatusMark kind="idle">Idle</StatusMark>
           <StatusMark kind="off">Offline</StatusMark>
         </div>
+        <Command label="the sign-in command">claude auth login</Command>
         <div className={styles.row}>
           <Badge>AI</Badge>
           <Badge>New</Badge>

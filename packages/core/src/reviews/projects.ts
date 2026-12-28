@@ -29,6 +29,8 @@ export async function addProject(
     repository,
     url,
     baseBranch: baseBranch ?? defaultBranch,
+    jiraKeys: [],
+    checkouts: {},
   };
   workspace.atomically(() => {
     projects.save(project);
@@ -43,15 +45,24 @@ export async function addProject(
 export function changeProject(
   { projects, audit, atomically }: WorkspaceContext,
   id: string,
-  { baseBranch }: { baseBranch: string },
+  { baseBranch, jiraKeys }: { baseBranch?: string | undefined; jiraKeys?: string[] | undefined },
 ): Result<Project> {
   const before = projects.find(id);
   if (!before) return noSuchProject();
-  const after = { ...before, baseBranch };
-  if (baseBranch === before.baseBranch) return done(after);
+  const after = {
+    ...before,
+    baseBranch: baseBranch ?? before.baseBranch,
+    jiraKeys: jiraKeys ?? before.jiraKeys,
+  };
+  const keys = after.jiraKeys.join(', ');
+  const changes = [
+    after.baseBranch !== before.baseBranch && `base branch ${after.baseBranch}`,
+    keys !== before.jiraKeys.join(', ') && `Jira projects ${keys || 'none'}`,
+  ].filter(Boolean);
+  if (changes.length === 0) return done(after);
   atomically(() => {
     projects.save(after);
-    audit.record('project_changed', `${before.repository}: base branch ${baseBranch}`);
+    audit.record('project_changed', `${before.repository}: ${changes.join(', ')}`);
   });
   return done(after);
 }

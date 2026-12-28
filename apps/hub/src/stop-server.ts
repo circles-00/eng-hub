@@ -1,9 +1,12 @@
 /** Lets open requests finish, up to a limit. Returns whether they all did. */
 export async function stopServer(server: Bun.Server<unknown>, graceMs: number): Promise<boolean> {
-  // Bun's stop() stays pending while a handler is stuck, even after stop(true), so don't rely on it.
-  const timeout = Promise.withResolvers<false>();
-  const timer = setTimeout(() => timeout.resolve(false), graceMs);
-  const finished = await Promise.race([server.stop().then(() => true), timeout.promise]);
-  clearTimeout(timer);
-  return finished;
+  // Don't wait for stop() itself: in Bun 1.3.14 it stays pending while a handler is stuck, even
+  // after stop(true), and for good once a WebSocket has been open.
+  void server.stop();
+  const giveUpAt = performance.now() + graceMs;
+  while (server.pendingRequests > 0) {
+    if (performance.now() >= giveUpAt) return false;
+    await Bun.sleep(10);
+  }
+  return true;
 }

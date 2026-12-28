@@ -20,9 +20,12 @@ import {
   connections,
   details,
   diffs,
+  library,
+  machines,
   projects,
   remarks,
   secrets,
+  sharedItemsOn,
   submissions,
   viewedFiles,
 } from './schema';
@@ -59,9 +62,13 @@ export function openWorkspaceDatabases({
       clock,
     });
     const context: WorkspaceContext = {
+      id: workspaceId,
       connections: connectionRepository(db),
       secrets: secretStore(db, key, workspaceId),
       audit: auditLog(db, clock),
+      machines: openRecords(db, machines),
+      library: openRecords(db, library),
+      sharedItemsOn: openRecords(db, sharedItemsOn),
       projects: openRecords(db, projects),
       changes: openRecords(db, changes),
       changeLists: openRecords(db, changeLists),

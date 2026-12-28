@@ -24,3 +24,10 @@ export function useHubMutation<Route extends RouteContract>(
     },
   });
 }
+
+/** Asks for something once, when the user wants it. What is on the screen stays as it is. */
+export function useHubRequest<Route extends RouteContract>(route: Route) {
+  return useMutation<RouteResponse<Route>, HubError, RouteInput<Route>>({
+    mutationFn: (input) => callHub(route, input),
+  });
+}
