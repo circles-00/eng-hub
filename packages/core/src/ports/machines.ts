@@ -57,7 +57,9 @@ export interface MachineDirectory {
     saved?: readonly Pick<MachineAccess, 'device' | 'login'>[];
   }): Promise<FoundDevices>;
   /** Whether it is reachable now. With a login, that is only so when it shows its pinned key. */
-  answers(machine: Pick<MachineAccess, 'device' | 'login'>): Promise<boolean>;
+  answers(machine: MachineAccess): Promise<boolean>;
+  /** Forgets that it refused the hub, for when the user has changed something there. */
+  tryAgain(machine: MachineAccess): void;
   /** The key that its SSH server shows now. Nothing has proven yet that it is the right one. */
   readIdentity(
     machine: Pick<MachineAccess, 'device' | 'login'>,

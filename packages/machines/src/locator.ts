@@ -14,18 +14,24 @@ const tailscaleSeconds = 4;
 /** Commands that follow each other go the same way without looking again. */
 const freshMs = 10_000;
 
-type Named = Pick<MachineAccess, 'device' | 'login'>;
+type Named = Pick<MachineAccess, 'device' | 'login'> & { id?: string };
+
+/** A server that refused is left alone for this long. SSH servers lock out who keeps trying. */
+const leaveAloneMs = 30_000;
 
 interface Options {
   tailscale: Tailscale;
   local: LocalNetwork;
   hostKeys: HostKeys;
   places: Places;
+  /** Whether it answers there over the connection that is already open, if there is one. */
+  answersOnOpen: (machine: MachineAccess, address: string) => Promise<boolean>;
 }
 
 /** Finds the address of a machine by its pinned key, on Tailscale or else on the local network. */
-export function createLocator({ tailscale, local, hostKeys, places }: Options) {
+export function createLocator({ tailscale, local, hostKeys, places, answersOnOpen }: Options) {
   const recent = new Map<string, { at: number; address: string }>();
+  const turnedAway = new Map<string, number>();
   const looking = new Map<string, Promise<MachineResult<string>>>();
   const idOf = ({ device, login }: Named) => `${device} ${login?.hostKey}`;
 
@@ -33,8 +39,15 @@ export function createLocator({ tailscale, local, hostKeys, places }: Options) {
     const id = idOf(machine);
     const running = looking.get(id);
     if (running) return running;
-    const search = find(machine)
+    const since = turnedAway.get(id);
+    if (since !== undefined && performance.now() - since < leaveAloneMs) {
+      return Promise.resolve({ ok: false, problem: 'turned_away' });
+    }
+    const search = findOnOpen(machine)
+      .then((address) => address ?? find(machine))
       .then((found) => {
+        if (!found.ok && found.problem === 'turned_away') turnedAway.set(id, performance.now());
+        else turnedAway.delete(id);
         if (found.ok) recent.set(id, { at: performance.now(), address: found.value });
         else recent.delete(id);
         return found;
@@ -42,6 +55,19 @@ export function createLocator({ tailscale, local, hostKeys, places }: Options) {
       .finally(() => looking.delete(id));
     looking.set(id, search);
     return search;
+  }
+
+  /** Every new connection that does not sign in counts against the hub, so this goes first. */
+  async function findOnOpen({ id, device, login }: Named) {
+    const address = recent.get(idOf({ device, login }))?.address;
+    if (!id || !login || !address) return undefined;
+    // Tailscale is used while it is up, so a change there means looking again.
+    const devices = await tailscale.list();
+    const there = devices.ok ? onTailscale(devices.value, { device, login }) : undefined;
+    const expected = there?.address ?? places.of(login.hostKey).address;
+    if (address !== expected) return undefined;
+    const answers = await answersOnOpen({ id, device, login }, address);
+    return answers ? ({ ok: true, value: address } as const) : undefined;
   }
 
   async function find(machine: Named): Promise<MachineResult<string>> {
@@ -124,6 +150,7 @@ export function createLocator({ tailscale, local, hostKeys, places }: Options) {
       return look(machine);
     },
     look,
+    tryAgain: (machine: Named) => void turnedAway.delete(idOf(machine)),
     /** After it failed there, so that the next command looks for another way. */
     forget: (machine: Named) => void recent.delete(idOf(machine)),
   };
@@ -136,7 +163,9 @@ export const isLocalName = (device: string) => device.includes('.') && !device.e
 
 /** The most telling of what went wrong on each way. */
 function explain(problems: readonly (MachineProblem | undefined)[]): MachineResult<never> {
-  const told = (['identity_changed', 'ssh_off'] as const).find((one) => problems.includes(one));
+  const told = (['identity_changed', 'turned_away', 'ssh_off'] as const).find((one) =>
+    problems.includes(one),
+  );
   return { ok: false, problem: told ?? 'no_answer' };
 }
 

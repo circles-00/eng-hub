@@ -204,10 +204,28 @@ describe('the setup script', () => {
     expect(tightOut).not.toContain('permissions');
   });
 
+  // Whoever pastes it does so in their own shell. Those that are not on this computer are skipped.
+  test.each(['sh', 'bash', 'zsh', 'fish'].filter((shell) => Bun.which(shell)))(
+    'can be pasted into %s',
+    async (shell) => {
+      const home = await mkdtemp(join(folder, 'home-'));
+      const paste = () =>
+        Bun.spawnSync([shell, '-c', machines.setupScript], {
+          env: { HOME: home, PATH: process.env.PATH },
+        });
+      const first = paste();
+      expect(first.stderr.toString()).toBe('');
+      expect(first.exitCode).toBe(0);
+      expect(first.stdout.toString()).toContain('Added:');
+      expect(first.stdout.toString()).toContain('User name:');
+      expect(paste().stdout.toString()).toContain('Unchanged:');
+    },
+  );
+
   test('adds the hub key when it is only present commented out', async () => {
     const home = await mkdtemp(join(folder, 'home-'));
     await mkdir(join(home, '.ssh'), { mode: 0o700 });
-    const keyLine = /key='([^']+)'/.exec(machines.setupScript)?.[1];
+    const keyLine = /key="([^"]+)"/.exec(machines.setupScript)?.[1];
     expect(keyLine).toBeTruthy();
     const file = join(home, '.ssh/authorized_keys');
     await writeFile(file, `# ${keyLine} eng-system-hub\n  # restrict,pty ${keyLine}\n`);
@@ -712,6 +730,7 @@ describe('refusing to connect', () => {
     const command = { program: 'true' };
     expect(await run(spare, command)).toEqual({ ok: false, problem: 'access_refused' });
     await runSetup(network.machine('spare').home);
+    machines.directory.tryAgain(spare);
     expect((await run(spare, command)).ok).toBe(true);
 
     await network.machine('spare').changeIdentity();

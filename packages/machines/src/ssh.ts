@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { MachineAccess, MachineProblem } from '@eng/core';
@@ -77,6 +77,9 @@ export function createSsh({ keyFile, folder, socketFolder, port }: Options) {
   }
 
   return {
+    /** Whether a signed-in connection to this address is kept open. It may be dead by now. */
+    isOpen: ({ id }: Pick<MachineAccess, 'id'>, address: string) =>
+      existsSync(join(socketFolder, socketOf(id, address))),
     async command(machine: SshAccess, address: string, words: readonly string[]) {
       return [...(await connect(machine, address)), toShellCommand(words)];
     },

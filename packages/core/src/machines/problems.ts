@@ -16,6 +16,8 @@ const texts: Record<MachineProblem, (machine: Named) => string> = {
     `The hub used to run on ${device}, and no longer does. Remove it here and add it again.`,
   no_answer: ({ device }) =>
     `${device} does not answer. Wake it and check that it is on Tailscale or on the same network as the hub. If it is, its firewall may block SSH. If it has a new address, Check again looks for it.`,
+  turned_away: ({ device }) =>
+    `${device} is awake, but its SSH server refuses the hub for a while, because of too many sign-ins that failed. This ends by itself within 10 minutes.`,
   ssh_off: ({ device }) => `${device} is awake, but SSH is turned off there.`,
   identity_changed: ({ device }) =>
     `${device} shows another identity than the one you confirmed, so the hub did not connect. After a new installation this is expected. Otherwise another machine has its name or address, or is posing as it.`,
