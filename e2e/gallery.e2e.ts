@@ -1,5 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
+import { expectAccessible } from './app';
 import { galleryTest as test } from './hub';
 
 const addresses = [
@@ -190,15 +190,6 @@ test('the workspace and the theme colour the whole page', async ({ gallery, view
   }
   await expect(gallery.locator('body')).toHaveCSS('background-color', 'rgb(19, 20, 19)');
 });
-
-async function expectAccessible(page: Page) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  expect(violations.flatMap(({ id, nodes }) => nodes.map((node) => `${id}: ${node.html}`))).toEqual(
-    [],
-  );
-}
 
 function measure(page: Page) {
   return page.evaluate(() => {

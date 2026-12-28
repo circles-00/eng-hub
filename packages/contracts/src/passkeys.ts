@@ -14,7 +14,7 @@ const credentialSchema = z.object({
   id: base64url,
   rawId: base64url,
   type: z.literal('public-key'),
-  clientExtensionResults: z.object({}),
+  clientExtensionResults: z.looseObject({}),
 });
 
 const userVerification = z.literal('required');

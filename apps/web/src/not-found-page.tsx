@@ -1,15 +1,17 @@
-import { Link } from '@eng/ui';
-import { Link as RouterLink } from '@tanstack/react-router';
-import styles from './page.module.css';
+import { ButtonLink } from '@eng/ui';
+import { Link } from '@tanstack/react-router';
+import { FrontPage } from './shared/front-page';
+import layout from './shared/layout.module.css';
 
 export function NotFoundPage() {
   return (
-    <main className={styles.page}>
-      <h1>Page not found</h1>
+    <FrontPage title="Page not found">
       <p>Nothing exists at this address.</p>
-      <Link standalone>
-        <RouterLink to="/">Go to the start page</RouterLink>
-      </Link>
-    </main>
+      <div className={layout.actions}>
+        <ButtonLink variant="main" link={<Link to="/" />}>
+          Go to the start page
+        </ButtonLink>
+      </div>
+    </FrontPage>
   );
 }
