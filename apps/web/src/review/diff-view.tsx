@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -59,7 +60,11 @@ export function DiffView(props: DiffViewProps) {
   const scroller = useRef<HTMLElement>(null);
   const highlighter = useHighlighter();
   const measure = useMeasure(scroller);
-  const isSplit = rows.some(({ type }) => type === 'pair');
+  const isSplit = useMemo(() => rows.some(({ type }) => type === 'pair'), [rows]);
+  const fileStarts = useMemo(
+    () => rows.flatMap(({ type }, index) => (type === 'file' ? index : [])),
+    [rows],
+  );
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -74,9 +79,7 @@ export function DiffView(props: DiffViewProps) {
   const items = virtualizer.getVirtualItems();
 
   const top = virtualizer.range?.startIndex ?? 0;
-  const stuck = stickyHeader
-    ? rows.findLastIndex(({ type }, at) => at <= top && type === 'file')
-    : -1;
+  const stuck = (stickyHeader && fileStarts.findLast((start) => start <= top)) || -1;
   useEffect(() => onTopChange(top), [top, onTopChange]);
 
   useLayoutEffect(() => {
