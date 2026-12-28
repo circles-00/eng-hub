@@ -2,6 +2,23 @@ import { randomBytes } from 'node:crypto';
 import type { Place } from '@eng/contracts';
 import type { FollowUpRequest, ReviewRequest } from '@eng/core';
 
+/** Takes no space, and is not white space. */
+const wordJoiner = '\u2060';
+
+/**
+ * Claude Code attaches the file that `@path` names, outside of our untrusted blocks. It looks for
+ * one at the start, after white space and after signs outside ASCII. Its own setting against it
+ * still tells Claude to read the file.
+ */
+export function withoutMentions(prompt: string): string {
+  return prompt.replaceAll(/(?<![!-~])@/gu, `${wordJoiner}@`);
+}
+
+/** For what Claude repeats of the prompt. */
+export function withMentions(output: string): string {
+  return output.replaceAll(wordJoiner, '');
+}
+
 /** The name of the tag is new for each prompt, so that text inside can't end it. */
 function untrustedBlock(label: string, nonce: string, content: string): string {
   const tag = `untrusted-${label}-${nonce}`;

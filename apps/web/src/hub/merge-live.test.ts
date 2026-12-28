@@ -17,6 +17,8 @@ const baseReview: AiReview = {
   unreadTicket: null,
   findingsAdded: 0,
   findingsSuppressed: 0,
+  findingsKnown: 0,
+  unreadable: 0,
   canFollowUp: false,
   problem: null,
   startedAt: '2026-01-01T00:00:00.000Z',

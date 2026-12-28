@@ -232,6 +232,8 @@ export function createAiReviewRunner(services: AiReviewServices) {
       unreadTicket: null,
       findingsAdded: 0,
       findingsSuppressed: 0,
+      findingsKnown: 0,
+      unreadable: 0,
       problem: null,
       startedAt,
       finishedAt: null,
@@ -352,7 +354,8 @@ export function createAiReviewRunner(services: AiReviewServices) {
       existingComments,
       earlierFindings: workspace.remarks
         .listFor(running.changeId)
-        .filter(({ author }) => author === 'ai')
+        // On code that changed since, it may be found again.
+        .filter(({ author, outdated }) => author === 'ai' && !outdated)
         .map(({ place, text }) => ({ place, text })),
       ticket,
       onProgress(step) {
@@ -413,7 +416,9 @@ export function createAiReviewRunner(services: AiReviewServices) {
       verdict: result.value.verdict,
       ticketCoverage: result.value.ticketCoverage,
       findingsAdded: saved.value.added.length,
-      findingsSuppressed: saved.value.leftOut.length,
+      findingsSuppressed: saved.value.dismissed,
+      findingsKnown: saved.value.known,
+      unreadable: result.value.unreadable,
       problem: null,
       finishedAt: clock.now().toISOString(),
     };
@@ -539,7 +544,10 @@ export function createAiReviewRunner(services: AiReviewServices) {
       thread = found;
       if (thread.remarkId) {
         const remark = workspace.remarks.find(thread.remarkId);
-        if (remark) findingContext = toFindingContext(remark);
+        if (remark) {
+          findingContext = toFindingContext(remark);
+          thread = { ...thread, place: remark.place };
+        }
       }
     } else if (input.remarkId) {
       const remark = workspace.remarks.find(input.remarkId);
@@ -549,7 +557,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
       findingContext = toFindingContext(remark);
       thread = workspace.followUps
         .listFor(changeId)
-        .find((existing) => existing.reviewId === review.id && existing.remarkId === remark.id);
+        .findLast((existing) => existing.remarkId === remark.id);
       if (!thread) {
         const now = clock.now().toISOString();
         thread = {
@@ -608,13 +616,20 @@ export function createAiReviewRunner(services: AiReviewServices) {
     const previousMessages = before.map(({ role, text }) => ({ role, text }));
     const updated: StoredFollowUpThread = {
       ...thread,
+      // The newest review is the one that answers.
+      reviewId: review.id,
       state: 'answering',
       streaming: '',
       problem: null,
       messages: [...before, { id: newId(), role: 'user', text: question, at: now }],
       updatedAt: now,
     };
-    saveThread(workspace, updated);
+    const subject = subjectOf(workspace, changeId, machine.device);
+    workspace.atomically(() => {
+      workspace.followUps.save(updated);
+      workspace.audit.record('follow_up_asked', subject);
+    });
+    emit(workspace.id, { type: 'follow_up', changeId, thread: updated });
 
     const turnId = newId();
     const diff = findDiff(workspace, changeId, review.commit);
@@ -737,13 +752,19 @@ export function createAiReviewRunner(services: AiReviewServices) {
     const active = runningFollowUps.get(threadId);
     if (!active || thread.state !== 'answering') return done(thread);
     cancelledTurns.add(active.turnId);
-    const updated = saveThread(workspace, {
+    const updated: StoredFollowUpThread = {
       ...thread,
       state: 'idle',
       streaming: null,
       problem: null,
       updatedAt: clock.now().toISOString(),
+    };
+    const machineName = workspace.aiReviews.find(thread.reviewId)?.machineName ?? 'a machine';
+    workspace.atomically(() => {
+      workspace.followUps.save(updated);
+      workspace.audit.record('follow_up_stopped', subjectOf(workspace, changeId, machineName));
     });
+    emit(workspace.id, { type: 'follow_up', changeId, thread: updated });
     await engine.cancel(active.turnId);
     return done(updated);
   }

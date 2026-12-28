@@ -88,6 +88,7 @@ export function createFakeReviewEngine() {
           verdict: plan.output?.verdict ?? 'comment',
           ticketCoverage,
           findings: plan.output?.findings ?? [],
+          unreadable: plan.output?.unreadable ?? 0,
         },
       };
     },

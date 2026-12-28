@@ -66,6 +66,10 @@ export const aiReviewSchema = z.object({
   findingsAdded: z.number(),
   /** Findings left out because the user previously dismissed them on unchanged code. */
   findingsSuppressed: z.number(),
+  /** Findings of an earlier review that this one made again. */
+  findingsKnown: z.number(),
+  /** Parts of Claude's answer that could not be read. */
+  unreadable: z.number(),
   /** Whether follow-up questions can be asked against this review. */
   canFollowUp: z.boolean(),
   problem: z.string().nullable(),

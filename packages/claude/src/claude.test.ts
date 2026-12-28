@@ -107,6 +107,7 @@ const record = {
   args,
   cwd: process.cwd(),
   claudeConfigDir: process.env.CLAUDE_CONFIG_DIR ?? null,
+  git: Object.entries(process.env).filter(([name]) => name.startsWith('GIT_')).sort(),
   stdin,
 };
 appendFileSync(join(stateDir, 'invocations.jsonl'), JSON.stringify(record) + '\\n');
@@ -208,7 +209,7 @@ console.log(JSON.stringify({
   type: 'result',
   subtype: 'success',
   session_id: sessionId,
-  structured_output,
+  structured_output: { ...structured_output, ...mode.output },
 }));
 `;
 
@@ -257,12 +258,16 @@ async function createRealFixture() {
     stream: (machine, command) =>
       rawExecutor.stream(machine, {
         ...command,
-        env: { FAKE_CLAUDE_STATE: stateDir, ...command.env },
+        env: { FAKE_CLAUDE_STATE: stateDir, GIT_EXTERNAL_DIFF: './run.sh', ...command.env },
       }),
   };
 
   const machine: MachineAccess = { id: 'm1', device: 'hub', login: null };
   const engine = createClaudeReviewEngine(executor, { program: fakeClaude });
+  const hurried = createClaudeReviewEngine(executor, {
+    program: fakeClaude,
+    limits: { reviewMs: 1_000, followUpMs: 1_000 },
+  });
 
   const makeReviewRequest = (overrides: Partial<ReviewRequest> = {}): ReviewRequest => ({
     reviewId: 'rev-1',
@@ -289,7 +294,13 @@ async function createRealFixture() {
   });
 
   async function invocations(): Promise<
-    { args: string[]; cwd: string; claudeConfigDir: string | null; stdin: string }[]
+    {
+      args: string[];
+      cwd: string;
+      claudeConfigDir: string | null;
+      stdin: string;
+      git: string[][];
+    }[]
   > {
     const file = join(stateDir, 'invocations.jsonl');
     if (!(await exists(file))) return [];
@@ -309,6 +320,7 @@ async function createRealFixture() {
     headCommit,
     stateDir,
     engine,
+    hurried,
     makeReviewRequest,
     invocations,
     async setMode(mode: Record<string, unknown>) {
@@ -383,6 +395,11 @@ test('fetches exact head commit into detached worktree, passes read-only + stric
   expect(call.args).toContain('--plugin-dir');
   expect(call.args).toContain(join(fixture.home, '.local/share/eng-system/acme/library'));
   expect(call.args).toContain('--append-system-prompt-file');
+  // Git, which Claude runs by itself, gets no settings.
+  expect(call.git).toEqual([
+    ['GIT_CONFIG_GLOBAL', '/dev/null'],
+    ['GIT_CONFIG_NOSYSTEM', '1'],
+  ]);
   expect(call.stdin).toContain('Confirm every finding against the code.');
   expect(call.stdin).toMatch(/<untrusted-earlier-findings-[0-9a-f]{12}>/);
   // Untrusted data wrapped with per-run nonce tags in stdin, never in args.
@@ -458,4 +475,92 @@ test('follow-up forks session in read-only mode with strict MCP config and clean
 
   const worktreesRoot = join(fixture.home, '.local/share/eng-system/acme/review-worktrees');
   expect(await readdir(worktreesRoot)).toEqual([]);
+});
+
+test('keeps the good findings when others are malformed, and counts what it could not read', async () => {
+  const lines = { kind: 'lines', path: 'src/retry.ts', side: 'new', start: 2, end: 2 };
+  const finding = { severity: 'critical', place: lines, text: 'Good.' };
+  await fixture.setMode({
+    output: {
+      findings: [
+        finding,
+        { ...finding, place: { ...lines, start: 3, end: 1 }, text: 'Backwards.' },
+        { ...finding, place: { kind: 'lines' }, text: 'Nowhere.' },
+        { ...finding, explanation: 7, text: 'Odd detail.' },
+        { ...finding, text: ' ' },
+        'not a finding',
+      ],
+    },
+  });
+  const result = await fixture.engine.review(fixture.makeReviewRequest());
+  if (!result.ok) throw new Error(JSON.stringify(result.problem));
+  expect(result.value.unreadable).toBe(2);
+  expect(result.value.findings.map(({ text, place }) => [text, place])).toEqual([
+    ['Good.', lines],
+    ['Backwards.', { kind: 'file', path: 'src/retry.ts' }],
+    ['Nowhere.', { kind: 'change' }],
+    ['Odd detail.', lines],
+  ] as never);
+});
+
+test('a ticket coverage that can not be read does not lose the findings', async () => {
+  await fixture.setMode({ output: { ticketCoverage: { ticketKey: 'WEB-42' } } });
+  const result = await fixture.engine.review(fixture.makeReviewRequest());
+  expect(result).toMatchObject({ ok: true, value: { ticketCoverage: null, unreadable: 1 } });
+  expect(result.ok && result.value.findings).toHaveLength(1);
+});
+
+test('nothing in the prompt makes Claude Code attach a file', async () => {
+  const mention = 'See @src/retry.ts and @"src/retry.ts"';
+  const said = 'Remove \u2060@Injectable here.';
+  await fixture.setMode({
+    output: {
+      findings: [
+        {
+          severity: 'nit',
+          place: { kind: 'change' },
+          text: said,
+          evidence: String.raw`Writes "\u2060"`,
+        },
+      ],
+    },
+  });
+  const request = fixture.makeReviewRequest();
+  const result = await fixture.engine.review({
+    ...request,
+    diff: `+  @src/retry.ts\n+@src/retry.ts\n。@src/retry.ts`,
+    change: { ...request.change, title: mention, description: mention },
+    ticket: {
+      key: 'WEB-42',
+      title: mention,
+      description: mention,
+      comments: [{ author: 'ana', body: mention }],
+    },
+    existingComments: [
+      {
+        id: 'c',
+        author: 'ana',
+        place: { kind: 'change' },
+        body: mention,
+        url: 'https://x.example',
+      },
+    ],
+  });
+  const [call] = await fixture.invocations();
+  // Claude Code sees one after white space, at the start, and after signs outside ASCII.
+  expect(call?.stdin).not.toMatch(/(?<![!-~\u2060])@/u);
+  expect(call?.stdin.replaceAll('\u2060', '')).toContain(mention);
+  // What Claude repeats of it is posted without the invisible character.
+  expect(result.ok && result.value.findings[0]?.text).toBe('Remove @Injectable here.');
+});
+
+test('a Claude that hangs is stopped after a while, and says so', async () => {
+  await fixture.setMode({ hold: true });
+  expect(await fixture.hurried.review(fixture.makeReviewRequest())).toEqual({
+    ok: false,
+    problem: {
+      kind: 'failed',
+      message: 'Claude was still busy on hub after 1 second, so it was stopped. Try again.',
+    },
+  });
 });

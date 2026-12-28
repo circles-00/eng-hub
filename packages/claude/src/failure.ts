@@ -33,3 +33,11 @@ function describe(device: string, exitCode: number, text: string): string {
   }
   return text === '' ? `Claude stopped on ${device} without saying why.` : `Claude said: ${text}`;
 }
+
+export function explainOverdue(device: string, limitMs: number): ReviewEngineProblem {
+  const unit = limitMs < 60_000 ? 'second' : 'minute';
+  const length = new Intl.NumberFormat('en', { style: 'unit', unit, unitDisplay: 'long' });
+  const time = length.format(Math.round(limitMs / (unit === 'second' ? 1_000 : 60_000)));
+  const message = `Claude was still busy on ${device} after ${time}, so it was stopped. Try again.`;
+  return { kind: 'failed', message };
+}

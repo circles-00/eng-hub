@@ -6,9 +6,9 @@ import type {
   RunningCommand,
 } from '@eng/core';
 import { claudeCommand } from './command';
-import { explainFailure } from './failure';
-import { buildFollowUpPrompt, buildReviewPrompt } from './prompt';
-import { claudeReviewOutputSchema, normaliseFindings, reviewOutputJsonSchema } from './schema';
+import { explainFailure, explainOverdue } from './failure';
+import { buildFollowUpPrompt, buildReviewPrompt, withoutMentions } from './prompt';
+import { readReviewOutput, reviewOutputJsonSchema } from './schema';
 import { readClaudeStream, type StreamCallbacks, type StreamOutcome } from './stream';
 import { createWorktrees, machineFailed } from './worktree';
 
@@ -21,21 +21,25 @@ interface Prompted extends StreamCallbacks {
   runId: string;
   prompt: string;
   extra: readonly string[];
+  limitMs: number;
 }
+
+/** Long enough for the largest changes. Without it, one that hangs keeps others waiting. */
+const defaultLimits = { reviewMs: 60 * 60_000, followUpMs: 15 * 60_000 };
 
 const wasCancelled = { ok: false, problem: { kind: 'cancelled' } } as const;
 
 /** Headless Claude Code that can only read, over SSH or on the hub's own computer. */
 export function createClaudeReviewEngine(
   executor: MachineExecutor,
-  { program = 'claude' }: { program?: string } = {},
+  { program = 'claude', limits = defaultLimits } = {},
 ): ReviewEngine {
   const worktrees = createWorktrees(executor);
   const running = new Map<string, Running>();
 
   async function runClaude(
     run: ReviewRun,
-    { runId, prompt, extra, onProgress, onChunk }: Prompted,
+    { runId, prompt, extra, limitMs, onProgress, onChunk }: Prompted,
   ): Promise<ReviewEngineResult<StreamOutcome>> {
     const state: Running = { cancelled: false, process: undefined };
     running.set(runId, state);
@@ -46,13 +50,14 @@ export function createClaudeReviewEngine(
       try {
         if (state.cancelled) return wasCancelled;
         const { machine, libraryFolder, claudeFolder } = run;
+        const input = withoutMentions(prompt);
         const started = await executor.stream(
           machine,
           claudeCommand({
             program,
             worktree: folder,
             promptFile: `${folder}.prompt-${runId}`,
-            prompt,
+            prompt: input,
             library: `${home}/${libraryFolder}`,
             claudeFolder: claudeFolder && `${home}/${claudeFolder}`,
             extra,
@@ -63,11 +68,20 @@ export function createClaudeReviewEngine(
         state.process = started.value;
         if (state.cancelled) stop();
         // When it ended before it read everything, how it ended tells more.
-        write(prompt).catch(() => {});
+        write(input).catch(() => {});
+        let isOverdue = false;
+        const timer = setTimeout(() => {
+          isOverdue = true;
+          stop();
+        }, limitMs);
         const outcome = await readClaudeStream(output, folder, { onProgress, onChunk });
         const end = await ended;
+        clearTimeout(timer);
         endInput();
         if (state.cancelled) return wasCancelled;
+        if (isOverdue) {
+          return { ok: false, problem: explainOverdue(machine.device, limitMs) };
+        }
         if (!end.ok) return machineFailed(end.problem);
         const { exitCode, errors } = end.value;
         if (exitCode === 0 && outcome.error === null) return { ok: true, value: outcome };
@@ -87,17 +101,14 @@ export function createClaudeReviewEngine(
         runId: request.reviewId,
         prompt: buildReviewPrompt(request),
         extra: ['--json-schema', JSON.stringify(reviewOutputJsonSchema)],
+        limitMs: limits.reviewMs,
         onProgress: request.onProgress,
       });
       if (!ran.ok) return ran;
-      const parsed = claudeReviewOutputSchema.safeParse(ran.value.structuredOutput);
-      if (!parsed.success) {
-        const message = 'Claude returned the review in an unexpected form. Run it again.';
-        return { ok: false, problem: { kind: 'failed', message } };
-      }
-      const { findings, ...rest } = parsed.data;
-      const { sessionId } = ran.value;
-      return { ok: true, value: { ...rest, sessionId, findings: normaliseFindings(findings) } };
+      const output = readReviewOutput(ran.value.structuredOutput);
+      if (output) return { ok: true, value: { ...output, sessionId: ran.value.sessionId } };
+      const message = 'Claude returned the review in an unexpected form. Run it again.';
+      return { ok: false, problem: { kind: 'failed', message } };
     },
 
     async followUp(request) {
@@ -105,6 +116,7 @@ export function createClaudeReviewEngine(
         runId: request.turnId,
         prompt: buildFollowUpPrompt(request),
         extra: ['--resume', request.sessionId, '--fork-session', '--include-partial-messages'],
+        limitMs: limits.followUpMs,
         onChunk: request.onChunk,
       });
       if (!ran.ok) return ran;

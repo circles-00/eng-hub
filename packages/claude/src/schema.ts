@@ -1,33 +1,55 @@
 import { placeSchema, severitySchema, ticketCoverageSchema, verdictSchema } from '@eng/contracts';
-import type { NewFinding } from '@eng/core';
+import type { ReviewOutput } from '@eng/core';
 import { z } from 'zod';
+
+/** The JSON schema can't say everything, such as that a range ends after it starts. */
+const usablePlaceSchema = z.union([
+  placeSchema,
+  z.object({ path: z.string().min(1) }).transform(({ path }) => ({ kind: 'file' as const, path })),
+  z.unknown().transform(() => ({ kind: 'change' as const })),
+]);
+const detailSchema = z.string().nullable().catch(null);
 
 const findingSchema = z.object({
   severity: severitySchema,
-  place: placeSchema,
-  text: z.string().trim().min(1),
-  explanation: z.string().nullable().optional().default(null),
-  evidence: z.string().nullable().optional().default(null),
-  suggestion: z.string().nullable().optional().default(null),
-  possibleDuplicateOf: z.string().nullable().optional().default(null),
+  place: usablePlaceSchema,
+  text: z.string().trim().min(1).transform(withoutSeverity),
+  explanation: detailSchema,
+  evidence: detailSchema,
+  suggestion: detailSchema,
+  possibleDuplicateOf: detailSchema,
 });
 
-export const claudeReviewOutputSchema = z.object({
+const outputSchema = z.object({
   summary: z.string().trim().min(1),
   verdict: verdictSchema,
-  ticketCoverage: ticketCoverageSchema.nullable().optional().default(null),
-  findings: z.array(findingSchema),
+  ticketCoverage: z.unknown(),
+  findings: z.array(z.unknown()),
 });
 
-export type ClaudeReviewOutput = z.infer<typeof claudeReviewOutputSchema>;
+/** Keeps what can be used, and counts the rest. Undefined when it is no review at all. */
+export function readReviewOutput(output: unknown): Omit<ReviewOutput, 'sessionId'> | undefined {
+  const parsed = outputSchema.safeParse(output);
+  if (!parsed.success) return undefined;
+  const { summary, verdict } = parsed.data;
+  const coverage = ticketCoverageSchema.nullish().safeParse(parsed.data.ticketCoverage);
+  const findings = parsed.data.findings.flatMap((finding) => {
+    const read = findingSchema.safeParse(finding);
+    return read.success ? [read.data] : [];
+  });
+  const lost = parsed.data.findings.length - findings.length;
+  return {
+    summary,
+    verdict,
+    ticketCoverage: coverage.data ?? null,
+    findings,
+    unreadable: lost + (coverage.success ? 0 : 1),
+  };
+}
 
-/** Strips any severity prefix Claude may have echoed, since the hub adds it on post (RV-17). */
-export function normaliseFindings(findings: ClaudeReviewOutput['findings']): NewFinding[] {
-  return findings.map((finding) => ({
-    ...finding,
-    text:
-      finding.text.replace(/^\[(?:critical|not blocking|nits?)\]\s*/i, '').trim() || finding.text,
-  }));
+/** The hub puts the severity in front when it posts (RV-17). */
+function withoutSeverity(text: string): string {
+  return text.replace(/^\[(?:critical|not blocking|nits?)\]\s*/i, '').trim() || text;
 }
 
 /** JSON Schema passed to `claude -p --json-schema`. */

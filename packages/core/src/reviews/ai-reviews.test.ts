@@ -387,6 +387,90 @@ test('findings survive when newer commits push the reviewed diff out', async () 
   ]);
 });
 
+test('only the same finding stays away, and one that is still there is not saved twice', async () => {
+  const { workspace, machineId, changeId, fakeEngine, runner } = await setupWorkspace();
+  const onLine = (text: string, start = 2, end = start) => ({
+    ...aFinding,
+    text,
+    place: { kind: 'lines', path: 'src/total.ts', side: 'new', start, end } as const,
+  });
+  const review = async (...findings: ReturnType<typeof onLine>[]) => {
+    fakeEngine.setReview({ output: { findings } });
+    await runner.start(workspace, changeId, machineId);
+    await runner.whenIdle();
+    return workspace.aiReviews.listFor(changeId).at(-1);
+  };
+  const texts = () => workspace.remarks.listFor(changeId).map(({ text }) => text);
+
+  await review(onLine('Total can overflow.'), onLine('Total is never saved.'));
+  const [overflow] = workspace.remarks.listFor(changeId);
+  changeRemark(workspace, changeId, overflow?.id ?? '', {
+    text: 'My words',
+    decision: 'dismissed',
+  });
+
+  const again = await review(
+    onLine('Total can  overflow'),
+    onLine('Total is never saved.'),
+    onLine('Total ignores refunds.'),
+    onLine('Total ignores refunds.'),
+  );
+  expect(texts()).toEqual(['My words', 'Total is never saved.', 'Total ignores refunds.']);
+  expect(again).toMatchObject({ findingsAdded: 1, findingsSuppressed: 1, findingsKnown: 2 });
+});
+
+test('a follow-up on a finding goes on after a new review, and is in the audit log', async () => {
+  const { workspace, machineId, changeId, fakeEngine, runner } = await setupWorkspace();
+  fakeEngine.setReview({ output: { findings: [{ ...aFinding, place: { kind: 'change' } }] } });
+  await runner.start(workspace, changeId, machineId);
+  await runner.whenIdle();
+  const remarkId = workspace.remarks.listFor(changeId)[0]?.id ?? '';
+  const ask = (question: string) =>
+    runner.askFollowUp(workspace, changeId, {
+      reviewId: workspace.aiReviews.listFor(changeId).at(-1)?.id ?? '',
+      remarkId,
+      question,
+    });
+  await ask('Is it certain?');
+  await runner.whenIdle();
+  await runner.start(workspace, changeId, machineId);
+  await runner.whenIdle();
+  fakeEngine.setFollowUp({ hold: true });
+  const asked = await ask('And now?');
+  if (!asked.ok) throw new Error(asked.problem.message);
+
+  expect(workspace.followUps.listFor(changeId)).toHaveLength(1);
+  expect(asked.value.messages.map(({ text }) => text)).toEqual([
+    'Is it certain?',
+    'Answer to: Is it certain?',
+    'And now?',
+  ]);
+  expect(asked.value.reviewId).toBe(workspace.aiReviews.listFor(changeId).at(-1)?.id ?? '');
+  await Bun.sleep(10);
+  await runner.cancelFollowUp(workspace, changeId, asked.value.id);
+  await runner.whenIdle();
+  const { entries } = workspace.audit.page({ size: 20 });
+  const about = entries.filter(({ action }) => action.startsWith('follow_up'));
+  expect(about.map(({ action, subject }) => [action, subject])).toEqual([
+    ['follow_up_stopped', 'acme/web #12 on laptop'],
+    ['follow_up_asked', 'acme/web #12 on laptop'],
+    ['follow_up_asked', 'acme/web #12 on laptop'],
+  ]);
+});
+
+test('a dismissed finding on code that changed since is not kept from the next review', async () => {
+  const { workspace, machineId, changeId, fakeEngine, runner } = await setupWorkspace();
+  fakeEngine.setReview({ output: { findings: [{ ...aFinding, place: { kind: 'change' } }] } });
+  await runner.start(workspace, changeId, machineId);
+  await runner.whenIdle();
+  const [remark] = workspace.remarks.listFor(changeId);
+  if (!remark) throw new Error('The finding was not saved');
+  workspace.remarks.save({ ...remark, decision: 'dismissed', outdated: true });
+  await runner.start(workspace, changeId, machineId);
+  await runner.whenIdle();
+  expect(fakeEngine.reviewRequests[1]?.earlierFindings).toEqual([]);
+});
+
 const aFinding = {
   severity: 'critical' as const,
   text: 'Total can overflow.',

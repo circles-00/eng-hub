@@ -39,6 +39,8 @@ const auditActionSchema = z.enum([
   'ai_review_failed',
   'ai_review_cancelled',
   'ai_review_interrupted',
+  'follow_up_asked',
+  'follow_up_stopped',
 ]);
 
 export type AuditAction = z.infer<typeof auditActionSchema>;

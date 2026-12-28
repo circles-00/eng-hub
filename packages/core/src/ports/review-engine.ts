@@ -70,6 +70,8 @@ export interface ReviewOutput {
   verdict: Verdict;
   ticketCoverage: TicketCoverage | null;
   findings: NewFinding[];
+  /** How many parts of the answer were left out, as they could not be read. */
+  unreadable: number;
 }
 
 export interface FollowUpRequest extends ReviewRun {

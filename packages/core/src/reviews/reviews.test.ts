@@ -412,14 +412,10 @@ test('a dismissed finding returns only when its code changed', async () => {
   const hub = start();
   const { change, id, open } = await hub.openNew();
   const review = () =>
-    unwrap(
-      addFindings(hub.workspace, hub.clock, id, change.headCommit, [
-        finding({ text: `Said differently at ${change.headCommit}` }),
-      ]),
-    );
+    unwrap(addFindings(hub.workspace, hub.clock, id, change.headCommit, [finding()]));
   const [dismissed] = review().added;
   unwrap(changeRemark(hub.workspace, id, dismissed?.id ?? '', { decision: 'dismissed' }));
-  expect(review()).toMatchObject({ added: [], leftOut: [{ place: lines(2) }] });
+  expect(review()).toMatchObject({ added: [], dismissed: 1 });
 
   const patch = samplePatch.replace('item.price', 'item.cost');
   push(change, 'second', [worldFile('src/total.ts', patch)]);

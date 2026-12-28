@@ -45,6 +45,8 @@ const actions: Record<AuditAction, string> = {
   ai_review_failed: 'AI review failed',
   ai_review_cancelled: 'Cancelled an AI review',
   ai_review_interrupted: 'AI review stopped when the hub restarted',
+  follow_up_asked: 'Asked Claude about a review',
+  follow_up_stopped: 'Stopped an answer about a review',
 };
 
 export function AuditPage() {

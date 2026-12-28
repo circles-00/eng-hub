@@ -1,3 +1,5 @@
+import { withMentions } from './prompt';
+
 /** Parsed outcome from consuming a Claude Code `stream-json` output stream. */
 export interface StreamOutcome {
   sessionId: string | null;
@@ -32,7 +34,9 @@ export async function readClaudeStream(
     if (line === '') return;
     let parsed: unknown;
     try {
-      parsed = JSON.parse(line);
+      parsed = JSON.parse(line, (_, value) =>
+        typeof value === 'string' ? withMentions(value) : value,
+      );
     } catch {
       return;
     }
