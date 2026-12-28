@@ -1,12 +1,22 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
+import type { OpenForge } from '@eng/core';
+import { addWorldChange, createFakeForge, createForgeWorld, requestReview } from '@eng/testing';
 import { createTestHub } from '../test-hub';
 
 // Tries every route inside a workspace with another workspace's IDs. New routes are picked up by
 // themselves: a parameter or body this file doesn't know yet makes the test fail and say so.
 
-const hub = await createTestHub();
+/** Each token has a forge of its own, so whatever one workspace shows of the other's is a leak. */
+const forges = new Map<string, ReturnType<OpenForge>>();
+const hub = await createTestHub({
+  openForge({ token }) {
+    const forge = forges.get(token);
+    if (!forge) throw new Error('No forge for this token');
+    return forge;
+  },
+});
 let session: string;
 
 beforeAll(async () => {
@@ -15,14 +25,41 @@ beforeAll(async () => {
 
 afterAll(() => hub.close());
 
+type Ids = Record<string, string>;
+const commit = 'a'.repeat(40);
+const place = { kind: 'change' };
+const change = '/api/w/:workspaceId/changes/:changeId';
+
 /** Something valid to send, for each route that takes a body. */
-const bodies: Record<string, unknown> = {
-  'POST /api/w/:workspaceId/connections': {
+const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
+  'POST /api/w/:workspaceId/connections': () => ({
     service: 'gitlab',
     label: 'Added by the test',
     token: 'added-token',
-  },
-  'PUT /api/w/:workspaceId/connections/:connectionId/token': { token: 'replaced-token' },
+  }),
+  'PUT /api/w/:workspaceId/connections/:connectionId/token': () => ({ token: 'replaced-token' }),
+  'POST /api/w/:workspaceId/projects': ({ connectionId }) => ({
+    connectionId,
+    repository: 'acme/web',
+  }),
+  'PATCH /api/w/:workspaceId/projects/:projectId': () => ({ baseBranch: 'develop' }),
+  'POST /api/w/:workspaceId/changes/hide': ({ changeId }) => ({ changeIds: [changeId] }),
+  'POST /api/w/:workspaceId/changes/unhide': ({ changeId }) => ({ changeIds: [changeId] }),
+  [`PUT ${change}/look`]: () => ({ commit }),
+  [`PUT ${change}/viewed`]: () => ({ commit, path: 'src/total.ts', viewed: true }),
+  [`POST ${change}/remarks`]: () => ({ commit, place, text: 'Added by the test' }),
+  [`PATCH ${change}/remarks/:remarkId`]: () => ({ text: 'Changed by the test' }),
+  [`POST ${change}/submissions`]: ({ remarkId }, mark) => ({
+    commit,
+    verdict: 'comment',
+    summary: '',
+    comments: [{ remarkId, place, body: mark }],
+  }),
+};
+
+const queries: Record<string, string> = {
+  [`GET ${change}/patches`]: `commit=${commit}`,
+  [`GET ${change}/lines`]: `commit=${commit}&path=src/total.ts&start=1&end=2`,
 };
 
 const inWorkspace = '/api/w/:workspaceId/';
@@ -40,23 +77,44 @@ async function createFull(mark: string) {
   const workspace = JSON.parse(
     (await send('POST', '/api/workspaces', { name: mark, colour: 'teal' })).text,
   );
-  const connection = JSON.parse(
-    (
-      await send('POST', `/api/w/${workspace.id}/connections`, {
-        service: 'github',
-        label: mark,
-        token: `token-${mark}`,
-      })
-    ).text,
-  );
-  const ids: Record<string, string> = {
+  const world = createForgeWorld();
+  const listed = addWorldChange(world, { title: mark, headCommit: commit });
+  requestReview(listed, 'sam', '2026-01-03T09:00:00.000Z');
+  world.repositories.get('acme/web')?.files.set(`${commit}:src/total.ts`, `${mark}\n${mark}\n`);
+  forges.set(`token-${mark}`, createFakeForge(world));
+
+  const inside = `/api/w/${workspace.id}`;
+  const make = async (method: string, path: string, body?: unknown) => {
+    const { status, text } = await send(method, `${inside}${path}`, body);
+    if (status !== 200) throw new Error(`${method} ${path}: ${text}`);
+    return JSON.parse(text);
+  };
+  const connect = () =>
+    make('POST', '/connections', { service: 'github', label: mark, token: `token-${mark}` });
+  const used = await connect();
+  const project = await make('POST', '/projects', {
+    connectionId: used.id,
+    repository: 'acme/web',
+  });
+  const { groups } = await make('GET', '/changes');
+  const changeId = groups[0].changes[0].id;
+  await make('GET', `/changes/${changeId}`);
+  const review = { commit, verdict: 'comment', summary: mark, comments: [] };
+  const submission = await make('POST', `/changes/${changeId}/submissions`, review);
+  const remark = await make('POST', `/changes/${changeId}/remarks`, { commit, place, text: mark });
+  const ids: Ids = {
     workspaceId: workspace.id,
-    connectionId: connection.id,
+    // Nothing uses this one, so it can be removed.
+    connectionId: (await connect()).id,
+    projectId: project.id,
+    changeId,
+    remarkId: remark.id,
+    submissionId: submission.id,
   };
   return { mark, ids };
 }
 
-function addressOf(path: string, ids: Record<string, string>): string {
+function addressOf(path: string, ids: Ids): string {
   return path.replaceAll(/:(\w+)/g, (_, name) => {
     const id = ids[name];
     if (!id) throw new Error(`Add something with a ${name} to createFull in this test`);
@@ -65,7 +123,7 @@ function addressOf(path: string, ids: Record<string, string>): string {
 }
 
 /** Everything in the workspace's database, whatever tables it has. */
-function contentsOf({ ids }: { ids: Record<string, string> }) {
+function contentsOf({ ids }: { ids: Ids }) {
   const file = join(hub.folder, 'data/workspaces', ids.workspaceId ?? '', 'workspace.sqlite');
   using database = new Database(file, { readonly: true });
   const tables = database
@@ -77,7 +135,7 @@ function contentsOf({ ids }: { ids: Record<string, string> }) {
 let count = 0;
 
 test('there are routes to try', () => {
-  expect(routes.length).toBeGreaterThanOrEqual(5);
+  expect(routes.length).toBeGreaterThanOrEqual(24);
   const outside = hub.app.routes.filter(
     ({ path }) => path.includes(':workspaceId') && !path.startsWith(inWorkspace),
   );
@@ -89,24 +147,35 @@ test.each(routes)('$name reaches only its own workspace', async ({ method, path,
   const mine = await createFull(`mine-${count}`);
   const theirs = await createFull(`theirs-${count}`);
   const before = contentsOf(theirs);
-  const body = bodies[name];
-
+  const bodyFor = (ids: Ids) => bodies[name]?.(ids, mine.mark);
+  const body = bodyFor(mine.ids);
+  const search = queries[name] ? `?${queries[name]}` : '';
   const { workspaceId, ...theirThings } = theirs.ids;
   const namesOneThing = path.slice(inWorkspace.length).includes(':');
   if (namesOneThing) {
     const ids = { ...mine.ids, ...theirThings };
-    const crossed = await send(method, addressOf(path, ids), body);
+    const crossed = await send(method, addressOf(path, ids) + search, body);
+    expect(crossed.status).toBe(404);
+    expect(crossed.text).not.toContain(theirs.mark);
+  } else if (!Bun.deepEquals(body, bodyFor(theirs.ids))) {
+    const crossed = await send(method, addressOf(path, mine.ids), bodyFor(theirs.ids));
     expect(crossed.status).toBe(404);
     expect(crossed.text).not.toContain(theirs.mark);
   }
+  // One thing of theirs inside one of ours, such as their comment on our change.
+  const last = [...path.matchAll(/:(\w+)/g)].at(-1)?.[1] ?? '';
+  const nested = { ...mine.ids, [last]: theirs.ids[last] ?? '' };
+  if (namesOneThing) {
+    expect((await send(method, addressOf(path, nested) + search, body)).status).toBe(404);
+  }
 
   // The same request with its own IDs works, so it was the ID that was refused above.
-  const own = await send(method, addressOf(path, mine.ids), body);
+  const own = await send(method, addressOf(path, mine.ids) + search, body);
   if (own.status === 400) throw new Error(`Add a body for "${name}" to bodies: ${own.text}`);
   expect(own.status).toBe(200);
   expect(own.text).not.toContain(theirs.mark);
   expect(contentsOf(theirs)).toEqual(before);
 
-  const unknown = addressOf(path, { ...mine.ids, workspaceId: 'nope' });
+  const unknown = addressOf(path, { ...mine.ids, workspaceId: 'nope' }) + search;
   expect((await send(method, unknown, body)).status).toBe(404);
 });

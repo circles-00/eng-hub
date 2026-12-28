@@ -1,5 +1,10 @@
 import { type Health, healthRoute } from '@eng/contracts';
-import { refused, type WorkspaceContexts, type WorkspaceRepository } from '@eng/core';
+import {
+  type OpenForge,
+  refused,
+  type WorkspaceContexts,
+  type WorkspaceRepository,
+} from '@eng/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
@@ -11,8 +16,11 @@ import { internalError } from './internal-error';
 import { createLoginRoutes, type LoginOptions } from './login/routes';
 import { webApp } from './web-app';
 import { auditRoutes } from './workspaces/audit-routes';
+import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
 import { addWorkspaceListRoutes } from './workspaces/list-routes';
+import { projectRoutes } from './workspaces/project-routes';
+import { reviewRoutes } from './workspaces/review-routes';
 import { openWorkspace, workspacePath } from './workspaces/workspace-route';
 
 const largestBody = 256 * 1024;
@@ -20,6 +28,7 @@ const largestBody = 256 * 1024;
 export interface AppOptions extends LoginOptions {
   workspaces: WorkspaceRepository;
   contexts: WorkspaceContexts;
+  openForge: OpenForge;
   webRoot: string;
 }
 
@@ -75,7 +84,15 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   login.addSignedIn(app);
   addWorkspaceListRoutes(app, options);
   app.use(workspacePath, openWorkspace(options));
-  for (const add of [...connectionRoutes, ...auditRoutes]) add(app);
+  for (const add of [
+    ...connectionRoutes(options.openForge),
+    ...auditRoutes,
+    ...projectRoutes(options.openForge),
+    ...changeRoutes(options),
+    ...reviewRoutes(options),
+  ]) {
+    add(app);
+  }
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
 
   app.route('/', webApp(webRoot));

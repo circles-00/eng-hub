@@ -1,10 +1,29 @@
 import { describe, expect, test } from 'bun:test';
+import type { Project } from '@eng/contracts';
 import type { Clock, StoredConnection, WorkspaceContexts } from '@eng/core';
 import { createFakeClock } from '../fakes/clock';
 
 export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContexts) {
-  const github: StoredConnection = { id: 'b', service: 'github', label: 'Work account' };
-  const jira: StoredConnection = { id: 'a', service: 'jira', label: 'Acme Jira' };
+  const github: StoredConnection = {
+    id: 'b',
+    service: 'github',
+    label: 'Work account',
+    address: null,
+  };
+  const jira: StoredConnection = { id: 'a', service: 'jira', label: 'Acme Jira', address: null };
+  const project: Project = {
+    id: 'p1',
+    connectionId: 'b',
+    service: 'github',
+    repository: 'acme/web',
+    url: 'https://github.com/acme/web',
+    baseBranch: 'main',
+  };
+  const viewed = (id: string, changeId: string, fingerprint = 'x') => ({
+    id,
+    changeId,
+    fingerprint,
+  });
 
   function openOne(clock: Clock = createFakeClock()) {
     return create(clock).open('acme');
@@ -21,6 +40,34 @@ export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContext
       connections.remove('b');
       expect(connections.find('b')).toBeUndefined();
       expect(connections.list()).toEqual([jira]);
+    });
+  });
+
+  describe('Records', () => {
+    test('keep the order they were first saved in, also when replaced', () => {
+      const { projects } = openOne();
+      expect(projects.list()).toEqual([]);
+      projects.save(project);
+      projects.save({ ...project, id: 'p0', repository: 'acme/api' });
+      projects.save({ ...project, baseBranch: 'develop' });
+      expect(projects.list().map(({ id, baseBranch }) => [id, baseBranch])).toEqual([
+        ['p1', 'develop'],
+        ['p0', 'main'],
+      ]);
+      expect(projects.find('p0')?.repository).toBe('acme/api');
+      projects.remove('p1');
+      expect(projects.find('p1')).toBeUndefined();
+      expect(projects.list()).toHaveLength(1);
+    });
+
+    test('of one change are found together', () => {
+      const { viewedFiles } = openOne();
+      viewedFiles.save(viewed('1', 'one'));
+      viewedFiles.save(viewed('2', 'two'));
+      viewedFiles.save(viewed('3', 'one'));
+      viewedFiles.save(viewed('1', 'one', 'y'));
+      expect(viewedFiles.listFor('one')).toEqual([viewed('1', 'one', 'y'), viewed('3', 'one')]);
+      expect(viewedFiles.listFor('none')).toEqual([]);
     });
   });
 
@@ -63,18 +110,21 @@ export function testWorkspaceContexts(create: (clock: Clock) => WorkspaceContext
 
   describe('WorkspaceContext', () => {
     test('undoes everything when part of a change fails', () => {
-      const { connections, secrets, audit, atomically } = openOne();
+      const { connections, secrets, audit, projects, atomically } = openOne();
       connections.add(github);
+      projects.save(project);
       const change = () =>
         atomically(() => {
           connections.add(jira);
           connections.remove('b');
           secrets.save('a', 'token');
+          projects.save({ ...project, baseBranch: 'develop' });
           audit.record('connection_saved', 'Acme Jira');
           throw new Error('disk full');
         });
       expect(change).toThrow('disk full');
       expect(connections.list()).toEqual([github]);
+      expect(projects.list()).toEqual([project]);
       expect(secrets.read('a').ok).toBe(false);
       expect(audit.page({ size: 10 }).entries).toEqual([]);
     });

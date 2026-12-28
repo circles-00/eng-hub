@@ -17,6 +17,8 @@ export interface ForgeWorld {
   steps: number;
   /** Loses the answer to one step, before or after it was carried out. */
   loseAnswer: { step: number; carriedOut: boolean } | undefined;
+  /** Reviews that reached the fake forge, which has no other way to recognise one. */
+  published: Set<number>;
 }
 
 export interface WorldRepository {
@@ -78,6 +80,7 @@ export function createForgeWorld(): ForgeWorld {
     outage: undefined,
     steps: 0,
     loseAnswer: undefined,
+    published: new Set(),
   };
 }
 

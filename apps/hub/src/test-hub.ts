@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiErrorSchema, type RouteContract, type RouteResponse } from '@eng/contracts';
-import type { Clock } from '@eng/core';
+import type { Clock, OpenForge } from '@eng/core';
 import pino from 'pino';
 import { type AppOptions, createApp } from './app';
 import { openStorage } from './open-storage';
@@ -17,9 +17,15 @@ interface RequestOptions {
   origin?: string | undefined;
 }
 
+const noForge: OpenForge = () => {
+  throw new Error('This test did not expect the hub to use GitHub or GitLab');
+};
+
 /** The whole hub on real files in a folder of its own, for tests. */
 export async function createTestHub(
-  options: Partial<Pick<AppOptions, 'publicOrigin' | 'webRoot'>> & { clock?: Clock } = {},
+  options: Partial<Pick<AppOptions, 'publicOrigin' | 'webRoot' | 'openForge'>> & {
+    clock?: Clock;
+  } = {},
 ) {
   const folder = await mkdtemp(join(tmpdir(), 'eng-hub-'));
   const logLines: string[] = [];
@@ -35,6 +41,7 @@ export async function createTestHub(
     ...storage,
     clock,
     logger,
+    openForge: options.openForge ?? noForge,
     setupCode,
     publicOrigin: options.publicOrigin,
     webRoot: options.webRoot ?? join(folder, 'web'),

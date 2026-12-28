@@ -18,6 +18,7 @@ const statusOf = {
   not_found: 404,
   conflict: 409,
   too_many_attempts: 429,
+  unavailable: 502,
   internal: 500,
 } as const satisfies Record<Problem['code'], number>;
 

@@ -5,7 +5,7 @@ export interface RouteContract<Response extends z.ZodType = z.ZodType> {
   readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   /** Parameters are written as `:name` and take up a whole segment. */
   readonly path: `/api/${string}`;
-  readonly query?: z.ZodType<Record<string, string | undefined>>;
+  readonly query?: z.ZodType<Record<string, string | number | undefined>>;
   readonly body?: z.ZodType;
   readonly response: Response;
 }

@@ -33,8 +33,6 @@ const problems: Record<string, ForgeProblem> = {
 const down = { kind: 'unreachable', message: 'The forge did not answer.' } as const;
 
 export function createFakeForge(world: ForgeWorld): Forge {
-  const published = new Set<number>();
-
   function answer<Value>(read: () => Value | undefined): Promise<ForgeResult<Value>> {
     const value = world.outage ? undefined : read();
     const problem = problems[world.outage ?? 'not_found'] ?? down;
@@ -102,7 +100,7 @@ export function createFakeForge(world: ForgeWorld): Forge {
       const change = findWorldChange(world, ref);
       if (!change) return result(review, 'not_posted', problems.not_found);
       const id = Number(progress?.id ?? nextWorldId());
-      if (published.has(id)) return result(review, 'posted', null);
+      if (world.published.has(id)) return result(review, 'posted', null);
 
       const refused = review.comments.filter(({ place }) => !isInDiff(change, toPlace(place)));
       if (refused.length > 0) {
@@ -121,7 +119,7 @@ export function createFakeForge(world: ForgeWorld): Forge {
       saveProgress({ id });
       const fate = world.outage ? 'lost_before' : takeStep(world);
       if (fate === 'lost_before') return result(review, 'interrupted', down);
-      published.add(id);
+      world.published.add(id);
       const summary = review.summary
         ? [{ id: 'summary', place: { kind: 'change' } as const, body: review.summary }]
         : [];
@@ -134,7 +132,7 @@ export function createFakeForge(world: ForgeWorld): Forge {
 
     async stopReview(_ref, review, progress) {
       if (world.outage) return result(review, 'interrupted', down);
-      if (published.has(Number(progress.id))) return result(review, 'posted', null);
+      if (world.published.has(Number(progress.id))) return result(review, 'posted', null);
       return result(review, 'not_posted', { kind: 'refused', message: 'Posting was stopped.' });
     },
   };

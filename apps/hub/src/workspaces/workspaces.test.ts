@@ -67,6 +67,7 @@ test('a token is never in an answer, the audit log or the hub log', async () => 
     id: expect.any(String),
     service: 'gitlab',
     label: 'Work account',
+    address: null,
     status: 'not_checked',
   });
 

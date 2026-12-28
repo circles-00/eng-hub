@@ -13,6 +13,8 @@ export function serve({ host, port, logger, fetch }: ServeOptions): Bun.Server<u
     hostname: host,
     port,
     fetch,
+    // Posting a review waits for GitHub or GitLab, and the default of 10 seconds is too short for it.
+    idleTimeout: 240,
     // Otherwise Bun may answer a failure with a page that shows source code and paths.
     development: false,
     // Turning that off makes Bun share a port that another hub is already using.
