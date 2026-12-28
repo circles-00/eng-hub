@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S15 (builder, `task/S15-commands-modes`) and the verifier of S14 (`task/S14-local-network`, `33299fe`). S17 starts as soon as S14 is merged, then S16. S7 and S10 are ready. **Last pass:** 2026-12-28.
+**Now running:** S15 (builder, `task/S15-commands-modes`) and the one fix round of S14 (`task/S14-local-network`). S17 starts as soon as S14 is merged, then S16. S7 and S10 are ready. **Last pass:** 2026-12-28.
 
 ## Next steps
 
@@ -173,3 +173,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: The user asked again why the other laptop isn't on Machines. Its SSH now answers at 192.168.1.111 (OpenSSH 10.6), so only the hub is in the way: it asks Tailscale alone. S14 starts now, beside S15. Sidebar grouped at the user's request in b38c441 (affected tests pass, full e2e due with the next merge).
 - 2026-12-28: The user asked for labels for conflicts and for changes that are requested and not re-requested, in the list and in the change, a "Hide test files" switch that is on for each change, and a description that collapses. All three were built by the orchestrator on `build`.
 - 2026-12-28: The user asked for "Fix conflicts" with AI (S17). They want default rules that can be changed in the interface, work on the original branch and in its worktree if there is one, both sides kept, AGENTS.md checked again, a local commit only, and a summary of the conflicts and how they were solved. Orchestrator's choices: a merge and not a rebase, so that nothing has to be force-pushed, and stopping when the branch has uncommitted or diverged work.
+- 2026-12-28: S14 failed its check on two points: two workspaces could share one Claude folder after a machine was reinstalled (MA-5), and one device could be listed twice (MA-1). No way was found to reach a device without its pinned key. Sent back for its one round of fixes, with five small ones.
