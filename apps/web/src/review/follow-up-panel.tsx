@@ -1,17 +1,22 @@
 import type { FollowUpThread, Place, Remark } from '@eng/contracts';
-import { Badge, Button, Dialog, Notice, StatusMark, TextArea } from '@eng/ui';
+import { Badge, Button, ConfirmDialog, Dialog, Notice, StatusMark, TextArea } from '@eng/ui';
 import { ArrowLeft, RotateCcw, Send, Square } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useState } from 'react';
 import { formatAgo } from '../shared/format-time';
 import { describePlace } from './describe-place';
 import styles from './follow-up-panel.module.css';
-import { Markdown } from './markdown';
+import { InlineCode, Markdown } from './markdown';
 import { type FollowUpTarget, useReview } from './review-context';
 import { useTyping } from './typing-context';
 
 interface FollowUpPanelProps {
   target: FollowUpTarget;
   onBack?: (() => void) | undefined;
+}
+
+/** It goes on when there is a newer review. */
+export function followUpOn(remark: Remark, threads: readonly FollowUpThread[]) {
+  return threads.findLast(({ remarkId }) => remarkId === remark.id);
 }
 
 /** Resolves the existing thread (if any) and metadata for a follow-up target. */
@@ -29,9 +34,7 @@ export function resolveFollowUp(
     return { thread, place: thread?.place ?? { kind: 'change' }, remark };
   }
   if (target.kind === 'finding') {
-    const thread = threads.find(
-      (item) => item.remarkId === target.remark.id && (!reviewId || item.reviewId === reviewId),
-    );
+    const thread = followUpOn(target.remark, threads);
     return { thread, place: target.remark.place, remark: target.remark };
   }
   const thread = threads.find(
@@ -53,6 +56,7 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
   const draft = typed.typed[draftKey] ?? '';
   const isAnswering = thread?.state === 'answering';
   const lastUserMessage = thread?.messages.findLast((msg) => msg.role === 'user');
+  const [isStopping, setStopping] = useState(false);
   const canAsk = Boolean(canEdit && review?.canFollowUp && !isAnswering);
 
   function send(questionText: string) {
@@ -95,7 +99,11 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
           </div>
         )}
         <p className={styles.where}>{placeLabel}</p>
-        {remark && <p className={styles.subject}>{remark.text}</p>}
+        {remark && (
+          <p className={styles.subject}>
+            <InlineCode>{remark.text}</InlineCode>
+          </p>
+        )}
       </div>
 
       <ol className={styles.messages} aria-label="Follow-up conversation">
@@ -150,7 +158,6 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
           />
         )}
         {ai.askFollowUp.error && <Notice kind="error" title={ai.askFollowUp.error.message} />}
-        {ai.cancelFollowUp.error && <Notice kind="error" title={ai.cancelFollowUp.error.message} />}
 
         <TextArea
           label="Follow-up question"
@@ -168,10 +175,12 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
             <Button
               variant="danger"
               icon={Square}
-              pending={ai.cancelFollowUp.isPending}
-              onClick={() => ai.cancelFollowUp.mutate(thread.id)}
+              onClick={() => {
+                ai.cancelFollowUp.reset();
+                setStopping(true);
+              }}
             >
-              Stop
+              Stop answer
             </Button>
           ) : (
             <Button
@@ -186,6 +195,33 @@ export function FollowUpPanel({ target, onBack }: FollowUpPanelProps) {
           )}
         </div>
       </div>
+      {thread && (
+        <ConfirmDialog
+          title="Stop this answer?"
+          open={isStopping}
+          onOpenChange={setStopping}
+          confirm={{ label: 'Stop answer', icon: Square, danger: true }}
+          pending={ai.cancelFollowUp.isPending}
+          problem={ai.cancelFollowUp.error?.message}
+          changed={
+            ai.cancelFollowUp.isIdle && !isAnswering ? 'This answer has ended meanwhile' : undefined
+          }
+          onConfirm={() =>
+            ai.cancelFollowUp.mutate(thread.id, { onSuccess: () => setStopping(false) })
+          }
+        >
+          <p>
+            Claude stops answering
+            {review && (
+              <>
+                {' '}
+                on <code>{review.machineName}</code>
+              </>
+            )}
+            . Your question stays, and the part of the answer that is there is not kept.
+          </p>
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

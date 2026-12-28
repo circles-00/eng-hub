@@ -17,6 +17,7 @@ import { currentLibrary } from '../library/sync';
 import { addMachine } from '../machines/machines';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { createAiReviewRunner } from './ai-reviews';
+import { toChange } from './change-state';
 import { openChange } from './open-change';
 import { addProject } from './projects';
 import { changeRemark } from './remarks';
@@ -417,6 +418,8 @@ test('only the same finding stays away, and one that is still there is not saved
   );
   expect(texts()).toEqual(['My words', 'Total is never saved.', 'Total ignores refunds.']);
   expect(again).toMatchObject({ findingsAdded: 1, findingsSuppressed: 1, findingsKnown: 2 });
+  const change = workspace.changes.find(changeId);
+  expect(change && toChange(workspace, change).aiReview?.findings).toBe(3);
 });
 
 test('a follow-up on a finding goes on after a new review, and is in the audit log', async () => {

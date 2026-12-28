@@ -6,7 +6,7 @@ import {
   type TicketCoverage,
   type Verdict,
 } from '@eng/contracts';
-import { Badge, Button, ButtonLink, Notice, Select, StatusMark } from '@eng/ui';
+import { Badge, Button, ButtonLink, ConfirmDialog, Notice, Select, StatusMark } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Play, RotateCcw, Square } from 'lucide-react';
@@ -58,7 +58,7 @@ export function AiReviewSection() {
 
   const review = open.aiReview;
   const isRunning = review?.state === 'running';
-  const actionProblem = ai.start.error ?? ai.cancel.error;
+  const [stopping, setStopping] = useState<AiReview>();
 
   return (
     <section className={styles.section} aria-label="AI review">
@@ -71,10 +71,12 @@ export function AiReviewSection() {
               <Button
                 variant="danger"
                 icon={Square}
-                pending={ai.cancel.isPending}
-                onClick={() => ai.cancel.mutate(review.id)}
+                onClick={() => {
+                  ai.cancel.reset();
+                  setStopping(review);
+                }}
               >
-                Cancel review
+                Stop review
               </Button>
             ) : availableMachines.length > 0 && machineId ? (
               <>
@@ -106,7 +108,32 @@ export function AiReviewSection() {
         )}
       </div>
 
-      {actionProblem && <Notice kind="error" title={actionProblem.message} />}
+      {ai.start.error && <Notice kind="error" title={ai.start.error.message} />}
+
+      {stopping && (
+        <ConfirmDialog
+          title="Stop this AI review?"
+          open
+          onOpenChange={(isOpen) => !isOpen && setStopping(undefined)}
+          confirm={{ label: 'Stop review', icon: Square, danger: true }}
+          pending={ai.cancel.isPending}
+          problem={ai.cancel.error?.message}
+          changed={
+            ai.cancel.isIdle && !(isRunning && review.id === stopping.id)
+              ? 'This review has ended meanwhile'
+              : undefined
+          }
+          onConfirm={() =>
+            ai.cancel.mutate(stopping.id, { onSuccess: () => setStopping(undefined) })
+          }
+        >
+          <p>
+            Claude stops reviewing <code>{open.change.repository}</code> #{open.change.number} on{' '}
+            <code>{stopping.machineName}</code>. What it found so far is not kept. You can start a
+            new review afterwards.
+          </p>
+        </ConfirmDialog>
+      )}
 
       {!isRunning &&
         canEdit &&
@@ -159,7 +186,8 @@ export function AiReviewSection() {
               {review.finishedAt ? ` ${formatAgo(review.finishedAt)}` : ''}
             </span>
             <Badge>
-              {review.findingsAdded === 1 ? '1 finding' : `${review.findingsAdded} findings`}
+              {review.findingsAdded} {review.findingsKnown > 0 && 'new '}
+              {review.findingsAdded === 1 ? 'finding' : 'findings'}
             </Badge>
             {review.findingsSuppressed > 0 && (
               <span>
@@ -168,10 +196,29 @@ export function AiReviewSection() {
                   : `${review.findingsSuppressed} left out, as you dismissed them before`}
               </span>
             )}
+            {review.findingsKnown > 0 && (
+              <span>
+                {review.findingsKnown === 1
+                  ? '1 found again, and already listed'
+                  : `${review.findingsKnown} found again, and already listed`}
+              </span>
+            )}
           </div>
           {review.commit !== open.headCommit && (
             <Notice kind="info" title="This review is about an earlier version of the code">
               Run it again to review the newest commits.
+            </Notice>
+          )}
+          {review.unreadable > 0 && (
+            <Notice
+              kind="warning"
+              title={
+                review.unreadable === 1
+                  ? '1 part of the answer could not be read, and was left out'
+                  : `${review.unreadable} parts of the answer could not be read, and were left out`
+              }
+            >
+              Everything else is here. Run it again to see if something is missing.
             </Notice>
           )}
           {review.unreadTicket && (
@@ -194,7 +241,7 @@ function ReviewState({ review }: { review: AiReview }) {
     case 'finished':
       return <StatusMark kind="success">Finished</StatusMark>;
     case 'cancelled':
-      return <StatusMark kind="off">Cancelled</StatusMark>;
+      return <StatusMark kind="off">Stopped</StatusMark>;
     case 'interrupted':
       return <StatusMark kind="attention">Interrupted</StatusMark>;
     case 'failed':

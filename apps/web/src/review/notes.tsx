@@ -15,7 +15,8 @@ import { formatAgo } from '../shared/format-time';
 import layout from '../shared/layout.module.css';
 import { CommentForm } from './comment-form';
 import { describePlace } from './describe-place';
-import { Markdown } from './markdown';
+import { followUpOn } from './follow-up-panel';
+import { InlineCode, Markdown } from './markdown';
 import styles from './notes.module.css';
 import { isBeingPosted, useReview } from './review-context';
 import type { Note } from './rows';
@@ -202,7 +203,7 @@ function FindingCard({ finding }: { finding: Remark }) {
   const name = `remark:${id}`;
   const isEditing = typed.typed[name] !== undefined;
   const canChange = canEdit && !posted && !isBeingPosted(open, id);
-  const existingThread = open.followUps.find((thread) => thread.remarkId === id);
+  const existingThread = followUpOn(finding, open.followUps);
   const canFollowUp = open.aiReview?.canFollowUp === true || existingThread !== undefined;
   const Arrow = isOpen ? ChevronDown : ChevronRight;
 
@@ -218,7 +219,9 @@ function FindingCard({ finding }: { finding: Remark }) {
         {severity && <SeverityMark severity={severity} />}
         <Badge>AI</Badge>
         {finding.outdated && !isOpen && <Badge>Outdated</Badge>}
-        <span className={styles.sentence}>{text}</span>
+        <span className={styles.sentence}>
+          <InlineCode>{text}</InlineCode>
+        </span>
         <DecisionMark finding={finding} />
       </button>
       {(isOpen || isEditing) && (

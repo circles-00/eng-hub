@@ -148,13 +148,22 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
   const aiSection = page.getByRole('region', { name: 'AI review' });
   await aiSection.getByRole('button', { name: 'Start AI review' }).click();
   await expect(aiSection.getByText('Reading src/refunds/retry.ts').first()).toBeVisible();
-  await expect(aiSection.getByRole('button', { name: 'Cancel review' })).toBeVisible();
+  await expect(aiSection.getByRole('button', { name: 'Stop review' })).toBeVisible();
 
   // Reloading keeps the running progress visible.
   await page.reload();
-  await expect(aiSection.getByRole('button', { name: 'Cancel review' })).toBeVisible();
-  await aiSection.getByRole('button', { name: 'Cancel review' }).click();
-  await expect(aiSection.getByText('Cancelled')).toBeVisible();
+  await expect(aiSection.getByRole('button', { name: 'Stop review' })).toBeVisible();
+  await aiSection.getByRole('button', { name: 'Stop review' }).click();
+  const stopReview = page.getByRole('dialog', { name: 'Stop this AI review?' });
+  await expect(stopReview).toContainText('northwind/storefront #1284 on laptop');
+  await expect(stopReview.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+  await expect(aiSection.getByText('Running')).toBeVisible();
+  await aiSection.getByRole('button', { name: 'Stop review' }).click();
+  await stopReview.getByRole('button', { name: 'Stop review' }).click();
+  await expect(stopReview).toBeHidden();
+  await expect(aiSection.getByText('Stopped')).toBeVisible();
   await github({ do: 'ai_release' });
 
   // Run again to completion with full structured findings and ticket coverage.
@@ -201,7 +210,7 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
           {
             severity: 'nit',
             place: onRetry(10),
-            text: 'Guard against negative refunded amounts too.',
+            text: 'Guard `order.refunded` against negative amounts too.',
             explanation: 'Defensive check.',
             evidence: 'Line 10 checks amount <= 0.',
             suggestion: null,
@@ -290,7 +299,7 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
 
   // Dismiss the nit finding in one action without a dialog, then re-run -> stays suppressed!
   const nitFinding = diffRegion.getByRole('button', {
-    name: /Guard against negative refunded amounts too\./,
+    name: /Guard order\.refunded against negative amounts too\./,
   });
   await nitFinding.click();
   await diffRegion.getByRole('button', { name: 'Dismiss', exact: true }).last().click();
@@ -304,6 +313,25 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
   }
   await aiSection.getByRole('button', { name: 'Run AI review again' }).click();
   await expect(aiSection.getByText('1 left out, as you dismissed it before')).toBeVisible();
+  await expect(aiSection.getByText('0 new findings')).toBeVisible();
+  await expect(aiSection.getByText('1 found again, and already listed')).toBeVisible();
+
+  // The conversation about a finding goes on after a new review. Stopping an answer asks first.
+  if (isNarrow(page)) await openFile(page, 'retry.ts');
+  if ((await firstFinding.getAttribute('aria-expanded')) === 'false') await firstFinding.click();
+  await diffRegion.getByRole('button', { name: 'Follow-up (2)' }).click();
+  await expect(page.getByText('Should we key on order.id?')).toBeVisible();
+  await github({ do: 'ai_plan', followUp: { chunks: ['Reading the provider'], hold: true } });
+  await page.getByLabel('Follow-up question').fill('Does the provider keep keys?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByText('Reading the provider')).toBeVisible();
+  await page.getByRole('button', { name: 'Stop answer' }).click();
+  const stopAnswer = page.getByRole('dialog', { name: 'Stop this answer?' });
+  await expectAccessible(page);
+  await stopAnswer.getByRole('button', { name: 'Stop answer' }).click();
+  await expect(stopAnswer).toBeHidden();
+  await expect(page.getByText('Reading the provider')).toBeHidden();
+  await expect(page.getByText('Does the provider keep keys?')).toBeVisible();
 });
 
 test('the default review rules become a rule of the workspace once they are changed', async ({

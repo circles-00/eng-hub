@@ -34,7 +34,9 @@ export function toChange(
     review: reviewStateOf(change),
     returned: change.hidden !== null && !isHidden(change),
     drafts,
-    aiReview: ai ? { state: ai.state, findings: ai.findingsAdded, verdict: ai.verdict } : null,
+    aiReview: ai
+      ? { state: ai.state, findings: ai.findingsAdded + ai.findingsKnown, verdict: ai.verdict }
+      : null,
   };
 }
 

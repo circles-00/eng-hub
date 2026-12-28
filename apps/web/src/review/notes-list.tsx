@@ -1,6 +1,7 @@
 import type { FollowUpThread } from '@eng/contracts';
 import { Badge, EmptyState, StatusMark } from '@eng/ui';
 import { describePlace, nameOf } from './describe-place';
+import { InlineCode } from './markdown';
 import { DecisionMark, SeverityMark } from './notes';
 import type { Note } from './rows';
 import styles from './side-lists.module.css';
@@ -106,7 +107,9 @@ function Entry({ note }: { note: Note }) {
 function Text({ text, at }: { text: string; at: string }) {
   return (
     <>
-      <span className={styles.text}>{text}</span>
+      <span className={styles.text}>
+        <InlineCode>{text}</InlineCode>
+      </span>
       <span className={styles.place}>{at}</span>
     </>
   );

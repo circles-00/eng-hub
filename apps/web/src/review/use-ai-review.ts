@@ -37,7 +37,7 @@ export function useAiReview(workspaceId: string, changeId: string, edit: Edit) {
           ...current.change,
           aiReview: {
             state: merged.state,
-            findings: merged.findingsAdded,
+            findings: merged.findingsAdded + merged.findingsKnown,
             verdict: merged.verdict,
           },
         },
