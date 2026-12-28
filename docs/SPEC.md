@@ -15,7 +15,7 @@ A private web dashboard for one engineer who works in several separate contexts,
 | Hub | The hosted web app and its server. Runs on an always-on laptop, movable to a VPS. |
 | Workspace | A separate context holding many projects, plus its own data, credentials, rules, skills and machines. |
 | Project | One git repository, on GitHub or GitLab, checked out on one or more machines. |
-| Machine | A computer on the user's Tailscale network that the hub can reach over SSH. |
+| Machine | A computer on the user's Tailscale or local network that the hub can reach over SSH. |
 | Agent | An interactive Claude Code, Codex or Antigravity session kept alive on a machine by herdr, whether or not this app runs. |
 | Change | A GitHub PR, a GitLab MR, or a local branch compared with its base. |
 | Finding | One review remark tied to a line, file or whole change, from AI or the user. |
@@ -48,7 +48,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 
 ### Machines (MA)
 
-- **MA-1** List every device on the Tailscale network by name with online status. The user never types or sees an IP address. **Live:** the user's tailnet.
+- **MA-1** List devices from Tailscale and from the local network by name, with online status. Use Tailscale when it's up, otherwise the local network. A device that isn't found can be added by address. The same device is listed once, and its pinned host key (MA-2) must match whichever way it is reached. **Live:** the user's tailnet and local network.
 - **MA-2** Add a listed device to a workspace in the dashboard. The hub shows its SSH host key fingerprint for confirmation and pins it.
 - **MA-3** A readiness check reports SSH, git, herdr and Claude (installed, version, logged in), each with the exact fix when it fails.
 - **MA-4** One setup command, copied from the dashboard and run on a new machine, prepares it. Safe to run twice, and it prints what it changes.

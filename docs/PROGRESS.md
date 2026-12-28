@@ -55,6 +55,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | building |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
+| S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | waiting |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -151,3 +152,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: agy continued by hand from 13:59 to 15:02 while Claude waited for its limit, and merged S5 and S11. Claude took over again at 15:52. The user's data is complete after both migrations. Attacked the file reader that Codex and agy get in reviews with 31 hostile calls (links, `..`, a neighbouring folder, NUL, code in patterns): nothing leaked or ran.
 - 2026-12-28: The user found the agent page blank. Two causes, both fixed at `52d56e6`: `--add-dir` made Claude ask to trust our library before starting, and closing a terminal that was opened twice (React in development) cut off the second. Check 1086 and e2e 222 pass. `498e7fc` opens the dev server to the local network at the user's request; Vite no longer hands out `data/`.
 - 2026-12-28: The user approved new agent criteria (AG-1, AG-7, AG-9 to AG-12, SY-2 for development): one web interface for three tools, plugged into sessions that herdr keeps, with the terminal as fallback. Proven with the real tools and written down in decision 0018. During the proof an Enter accepted Codex's update screen, so Codex on this laptop went from 0.179.0 to 0.180.0; RV-19 was proven with 0.179.0.
+- 2026-12-28: The user approved a changed MA-1: machines are also found on the local network, which is used when Tailscale isn't up, and can be added by address (S14, next after S12). MA-1 needs verifying again. Their other laptop answered a ping at 192.168.1.111, but SSH gave no answer.
