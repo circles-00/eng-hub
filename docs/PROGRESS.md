@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S2 (builder), S3 (builder, everything except screens). **Last pass:** 2026-12-28.
+**Now running:** S2 (builder), S3 (builder, screens). **Last pass:** 2026-12-28.
 
 ## Needs the user
 
@@ -22,6 +22,7 @@ GitHub, GitLab and Jira are checked by the user, in the finished app, with their
 
 | Criterion | Steps | Result |
 | --- | --- | --- |
+| RV-1 RV-10 RV-15, once the review screens are merged | 1. Create a token. GitHub classic: `repo`, `read:org`; or fine-grained: Pull requests write, Contents and Commit statuses read, organization Members read. GitLab: `api`. 2. Save it under Connections, check it, add a sandbox project. 3. Have someone request your review, directly and through a GitHub team, and look at the list. 4. Comment on a line, a range, a file and the whole change, then submit; approve another change. 5. Check the lines on GitHub or GitLab, and that nothing is doubled. 6. Push a commit before submitting: it must refuse. | |
 
 ## Tasks
 
@@ -90,3 +91,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-28: S1 screens finished at 03b746d, sent to its one verification. For Later: switching workspace discards unsaved form text; web bundle is over 500 kB.
 - 2026-12-28: S1 verification: all criteria pass except SY-1, where a login with the old password can survive a password change. Returned once; the orchestrator rechecks the fix, then merges.
 - 2026-12-28: S1 merged at 5057bcd. S2 started. e2e takes about 100 s: keep it separate from other checks, and watch its time.
+- 2026-12-28: S3 server side merged at 34caf57 (forges only tested against local fakes). Its one verification comes with the screens. GitLab approval groups and requesting changes need GitLab Premium; GitHub check runs may show as unknown with fine-grained tokens (decision 0010).
