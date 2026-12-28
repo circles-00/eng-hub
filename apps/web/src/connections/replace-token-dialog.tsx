@@ -5,6 +5,7 @@ import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
 import { serviceNames } from './services';
 import { TokenField } from './token-field';
+import { TokenGuide } from './token-guide';
 
 const formId = 'replace-token';
 
@@ -16,7 +17,7 @@ interface ReplaceTokenDialogProps {
 
 export function ReplaceTokenDialog({
   workspaceId,
-  connection: { id, label, service },
+  connection: { id, label, service, address },
   onClose,
 }: ReplaceTokenDialogProps) {
   const replace = useHubMutation(replaceTokenRoute, onClose);
@@ -40,6 +41,7 @@ export function ReplaceTokenDialog({
     >
       <form id={formId} className={layout.form} onSubmit={onSubmit} noValidate>
         <p>The hub forgets the {serviceNames[service]} token it has now.</p>
+        <TokenGuide service={service} address={address ?? ''} />
         <TokenField error={errors.token} />
         {replace.error && <Notice kind="error" title={replace.error.message} />}
       </form>

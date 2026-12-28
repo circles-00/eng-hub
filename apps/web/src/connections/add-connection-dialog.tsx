@@ -16,6 +16,7 @@ import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
 import { serviceNames } from './services';
 import { TokenField } from './token-field';
+import { TokenGuide } from './token-guide';
 
 const formId = 'add-connection';
 const options = connectionServices.map((value) => ({ value, label: serviceNames[value] }));
@@ -60,6 +61,7 @@ function schemaFor(service: ConnectionService) {
 
 export function AddConnectionDialog({ workspace, onClose }: AddConnectionDialogProps) {
   const [service, setService] = useState<ConnectionService>('github');
+  const [address, setAddress] = useState('');
   const save = useHubMutation(saveConnectionRoute, onClose);
   const { errors, onSubmit } = useForm(schemaFor(service), (values) => {
     const body = {
@@ -128,8 +130,10 @@ export function AddConnectionDialog({ workspace, onClose }: AddConnectionDialogP
             hint="Leave empty for gitlab.com."
             error={errors.address}
             autoComplete="url"
+            onChange={(event) => setAddress(event.target.value)}
           />
         )}
+        <TokenGuide key={service} service={service} address={address} />
         <TokenField error={errors.token} />
         {save.error && <Notice kind="error" title={save.error.message} />}
       </form>
