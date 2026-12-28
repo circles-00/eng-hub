@@ -2,6 +2,7 @@ import type { ChangeListName } from '@eng/contracts';
 import { IconButton } from '@eng/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { arrange, readArrangement } from '../reviews/arrange';
 import { allChanges, useChangeLists } from '../reviews/change-lists';
 import { useWorkspace } from '../shell/workspace';
 import styles from './review-page.module.css';
@@ -14,7 +15,13 @@ interface Neighbours {
 /** Where the change stands in the list it was opened from. */
 export function useNeighbours({ changeId, list = 'to_review' }: Neighbours) {
   const { id: workspaceId } = useWorkspace();
-  const changes = allChanges(useChangeLists(workspaceId, list).data?.groups ?? []);
+  const groups = useChangeLists(workspaceId, list).data?.groups ?? [];
+  const arrangement = readArrangement(workspaceId);
+  const chosen = allChanges(arrange(groups, arrangement));
+  // A link can lead to one that the user's filters leave out.
+  const changes = chosen.some(({ id }) => id === changeId)
+    ? chosen
+    : allChanges(arrange(groups, { ...arrangement, author: '', drafts: 'yes' }));
   const index = changes.findIndex(({ id }) => id === changeId);
   return {
     index,

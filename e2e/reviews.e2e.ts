@@ -79,8 +79,8 @@ test('reviews from both forges are listed, hidden and brought back', async ({
   }
   const list = page.getByRole('list', { name: 'Changes', exact: true });
   await expect(list.getByRole('heading')).toHaveText([
-    'company/mobile/ios-app 1',
     'northwind/storefront 2',
+    'company/mobile/ios-app 1',
   ]);
   const refunds = list.getByRole('listitem').filter({ hasText: /^.*Retry failed refunds/ });
   await expect(refunds.last()).toContainText('Asked: northwind/payments-platform');
@@ -127,6 +127,38 @@ test('reviews from both forges are listed, hidden and brought back', async ({
   await expect(page.getByText('Nothing is hidden')).toBeVisible();
   await page.getByRole('tab', { name: 'To review' }).click();
   await expect(list.getByText('Asked again')).toBeVisible();
+});
+
+test('the list follows the chosen author and order, also inside a review', async ({
+  app: { page },
+  github,
+  gitlab,
+  connected,
+}) => {
+  await addSamples(github, gitlab);
+  expect(connected.github).not.toBe('');
+  await openSection(page, 'Reviews');
+  const list = page.getByRole('list', { name: 'Changes', exact: true });
+  const projects = list.getByRole('heading');
+  await expect(projects).toHaveText(['northwind/storefront 2', 'company/mobile/ios-app 1']);
+  await page.getByLabel('Order').selectOption('Oldest first');
+  await expect(projects).toHaveText(['company/mobile/ios-app 1', 'northwind/storefront 2']);
+  await page.getByLabel('Author').selectOption('marta (1)');
+  await expect(projects).toHaveText(['company/mobile/ios-app 1']);
+  await expectAccessible(page);
+
+  await page.reload();
+  await expect(projects).toHaveText(['company/mobile/ios-app 1']);
+  await list.getByText('Show the order total').click();
+  await expect(page.getByText('1 of 1')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to reviews' }).click();
+  await page.getByRole('tab', { name: 'Mine' }).click();
+  await expect(page.getByText('Nothing to show by marta')).toBeVisible();
+  await page.getByRole('button', { name: 'Show all authors' }).click();
+  await expect(list.getByText('Cache product prices')).toBeVisible();
+  await page.getByRole('tab', { name: 'To review' }).click();
+  await list.getByText('Show the order total').click();
+  await expect(page.getByText('1 of 3')).toBeVisible();
 });
 
 test('shift selects a range', async ({ app: { page }, github, connected, hasTouch }) => {

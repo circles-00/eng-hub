@@ -122,11 +122,11 @@ async function submitShown(
   return submitter.submit(workspace, id, { commit, comments, verdict, summary });
 }
 
-test('changes to review are grouped by project, oldest request first', async () => {
+test('changes to review are grouped by project, newest first', async () => {
   const hub = start();
   hub.world.repositories.set('acme/api', { defaultBranch: 'main', files: new Map() });
-  const add = (title: string, at: string, repository = 'acme/web') =>
-    requestReview(addWorldChange(hub.world, { title, repository }), 'sam', at);
+  const add = (title: string, createdAt: string, repository = 'acme/web') =>
+    requestReview(addWorldChange(hub.world, { title, repository, createdAt }), 'sam', createdAt);
   add('Newest', '2026-01-04T09:00:00.000Z');
   add('Oldest', '2026-01-01T09:00:00.000Z', 'acme/api');
   add('Middle', '2026-01-03T09:00:00.000Z');
@@ -134,8 +134,8 @@ test('changes to review are grouped by project, oldest request first', async () 
   addWorldChange(hub.world, { title: 'My own', author: 'sam' });
 
   expect(await hub.titles()).toEqual([
+    ['acme/web', 'Newest', 'Middle'],
     ['acme/api', 'Oldest'],
-    ['acme/web', 'Middle', 'Newest'],
   ]);
   expect(await hub.titles('mine')).toEqual([['acme/web', 'My own']]);
   expect(await hub.titles('open')).toEqual([]);
@@ -143,7 +143,7 @@ test('changes to review are grouped by project, oldest request first', async () 
   const project = await hub.addProject();
   expect((await hub.titles('open'))[0]).toHaveLength(5);
   const { groups, counts } = await hub.list();
-  expect(groups.map(({ projectId }) => projectId)).toEqual([null, project.id]);
+  expect(groups.map(({ projectId }) => projectId)).toEqual([project.id, null]);
   expect(counts).toEqual({ to_review: 3, mine: 1, open: 4, hidden: 0, needsYou: 3 });
   unwrap(removeProject(hub.workspace, project.id));
   expect(await hub.titles('open')).toEqual([]);

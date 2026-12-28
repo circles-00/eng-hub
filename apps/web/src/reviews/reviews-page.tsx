@@ -29,10 +29,17 @@ import { Eye, EyeOff, Play, RefreshCw, SquareCheck, Undo2, X } from 'lucide-reac
 import { useRef, useState } from 'react';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, slowMs, useHubMutation } from '../hub/queries';
-import { setting } from '../shared/browser-memory';
 import { formatAgo } from '../shared/format-time';
 import layout from '../shared/layout.module.css';
 import { useWorkspacePage } from '../shell/workspace';
+import {
+  type Arrangement,
+  arrange,
+  authorOptions,
+  orders,
+  readArrangement,
+  rememberArrangement,
+} from './arrange';
 import { ChangeList } from './change-list';
 import { allChanges, useChangeLists } from './change-lists';
 import styles from './reviews-page.module.css';
@@ -52,8 +59,6 @@ const ages = [
   { value: '30', label: '1 month' },
   { value: '90', label: '3 months' },
 ] as const;
-
-const draftSetting = setting('show-draft-changes', ['yes', 'no'], 'yes');
 
 const countOf = (count: number) => (count === 1 ? '1 change' : `${count} changes`);
 
@@ -94,7 +99,7 @@ function Changes({ list }: { list: ChangeListName }) {
   const params = { workspaceId };
   const query = useChangeLists(workspaceId, list);
   const refresh = useRefresh(workspaceId, list);
-  const [showDrafts, setShowDrafts] = useState(draftSetting.read);
+  const [arrangement, setArrangement] = useState(() => readArrangement(workspaceId));
   const [selected, setSelected] = useState<ReadonlySet<string>>();
   const lastPressed = useRef<string>(undefined);
   const [moved, setMoved] = useState<{ ids: string[]; to: 'hidden' | 'shown' }>();
@@ -108,6 +113,12 @@ function Changes({ list }: { list: ChangeListName }) {
   const hide = useHubMutation(hideChangesRoute);
   const unhide = useHubMutation(unhideChangesRoute);
   const addProject = useHubMutation(addProjectRoute, undefined, slowMs);
+
+  function rearrange(change: Partial<Arrangement>) {
+    const next = { ...arrangement, ...change };
+    rememberArrangement(workspaceId, next);
+    setArrangement(next);
+  }
 
   function move(ids: string[], to: 'hidden' | 'shown') {
     const action = to === 'hidden' ? hide : unhide;
@@ -126,15 +137,7 @@ function Changes({ list }: { list: ChangeListName }) {
   return (
     <Loaded query={query} label="Loading changes">
       {({ groups: all, sources, counts }) => {
-        const groups =
-          showDrafts === 'yes'
-            ? all
-            : all
-                .map((group) => ({
-                  ...group,
-                  changes: group.changes.filter(({ draft }) => !draft),
-                }))
-                .filter(({ changes }) => changes.length > 0);
+        const groups = arrange(all, arrangement);
         const changes = allChanges(groups);
         const ids = changes.map(({ id }) => id);
         // A change can leave the list while it is selected.
@@ -148,18 +151,32 @@ function Changes({ list }: { list: ChangeListName }) {
             {(sources.some((source) => source.problem) || problem) && (
               <Problems sources={sources} message={problem?.message} />
             )}
-            {(changes.length > 0 || drafts > 0) && (
+            {all.length > 0 && (
               <div className={styles.tools}>
                 <div className={styles.controls}>
+                  <div className={styles.filters}>
+                    <Select
+                      label="Author"
+                      hideLabel
+                      options={authorOptions(all, arrangement.author)}
+                      value={arrangement.author}
+                      onChange={(author) => rearrange({ author })}
+                    />
+                    <Select
+                      label="Order"
+                      hideLabel
+                      options={orders}
+                      value={arrangement.order}
+                      onChange={(order) => rearrange({ order })}
+                    />
+                  </div>
                   {drafts > 0 && (
                     <Switch
                       label={`Show drafts (${drafts})`}
-                      checked={showDrafts === 'yes'}
-                      onChange={(event) => {
-                        const value = event.target.checked ? 'yes' : 'no';
-                        draftSetting.remember(value);
-                        setShowDrafts(value);
-                      }}
+                      checked={arrangement.drafts === 'yes'}
+                      onChange={(event) =>
+                        rearrange({ drafts: event.target.checked ? 'yes' : 'no' })
+                      }
                     />
                   )}
                 </div>
@@ -191,6 +208,8 @@ function Changes({ list }: { list: ChangeListName }) {
                 list={list}
                 connected={sources.length > 0}
                 onlyDrafts={drafts > 0}
+                author={all.length > 0 ? arrangement.author : ''}
+                onShowAll={() => rearrange({ author: '' })}
                 hidden={counts.hidden}
               />
             ) : (
@@ -369,10 +388,13 @@ interface NothingHereProps {
   list: ChangeListName;
   connected: boolean;
   onlyDrafts: boolean;
+  /** Whose changes are the only ones wanted. */
+  author: string;
+  onShowAll: () => void;
   hidden: number;
 }
 
-function NothingHere({ list, connected, onlyDrafts, hidden }: NothingHereProps) {
+function NothingHere({ list, connected, onlyDrafts, author, onShowAll, hidden }: NothingHereProps) {
   const { id: workspaceId } = useWorkspacePage('Reviews');
   const params = { workspaceId };
   if (!connected) {
@@ -389,6 +411,16 @@ function NothingHere({ list, connected, onlyDrafts, hidden }: NothingHereProps) 
         }
       >
         Changes that ask for your review then appear here by themselves.
+      </EmptyState>
+    );
+  }
+  if (author) {
+    return (
+      <EmptyState
+        title={`Nothing to show by ${author}`}
+        action={<Button onClick={onShowAll}>Show all authors</Button>}
+      >
+        Other people have changes in this list.
       </EmptyState>
     );
   }

@@ -56,7 +56,7 @@ export const changeListSchema = z.enum(['to_review', 'mine', 'open', 'hidden']);
 export type ChangeListName = z.infer<typeof changeListSchema>;
 
 const changeListsSchema = z.object({
-  /** In the order to show. `to_review` starts with the oldest request. */
+  /** Newest first. */
   groups: z.array(
     z.object({
       connectionId: z.string(),
