@@ -276,6 +276,24 @@ test('logs time on any key while Jira is down, on the day that is shown (DY-3, S
   await expect(page.getByRole('list', { name: 'Time entries' })).toContainText('OPS-12');
 });
 
+test('time that was once sent to Jira stays, as do its lines in the audit log (DY-5)', async ({
+  app: { page },
+  act,
+}) => {
+  await act({ do: 'seedSentTime', workspaceId: workspaceOf(page), ticketKey: 'WEB-9' });
+  await openSection(page, 'Time');
+  await page.getByRole('tab', { name: 'Week' }).click();
+  await expect(page.getByRole('list', { name: 'Time entries' })).toContainText('Sent long ago');
+  await page.getByRole('button', { name: 'Edit WEB-9 entry' }).click();
+  await page.getByLabel('Note (optional)').fill('Still editable');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('list', { name: 'Time entries' })).toContainText('Still editable');
+  await openSection(page, 'Audit log');
+  await expect(page.getByRole('list', { name: 'Audit log' })).toContainText(
+    'Sent a worklog to Jira',
+  );
+});
+
 const workflow = [
   { name: 'To do', category: 'todo' },
   { name: 'In progress', category: 'in_progress' },
@@ -344,10 +362,10 @@ test('says so when a project has no sprints (DY-1)', async ({ app: { page }, act
   await act({ do: 'addTicket', site: 'acme', key: 'OPS-1', summary: 'Rotate keys', sprint: null });
   await connectJira(page, 'Acme Jira', acmeSite);
   await openSection(page, 'Tickets');
-  await expect(page.getByText('None of your tickets are in a current sprint')).toBeVisible();
+  await expect(page.getByText('None of these tickets are in a current sprint')).toBeVisible();
   await expect(page.getByText('OPS has no sprints.')).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole('button', { name: 'Show the ticket' }).click();
+  await page.getByRole('button', { name: 'Show 1 ticket', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Rotate keys' })).toBeVisible();
 });
 

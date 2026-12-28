@@ -80,6 +80,7 @@ data/
 - Workspace routes live under `/api/w/:workspaceId`. Middleware opens that workspace's context, holding its repositories, secrets and machine links. Handlers receive only this context, so there is no global database to misuse.
 - Secrets are encrypted with a key read from a separate file with mode 0600, outside `data/` and not included in backups. The restore guide says so.
 - The running timer is a pointer in `hub.sqlite` holding only a workspace and entry ID.
+- A time entry holds either a start and end in UTC, or a calendar day and an amount when no start was given. Decision 0016 explains this, and the order of tickets.
 - This isolation prevents mixing. It does not stop a process on a machine from reading other files of the same Linux user. The docs must state this honestly. Separate machines per workspace give the stronger boundary.
 
 ## Machines
@@ -114,7 +115,7 @@ Reviews are jobs saved in the workspace database. After a hub restart, a job is 
 - Cookies are HttpOnly, Secure and SameSite=Strict. State-changing requests and socket upgrades check Origin.
 - Code, tickets, comments, terminal output and AI output are untrusted. Render Markdown sanitised, never use raw HTML, and keep a strict CSP.
 - Secrets never appear in logs, errors, process arguments, prompts or the audit log.
-- Outside writes (forge, Jira) happen only from an explicit user action and carry an idempotency record.
+- Outside writes (forge, Jira) happen only from an explicit user action. Reviews carry an idempotency record. The only write to Jira is changing a ticket's status; tracked time never leaves the hub.
 
 ## Code standards
 

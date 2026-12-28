@@ -92,7 +92,11 @@ Mobile screens are designed for the phone, not squeezed from desktop. Details op
 
 **Today.** One ordered list, not a grid of cards. Each row: what it is, why it is here, one action. When empty, it says you are clear and offers the next ticket.
 
-**Confirmation.** One dialog, used the same way everywhere, for: every write to GitHub, GitLab or Jira, every deletion, stopping an agent, and removing or revoking anything. It says exactly what will happen, to what, and where ("Post 4 comments to web #1284 on GitHub"), and whether it can be undone. The final button repeats the action, never "OK" or "Yes". Enter confirms and Esc cancels, except that destructive actions start with Cancel focused. On phones it is a bottom sheet. If something changed since the dialog opened, it says so instead of continuing. Things that are private and easily reversed don't ask: accepting, editing or dismissing a finding, starting a timer, marking a file viewed, typing drafts, filters and view settings.
+**Tickets.** One panel per status, in the order of the team's workflow. The filters sit above in one panel: search, "Current sprint" (on by default), status and project. When something is hidden the panel says how much and has "Show all". On phones the filters take two rows.
+
+**Log time.** The main way to track time, and the same form everywhere: ticket, time spent with a few common amounts, day, optional start and note. The timer is a quiet extra beside it. An entry without a start never shows a time of day.
+
+**Confirmation.** One dialog, used the same way everywhere, for: every write to GitHub, GitLab or Jira, every deletion, stopping an agent, and removing or revoking anything. It says exactly what will happen, to what, and where ("Post 4 comments to web #1284 on GitHub"), and whether it can be undone. The final button repeats the action, never "OK" or "Yes". Enter confirms and Esc cancels, except that destructive actions start with Cancel focused. On phones it is a bottom sheet. If something changed since the dialog opened, it says so instead of continuing. Things that are private and easily reversed don't ask: accepting, editing or dismissing a finding, logging time, starting a timer, marking a file viewed, typing drafts, filters and view settings.
 
 **Quick add.** `⌘K` on desktop, a button on mobile. Typing `waiting on Ana for API keys, friday` is understood and shown as editable fields before saving. Parsing is local and predictable, not AI.
 

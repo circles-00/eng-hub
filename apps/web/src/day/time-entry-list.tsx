@@ -15,9 +15,11 @@ interface TimeEntryListProps {
   entries: readonly TimeEntry[];
   /** On the page of the ticket itself. */
   hideTicket?: boolean;
+  /** The day they are listed under, which the rows then don't repeat. */
+  day?: string | undefined;
 }
 
-export function TimeEntryList({ label, entries, hideTicket = false }: TimeEntryListProps) {
+export function TimeEntryList({ label, entries, hideTicket = false, day }: TimeEntryListProps) {
   const workspace = useWorkspace();
   const [editing, setEditing] = useState<TimeEntry>();
   const [deleting, setDeleting] = useState<TimeEntry>();
@@ -50,17 +52,17 @@ export function TimeEntryList({ label, entries, hideTicket = false }: TimeEntryL
                       {ticketKey}
                     </Link>
                   )}
-                  <span>{formatSpent(spent)}</span>
+                  {formatSpent(spent, day) && <span>{formatSpent(spent, day)}</span>}
                   {!hideTicket && comment && <span className={styles.entryNote}>{comment}</span>}
                 </span>
               }
               meta={
-                <span className={styles.inlineRow}>
+                <>
                   {isRunning(entry) && <StatusMark kind="progress">Running</StatusMark>}
                   <strong className={styles.amount}>
                     {formatTracked(entryElapsedSeconds(entry, now))}
                   </strong>
-                </span>
+                </>
               }
               action={
                 !workspace.archived && (

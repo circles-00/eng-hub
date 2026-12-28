@@ -491,13 +491,18 @@
 /* In two rows, so that the list stays in view. */
 @media (max-width: 639px) {
   .filters {
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
-    column-gap: var(--space-2);
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--space-3);
     padding: var(--space-3);
   }
 
   .filters > :first-child {
-    grid-column: 1 / -1;
+    flex: 1 1 140px;
+  }
+
+  .filters > :nth-child(n + 3) {
+    flex: 1 1 40%;
   }
 }
 
@@ -520,7 +525,7 @@
 .choices {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  max-height: 236px;
+  max-height: 180px;
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: var(--corner);
@@ -572,6 +577,10 @@
   gap: var(--space-3);
   align-items: center;
   justify-content: space-between;
+}
+
+.chosenTicket > button {
+  flex: none;
 }
 
 .chosenText {

@@ -11,7 +11,6 @@ import {
 } from '@eng/ui';
 import { Link } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { Loaded } from '../hub/loaded';
 import { useWorkspacePage } from '../shell/workspace';
 import styles from './day.module.css';
@@ -143,9 +142,15 @@ function TicketGroups({
   const projects = [
     ...new Map(tickets.map(({ projectKey, projectName }) => [projectKey, projectName])),
   ].sort(([a], [b]) => (a < b ? -1 : 1));
-  const withoutSprints = filters.sprint
-    ? workflows.filter(({ hasSprints }) => hasSprints === false).map(({ projectKey }) => projectKey)
-    : [];
+  const inAnySprint = filterTickets(tickets, { ...filters, sprint: false }, () => true);
+  const withoutSprints = workflows
+    .filter(
+      ({ projectKey, hasSprints }) =>
+        filters.sprint &&
+        hasSprints === false &&
+        inAnySprint.some((ticket) => ticket.projectKey === projectKey),
+    )
+    .map(({ projectKey }) => projectKey);
   const showAll = () => change(noFilters);
 
   return (
@@ -187,35 +192,31 @@ function TicketGroups({
       ))}
       {shown.length === 0 && !isLoading && (
         <Panel flush>
-          <NothingShown
-            isOutsideSprint={filters.sprint && !tickets.some((ticket) => ticket.inCurrentSprint)}
-            withoutSprints={withoutSprints}
-            action={
-              <Button variant="main" onClick={showAll}>
-                {tickets.length === 1 ? 'Show the ticket' : `Show all ${tickets.length} tickets`}
-              </Button>
-            }
-          />
+          {inAnySprint.length > 0 ? (
+            <EmptyState
+              title="None of these tickets are in a current sprint"
+              action={
+                <Button variant="main" onClick={() => change({ sprint: false })}>
+                  {countedShow(inAnySprint.length)}
+                </Button>
+              }
+            >
+              {withoutSprints.length > 0 && `${describeWithoutSprints(withoutSprints)}.`}
+            </EmptyState>
+          ) : (
+            <EmptyState
+              title="No tickets match these filters"
+              action={
+                <Button variant="main" onClick={showAll}>
+                  {countedShow(tickets.length)}
+                </Button>
+              }
+            />
+          )}
         </Panel>
       )}
     </>
   );
 }
 
-function NothingShown({
-  isOutsideSprint,
-  withoutSprints,
-  action,
-}: {
-  isOutsideSprint: boolean;
-  withoutSprints: readonly string[];
-  action: ReactNode;
-}) {
-  if (!isOutsideSprint)
-    return <EmptyState title="No tickets match these filters" action={action} />;
-  return (
-    <EmptyState title="None of your tickets are in a current sprint" action={action}>
-      {withoutSprints.length > 0 && `${describeWithoutSprints(withoutSprints)}.`}
-    </EmptyState>
-  );
-}
+const countedShow = (count: number) => (count === 1 ? 'Show 1 ticket' : `Show ${count} tickets`);

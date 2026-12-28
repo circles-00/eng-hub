@@ -79,6 +79,7 @@ export function TimePage() {
                   content: (
                     <Period
                       title={formatDay(summary.date)}
+                      day={summary.date}
                       empty="No time logged on this day"
                       entries={summary.dayEntries}
                       totals={summary.dayTotals}
@@ -115,12 +116,15 @@ const dayOf = (spent: TimeSpent) =>
 
 function Period({
   title,
+  day,
   empty,
   entries,
   totals,
   workspaceId,
 }: {
   title: string;
+  /** When it is a single one. */
+  day?: string;
   empty: string;
   entries: readonly TimeEntry[];
   totals: TimeTotalsBucket;
@@ -136,7 +140,7 @@ function Period({
         {entries.length === 0 ? (
           <EmptyState title={empty} />
         ) : (
-          <TimeEntryList label="Time entries" entries={entries} />
+          <TimeEntryList label="Time entries" entries={entries} day={day} />
         )}
       </Panel>
       {entries.length > 0 && (

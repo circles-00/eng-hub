@@ -179,11 +179,7 @@ export function TimeEntryDialog({
           />
           <fieldset className={styles.amounts} aria-label="Common amounts">
             {amounts.map((amount) => (
-              <Button
-                key={amount}
-                aria-pressed={duration === amount}
-                onClick={() => setDuration(amount)}
-              >
+              <Button key={amount} onClick={() => setDuration(amount)}>
                 {amount}
               </Button>
             ))}

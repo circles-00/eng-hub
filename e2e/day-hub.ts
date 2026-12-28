@@ -56,6 +56,7 @@ export type DayCommand =
       statuses: WorldJiraStatus[];
     }
   | { do: 'delay'; site: 'acme' | 'side'; ms: number }
+  | { do: 'seedSentTime'; workspaceId: string; ticketKey: string }
   | { do: 'seedProject'; workspaceId: string; repository: string; jiraKeys: string[] }
   | {
       do: 'seedChange';
@@ -148,6 +149,33 @@ function handleCommand(command: DayCommand): unknown {
     case 'delay':
       worldOf(command.site).delayMs = command.ms;
       return { ok: true };
+    // As it was saved while time could still be sent to Jira.
+    case 'seedSentTime': {
+      const file = join(dataFolder, 'workspaces', command.workspaceId, 'workspace.sqlite');
+      using db = new Database(file);
+      const endedAt = new Date().toISOString();
+      const entry = {
+        id: 'sent-entry',
+        ticketKey: command.ticketKey,
+        ticketSummary: 'Sent long ago',
+        startedAt: new Date(Date.parse(endedAt) - 60_000).toISOString(),
+        endedAt,
+        comment: '',
+        site: null,
+        worklog: { id: '1001', syncedAt: endedAt, fingerprint: '{}' },
+        attempt: null,
+      };
+      db.run('INSERT INTO time_entries (id, item) VALUES (?, ?)', [
+        entry.id,
+        JSON.stringify(entry),
+      ]);
+      db.run('INSERT INTO audit_entries (at, action, subject) VALUES (?, ?, ?)', [
+        endedAt,
+        'worklog_sent',
+        `${command.ticketKey}: 1m to acme.atlassian.net`,
+      ]);
+      return { ok: true };
+    }
     case 'seedProject': {
       const file = join(dataFolder, 'workspaces', command.workspaceId, 'workspace.sqlite');
       using db = new Database(file);

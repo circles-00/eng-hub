@@ -46,15 +46,19 @@ export function fromDateTimeLocal(localValue: string): string | null {
   return date.toISOString();
 }
 
-/** The day, and the times when they are known: `Mon, Jan 5, 09:00–10:30`. */
-export function formatSpent(spent: TimeSpent): string {
-  if (spent.kind === 'day') return formatDay(spent.day);
+/**
+ * The day, and the times when they are known: `Mon, Jan 5, 09:00–10:30`. Leaves out the day that
+ * the place already names.
+ */
+export function formatSpent(spent: TimeSpent, namedDay?: string): string {
+  if (spent.kind === 'day') return spent.day === namedDay ? '' : formatDay(spent.day);
   const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
   const start = new Date(spent.startedAt);
-  const from = `${formatDay(todayLocalIso(start))}, ${time.format(start)}`;
+  const day = todayLocalIso(start);
+  const from = `${day === namedDay ? '' : `${formatDay(day)}, `}${time.format(start)}`;
   if (!spent.endedAt) return `${from} – now`;
   const end = new Date(spent.endedAt);
-  if (todayLocalIso(start) === todayLocalIso(end)) return `${from}–${time.format(end)}`;
+  if (day === todayLocalIso(end)) return `${from}–${time.format(end)}`;
   return `${from} – ${formatDay(todayLocalIso(end))}, ${time.format(end)}`;
 }
 
