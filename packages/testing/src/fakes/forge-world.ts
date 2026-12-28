@@ -15,8 +15,10 @@ export interface ForgeWorld {
   outage: 'token_refused' | 'rate_limited' | 'down' | undefined;
   /** The number of requests so far that change something or look before doing so. */
   steps: number;
+  /** The same without those that only look. GraphQL, which can't be told apart, is left out. */
+  writes: number;
   /** Loses the answer to one step, before or after it was carried out. */
-  loseAnswer: { step: number; carriedOut: boolean } | undefined;
+  loseAnswer: { step: number; carriedOut: boolean; of?: 'steps' | 'writes' } | undefined;
   /** Reviews that reached the fake forge, which has no other way to recognise one. */
   published: Set<number>;
 }
@@ -79,6 +81,7 @@ export function createForgeWorld(): ForgeWorld {
     mayReadDetails: true,
     outage: undefined,
     steps: 0,
+    writes: 0,
     loseAnswer: undefined,
     published: new Set(),
   };
@@ -207,8 +210,13 @@ export function publishReview(world: ForgeWorld, change: WorldChange, verdict: V
 }
 
 /** Counts a step, and says what goes wrong with it. */
-export function takeStep(world: ForgeWorld): 'lost_before' | 'lost_after' | undefined {
+export function takeStep(
+  world: ForgeWorld,
+  isWrite = true,
+): 'lost_before' | 'lost_after' | undefined {
   world.steps += 1;
-  if (world.loseAnswer?.step !== world.steps) return undefined;
-  return world.loseAnswer.carriedOut ? 'lost_after' : 'lost_before';
+  if (isWrite) world.writes += 1;
+  const { step, carriedOut, of = 'steps' } = world.loseAnswer ?? {};
+  if (step !== world[of] || (of === 'writes' && !isWrite)) return undefined;
+  return carriedOut ? 'lost_after' : 'lost_before';
 }

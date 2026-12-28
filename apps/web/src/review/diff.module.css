@@ -97,6 +97,10 @@ button.numbers {
   min-width: 4ch;
 }
 
+.numbers > [data-number]::before {
+  content: attr(data-number);
+}
+
 .single {
   display: none;
 }

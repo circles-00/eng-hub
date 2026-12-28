@@ -39,16 +39,19 @@
   }
 }
 
+/* The steps on one line, and under them the counts beside the button. */
 @media (max-width: 639px) {
-  .counts {
-    font: var(--regular) var(--type-13) var(--sans);
-  }
-
-  .steps {
-    flex: 1 0 40%;
+  .bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .steps + .steps {
-    justify-content: flex-end;
+    justify-self: end;
+  }
+
+  .counts {
+    grid-column: 1;
+    font: var(--regular) var(--type-13) var(--sans);
   }
 }

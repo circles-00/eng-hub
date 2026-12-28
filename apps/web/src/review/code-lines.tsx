@@ -98,13 +98,14 @@ interface NumbersProps {
   half: boolean;
 }
 
+/** The styles write them, so that they are not copied along with the code. */
 function Numbers({ old, added, number, half }: NumbersProps) {
-  if (half) return <span>{number}</span>;
+  if (half) return <span data-number={number} />;
   return (
     <>
-      <span className={styles.both}>{old}</span>
-      <span className={styles.both}>{added}</span>
-      <span className={styles.single}>{number}</span>
+      <span className={styles.both} data-number={old} />
+      <span className={styles.both} data-number={added} />
+      <span className={styles.single} data-number={number} />
     </>
   );
 }

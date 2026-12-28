@@ -155,7 +155,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     if (path) setJump({ key: `file:${path}`, align: 'start' });
   }
 
-  function reveal(note: Pick<Note, 'id' | 'place'>, align: Jump['align'] = 'center') {
+  function reveal(note: Pick<Note, 'id' | 'place'>, align: Jump['align'] = 'note') {
     const path = note.place.kind === 'change' ? undefined : note.place.path;
     const isPart = files.some((each) => each.path === path);
     if (!isWide && (isPart ? path : undefined) !== file?.path) {
@@ -490,7 +490,7 @@ function OverviewScreen({ jump, onJumped, children }: OverviewScreenProps) {
   useEffect(() => {
     const target = jump && document.getElementById(jump.key);
     if (!target) return;
-    target.scrollIntoView({ block: jump.align === 'center' ? 'center' : 'nearest' });
+    target.scrollIntoView({ block: jump.align === 'note' ? 'center' : 'nearest' });
     onJumped();
   });
   return <div className={styles.overview}>{children}</div>;

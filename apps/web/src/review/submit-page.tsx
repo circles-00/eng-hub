@@ -111,9 +111,15 @@ function Submitting({ open, change }: SubmittingProps) {
   const pending = useQuery(hubQuery(readPendingReviewRoute, { params }));
   const remarks = useRemarks(workspaceId, changeId, change.edit);
   const { next } = useNeighbours({ changeId, list });
+  /** A change that is reviewed can leave the list, and with it goes what came after. */
+  const [nextId, setNextId] = useState<string>();
   const [finished, setFinished] = useState<Submission>();
   const { submission } = open;
   const reload = change.query.refetch;
+  // Comments may have been written on another device since this one read the change.
+  useEffect(() => {
+    if (pending.dataUpdatedAt) void reload();
+  }, [pending.dataUpdatedAt, reload]);
 
   const onAnswer = (answer: Submission) => {
     void reload();
@@ -153,13 +159,13 @@ function Submitting({ open, change }: SubmittingProps) {
   if (finished && finished.state !== 'not_posted') {
     return (
       <SubmissionResult submission={finished} target={nameOfTarget(open)}>
-        {next && (
+        {nextId && (
           <ButtonLink
             variant="main"
             link={
               <Link
                 to="/w/$workspaceId/reviews/$changeId"
-                params={{ workspaceId, changeId: next.id }}
+                params={{ workspaceId, changeId: nextId }}
                 search={{ list }}
               />
             }
@@ -210,7 +216,8 @@ function Submitting({ open, change }: SubmittingProps) {
             remarks={remarks}
             posting={submit.isPending}
             problem={submit.error?.message ?? remarks.problem}
-            onPost={(verdict, summary) =>
+            onPost={(verdict, summary) => {
+              setNextId(next?.id);
               submit.mutate(
                 {
                   params,
@@ -232,8 +239,8 @@ function Submitting({ open, change }: SubmittingProps) {
                     void change.refresh();
                   },
                 },
-              )
-            }
+              );
+            }}
           />
         )}
       </Loaded>
@@ -267,8 +274,12 @@ function PendingReview({
   const summary = typed.typed.summary ?? '';
   const isMine = open.change.mine;
   const find = (id: string) => open.remarks.find((remark) => remark.id === id);
+  const fileOf = ({ place }: ReviewComment) =>
+    open.files.findIndex(({ path }) => place.kind !== 'change' && path === place.path);
+  const lineOf = ({ place }: ReviewComment) => (place.kind === 'lines' ? place.end : 0);
+  const sorted = comments.toSorted((a, b) => fileOf(a) - fileOf(b) || lineOf(a) - lineOf(b));
   const groups = Object.entries(
-    Object.groupBy(comments, ({ place }) =>
+    Object.groupBy(sorted, ({ place }) =>
       place.kind === 'change' ? 'The change as a whole' : place.path,
     ),
   );

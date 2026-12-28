@@ -27,7 +27,8 @@ const step = 20;
 /** Where to scroll to, once that row exists. */
 export interface Jump {
   key: string;
-  align: 'start' | 'center' | 'auto';
+  /** `note` leaves some of the code before it in sight. `center` is for keys, which then act here. */
+  align: 'start' | 'center' | 'auto' | 'note';
 }
 
 interface DiffViewProps {
@@ -67,6 +68,8 @@ export function DiffView(props: DiffViewProps) {
     estimateSize: (index) => estimate(rows[index], wrap || isSplit ? measure : undefined, isSplit),
     overscan: 12,
     scrollPaddingStart: stickyHeader ? headerHeight : 0,
+    // So that the last file can be scrolled to the top, which makes it the current one.
+    paddingEnd: stickyHeader ? Math.max(0, measure.height - headerHeight * 3) : 0,
   });
   const items = virtualizer.getVirtualItems();
 
@@ -78,13 +81,14 @@ export function DiffView(props: DiffViewProps) {
 
   useLayoutEffect(() => {
     if (!jump) return;
-    const index = rows.findIndex(({ key }) => key === jump.key);
+    let index = rows.findIndex(({ key }) => key === jump.key);
     if (index < 0) return;
     // Below a file's name, which then stays at the top.
     const isFile = stickyHeader && rows[index]?.type === 'file';
-    virtualizer.scrollToIndex(isFile ? Math.min(index + 1, rows.length - 1) : index, {
-      align: jump.align,
-    });
+    if (isFile) index = Math.min(index + 1, rows.length - 1);
+    if (jump.align === 'note') index -= codeBefore(rows, index);
+    virtualizer.scrollToIndex(index, { align: jump.align === 'note' ? 'start' : jump.align });
+    if (jump.align === 'center') scroller.current?.focus({ preventScroll: true });
     onJumped();
   }, [jump, rows, virtualizer, stickyHeader, onJumped]);
 
@@ -191,6 +195,13 @@ export function DiffView(props: DiffViewProps) {
   );
 }
 
+/** How many of the three rows before this one are code. */
+function codeBefore(rows: readonly Row[], index: number): number {
+  let count = 0;
+  while (count < 3 && /^(line|pair)$/.test(rows[index - count - 1]?.type ?? '')) count += 1;
+  return count;
+}
+
 /** Undefined for a moment at first. Code is shown without colours until then. */
 function useHighlighter(): Highlighter | undefined {
   const [highlighter, setHighlighter] = useState<Highlighter>();
@@ -206,6 +217,8 @@ function useHighlighter(): Highlighter | undefined {
 const neverChanges = () => () => {};
 
 interface Measure {
+  /** Of the part that can be seen. */
+  height: number;
   lineHeight: number;
   /** How many characters fit beside each other. */
   columns: number;
@@ -213,7 +226,7 @@ interface Measure {
 
 /** What it takes to guess the height of a line before it is drawn, so that scrolling stays calm. */
 function useMeasure(scroller: { current: HTMLElement | null }): Measure {
-  const [found, setFound] = useState<Measure>({ lineHeight: 20, columns: 100 });
+  const [found, setFound] = useState<Measure>({ height: 0, lineHeight: 20, columns: 100 });
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
@@ -222,7 +235,9 @@ function useMeasure(scroller: { current: HTMLElement | null }): Measure {
       const gutter = element.clientWidth < 640 ? 72 : 120;
       const columns = Math.max(20, Math.floor((element.clientWidth - gutter) / 7.8));
       setFound((last) =>
-        last.columns === columns ? last : { lineHeight: isCoarse ? 24 : 20, columns },
+        last.columns === columns && last.height === element.clientHeight
+          ? last
+          : { height: element.clientHeight, lineHeight: isCoarse ? 24 : 20, columns },
       );
     });
     observer.observe(element);

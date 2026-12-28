@@ -59,6 +59,7 @@ export type Command = { service: Service } & (
   | { do: 'note'; number: number; note: Note }
   | { do: 'file'; repository: string; commit: string; path: string; text: string }
   | { do: 'set'; values: Partial<Pick<ForgeWorld, 'outage' | 'teams'>> }
+  /** Of the requests that write. Only for GitLab, as GitHub is written to with GraphQL. */
   | { do: 'lose'; after: number; carriedOut: boolean }
   | { do: 'find'; number: number; findings: Partial<NewFinding>[] }
   | { do: 'published'; number: number }
@@ -97,7 +98,7 @@ function run(command: Command): unknown {
       return void Object.assign(world, { outage: undefined }, command.values);
     case 'lose': {
       const { after, carriedOut } = command;
-      world.loseAnswer = { step: world.steps + after, carriedOut };
+      world.loseAnswer = { step: world.writes + after, carriedOut, of: 'writes' };
       return undefined;
     }
     case 'find':

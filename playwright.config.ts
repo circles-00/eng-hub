@@ -13,6 +13,7 @@ export default defineConfig({
   use: {
     browserName: 'chromium',
     launchOptions: { executablePath: '/usr/bin/chromium' },
+    screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
   projects: [
