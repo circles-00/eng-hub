@@ -2,29 +2,26 @@ import { Button, Dialog } from '@eng/ui';
 import { useEffect, useEffectEvent } from 'react';
 import styles from './shortcuts.module.css';
 
-const shortcuts = {
-  j: 'Next change in the code',
-  k: 'Previous change in the code',
-  n: 'Next finding',
-  p: 'Previous finding',
-  ']': 'Next file',
-  '[': 'Previous file',
-  v: 'Mark the file as viewed, or not',
-  c: 'Comment on the chosen lines',
-  f: 'Ask a follow-up on the chosen lines or finding',
-  a: 'Accept the finding, or undo that',
-  e: 'Edit the finding',
-  x: 'Dismiss the finding, or undo that',
-  '?': 'Show this list',
-} as const;
-
-const others = [
-  ['Shift ↓ or ↑', 'Choose more lines'],
-  ['Ctrl Enter', 'Save what you are typing'],
-  ['Esc', 'Choose nothing'],
+const shortcuts = [
+  [['j', 'k'], 'Next or previous change in the code'],
+  [['n', 'p'], 'Next or previous finding'],
+  [[']', '['], 'Next or previous file'],
+  [['v'], 'Mark the file as viewed, or not'],
+  [['c'], 'Comment on the chosen lines'],
+  [['f'], 'Ask a follow-up on the chosen lines or finding'],
+  [['a'], 'Accept the finding, or undo that'],
+  [['e'], 'Edit the finding'],
+  [['x'], 'Dismiss the finding, or undo that'],
+  [['?'], 'Show this list'],
 ] as const;
 
-type Key = keyof typeof shortcuts | 'ArrowDown' | 'ArrowUp' | 'Escape';
+const others = [
+  [['Shift ↓ or ↑'], 'Choose more lines'],
+  [['Ctrl Enter'], 'Save what you are typing'],
+  [['Esc'], 'Choose nothing'],
+] as const;
+
+type Key = (typeof shortcuts)[number][0][number] | 'ArrowDown' | 'ArrowUp' | 'Escape';
 
 /** Runs these unless the user is typing, or a dialog or menu is open. */
 export function useShortcuts(actions: Record<Key, () => void>): void {
@@ -60,10 +57,12 @@ export function ShortcutsDialog({ open, onOpenChange }: ShortcutsDialogProps) {
       actions={<Button onClick={() => onOpenChange(false)}>Close the list</Button>}
     >
       <dl className={styles.keys}>
-        {[...Object.entries(shortcuts), ...others].map(([key, meaning]) => (
-          <div key={key}>
+        {[...shortcuts, ...others].map(([keys, meaning]) => (
+          <div key={meaning}>
             <dt>
-              <kbd>{key}</kbd>
+              {keys.map((key) => (
+                <kbd key={key}>{key}</kbd>
+              ))}
             </dt>
             <dd>{meaning}</dd>
           </div>

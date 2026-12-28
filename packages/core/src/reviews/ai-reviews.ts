@@ -202,15 +202,11 @@ export function createAiReviewRunner(services: AiReviewServices) {
     }
     if (isRunning()) return alreadyRunning();
 
-    // From the list, a change that was never opened can be started.
-    let detail = workspace.details.find(changeId);
-    let diff = detail && findDiff(workspace, changeId, detail.detail.headCommit);
-    if (!detail || !diff) {
-      const opened = await openChange(workspace, { openForge, clock }, changeId, { saved: false });
-      if (!opened.ok) return opened;
-      detail = workspace.details.find(changeId);
-      diff = detail && findDiff(workspace, changeId, detail.detail.headCommit);
-    }
+    // What the hub has may be days old when the review is started from the list.
+    const opened = await openChange(workspace, { openForge, clock }, changeId, { saved: false });
+    if (!opened.ok) return opened;
+    const detail = workspace.details.find(changeId);
+    const diff = detail && findDiff(workspace, changeId, detail.detail.headCommit);
     if (!detail || !diff) {
       return refused('unavailable', 'Could not read the diff of this change yet. Try again.');
     }
