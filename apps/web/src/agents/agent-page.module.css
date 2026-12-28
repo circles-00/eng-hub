@@ -184,4 +184,16 @@
   .terminal {
     padding: var(--space-1);
   }
+  /* Its end is only an ID, and the terminal needs the lines. */
+  .facts > code {
+    flex: 0 1 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A question with its answers and the keys, all in sight. */
+  .controls {
+    max-height: 75%;
+  }
 }
