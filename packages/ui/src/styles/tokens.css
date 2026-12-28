@@ -71,6 +71,10 @@
   --corner: 6px;
   --panel-corner: 10px;
 
+  /* Bars stay above the page, and overlays above the bars. */
+  --layer-bar: 1;
+  --layer-overlay: 2;
+
   --motion-fast: 120ms;
   --motion: 180ms;
 

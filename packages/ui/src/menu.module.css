@@ -1,4 +1,5 @@
 .menu {
+  z-index: var(--layer-overlay);
   min-width: 200px;
   max-width: min(320px, calc(100vw - 16px));
   max-height: var(--radix-dropdown-menu-content-available-height);
@@ -14,6 +15,7 @@
 
 .shield {
   position: fixed;
+  z-index: var(--layer-overlay);
   inset: 0;
 }
 

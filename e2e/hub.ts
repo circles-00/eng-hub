@@ -32,7 +32,7 @@ export const test = base.extend<{ hub: Hub }>({
   baseURL: async ({ hub }, use) => use(hub.url),
 });
 
-/** Opens the component gallery, and fails if the browser reported any problem. */
+/** Serves the sample app, and fails if the browser reported any problem. */
 export const galleryTest = base.extend<{ gallery: Page }, { galleryUrl: string }>({
   galleryUrl: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
@@ -43,13 +43,13 @@ export const galleryTest = base.extend<{ gallery: Page }, { galleryUrl: string }
     },
     { scope: 'worker' },
   ],
-  gallery: async ({ page, galleryUrl }, use) => {
+  baseURL: async ({ galleryUrl }, use) => use(galleryUrl),
+  gallery: async ({ page }, use) => {
     const problems: string[] = [];
     page.on('console', (message) => {
       if (message.type() === 'error' || message.type() === 'warning') problems.push(message.text());
     });
     page.on('pageerror', (error) => problems.push(error.message));
-    await page.goto(galleryUrl);
     await use(page);
     expect(problems).toEqual([]);
   },

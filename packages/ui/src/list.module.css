@@ -147,7 +147,13 @@
     padding-block: 10px;
   }
 
+  /* Nothing needs the second line. */
+  .line:not(:has(.mark, .action)) {
+    grid-template-areas: "text text meta";
+  }
+
   .title,
+  .title > :is(a, button),
   .detail {
     display: -webkit-box;
     white-space: normal;
@@ -156,11 +162,12 @@
     -webkit-line-clamp: 2;
   }
 
-  .meta {
+  .line:has(.mark, .action) .meta {
     padding-left: 0;
+    white-space: normal;
   }
 
-  .meta:last-child {
+  .line:has(.mark) .meta:last-child {
     grid-column: 2 / -1;
   }
 }

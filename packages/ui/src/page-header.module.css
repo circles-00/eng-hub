@@ -6,6 +6,12 @@
   min-height: 44px;
 }
 
+@media (max-width: 639px) {
+  .header {
+    align-items: start;
+  }
+}
+
 .back {
   display: grid;
   flex: none;
@@ -29,6 +35,7 @@
 
 .heading {
   flex: 1 1 0;
+  align-self: center;
   min-width: min(240px, 60%);
   overflow-wrap: anywhere;
 }
