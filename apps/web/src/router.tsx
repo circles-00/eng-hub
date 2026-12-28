@@ -1,17 +1,36 @@
-import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
+import { changeListSchema } from '@eng/contracts';
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  redirect,
+} from '@tanstack/react-router';
 import { z } from 'zod';
-import { AuditPage } from './audit/audit-page';
-import { ConnectionsPage } from './connections/connections-page';
-import { LoginPage } from './login/login-page';
-import { SetupPage } from './login/setup-page';
-import { SignInPage } from './login/sign-in-page';
 import { NotFoundPage } from './not-found-page';
+import { PageFailed } from './page-failed';
 import { WorkspaceShell } from './shell/shell';
 import { StartPage } from './start-page';
-import { SettingsPage } from './workspaces/settings-page';
-import { WelcomePage } from './workspaces/welcome-page';
 import { WorkspaceData } from './workspaces/workspace-data';
-import { WorkspacesPage } from './workspaces/workspaces-page';
+
+// Each page is a file of its own, loaded when it is first opened.
+const AuditPage = lazyRouteComponent(() => import('./audit/audit-page'), 'AuditPage');
+const ConnectionsPage = lazyRouteComponent(
+  () => import('./connections/connections-page'),
+  'ConnectionsPage',
+);
+const LoginPage = lazyRouteComponent(() => import('./login/login-page'), 'LoginPage');
+const ProjectsPage = lazyRouteComponent(() => import('./projects/projects-page'), 'ProjectsPage');
+const ReviewPage = lazyRouteComponent(() => import('./review/review-page'), 'ReviewPage');
+const ReviewsPage = lazyRouteComponent(() => import('./reviews/reviews-page'), 'ReviewsPage');
+const SettingsPage = lazyRouteComponent(() => import('./workspaces/settings-page'), 'SettingsPage');
+const SetupPage = lazyRouteComponent(() => import('./login/setup-page'), 'SetupPage');
+const SignInPage = lazyRouteComponent(() => import('./login/sign-in-page'), 'SignInPage');
+const WelcomePage = lazyRouteComponent(() => import('./workspaces/welcome-page'), 'WelcomePage');
+const WorkspacesPage = lazyRouteComponent(
+  () => import('./workspaces/workspaces-page'),
+  'WorkspacesPage',
+);
 
 const rootRoute = createRootRoute({ notFoundComponent: NotFoundPage });
 
@@ -19,6 +38,13 @@ const outside = { getParentRoute: () => rootRoute };
 
 /** Only an address inside the app, so that a link can't lead elsewhere after signing in. */
 const loginSearch = z.object({ back: z.string().startsWith('/w/').optional().catch(undefined) });
+
+const reviewsSearch = z.object({ list: changeListSchema.optional().catch(undefined) });
+
+const reviewSearch = reviewsSearch.extend({
+  /** The file that is open, where the screen has room for one at a time. */
+  file: z.string().optional().catch(undefined),
+});
 
 const workspaceRoute = createRoute({
   ...outside,
@@ -52,6 +78,19 @@ const routeTree = rootRoute.addChildren([
     }),
     dataRoute.addChildren([
       createRoute({ ...insideData, path: 'connections', component: ConnectionsPage }),
+      createRoute({
+        ...insideData,
+        path: 'reviews',
+        component: ReviewsPage,
+        validateSearch: reviewsSearch,
+      }),
+      createRoute({
+        ...insideData,
+        path: 'reviews/$changeId',
+        component: ReviewPage,
+        validateSearch: reviewSearch,
+      }),
+      createRoute({ ...insideData, path: 'projects', component: ProjectsPage }),
       createRoute({ ...insideData, path: 'audit', component: AuditPage }),
       createRoute({ ...insideData, path: 'settings', component: SettingsPage }),
     ]),
@@ -60,7 +99,12 @@ const routeTree = rootRoute.addChildren([
   ]),
 ]);
 
-export const router = createRouter({ routeTree, scrollRestoration: true });
+export const router = createRouter({
+  routeTree,
+  scrollRestoration: true,
+  defaultPreload: 'intent',
+  defaultErrorComponent: PageFailed,
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

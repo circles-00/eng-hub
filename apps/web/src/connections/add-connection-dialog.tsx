@@ -1,11 +1,13 @@
 import {
   type ConnectionService,
+  connectionAddressSchema,
   connectionServices,
   saveConnectionRoute,
   type Workspace,
 } from '@eng/contracts';
 import { Button, Dialog, Notice, Select, TextField } from '@eng/ui';
 import { useState } from 'react';
+import { z } from 'zod';
 import { useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
@@ -15,6 +17,14 @@ import { TokenField } from './token-field';
 const formId = 'add-connection';
 const options = connectionServices.map((value) => ({ value, label: serviceNames[value] }));
 
+const formSchema = saveConnectionRoute.body.omit({ service: true }).extend({
+  address: z
+    .string()
+    .transform((address) => address.trim() || undefined)
+    .pipe(connectionAddressSchema.optional())
+    .optional(),
+});
+
 interface AddConnectionDialogProps {
   workspace: Workspace;
   onClose: () => void;
@@ -23,10 +33,8 @@ interface AddConnectionDialogProps {
 export function AddConnectionDialog({ workspace, onClose }: AddConnectionDialogProps) {
   const [service, setService] = useState<ConnectionService>('github');
   const save = useHubMutation(saveConnectionRoute, onClose);
-  const { errors, onSubmit } = useForm(
-    saveConnectionRoute.body.omit({ service: true }),
-    ({ label, token }) =>
-      save.mutate({ params: { workspaceId: workspace.id }, body: { service, label, token } }),
+  const { errors, onSubmit } = useForm(formSchema, (fields) =>
+    save.mutate({ params: { workspaceId: workspace.id }, body: { service, ...fields } }),
   );
 
   return (
@@ -52,6 +60,17 @@ export function AddConnectionDialog({ workspace, onClose }: AddConnectionDialogP
           error={errors.label}
           autoComplete="off"
         />
+        {service === 'gitlab' && (
+          <TextField
+            label="Address"
+            name="address"
+            hint="Only for a GitLab of your own. Leave it empty for gitlab.com."
+            placeholder="https://gitlab.example.com"
+            error={errors.address}
+            autoComplete="off"
+            inputMode="url"
+          />
+        )}
         <TokenField error={errors.token} />
         {save.error && <Notice kind="error" title={save.error.message} />}
       </form>

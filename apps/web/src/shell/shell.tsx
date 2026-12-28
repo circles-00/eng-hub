@@ -2,11 +2,22 @@ import { listWorkspacesRoute, type Workspace } from '@eng/contracts';
 import { AppShell, applyTheme, applyWorkspaceColour, ButtonLink, MenuLink } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router';
-import { History, KeyRound, LayoutGrid, Moon, Plug, Settings, Sun } from 'lucide-react';
+import {
+  FolderGit2,
+  GitPullRequest,
+  History,
+  KeyRound,
+  LayoutGrid,
+  Moon,
+  Plug,
+  Settings,
+  Sun,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { HubNotice } from '../hub/hub-notice';
 import { Loaded } from '../hub/loaded';
 import { hubQuery } from '../hub/queries';
+import { useWaitingReviews } from '../reviews/use-waiting-reviews';
 import { readTheme, rememberLastWorkspace, rememberTheme } from '../shared/browser-memory';
 import { FrontPage } from '../shared/front-page';
 import layout from '../shared/layout.module.css';
@@ -75,6 +86,17 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
           </MenuLink>
         }
         sections={[
+          {
+            label: 'Reviews',
+            icon: GitPullRequest,
+            count: useWaitingReviews(workspace) || undefined,
+            link: <Link to="/w/$workspaceId/reviews" params={params} />,
+          },
+          {
+            label: 'Projects',
+            icon: FolderGit2,
+            link: <Link to="/w/$workspaceId/projects" params={params} />,
+          },
           {
             label: 'Connections',
             icon: Plug,

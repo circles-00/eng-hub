@@ -59,6 +59,7 @@ function start(wrap: (forge: Forge) => Forge = (forge) => forge) {
     opened,
     openForge,
     services,
+    inbox,
     connection,
     list,
     titles,
@@ -171,6 +172,9 @@ test('the forge is asked once a minute, unless the user wants it now', async () 
   await hub.list();
   expect(hub.opened).toHaveLength(1);
   await hub.list('mine', true);
+  expect(hub.opened).toHaveLength(2);
+  hub.clock.advance(minute);
+  await hub.inbox.read(hub.workspace, { list: 'mine', isUrgent: false, isSaved: true });
   expect(hub.opened).toHaveLength(2);
   hub.clock.advance(minute);
   await hub.list();

@@ -2,6 +2,7 @@ import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/base.css';
 
+export { ActionBar } from './action-bar';
 export { AppShell, type NavItem } from './app-shell';
 export { Badge } from './badge';
 export { Button, ButtonLink } from './button';
@@ -12,7 +13,7 @@ export { Dialog } from './dialog';
 export { EmptyState } from './empty-state';
 export { IconButton } from './icon-button';
 export { ExternalLink, Link } from './link';
-export { List, ListPlaceholder, ListRow } from './list';
+export { List, ListGroup, ListPlaceholder, ListRow } from './list';
 export { Menu, MenuChoices, MenuItem, MenuLink, MenuSeparator } from './menu';
 export { Notice } from './notice';
 export type { Opener } from './opener';

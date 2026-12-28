@@ -8,10 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { test as base, expect, type Page } from '@playwright/test';
 
 const main = fileURLToPath(new URL('../apps/hub/src/main.ts', import.meta.url));
+export const forgeHub = fileURLToPath(new URL('./forge-hub.ts', import.meta.url));
 const galleryServer = fileURLToPath(new URL('./gallery-server.ts', import.meta.url));
 
 interface Hub {
   url: string;
+  /** Where forge-hub.ts takes commands. */
+  control: () => string | undefined;
   setupCode: () => Promise<string>;
   /** What is in the hub's environment, for commands run beside it. */
   environment: Record<string, string>;
@@ -21,23 +24,24 @@ interface Hub {
 }
 
 /** Gives each test its own hub, serving the production build on a free port. */
-export const test = base.extend<{ hub: Hub }>({
-  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
-  hub: async ({}, use) => {
+export const test = base.extend<{ hub: Hub; script: string }>({
+  script: [main, { option: true }],
+  hub: async ({ script }, use) => {
     const folder = await mkdtemp(join(tmpdir(), 'eng-e2e-'));
     const ownData = {
       HUB_DATA_DIR: join(folder, 'data'),
       HUB_KEY_FILE: join(folder, 'hub.key'),
     };
-    let running = await startHub('0', main, ownData);
+    let running = await startHub('0', script, ownData);
     const { url } = running;
     await use({
       url,
+      control: () => running.control,
       setupCode: () => running.setupCode,
       environment: ownData,
       stop: () => stopHub(running.process),
       restart: async () => {
-        running = await startHub(new URL(url).port, main, ownData);
+        running = await startHub(new URL(url).port, script, ownData);
       },
     });
     await stopHub(running.process);
@@ -71,6 +75,7 @@ export const galleryTest = base.extend<{ gallery: Page }, { galleryUrl: string }
 
 interface Started {
   url: string;
+  control: string | undefined;
   process: ChildProcess;
   /** Logged while the hub has no password. */
   setupCode: Promise<string>;
@@ -85,21 +90,22 @@ async function startHub(
     env: { ...process.env, HUB_HOST: '127.0.0.1', HUB_PORT: port, ...environment },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  const listening = Promise.withResolvers<string>();
+  const listening = Promise.withResolvers<{ url: string; control?: string }>();
   const setupCode = Promise.withResolvers<string>();
   let problem = 'it logged no error';
   // Reading to the end also keeps a full pipe from blocking the hub.
   createInterface({ input: hub.stdout })
     .on('line', (line) => {
       const log = JSON.parse(line);
-      if (log.msg === 'hub listening') listening.resolve(log.url);
+      if (log.msg === 'hub listening') listening.resolve(log);
       else if (log.setupCode) setupCode.resolve(log.setupCode);
       if (log.level === 'error') problem = line;
     })
     .on('close', () =>
       listening.reject(new Error(`The hub stopped before it was listening: ${problem}`)),
     );
-  return { url: await listening.promise, process: hub, setupCode: setupCode.promise };
+  const { url, control } = await listening.promise;
+  return { url, control, process: hub, setupCode: setupCode.promise };
 }
 
 async function stopHub(hub: ChildProcess): Promise<void> {
