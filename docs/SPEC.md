@@ -48,7 +48,7 @@ Each has an ID. **Live** means it only passes when shown against the real thing 
 
 ### Machines (MA)
 
-- **MA-1** List every device on the Tailscale network by name with online status. The user never types or sees an IP address. **Live:** the user's tailnet.
+- **MA-1** List devices from Tailscale and from the local network by name, with online status. Use Tailscale when it's up, otherwise the local network. A device that isn't found can be added by address. The same device is listed once, and its pinned host key (MA-2) must match whichever way it is reached. **Live:** the user's tailnet and local network.
 - **MA-2** Add a listed device to a workspace in the dashboard. The hub shows its SSH host key fingerprint for confirmation and pins it.
 - **MA-3** A readiness check reports SSH, git, herdr and Claude (installed, version, logged in), each with the exact fix when it fails.
 - **MA-4** One setup command, copied from the dashboard and run on a new machine, prepares it. Safe to run twice, and it prints what it changes.
