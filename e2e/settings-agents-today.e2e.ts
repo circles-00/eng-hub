@@ -98,7 +98,7 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
   await openSection(page, 'Settings');
   await openSettingsPage(page, 'Agent defaults', 'Agent settings');
   await expect(page.getByLabel('Default starting place')).toHaveValue('directory');
-  await page.getByLabel('Default directory').fill('~/CodingProjects/cogniveil');
+  await page.getByLabel('Default directory').fill('~/CodingProjects/acme-app');
   await page.getByLabel('Commits and pull requests in Work mode').selectOption('pr_on_approve');
 
   // Switch to Antigravity tab and configure default model and permissions
@@ -133,7 +133,7 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
       'VERSION:2.0',
       'BEGIN:VEVENT',
       'UID:outlook-sync-1',
-      'SUMMARY:Cogniveil Product Sync',
+      'SUMMARY:Acme Product Sync',
       `DTSTART:${toIcsUtc(inTwentyMins)}`,
       `DTEND:${toIcsUtc(inFiftyMins)}`,
       'DESCRIPTION:https://teams.microsoft.com/l/meetup-join/19%3ameeting_cog/0',
@@ -184,7 +184,7 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
     await page.getByRole('button', { name: 'Start agent' }).click();
     const startDlg = page.getByRole('dialog', { name: 'Start an agent' });
     await expect(startDlg.getByLabel('Start under')).toHaveValue('directory');
-    await expect(startDlg.getByLabel('Directory')).toHaveValue('~/CodingProjects/cogniveil');
+    await expect(startDlg.getByLabel('Directory')).toHaveValue('~/CodingProjects/acme-app');
     await expect(startDlg.getByLabel('Tool')).toHaveValue('agy');
     await expect(startDlg.getByLabel('Model')).toHaveValue('gemini-3-pro');
     await expect(startDlg.getByLabel('What it may do')).toHaveValue('acceptEdits');
@@ -226,9 +226,7 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
 
     // Nothing has asked for the change or opened it. Refresh alone finds what the reviewer said.
     await openSection(page, 'Today');
-    await expect(page.getByRole('list', { name: 'Schedule' })).toContainText(
-      'Cogniveil Product Sync',
-    );
+    await expect(page.getByRole('list', { name: 'Schedule' })).toContainText('Acme Product Sync');
     await page.getByRole('button', { name: 'Refresh' }).click();
     await expect(page.getByRole('link', { name: /Join meeting/ })).toBeVisible();
     const needsYou = page.getByRole('list', { name: 'Needs you' });

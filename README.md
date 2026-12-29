@@ -43,7 +43,7 @@ Pick **Docker Compose** or **Bun directly** on a machine that stays on.
 1. **Clone the repository:**
 
    ```sh
-   git clone <repository-url> eng-system
+   git clone https://github.com/circles-00/eng-sysops.git eng-system
    cd eng-system
    ```
 
@@ -81,7 +81,7 @@ Data is persisted beside `docker-compose.yml` in `./data` (SQLite databases & da
 2. **Clone, install, and build the web app:**
 
    ```sh
-   git clone <repository-url> eng-system
+   git clone https://github.com/circles-00/eng-sysops.git eng-system
    cd eng-system
    bun install --frozen-lockfile
    bun run build

@@ -801,7 +801,7 @@ test('ticket page Analyse and Start agent open in Directory mode by default with
     headers: { origin },
     data: {
       locationMode: 'directory',
-      defaultDirectory: '~/CodingProjects/cogniveil',
+      defaultDirectory: '~/CodingProjects/acme-app',
       defaultWorktree: true,
       workMode: 'work',
       prPolicy: 'commit_only',
@@ -814,7 +814,7 @@ test('ticket page Analyse and Start agent open in Directory mode by default with
   await act({
     do: 'seedProject',
     workspaceId,
-    repository: 'acme/cogniveil',
+    repository: 'acme/acme-app',
     jiraKeys: ['COG'],
   });
   await act({
@@ -837,7 +837,7 @@ test('ticket page Analyse and Start agent open in Directory mode by default with
   await page.getByRole('button', { name: 'Analyse' }).click();
   const planDialog = page.getByRole('dialog', { name: 'Start an agent' });
   await expect(planDialog.getByLabel('Start under')).toHaveValue('directory');
-  await expect(planDialog.getByLabel('Directory')).toHaveValue('~/CodingProjects/cogniveil');
+  await expect(planDialog.getByLabel('Directory')).toHaveValue('~/CodingProjects/acme-app');
   await expect(planDialog.getByLabel('Working mode')).toHaveValue('plan');
   await expect(planDialog.getByLabel('What it may do')).toHaveValue('plan');
   await expect(planDialog).toContainText('Do not edit files or commit anything yet');
@@ -850,7 +850,7 @@ test('ticket page Analyse and Start agent open in Directory mode by default with
   await page.getByRole('button', { name: 'Start agent' }).click();
   const workDialog = page.getByRole('dialog', { name: 'Start an agent' });
   await expect(workDialog.getByLabel('Start under')).toHaveValue('directory');
-  await expect(workDialog.getByLabel('Directory')).toHaveValue('~/CodingProjects/cogniveil');
+  await expect(workDialog.getByLabel('Directory')).toHaveValue('~/CodingProjects/acme-app');
   await expect(workDialog.getByLabel('Working mode')).toHaveValue('work');
   // What was written for analysing is not here.
   const prompt = workDialog.getByLabel('Prompt');

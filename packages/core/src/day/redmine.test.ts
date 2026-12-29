@@ -35,7 +35,7 @@ function setupFakeRedmine(
       return { ok: true, value: { id: 11, login: 'nikola', displayName: 'Nikola' } };
     },
     async listProjects() {
-      return { ok: true, value: [{ id: 1, name: 'Cogniveil', identifier: 'cogniveil' }] };
+      return { ok: true, value: [{ id: 1, name: 'Acme', identifier: 'acme' }] };
     },
     async listTrackers() {
       return {
@@ -74,7 +74,7 @@ function setupFakeRedmine(
         subject: input.subject,
         url: `${address}/issues/${id}`,
         projectId: input.projectId,
-        projectName: 'Cogniveil',
+        projectName: 'Acme',
         status: 'New',
         isClosed: false,
       };
@@ -93,7 +93,7 @@ function setupFakeRedmine(
       const record: RedmineTimeEntryRecord = {
         id: nextTimeEntryId++,
         projectId: 1,
-        projectName: 'Cogniveil',
+        projectName: 'Acme',
         issueId: input.issueId,
         activityId: input.activityId,
         activityName: input.activityId === 10 ? 'Meeting' : 'Development',
@@ -175,7 +175,7 @@ describe('Redmine push, pull and immutability', () => {
       subject: 'COG-2583 - Existing issue',
       url: 'https://redmine.example.com/issues/287',
       projectId: 1,
-      projectName: 'Cogniveil',
+      projectName: 'Acme',
       status: 'New',
       isClosed: false,
     };
@@ -185,7 +185,7 @@ describe('Redmine push, pull and immutability', () => {
         {
           id: 1685,
           projectId: 1,
-          projectName: 'Cogniveil',
+          projectName: 'Acme',
           issueId: 287,
           activityId: 9,
           activityName: 'Development',

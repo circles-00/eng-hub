@@ -22,7 +22,7 @@ describe('createRedmineClient', () => {
         }
         if (url.includes('/projects.json')) {
           return Response.json({
-            projects: [{ id: 1, name: 'Cogniveil', identifier: 'cogniveil' }],
+            projects: [{ id: 1, name: 'Acme', identifier: 'acme' }],
           });
         }
         if (url.endsWith('/trackers.json')) {
@@ -55,7 +55,7 @@ describe('createRedmineClient', () => {
     const projects = await client.listProjects();
     expect(projects).toEqual({
       ok: true,
-      value: [{ id: 1, name: 'Cogniveil', identifier: 'cogniveil' }],
+      value: [{ id: 1, name: 'Acme', identifier: 'acme' }],
     });
 
     const trackers = await client.listTrackers();
@@ -78,7 +78,7 @@ describe('createRedmineClient', () => {
               {
                 id: 287,
                 subject: 'COG-2583 - Fix bug',
-                project: { id: 1, name: 'Cogniveil' },
+                project: { id: 1, name: 'Acme' },
                 status: { id: 1, name: 'New', is_closed: false },
               },
             ],
@@ -90,7 +90,7 @@ describe('createRedmineClient', () => {
             issue: {
               id: 300,
               subject: body.issue.subject,
-              project: { id: 1, name: 'Cogniveil' },
+              project: { id: 1, name: 'Acme' },
               status: { id: 1, name: 'New', is_closed: false },
             },
           });
@@ -99,7 +99,7 @@ describe('createRedmineClient', () => {
           return Response.json({
             time_entry: {
               id: 1700,
-              project: { id: 1, name: 'Cogniveil' },
+              project: { id: 1, name: 'Acme' },
               issue: { id: 300 },
               activity: { id: 9, name: 'Development' },
               hours: 1.5,

@@ -36,7 +36,7 @@ describe('agent defaults, modes, prompts, and standalone directory start', () =>
 
     const saved = saveAgentDefaults(workspace, {
       locationMode: 'directory',
-      defaultDirectory: '~/CodingProjects/cogniveil',
+      defaultDirectory: '~/CodingProjects/acme-app',
       defaultWorktree: false,
       workMode: 'work',
       prPolicy: 'pr_on_approve',
@@ -82,7 +82,7 @@ describe('agent defaults, modes, prompts, and standalone directory start', () =>
     const started = agents.start(workspace, {
       source: { kind: 'ticket', ticketKey: 'COG-2570', connectionId: 'jira-1' },
       projectId: null,
-      directory: '~/CodingProjects/cogniveil',
+      directory: '~/CodingProjects/acme-app',
       machineId: 'm1',
       worktree: false,
       tool: 'claude',
@@ -94,7 +94,7 @@ describe('agent defaults, modes, prompts, and standalone directory start', () =>
     if (started.ok) {
       while (!fakeRuntime.isRunning(started.value.id)) await Bun.sleep(2);
       const read = agents.read(workspace, started.value.id);
-      expect(read.ok && read.value.folder).toBe('~/CodingProjects/cogniveil');
+      expect(read.ok && read.value.folder).toBe('~/CodingProjects/acme-app');
       expect(read.ok && read.value.repository).toBeNull();
     }
     agents.close();
@@ -110,7 +110,7 @@ describe('tool usage caching and Today PR activity', () => {
 
     workspace.machines.save({
       id: 'm1',
-      device: 'darknet.local',
+      device: 'laptop.local',
       system: 'linux',
       login: null,
       ownClaude: false,

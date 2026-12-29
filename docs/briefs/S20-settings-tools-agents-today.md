@@ -1,6 +1,6 @@
 # S20: Settings Architecture, Tool Detection & Usage, Agent Modes/Directories, Review Scroll Fix, Calendars & Reworked Today
 
-**Worktree:** `/home/darknet/CodingProjects/personal/eng-system/.claude/worktrees/agy-settings-agents`  
+**Worktree:** `.claude/worktrees/agy-settings-agents`  
 **Branch:** `task/agy-settings-agents`  
 **Assigned workspace migration:** `0014` (per `docs/PROGRESS.md` — Claude holds workspace `0013` for S18 part 2 and hub `0004` for S13; no hub migration used here).
 
@@ -60,7 +60,7 @@
 
 1. **Tabbed Per-Agent/Tool Config:** Replace single-dropdown tool config with tabs so each agent/harness (`Claude Code`, `Codex`, `Antigravity`) gets its own clean tab & configuration panel.
 2. **Harness Detection & Keyring Bug + Fix CTA:**
-   - Fix `agy` reporting `"Antigravity is not signed in on darknet.local. Run agy login there, sign in, and try again. One that the system's keyring keeps can't be used for reviews."` when signed in.
+   - Fix `agy` reporting `"Antigravity is not signed in on laptop.local. Run agy login there, sign in, and try again. One that the system's keyring keeps can't be used for reviews."` when signed in.
    - Fix installed harnesses reporting `"Not installed"` over SSH due to non-login PATH differences.
    - Add a **"Fix with an agent"** CTA whenever any machine/tool problem appears, opening an agent session with a prompt to fix the problem.
 3. **Ticket & General Start Agent Enhancements:**
