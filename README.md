@@ -1,6 +1,6 @@
 # eng-system
 
-> A private, self-hosted engineering dashboard for one developer — isolated workspaces, AI & manual code review, remote coding agents over SSH, Jira & Redmine time tracking, and calendar integration.
+> A private, self-hosted engineering dashboard for one developer: isolated workspaces, AI & manual code review, remote coding agents over SSH, Jira & Redmine time tracking, and calendar integration.
 
 [![Runtime: Bun](https://img.shields.io/badge/runtime-Bun%201.3.14+-black?logo=bun)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -12,12 +12,12 @@ Designed for daily use on both desktop and phone (390 px+), `eng-system` brings 
 
 ## Features
 
-- **Isolated Workspaces** — Keep work, client, and side-project contexts completely separated. Each workspace has its own SQLite database, encrypted credentials, colour theme, projects, rules, skills, and machines.
-- **Today & Calendar** — See what needs you first: agents waiting on input, blockers & follow-ups, PRs/MRs needing your attention, active **In Progress** Jira tickets, running timer, and your schedule. When an iCalendar (`.ics`) feed is connected (Outlook, Google, Apple, or CalDAV), a full **Calendar** page unlocks with Week, Day, and Month views and one-click meeting join links.
-- **AI & Manual Code Review** — Unified inbox for GitHub PRs and GitLab MRs. Run read-only AI reviews on any connected machine using Claude Code, Codex, Antigravity (`agy`), Gemini CLI, OpenCode, Cursor, or Pi against your workspace/project rules and linked Jira ticket. Accept, edit, dismiss, ask follow-ups inline, and submit only what you approve.
-- **Remote Coding Agents** — Launch and monitor interactive Claude Code, Codex, or Antigravity sessions on any machine over SSH (discovered via Tailscale or LAN), with live terminal access, mobile-friendly prompt/key controls, diff inspection, and conflict/comment fixing in isolated git worktrees.
-- **Tickets, Time Tracking & Redmine Sync** — Browse Jira tickets in workflow order, log time manually or with a global timer, draft time entries from your day's activity, and pull/push time logs with Redmine.
-- **Local-First Security** — Password + passkey (WebAuthn) authentication, tokens encrypted at rest with a key stored outside the data directory, pinned SSH host keys, and automated daily SQLite backups.
+- **Isolated Workspaces:** Keep work, client, and side-project contexts completely separated. Each workspace has its own SQLite database, encrypted credentials, colour theme, projects, rules, skills, and machines.
+- **Today & Calendar:** See what needs you first: agents waiting on input, blockers & follow-ups, PRs/MRs needing your attention, active **In Progress** Jira tickets, running timer, and your schedule. When an iCalendar (`.ics`) feed is connected (Outlook, Google, Apple, or CalDAV), a full **Calendar** page unlocks with Week, Day, and Month views and one-click meeting join links.
+- **AI & Manual Code Review:** Unified inbox for GitHub PRs and GitLab MRs. Run read-only AI reviews on any connected machine using Claude Code, Codex, Antigravity (`agy`), Gemini CLI, OpenCode, Cursor, or Pi against your workspace/project rules and linked Jira ticket. Accept, edit, dismiss, ask follow-ups inline, and submit only what you approve.
+- **Remote Coding Agents:** Launch and monitor interactive Claude Code, Codex, or Antigravity sessions on any machine over SSH (discovered via Tailscale or LAN), with live terminal access, mobile-friendly prompt/key controls, diff inspection, and conflict/comment fixing in isolated git worktrees.
+- **Tickets, Time Tracking & Redmine Sync:** Browse Jira tickets in workflow order, log time manually or with a global timer, draft time entries from your day's activity, and pull/push time logs with Redmine.
+- **Local-First Security:** Password + passkey (WebAuthn) authentication, tokens encrypted at rest with a key stored outside the data directory, pinned SSH host keys, and automated daily SQLite backups.
 
 ---
 
@@ -47,7 +47,7 @@ Pick **Docker Compose** or **Bun directly** on a machine that stays on.
    cd eng-system
    ```
 
-2. **Optional — if this host does not run Tailscale:**  
+2. **Optional (if this host does not run Tailscale):**  
    Remove the `tailscaled.sock` line under `volumes` in `docker-compose.yml` so Docker does not create an empty directory in its place.
 
 3. **Build and start the hub:**
@@ -109,7 +109,7 @@ For running automatically on boot with `systemd`, see [docs/guide/setup.md](docs
 2. **Enter your `setupCode`** from the hub logs and set your password.  
    *(Optionally add a passkey afterwards under **My account → Sign-in**.)*
 3. **Create your first workspace** (e.g., `Work` or `Personal`) and pick a workspace colour.
-4. **Connect your tools** (all optional — enable only what you use):
+4. **Connect your tools** (all optional, enable only what you use):
    - **GitHub / GitLab / Jira / Redmine** → **Setup → Connections**
    - **Calendars (Outlook, Google, Apple, ICS/CalDAV)** → **Workspace → Settings → Integrations** *(enables the Schedule panel on Today and unlocks the Calendar page)*
    - **Machines** → **Setup → Machines → Add machine** *(copy and run the printed setup command on any Linux/macOS machine you want to run reviews or agents on, then verify its SSH fingerprint)*
@@ -184,15 +184,15 @@ docs/
 
 ## Documentation
 
-- [User Guide](docs/guide/README.md) — Setup, phone/Tailscale access, daily workflow, terminals, backups, and troubleshooting
-- [Architecture](docs/ARCHITECTURE.md) — Package boundaries, security model, and code conventions
-- [Design System](docs/DESIGN.md) — UI/UX principles, tokens, and responsive layout rules
-- [Specification](docs/SPEC.md) — Product acceptance criteria
+- [User Guide](docs/guide/README.md): Setup, phone/Tailscale access, daily workflow, terminals, backups, and troubleshooting
+- [Architecture](docs/ARCHITECTURE.md): Package boundaries, security model, and code conventions
+- [Design System](docs/DESIGN.md): UI/UX principles, tokens, and responsive layout rules
+- [Specification](docs/SPEC.md): Product acceptance criteria
 
 ---
 
 ## Security & Backups
 
-- **Credentials never leave the hub** — API tokens and calendar feed URLs are encrypted at rest with `hub.key` and never returned by the API after saving.
-- **Keep keys separate from backups** — Copying `data/` does not copy `hub.key` or `machines.key`. Back up your key folder separately (see [docs/guide/backups.md](docs/guide/backups.md)).
-- **Machine isolation** — Workspaces on the same machine have separate working directories and tool configs, but run under the same OS user. Use separate OS users or machines if strict OS-level isolation is required.
+- **Credentials never leave the hub:** API tokens and calendar feed URLs are encrypted at rest with `hub.key` and never returned by the API after saving.
+- **Keep keys separate from backups:** Copying `data/` does not copy `hub.key` or `machines.key`. Back up your key folder separately (see [docs/guide/backups.md](docs/guide/backups.md)).
+- **Machine isolation:** Workspaces on the same machine have separate working directories and tool configs, but run under the same OS user. Use separate OS users or machines if strict OS-level isolation is required.
