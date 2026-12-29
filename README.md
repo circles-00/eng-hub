@@ -114,50 +114,6 @@ Set environment variables in a `.env` file in the project root (read by both Doc
 
 ---
 
-## Development
-
-Run all commands from the repository root after `bun install`:
-
-| Command | Description |
-| --- | --- |
-| `bun run dev` | Start hub (port `24400`) + Vite web app with hot reload. Use `HUB_PORT=0` for a second instance |
-| `bun run gallery` | Launch the standalone UI component gallery with sample data |
-| `bun run build` | Build the web frontend into `apps/web/dist` |
-| `bun run start` | Run the hub serving the built web app on `http://127.0.0.1:4400` |
-| `bun run check` | Run Biome lint/format check, TypeScript typecheck, dependency rules, and unit/contract tests |
-| `bun run format` | Auto-format and fix simple lint issues with Biome |
-| `bun run e2e` | Build and run Playwright E2E tests across phone, tablet, and desktop viewports |
-| `bun run backup` | Snapshot all databases into `data/backups` |
-| `bun run restore` | List backups, or pass a backup folder to restore it |
-| `bun run reset-password` | Generate a new password and sign out all devices (`--remove-passkeys` also clears passkeys) |
-
-### Project Structure
-
-```text
-apps/
-  hub/          # Bun HTTP/WebSocket server, MCP server, schedulers & SQLite orchestration
-  web/          # React + TanStack Router + TanStack Query frontend
-packages/
-  contracts/    # Shared Zod route contracts between hub and web
-  core/         # Domain logic (workspaces, reviews, agents, day, time, calendars, redmine)
-  db/           # Drizzle ORM schemas, migrations, and encrypted secret storage
-  ui/           # Design system components and CSS tokens
-  forge/        # GitHub & GitLab clients
-  jira/         # Jira Cloud client
-  redmine/      # Redmine client
-  calendar/     # Secure HTTPS ICS feed fetcher
-  machines/     # SSH discovery, trust, and command execution
-  review-tools/ # Sandboxed AI code review runners
-  agent-runtime/# Remote interactive terminal & agent session runtime
-  diff/         # Diff parsing and rendering utilities
-  testing/      # Shared fakes and contract test suites
-docs/
-  guide/        # End-user setup, daily use, devices, terminals, backups & troubleshooting
-  decisions/    # Architecture Decision Records (ADRs)
-```
-
----
-
 ## Documentation
 
 - [User Guide](docs/guide/README.md): Setup, phone/Tailscale access, daily workflow, terminals, backups, and troubleshooting
@@ -175,8 +131,7 @@ docs/
 
 ---
 
-## Platform Support, Maintenance & License
+## Maintenance & License
 
-- **macOS:** Probably works on macOS, but has never been tested and will not be officially supported. Anyone who wants to support or maintain it is welcome to.
 - **Maintenance:** This is a personal project built for personal use and will not be actively maintained.
 - **License:** Released under the [MIT License](LICENSE).
