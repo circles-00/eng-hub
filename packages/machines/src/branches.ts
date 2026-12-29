@@ -4,6 +4,7 @@ import type {
   FoundBranch,
   MachineAccess,
   MachineExecutor,
+  UnknownConflicts,
   WantedBranch,
 } from '@eng/core';
 import { createGit, networkMs, ownWorktree, partsOf, start } from './git';
@@ -170,8 +171,72 @@ says git rev-parse --verify --quiet "$branch@{upstream}" | tail -n 1
 
 /** Git ends with 1 when it finds none. */
 const countMarkers = `${start}
-[ -n "$1" ] || set -- --untracked
-git grep --no-color -c -I -z -E -e '^(<<<<<<<|>>>>>>>)( |$)' "$1" -- ':/' || [ $? = 1 ]
+at=\${1:---untracked}
+shift
+git grep --no-color -c -I -z -E -e '^(<<<<<<<|>>>>>>>)( |$)' "$at" -- "$@" || [ $? = 1 ]
+`;
+
+/** Paths go on the command line, which has a limit. With more than this, all files are searched. */
+const longestPaths = 50_000;
+
+/**
+ * Does each merge since `base` again, only in the repository's own storage, and compares what comes
+ * out with what is there. So nobody has to remember which files had conflicts.
+ *
+ * It answers with one line, and then lists of paths with an empty one between them: with conflicts,
+ * not as Git merged them, there in `version`, and unmerged now.
+ */
+const readConflicts = `${start}${ownWorktree}
+need_worktree "$PWD"
+base=$1 version=$2
+say() { echo "$1"; exit 0; }
+git merge-base --is-ancestor "$base" HEAD || say rewritten
+head=$(git rev-parse HEAD) || exit 1
+merges=$(git rev-list --first-parent --merges --reverse --parents "$base..HEAD") || exit 1
+under_way=$(cat "$(git rev-parse --git-path MERGE_HEAD)" 2>/dev/null | tr '\\n' ' ')
+[ -z "$under_way" ] || merges="$merges
+now $head $under_way"
+[ -n "$merges" ] || say no_merge
+
+# Programs that the user has for merging some files are not run. Those files count as conflicts.
+export GIT_CONFIG_COUNT=0
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=$name" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=false"
+  GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
+done <<LIST
+$(git config --name-only --get-regexp '^merge\\..*\\.driver$')
+LIST
+
+kept=$(mktemp -d) && trap 'rm -rf "$kept"' EXIT || exit 1
+: >"$kept/conflicts"
+: >"$kept/changed"
+# What came out so far. All that differs from it before the next merge is somebody's own work.
+merged=$base
+own_work() { git diff --name-only --no-renames -z "$merged" "$1" >>"$kept/changed"; }
+while read -r merge ours theirs more; do
+  [ -n "$merge" ] || continue
+  [ -z "$more" ] || say many_parents
+  own_work "$ours" || exit 1
+  git merge-tree --write-tree -z --name-only --no-messages "$ours" "$theirs" >"$kept/out"
+  case $? in 0|1) ;; 129) say old_git ;; *) exit 1 ;; esac
+  merged=$(tr '\\0' '\\n' <"$kept/out" | head -n 1)
+  tail -c "+$((\${#merged} + 2))" "$kept/out" >>"$kept/conflicts"
+  target=$theirs
+done <<LIST
+$merges
+LIST
+own_work "$version" || exit 1
+
+echo "told $target"
+cat "$kept/conflicts"
+printf '\\0'
+cat "$kept/changed"
+printf '\\0'
+cat "$kept/conflicts" "$kept/changed" >"$kept/all"
+[ ! -s "$kept/all" ] || xargs -0 git ls-tree -z --name-only "$version" -- <"$kept/all" || exit 1
+printf '\\0'
+git diff --name-only --diff-filter=U -z
 `;
 
 export function createBranches({ run }: Pick<MachineExecutor, 'run'>): Branches {
@@ -186,8 +251,16 @@ export function createBranches({ run }: Pick<MachineExecutor, 'run'>): Branches 
     );
 
   /** How many lines are markers, by path. Without a commit, in the files as they are now. */
-  async function markersIn(machine: MachineAccess, folder: string, commit = '') {
-    const found = await read(machine, countMarkers, [folder, commit]);
+  async function markersIn(
+    machine: MachineAccess,
+    folder: string,
+    commit = '',
+    paths: readonly string[] = [],
+  ) {
+    const named = paths.map((path) => `:(top,literal)${path}`);
+    const isShort = named.join().length < longestPaths;
+    const where = named.length > 0 && isShort ? named : [':/'];
+    const found = await read(machine, countMarkers, [folder, commit, ...where]);
     if (!found.ok) return found;
     const counts = [...found.value.matchAll(/([^\0]+)\0(\d+)\n/g)];
     // Git writes the commit and a colon in front of each path.
@@ -262,7 +335,67 @@ export function createBranches({ run }: Pick<MachineExecutor, 'run'>): Branches 
         },
       };
     },
+
+    async readConflicts(machine, { folder, base, version }) {
+      const said = await read(machine, readConflicts, [folder, base, version]);
+      if (!said.ok) return said;
+      const [answer = ''] = said.value.split('\n', 1);
+      const [kind, target = ''] = answer.split(' ');
+      if (kind !== 'told') return { ok: true, value: { ok: false, reason: reasonFrom(answer) } };
+
+      const lists: string[][] = [[]];
+      for (const path of said.value.slice(answer.length + 1).split('\0')) {
+        // Where a folder is in the way of a file, Git adds the commit that it is from to its name.
+        if (path) lists.at(-1)?.push(path.replace(/~[0-9a-f]{40,64}$/, ''));
+        else lists.push([]);
+      }
+      const [conflicted = [], different = [], there = [], stillUnmerged = []] = lists;
+      // In the folder it adds the name of a branch.
+      const plain = (path: string) => {
+        const name = path.replace(/~[^~]*$/, '');
+        return conflicted.includes(name) ? name : path;
+      };
+      const [changed, unmerged] = [different.map(plain), stillUnmerged.map(plain)];
+      const paths = [...new Set([...conflicted, ...unmerged])];
+      const commits = paths.length > 0 ? [version, base, target] : [];
+      const counts: Map<string, number>[] = [];
+      for (const found of await Promise.all(
+        commits.map((commit) => markersIn(machine, folder, commit, paths)),
+      )) {
+        if (!found.ok) return found;
+        counts.push(found.value);
+      }
+      const hasMarkers = (path: string) => {
+        const [now = 0, ...before] = counts.map((count) => count.get(path) ?? 0);
+        return now > Math.max(0, ...before);
+      };
+      const all = [...new Set([...paths, ...changed])];
+      return {
+        ok: true,
+        value: {
+          ok: true,
+          conflicts: paths.map((path) => ({
+            path,
+            left: unmerged.includes(path) || hasMarkers(path),
+          })),
+          changed: all.slice(paths.length),
+          missing: all.filter((path) => !there.includes(path)),
+        },
+      };
+    },
   };
+}
+
+function reasonFrom(answer: string): UnknownConflicts {
+  switch (answer) {
+    case 'no_merge':
+    case 'rewritten':
+    case 'many_parents':
+    case 'old_git':
+      return answer;
+    default:
+      throw new Error(`An answer that the script does not give: ${answer}`);
+  }
 }
 
 function problemFrom(kind: string, details: string[]): BranchProblem {

@@ -3,7 +3,6 @@ import type { AgentChanges, AgentLoss } from '@eng/contracts';
 import { type FileDiff, type Hunk, parseDiff } from '@eng/diff';
 import { noSuchMachine } from '../machines/problems';
 import type { Clock } from '../ports/clock';
-import type { ForgeFile } from '../ports/forge';
 import type { Machines } from '../ports/machines';
 import type { StoredAgent, StoredMachine } from '../ports/records';
 import type { WorktreeLoss } from '../ports/working-copies';
@@ -11,6 +10,7 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { type Agents, refusedByGit } from './agents';
 import { findAgent } from './describe-agent';
+import { sortConflicts, type WorkFile } from './sort-conflicts';
 
 const patchesPerAnswer = 256 * 1024;
 const largestPatch = 1_000_000;
@@ -29,7 +29,7 @@ interface Services {
 
 /** What agents did to files: showing it, and throwing it away. */
 export function createAgentWork({ machines, clock, agents }: Services) {
-  const kept = new Map<string, ForgeFile[]>();
+  const kept = new Map<string, WorkFile[]>();
 
   async function findWork(workspace: WorkspaceContext, id: string) {
     const described = agents.read(workspace, id);
@@ -48,7 +48,7 @@ export function createAgentWork({ machines, clock, agents }: Services) {
   }
 
   /** The files at a version that a page has. */
-  function findKept(id: string, version: string): Result<ForgeFile[]> {
+  function findKept(id: string, version: string): Result<WorkFile[]> {
     const files = kept.get(`${id}:${version}`);
     return files
       ? done(files)
@@ -76,7 +76,15 @@ export function createAgentWork({ machines, clock, agents }: Services) {
       const { version, base, commits, uncommitted } = state.value;
       const diff = await machines.workingCopies.diff(machine, work.folder, base, version);
       if (!diff.ok) return refusedByGit(diff.problem, machine);
-      const files = parseDiff(diff.value).map(toFile);
+      const isMerge = 'targetCommit' in work && work.targetCommit !== undefined;
+      const all = parseDiff(diff.value).map(toFile);
+      const { files, conflicts } = isMerge
+        ? sortConflicts(
+            all,
+            await machines.branches.readConflicts(machine, { ...work, version }),
+            machine.device,
+          )
+        : { files: all, conflicts: null };
       const key = `${id}:${version}`;
       kept.delete(key);
       kept.set(key, files);
@@ -85,6 +93,7 @@ export function createAgentWork({ machines, clock, agents }: Services) {
         version,
         files: files.map(({ patch: _, ...file }) => ({ ...file, viewed: false, sinceLook: null })),
         complete: true,
+        conflicts,
         commits,
         uncommitted,
         readAt: clock.now().toISOString(),
@@ -228,7 +237,7 @@ const lossId = (loss: WorktreeLoss | undefined) =>
     .update(JSON.stringify(loss ?? null))
     .digest('hex');
 
-function toFile({ hunks, binary, oldMode, newMode, ...file }: FileDiff): ForgeFile {
+function toFile({ hunks, binary, oldMode, newMode, ...file }: FileDiff): WorkFile {
   const count = (kind: 'added' | 'removed') =>
     hunks.reduce((sum, { lines }) => sum + lines.filter((line) => line.kind === kind).length, 0);
   const patch = hunks.map(writeHunk).join('\n');

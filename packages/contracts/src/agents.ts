@@ -589,6 +589,17 @@ const agentChangesSchema = z.object({
   version: z.string(),
   files: z.array(changedFileSchema),
   complete: z.boolean(),
+  /** Null unless it solves conflicts. By what Git says, and not the agent. */
+  conflicts: z
+    .object({
+      /** Why it can't be told which files had conflicts. Nothing is listed then. */
+      problem: z.string().nullable(),
+      /** Those that had conflicts, and whether some are left in it. */
+      files: z.array(z.object({ path: z.string(), left: z.boolean() })),
+      /** Those that are just as Git merged them. */
+      clean: z.array(z.string()),
+    })
+    .nullable(),
   commits: z.array(commitLineSchema),
   /** Whether some of the changes are in no commit. */
   uncommitted: z.boolean(),
