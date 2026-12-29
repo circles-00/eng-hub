@@ -176,7 +176,7 @@ test('a shell is shown and typed in until it is closed, and only in its own work
   const send = (path: string, body: unknown) => hub.request('POST', path, { session, body });
   const opening = { do: 'open', id: shellId, from: work.agentId, place: 'right' };
   expect((await send(terminals, opening)).status).toBe(200);
-  const shellIn = ({ id, machineId }: typeof work, shell = shellId) =>
+  const shellIn = ({ id, machineId }: typeof work, shell: string = shellId) =>
     openAt(`/api/w/${id}/machines/${machineId}/shells/${shell}/terminal`);
 
   const page = shellIn(work);

@@ -189,10 +189,9 @@ test('agent needs_you notification includes questionId and answer:<key> approval
     );
   asking('q-2');
   await until(() => page.told.length === 1);
-  expect(page.told[0]).toEqual({
-    type: 'notice',
-    notice: noticeOf(fakeNotifier.sent.at(-1)),
-  });
+  expect(page.told[0]).toEqual(
+    noticeEventSchema.parse({ type: 'notice', notice: fakeNotifier.sent.at(-1) }),
+  );
   await ask('q-2');
   await works();
   await until(() => page.told.length === 2);
@@ -208,8 +207,3 @@ test('agent needs_you notification includes questionId and answer:<key> approval
   looking.close();
   page.close();
 });
-
-const noticeOf = (sent: unknown) => {
-  const event = noticeEventSchema.parse({ type: 'notice', notice: sent });
-  return event.type === 'notice' ? event.notice : undefined;
-};

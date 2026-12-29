@@ -106,7 +106,9 @@ Files attached to a message are in a folder of the agent on its machine, below t
 
 Sessions started without the hub run in the default session. They are listed by machine and matched to a project by folder, longest checkout first. One that belongs to another workspace is never listed or named. Nothing about them is stored, and the hub never offers to remove their folder.
 
-Terminal data goes herdr-core → SSH → hub → socket → xterm.js. The hub holds one stream per open agent and shares it between browsers; the active viewer sets the size and others scale. Reconnecting gives a new full screen, so missed chunks are never replayed. Slow clients are slowed or resynced, never allowed to grow memory without limit.
+Terminal data goes herdr-core → SSH → hub → socket → xterm.js. The hub holds one stream per open agent and shares it between browsers; the active viewer sets the size and others scale. Reconnecting gives a new full screen, so missed chunks are never replayed. Spaces, tabs and splits are kept with the terminals on the machine, and sessions started elsewhere are only watched (decision 0022). Slow clients are slowed or resynced, never allowed to grow memory without limit.
+
+`createNotificationDispatcher` alone decides what the user is told. It goes to push and, over `/api/notices`, to the open pages of all workspaces (decision 0022).
 
 Only `agent-runtime` knows herdr exists. The word does not appear in `core`, `contracts` or `web`.
 
