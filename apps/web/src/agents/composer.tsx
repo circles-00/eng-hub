@@ -200,7 +200,8 @@ export function Composer({
 
   function insertTokenAtCursor(token: string) {
     const textarea = box.current?.querySelector('textarea');
-    const current = draft.text;
+    // `draft` is from before the upload, and more may have been typed since.
+    const current = textarea?.value ?? draft.text;
     const start = textarea?.selectionStart ?? current.length;
     const end = textarea?.selectionEnd ?? current.length;
     const before = current.slice(0, start);

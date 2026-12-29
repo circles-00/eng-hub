@@ -114,14 +114,14 @@
   background: var(--bg);
 }
 
-.files span {
+.files > li:not(.imageChip) > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.imageChip {
-  padding-left: var(--space-1);
+.files > .imageChip {
+  padding-left: 0;
 }
 
 /* Five lines, then it scrolls. A second button goes below, as the box would be too narrow. */

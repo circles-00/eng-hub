@@ -51,7 +51,8 @@ export function useChangeRows({ changes, lines, notes, collapsed }: Options) {
     (): Row[] =>
       isGrouped
         ? [
-            ...[heading('conflicts'), ...conflictRows],
+            heading('conflicts'),
+            ...conflictRows,
             ...(otherRows.length > 0 ? [heading('others'), ...otherRows] : []),
             ...(parts.clean.length > 0 ? [heading('clean'), ...cleanRows] : []),
           ]
@@ -106,7 +107,10 @@ export function useChangeRows({ changes, lines, notes, collapsed }: Options) {
 const none: ChangedFile[] = [];
 
 const heading = (group: string): Row => ({
-  ...{ type: 'group', key: `group:${group}`, path: undefined, group },
+  type: 'group',
+  key: `group:${group}`,
+  path: undefined,
+  group,
 });
 
 interface HeadingProps {

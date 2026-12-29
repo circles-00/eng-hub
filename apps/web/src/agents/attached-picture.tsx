@@ -56,7 +56,9 @@ export function AttachedPicture({ path, label, look }: AttachedPictureProps) {
       if (tries === 0) setTries(1);
       else setProblem('This picture is damaged.');
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "This picture can't be shown.");
+      // The first sentence says why. What to do about a machine is told beside the prompt.
+      const [why] = error instanceof Error ? error.message.split(/(?<=\.) /, 1) : [];
+      setProblem(why ?? "This picture can't be shown.");
     } finally {
       isExplaining.current = false;
     }

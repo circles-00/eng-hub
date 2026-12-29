@@ -26,6 +26,7 @@
   flex: none;
   width: 32px;
   height: 32px;
+  border: 1px solid var(--line);
   border-radius: 3px;
   background: var(--fill);
   object-fit: cover;
@@ -45,11 +46,28 @@
   height: 20px;
 }
 
+/* As large for a finger as any other button, without pushing the lines of the text apart. */
+@media (pointer: coarse) {
+  .picture[data-look="inline"] {
+    position: relative;
+  }
+
+  .picture[data-look="inline"]::after {
+    position: absolute;
+    inset: -9px 0;
+    content: "";
+  }
+}
+
 .picture[data-look="bare"],
 .still[data-look="bare"] {
   min-width: 0;
   border: 0;
   background: none;
+}
+
+.still:not([data-look="row"]) > span:first-of-type {
+  flex: none;
 }
 
 .problem {

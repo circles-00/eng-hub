@@ -861,7 +861,7 @@ export function createAgents(services: AgentServices) {
       const type = pictureType(read.value);
       return type
         ? done({ type, content: read.value })
-        : refused('not_found', 'This file is no picture that can be shown here.');
+        : refused('not_found', 'It is no picture that can be shown.');
     },
 
     async removeAttachments(workspace: WorkspaceContext, id: string): Promise<Result<void>> {
