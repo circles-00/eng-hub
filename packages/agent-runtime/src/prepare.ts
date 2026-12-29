@@ -128,6 +128,8 @@ function codexServer({ name, address }: HubToolsFile, file: string): string {
     http_headers_helper: `cat '${file.replaceAll("'", `'\\''`)}'`,
     // They change nothing outside of the hub, and an agent that nobody watches would wait.
     default_tools_approval_mode: 'approve',
+    // A day, for the user to answer a question. Codex would otherwise stop waiting after minutes.
+    tool_timeout_sec: 90_000,
   };
   const written = Object.entries(values).map(([key, value]) => `${key}=${JSON.stringify(value)}`);
   return `${JSON.stringify(name)}={${written.join(',')}}`;

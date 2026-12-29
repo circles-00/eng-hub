@@ -32,7 +32,7 @@ export function useRemarks(workspaceId: string, changeId: string, edit: Edit) {
     edit((open) => {
       const isKnown = open.remarks.some(({ id }) => id === remark.id);
       const remarks = isKnown
-        ? open.remarks.map((each) => (each.id === remark.id ? remark : each))
+        ? open.remarks.map((each) => (each.id === remark.id ? withLatestFix(remark, each) : each))
         : [...open.remarks, remark];
       return { ...open, remarks };
     });
@@ -95,10 +95,17 @@ export function useRemarks(workspaceId: string, changeId: string, edit: Edit) {
   };
 }
 
+/** An agent can say that it is fixed while the hub still answers something that the user did. */
+export function withLatestFix(answered: Remark, shown: Remark): Remark {
+  const isNewer = shown.fix && (!answered.fix || shown.fix.at > answered.fix.at);
+  return isNewer ? { ...answered, fix: shown.fix } : answered;
+}
+
 interface RemarkChange {
   text?: string;
   place?: Place;
-  decision?: Remark['decision'];
+  decision?: Exclude<Remark['decision'], 'fixed'>;
+  fix?: 'accepted' | 'rejected';
 }
 
 export type Remarks = ReturnType<typeof useRemarks>;

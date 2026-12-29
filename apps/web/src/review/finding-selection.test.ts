@@ -24,6 +24,7 @@ function makeRemark(id: string, overrides: Partial<Remark> = {}): Remark {
     decision: 'undecided',
     posted: null,
     mayBePosted: false,
+    fix: null,
     createdAt: '2026-12-28T10:00:00Z',
     ...overrides,
   };

@@ -153,3 +153,9 @@ test('accepts the default docker-compose environment including empty optional va
     expect(result.config.inContainer).toBe(true);
   }
 });
+
+test('listens on every network in development only', () => {
+  expect(readConfig({ HUB_HOST: '0.0.0.0' }).ok).toBe(false);
+  expect(readConfig({ HUB_HOST: '0.0.0.0', HUB_DEVELOPMENT: 'yes' }).ok).toBe(true);
+  expect(readConfig({ HUB_HOST: '192.168.1.5', HUB_DEVELOPMENT: 'yes' }).ok).toBe(false);
+});

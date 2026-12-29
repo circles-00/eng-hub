@@ -549,6 +549,31 @@ test('a dismissed finding on code that changed since is not kept from the next r
   expect(fakeEngine.reviewRequests[1]?.earlierFindings).toEqual([]);
 });
 
+test('a review is told to look again at what was fixed, and not to leave it out', async () => {
+  const { workspace, machineId, changeId, fakeEngine, runner } = await setupWorkspace();
+  const place = { kind: 'change' } as const;
+  fakeEngine.setReview({ output: { findings: [{ ...aFinding, place }] } });
+  const review = async () => {
+    await runner.start(workspace, changeId, withClaude(machineId));
+    await runner.whenIdle();
+  };
+  await review();
+  const [remark] = workspace.remarks.listFor(changeId);
+  if (!remark) throw new Error('The finding was not saved');
+  const fix = { state: 'accepted', by: 'Laptop', at: remark.createdAt, note: 'Done.' } as const;
+  for (const outdated of [false, true]) {
+    const words = { text: 'My words', originalText: aFinding.text };
+    workspace.remarks.save({ ...remark, ...words, decision: 'fixed', fix, outdated });
+    await review();
+    expect(fakeEngine.reviewRequests.at(-1)).toMatchObject({
+      ...{ earlierFindings: [], acceptedFixes: [{ place, text: aFinding.text }] },
+    });
+    expect(workspace.remarks.listFor(changeId)).toMatchObject([
+      { decision: 'undecided', fix: { state: 'found_again' } },
+    ]);
+  }
+});
+
 const aFinding = {
   severity: 'critical' as const,
   text: 'Total can overflow.',

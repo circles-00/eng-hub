@@ -22,6 +22,7 @@ import {
 import { useEffect, useState } from 'react';
 import { needsUser } from '../agents/agent-words';
 import { useAgents } from '../agents/use-agents';
+import { useUserQuestions } from '../agents/user-questions';
 import { DayNotice, DayShellProvider, DayShellStatus } from '../day/day-shell-context';
 import { browserTimeZone } from '../day/format-duration';
 import { HubNotice } from '../hub/hub-notice';
@@ -75,6 +76,9 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
     .map(({ id, name }) => ({ value: id, label: name }));
 
   const agents = useAgents(workspace.id, !workspace.damaged);
+  const questions = useUserQuestions(workspace.id, !workspace.damaged);
+  const agentsCount =
+    (agents.data?.agents.filter(needsUser).length ?? 0) + (questions.data?.questions.length ?? 0);
   const todayQuery = useQuery({
     ...hubQuery(readTodayRoute, {
       params: { workspaceId: workspace.id },
@@ -84,6 +88,7 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
   });
   const needsYouCount = todayQuery.data
     ? todayQuery.data.needsYou.agents.length +
+      todayQuery.data.needsYou.questions.length +
       todayQuery.data.needsYou.followUpsDue.length +
       todayQuery.data.needsYou.blockers.length
     : 0;
@@ -135,7 +140,7 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
                 {
                   label: 'Agents',
                   icon: Bot,
-                  count: agents.data?.agents.filter(needsUser).length || undefined,
+                  count: agentsCount || undefined,
                   link: <Link to="/w/$workspaceId/agents" params={params} />,
                 },
                 {

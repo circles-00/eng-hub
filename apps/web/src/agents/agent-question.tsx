@@ -124,7 +124,7 @@ export function AgentQuestion({ workspaceId, agent, asked, otherwise }: AgentQue
 }
 
 /** Says when there is more of it, so that nobody approves the half of a command. */
-function Asked({ label, text }: { label: string; text: string }) {
+export function Asked({ label, text }: { label: string; text: string }) {
   const box = useRef<HTMLElement>(null);
   const [isCut, setCut] = useState(false);
   const look = () => {

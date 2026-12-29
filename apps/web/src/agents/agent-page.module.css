@@ -82,7 +82,12 @@
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
+  gap: var(--space-2);
   min-height: 0;
+}
+
+.controls > .toUser {
+  min-height: 200px;
 }
 
 .controls:empty {

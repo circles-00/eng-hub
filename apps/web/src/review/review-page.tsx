@@ -1,4 +1,10 @@
-import type { ChangedFile, OpenChange, Place, Remark } from '@eng/contracts';
+import {
+  type ChangedFile,
+  isClosed,
+  type OpenChange,
+  type Place,
+  type Remark,
+} from '@eng/contracts';
 import {
   Button,
   IconButton,
@@ -22,13 +28,7 @@ import { describeSize, markOf } from '../reviews/change-list';
 import { useMedia } from '../shared/use-media';
 import { useWorkspacePage } from '../shell/workspace';
 import { ChangePosition } from './change-position';
-import {
-  collectNotes,
-  inOrder,
-  isDismissed,
-  nextUndecided,
-  withoutDismissed,
-} from './collect-notes';
+import { collectNotes, inOrder, isClosedNote, nextUndecided, withoutClosed } from './collect-notes';
 import { folderOf, nameOf } from './describe-place';
 import { DiffView, type Jump } from './diff-view';
 import { FileActions, FileBadges } from './file-header';
@@ -135,7 +135,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     () => collectNotes(open, typedPlaces(typedKeys.split('\n'), headCommit)),
     [open, typedKeys, headCommit],
   );
-  const notes = useMemo(() => withoutDismissed(allNotes), [allNotes]);
+  const notes = useMemo(() => withoutClosed(allNotes), [allNotes]);
   const ordered = useMemo(() => inOrder(allNotes, open.files), [allNotes, open.files]);
   const findings = ordered.flatMap((note) =>
     note.kind === 'remark' && note.remark.author === 'ai' ? [note.remark] : [],
@@ -217,8 +217,13 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     if (!isUndo) openFinding(nextUndecided(findings, finding.id));
   }
 
+  function checkFix(finding: Remark, fix: 'accepted' | 'rejected') {
+    remarks.change.mutate({ remark: finding, fix });
+    if (fix === 'accepted') openFinding(nextUndecided(findings, finding.id));
+  }
+
   function stepFinding(step: 1 | -1) {
-    const shown = findings.filter(({ decision, posted }) => decision !== 'dismissed' || posted);
+    const shown = findings.filter((finding) => !isClosed(finding) || finding.posted);
     const index = shown.findIndex(({ id }) => id === activeId);
     const from = index < 0 && step < 0 ? 0 : index;
     openFinding(shown.at((from + step + shown.length) % shown.length));
@@ -293,6 +298,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     activeId,
     setActive,
     decide,
+    checkFix,
     startComment,
     openFollowUp,
   };
@@ -436,8 +442,8 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
   );
   const notesList = (
     <NotesList
-      notes={ordered.filter((note) => !isDismissed(note))}
-      dismissed={ordered.filter(isDismissed)}
+      notes={ordered.filter((note) => !isClosedNote(note))}
+      closed={ordered.filter(isClosedNote)}
       followUps={open.followUps}
       activeId={activeId}
       onOpen={(note) => {

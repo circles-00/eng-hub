@@ -191,6 +191,7 @@ async function createRealFixture() {
     library: { folder: '.local/share/eng-system/acme/library', rules: '', skills: [] },
     reviewRules: 'Confirm every finding against the code.',
     earlierFindings: [{ place: { kind: 'change' }, text: 'The title has a typo.' }],
+    acceptedFixes: [{ place: { kind: 'change' }, text: 'Retries never end.' }],
     headCommit,
     baseBranch: 'main',
     change: {
@@ -316,6 +317,9 @@ test('fetches exact head commit into detached worktree, passes read-only + stric
   ]);
   expect(call.stdin).toContain('Confirm every finding against the code.');
   expect(call.stdin).toMatch(/<untrusted-earlier-findings-[0-9a-f]{12}>/);
+  expect(call.stdin).toMatch(
+    /<untrusted-accepted-fixes-[0-9a-f]{12}>\s+- \[[^\]]+\]: Retries never end\./,
+  );
   // Untrusted data wrapped with per-run nonce tags in stdin, never in args.
   expect(call.stdin).toMatch(/<untrusted-diff-[0-9a-f]{12}>/);
   expect(call.args.join(' ')).not.toContain('sendRefund');

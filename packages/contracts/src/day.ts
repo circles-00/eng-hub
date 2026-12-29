@@ -4,6 +4,7 @@ import { doneSchema } from './done';
 import { forgeNameSchema } from './forges';
 import type { RouteContract } from './route';
 import { ticketKeySchema } from './tickets';
+import { userQuestionSchema } from './user-questions';
 import { workspaceColours } from './workspaces';
 
 export const ticketStatusCategorySchema = z.enum(['todo', 'in_progress', 'done']);
@@ -268,6 +269,7 @@ const todayResponseSchema = z.object({
   date: isoDateSchema,
   needsYou: z.object({
     agents: z.array(todayAgentItemSchema),
+    questions: z.array(userQuestionSchema),
     followUpsDue: z.array(dayNoteSchema),
     blockers: z.array(dayNoteSchema),
   }),

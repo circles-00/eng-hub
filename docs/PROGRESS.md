@@ -4,7 +4,12 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S18 part 2, findings as a to-do list and asking the user (`task/S18-mcp-part-2`), and S13 (`task/S13-terminals`). S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
+**Now running:** the fix round of S13 (`task/S13-terminals`, failed at `453cb58`: a press could approve another agent's command when notices moved, closing twice closed the wrong terminal, and notices were wrong after a reconnect and in an archived workspace). It also merges `build` with S18 part 2. S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
+
+**Two orchestrators at once (2026-12-29).** An `agy` session of the user works in this project too. Neither touches the other's area, worktrees, branches or uncommitted files.
+- **agy:** settings (tabs for each tool, more pages, the collapsible navigation on the left), finding out which tools are installed and signed in, the start agent dialog (directory, defaults, work or planning mode, its prompt), and the horizontal scroll on the review page. A workspace migration there is `0014`.
+- **Claude:** S18 part 2 (MCP tools, questions, marks on findings; workspace migration `0013`) and S13 (terminal controls, notifications in the app; hub migration `0004`).
+- **Both:** work in a worktree of your own, not in the main checkout. Merge into `build` only when it is clean, after merging `build` into your branch, and one at a time. Migrations are merged in the order of their numbers.
 
 ## Handover
 
@@ -125,7 +130,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | merged |
 | S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | merged |
 | S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
-| S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | building |
+| S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | merged |
 | S19 | User's requests: conflicted files first in an agent's local changes, and images that stay after a reload (`docs/briefs/S19-conflict-files-and-images.md`) | new, not in SPEC yet | S10 S16 | merged |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
@@ -133,6 +138,11 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 
 Small things that didn't block a merge.
 
+- S13: on the review page a notice can cover "Start AI review", fully at 820 px; not tested: quiet hours in the browser, two tabs sounding at once, shells left running in an archived workspace, macOS, a real phone.
+- S18 part 2, not run for real: a real model using the tools, agy waiting for an answer, stopping a real agent while it waits, a notification of a question on a phone, and an import of a workspace.
+- **Rule for every agent:** never delete with a wildcard in a shared folder (`/run/user/1000`, `/tmp`), only exact names of your own. On 2026-12-29 the S13 builder removed the sockets of other test sessions that way. The user's `default` session was not hit.
+- Test sessions left behind, whose owner is gone: `eng-test-work-4e685a15`, `-92e19a3c`, `-f3db3d6b`, `-8ac0ec50` and `-7de04a84`. Nobody has stopped them; ask the user first.
+- Two browser tests fail on a busy machine and pass otherwise: "no press meant for one question" counts on a pause of 400 ms being less than the guard's 600 (the recording showed 720), and "AI review shows live progress" needs up to 25 of its 30 s. Make them independent of speed in S8.
 - S18: agents started with agy get no hub tools, and servers that the user or a repository set up for agy still start as processes, though every call is refused; in a container, Settings says that the hub's own computer can reach the tools, but agents there start without them; not run for real: Claude or another real model calling a tool, a second machine, macOS.
 - `bun dev` uses hub port 24400. In a second worktree at the same time it needs `HUB_PORT=0`.
 - S19: after a rebase of the merge there is one list with the reason; attachments are never removed on a machine where `~/.local` is a link; not tested: closing the page during an upload, macOS, Git older than 2.38, and a real Claude, Codex or agy opening a picture from the new folder.

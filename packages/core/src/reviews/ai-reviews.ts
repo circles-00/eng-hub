@@ -367,6 +367,9 @@ export function createAiReviewRunner(services: AiReviewServices) {
 
     const running = review;
     let latest = running;
+    const earlier = workspace.remarks
+      .listFor(running.changeId)
+      .filter(({ author }) => author === 'ai');
     const result = await engine.review({
       ...runOf(workspace, running, machine),
       reviewRules: defaultRule(
@@ -384,11 +387,14 @@ export function createAiReviewRunner(services: AiReviewServices) {
       },
       diff: formatUnifiedDiff(diff.files),
       existingComments,
-      earlierFindings: workspace.remarks
-        .listFor(running.changeId)
+      earlierFindings: earlier
         // On code that changed since, it may be found again.
-        .filter(({ author, outdated }) => author === 'ai' && !outdated)
+        .filter(({ decision, outdated }) => decision !== 'fixed' && !outdated)
         .map(({ place, text }) => ({ place, text })),
+      acceptedFixes: earlier
+        .filter(({ decision }) => decision === 'fixed')
+        // As the review said it, so that it can say the same again.
+        .map(({ place, text, originalText }) => ({ place, text: originalText ?? text })),
       ticket,
       onProgress(step) {
         if (cancelledReviews.has(id) || step === latest.progress) return;

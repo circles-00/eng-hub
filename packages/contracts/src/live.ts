@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { agentEvents } from './agents';
 import { aiReviewSchema, followUpThreadSchema } from './ai-reviews';
 import { remarkSchema } from './reviews';
+import { userQuestionSchema } from './user-questions';
 
 /**
  * What happens in one workspace while a page is open, over a WebSocket. Every event carries the
@@ -29,10 +30,27 @@ const followUpEventSchema = z.object({
   thread: followUpThreadSchema,
 });
 
+/** An agent said that it fixed a finding. */
+const remarksEventSchema = z.object({
+  type: z.literal('remarks'),
+  changeId: z.string(),
+  remarks: z.array(remarkSchema),
+});
+
+const userQuestionsEventSchema = z.object({
+  type: z.literal('user_questions'),
+  /** All that wait for an answer now. */
+  questions: z.array(userQuestionSchema),
+  /** The one that was just asked. */
+  asked: userQuestionSchema.nullable(),
+});
+
 export const liveEventSchema = z.discriminatedUnion('type', [
   machinesOnlineSchema,
   aiReviewEventSchema,
   followUpEventSchema,
+  remarksEventSchema,
+  userQuestionsEventSchema,
   ...agentEvents,
 ]);
 

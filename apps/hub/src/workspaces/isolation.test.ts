@@ -41,6 +41,16 @@ device('laptop').repositories.push({
   branch: 'main',
 });
 const fakeEngine = createFakeReviewEngine();
+fakeEngine.setReview({
+  output: {
+    findings: [
+      {
+        ...{ place: { kind: 'change' }, severity: 'nit', text: 'Found by the review' },
+        ...{ explanation: null, evidence: null, suggestion: null, possibleDuplicateOf: null },
+      },
+    ],
+  },
+});
 const fakeReviewTools = createFakeReviewTools();
 let sharedItemId: string;
 const hub = await createTestHub({
@@ -210,6 +220,7 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
   [`POST ${agent}/remove`]: ({ lossId }) => ({ lossId }),
   [`PUT ${agent}/mute`]: () => ({ muted: true }),
   'POST /api/w/:workspaceId/mcp-connections': () => ({ name: 'Added by the test' }),
+  'POST /api/w/:workspaceId/questions/:userQuestionId/answer': () => ({ answer: 'Yes' }),
   'PUT /api/w/:workspaceId/notifications/settings': () => ({
     enabled: true,
     quietHours: { enabled: true, start: '22:00', end: '08:00', timeZone: 'UTC' },
@@ -423,8 +434,22 @@ async function createFull(mark: string) {
     login: { user: mark, fingerprint: fakeFingerprint('unused') },
   });
   const terminal = await make('POST', '/mcp-connections', { name: mark });
+  const { remarks } = await make('GET', `/changes/${changeId}?saved=yes`);
+  const finding = remarks.find(({ author }: { author: string }) => author === 'ai');
+  // It leaves without the answer, so the question stays open.
+  const asking = await connectTools(terminal.token);
+  const left = asking.callTool({ name: 'ask_user', arguments: { question: mark } }).catch(() => {});
+  let questionId: string | undefined;
+  while (!questionId) {
+    await Bun.sleep(1);
+    questionId = (await make('GET', '/questions')).questions[0]?.id;
+  }
+  await asking.close();
+  await left;
   const ids: Ids = {
     mcpConnectionId: terminal.connection.id,
+    userQuestionId: questionId,
+    findingId: finding.id,
     agentId,
     name,
     shellId,
@@ -584,6 +609,10 @@ const toolInputs: Record<string, (ids: Ids, mark: string) => Record<string, unkn
   list_notes: () => ({}),
   list_changes: () => ({}),
   read_findings: ({ changeId }) => ({ changeId }),
+  list_findings_to_fix: ({ changeId }) => ({ changeId }),
+  mark_finding_fixed: ({ findingId }) => ({ findingId, note: 'Added by the test' }),
+  ask_user: () => ({ question: 'Asked by the test' }),
+  read_answer: ({ userQuestionId: questionId }) => ({ questionId }),
   read_standup: () => ({}),
   list_rules_and_skills: () => ({ repository: 'acme/web' }),
   read_rule_or_skill: (_, mark) => ({ kind: 'skill', name: mark }),
@@ -630,6 +659,16 @@ test('every tool reaches only its own workspace, and says nothing about another'
     JSON.parse((await send('GET', '/api/timer')).text).timer?.workspaceId as string | undefined;
   // Starting comes last, as the hub has one timer, and starting it here stops theirs.
   const names = tools.map(({ name }) => name).filter((name) => name !== 'start_timer');
+  // What waits for the user would otherwise keep this test waiting.
+  const questions = `/api/w/${mine.ids.workspaceId}/questions`;
+  await send('POST', `${questions}/${mine.ids.userQuestionId}/answer`, { answer: 'Yes' });
+  const answerTheTest = async () => {
+    while (true) {
+      const [asked] = JSON.parse((await send('GET', questions)).text).questions;
+      if (asked) return send('POST', `${questions}/${asked.id}/dismiss`);
+      await Bun.sleep(1);
+    }
+  };
   for (const name of [...names, 'start_timer']) {
     const input = (of: typeof mine) => toolInputs[name]?.(of.ids, of.mark);
     if (!Bun.deepEquals(input(mine), input(theirs))) {
@@ -641,7 +680,7 @@ test('every tool reaches only its own workspace, and says nothing about another'
       expect(contentsOf(theirs)).toEqual(before);
       expect(await timer()).toBe(workspaceId);
     }
-    const own = await call(name, mine);
+    const [own] = await Promise.all([call(name, mine), name === 'ask_user' && answerTheTest()]);
     expect([name, own.isError, own.text]).toEqual([name, false, own.text]);
     expect(own.text).not.toContain(theirs.mark);
     expect(own.text).not.toContain(workspaceId ?? '');

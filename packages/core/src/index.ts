@@ -90,6 +90,12 @@ export {
   openMcpAccess,
   removeMcpConnection,
 } from './mcp/connections';
+export {
+  type Asker,
+  createUserQuestions,
+  type QuestionState,
+  type UserQuestions,
+} from './mcp/user-questions';
 export { newId } from './new-id';
 export {
   createNotificationDispatcher,
@@ -230,6 +236,7 @@ export type {
   StoredReviewSettings,
   StoredSubmission,
   StoredTimeEntry,
+  StoredUserQuestion,
   StoredViewedFile,
 } from './ports/records';
 export type {
@@ -276,6 +283,7 @@ export {
   type FollowUpInput,
 } from './reviews/ai-reviews';
 export { readFindings } from './reviews/findings';
+export { claimFixed, readFindingsToFix } from './reviews/findings-to-fix';
 export { hideChanges, unhideChanges } from './reviews/hide';
 export { createReviewInbox, type ReviewInbox } from './reviews/inbox';
 export {

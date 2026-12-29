@@ -114,6 +114,7 @@ testReviewEngine('fake review engine', async () => {
       library: { folder: '.local/share/eng-system/acme/library', rules: '', skills: [] },
       reviewRules: 'Review carefully.',
       earlierFindings: [],
+      acceptedFixes: [],
       headCommit: 'a'.repeat(40),
       baseBranch: 'main',
       change: {

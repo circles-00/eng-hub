@@ -21,6 +21,7 @@ import { type ReactNode, useState } from 'react';
 import { FixFinding } from '../agents/fix-finding';
 import { formatAgo } from '../shared/format-time';
 import layout from '../shared/layout.module.css';
+import { isToCheck } from './collect-notes';
 import { CommentForm } from './comment-form';
 import { describePlace } from './describe-place';
 import { followUpOn } from './follow-up-panel';
@@ -236,6 +237,7 @@ function FindingCard({ finding }: { finding: Remark }) {
       {(isOpen || isEditing) && (
         <div className={styles.details}>
           <PlaceOf remark={finding} />
+          <ClaimedFix finding={finding} canCheck={canChange} />
           {isEditing ? (
             <EditForm remark={finding} remarks={remarks} />
           ) : (
@@ -263,12 +265,26 @@ function FindingCard({ finding }: { finding: Remark }) {
               {canChange && (
                 <>
                   <Button
-                    variant="approve"
+                    variant={isToCheck(finding) ? 'normal' : 'approve'}
                     icon={Check}
                     onClick={() => decide(finding, 'accepted')}
                   >
-                    {decision === 'accepted' ? 'Undo accept' : 'Accept'}
+                    {decision === 'accepted'
+                      ? 'Undo accept'
+                      : isToCheck(finding)
+                        ? 'Accept for posting'
+                        : 'Accept'}
                   </Button>
+                  {decision === 'fixed' && (
+                    <Button
+                      icon={Undo2}
+                      onClick={() =>
+                        remarks.change.mutate({ remark: finding, decision: 'undecided' })
+                      }
+                    >
+                      Open it again
+                    </Button>
+                  )}
                   {decision === 'dismissed' ? (
                     <Button icon={Undo2} onClick={() => decide(finding, 'dismissed')}>
                       Undo dismiss
@@ -303,11 +319,57 @@ function FindingCard({ finding }: { finding: Remark }) {
   );
 }
 
-export function DecisionMark({ finding: { decision, posted } }: { finding: Remark }) {
+export function DecisionMark({ finding }: { finding: Remark }) {
+  const { decision, posted } = finding;
   if (posted) return <StatusMark kind="success">Posted</StatusMark>;
+  if (isToCheck(finding)) {
+    return (
+      <>
+        {decision === 'accepted' && <StatusMark kind="success">Accepted</StatusMark>}
+        <StatusMark kind="attention">Fixed, please check</StatusMark>
+      </>
+    );
+  }
+  if (decision === 'fixed') return <StatusMark kind="success">Fixed</StatusMark>;
+  if (decision === 'undecided' && finding.fix?.state === 'found_again') {
+    return <StatusMark kind="attention">Found again</StatusMark>;
+  }
   if (decision === 'accepted') return <StatusMark kind="success">Accepted</StatusMark>;
   if (decision === 'dismissed') return <StatusMark kind="off">Dismissed</StatusMark>;
   return null;
+}
+
+const fixWords: Record<NonNullable<Remark['fix']>['state'], (by: string) => string> = {
+  to_check: (by) => `${by} says that this is fixed`,
+  accepted: (by) => `You accepted the fix of ${by}`,
+  rejected: (by) => `You said that ${by} did not fix this`,
+  found_again: (by) => `Found again after you accepted its fix, by ${by}`,
+};
+
+/** What an agent or a terminal says it did about a finding, and what the user says to that. */
+function ClaimedFix({ finding, canCheck }: { finding: Remark; canCheck: boolean }) {
+  const { checkFix } = useReview();
+  const { fix } = finding;
+  if (!fix) return null;
+  return (
+    <section className={styles.message} aria-label="Its fix">
+      <p className={styles.author}>
+        {fixWords[fix.state](fix.by)}
+        <time dateTime={fix.at}>{formatAgo(fix.at)}</time>
+      </p>
+      <p className={styles.plain}>{fix.note}</p>
+      {canCheck && isToCheck(finding) && (
+        <div className={layout.actions}>
+          <Button variant="approve" icon={Check} onClick={() => checkFix(finding, 'accepted')}>
+            Close as fixed
+          </Button>
+          <Button icon={X} onClick={() => checkFix(finding, 'rejected')}>
+            Not fixed yet
+          </Button>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function Detail({ title, text }: { title: string; text: string | null }) {

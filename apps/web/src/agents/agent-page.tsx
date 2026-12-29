@@ -19,6 +19,7 @@ import {
   Panel,
   PlaceholderBar,
   SidePanel,
+  StatusMark,
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
@@ -64,6 +65,7 @@ import { usePhone } from './use-phone';
 import { useQuestion } from './use-question';
 import { useRoomAboveKeyboard } from './use-room-above-keyboard';
 import { useSending } from './use-sending';
+import { UserQuestionBox, useUserQuestions } from './user-questions';
 
 const from = '/w/$workspaceId/data/agents/$agentId';
 const changesShown = setting('agent.changes', ['yes', 'no'], 'yes');
@@ -179,6 +181,10 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const conversation = useConversation(workspaceId, agent.id);
   const [sending, setSending] = useSending(conversation.items);
   const asked = useQuestion(workspaceId, agent);
+  /** Asked through the hub's tools. The next one shows after it. */
+  const toUser = useUserQuestions(workspaceId).data?.questions.find(
+    ({ agentId }) => agentId === agent.id,
+  );
   const showsQuestion =
     state === 'needs_you' || state === 'unclear' || (Boolean(asked.question) && !isTerminal);
   const showTerminal = () => setView('terminal');
@@ -489,11 +495,24 @@ function OpenAgent({ agent }: { agent: Agent }) {
                     />
                   </div>
                 )}
+                {toUser && (
+                  <div className={`${styles.asks} ${styles.toUser}`}>
+                    <p>
+                      <StatusMark kind="attention">The agent asks you</StatusMark>
+                    </p>
+                    <UserQuestionBox
+                      key={toUser.id}
+                      workspaceId={workspaceId}
+                      question={toUser}
+                      canAnswer
+                    />
+                  </div>
+                )}
                 {isTerminal && <TerminalControls board={board} isPhone={isPhone} />}
                 {/* It stays although it is hidden, as it may still be sending. */}
                 <div
                   hidden={
-                    (isPhone && showsQuestion && Boolean(asked.question)) ||
+                    (isPhone && (Boolean(toUser) || (showsQuestion && Boolean(asked.question)))) ||
                     (isTerminal && !isAgentInFront)
                   }
                 >
