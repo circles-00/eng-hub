@@ -264,6 +264,7 @@ export {
   replaceToken,
   saveConnection,
 } from './workspace/connections';
+export { exportWorkspace, importWorkspace } from './workspace/export-import';
 export {
   changeWorkspace,
   createWorkspace,

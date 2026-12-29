@@ -6,6 +6,7 @@ export * from './changes';
 export * from './conflicts';
 export * from './connections';
 export * from './day';
+export * from './export';
 export * from './forges';
 export { type Health, healthRoute } from './health';
 export * from './library';

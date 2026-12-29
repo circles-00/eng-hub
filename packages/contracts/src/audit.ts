@@ -7,6 +7,8 @@ const auditActionSchema = z.enum([
   'workspace_recoloured',
   'workspace_archived',
   'workspace_restored',
+  'workspace_exported',
+  'workspace_imported',
   'connection_saved',
   'connection_replaced',
   'connection_removed',

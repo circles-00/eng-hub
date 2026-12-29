@@ -1,8 +1,14 @@
-import { changeWorkspaceRoute, createWorkspaceRoute, type Workspace } from '@eng/contracts';
+import {
+  changeWorkspaceRoute,
+  createWorkspaceRoute,
+  exportWorkspaceRoute,
+  type Workspace,
+} from '@eng/contracts';
 import { Button, ConfirmDialog, Notice, PageHeader, Panel } from '@eng/ui';
 import { useNavigate } from '@tanstack/react-router';
-import { Archive } from 'lucide-react';
+import { Archive, Download } from 'lucide-react';
 import { useState } from 'react';
+import { callHub } from '../hub/call-hub';
 import { useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
@@ -23,6 +29,7 @@ export function SettingsPage() {
         <>
           <NamePanel workspace={workspace} />
           <AiReviewSettingsPanel workspace={workspace} />
+          <ExportPanel workspace={workspace} />
           <ArchivePanel workspace={workspace} />
         </>
       )}
@@ -47,6 +54,54 @@ function NamePanel({ workspace }: { workspace: Workspace }) {
           Save changes
         </Button>
       </form>
+    </Panel>
+  );
+}
+
+function ExportPanel({ workspace: { id, name } }: { workspace: Workspace }) {
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string>();
+  const [exported, setExported] = useState(false);
+
+  async function handleExport() {
+    setExporting(true);
+    setError(undefined);
+    setExported(false);
+    try {
+      const bundle = await callHub(exportWorkspaceRoute, { params: { workspaceId: id } });
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const slug =
+        name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'workspace';
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${slug}-workspace.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setExported(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not export the workspace.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <Panel title="Export">
+      <p>
+        Downloads one JSON file with this workspace&apos;s projects, machines, rules, skills, AI
+        review settings, time entries and notes. Tokens and credentials are never included.
+      </p>
+      {error && <Notice kind="error" title={error} />}
+      {exported && <Notice kind="info" title="Workspace exported without credentials" />}
+      <div className={layout.actions}>
+        <Button icon={Download} pending={exporting} onClick={handleExport}>
+          Export workspace
+        </Button>
+      </div>
     </Panel>
   );
 }

@@ -1,4 +1,10 @@
-import { attachFileRoute, type Health, healthRoute, largestAttachment } from '@eng/contracts';
+import {
+  attachFileRoute,
+  type Health,
+  healthRoute,
+  importWorkspaceRoute,
+  largestAttachment,
+} from '@eng/contracts';
 import {
   type AgentRuntime,
   createAgents,
@@ -45,7 +51,7 @@ import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
 import { addHubDayRoutes, dayRoutes } from './workspaces/day-routes';
 import { addSharedLibraryRoutes, libraryRoutes } from './workspaces/library-routes';
-import { addWorkspaceListRoutes } from './workspaces/list-routes';
+import { addWorkspaceListRoutes, exportRoutes } from './workspaces/list-routes';
 import { machineRoutes } from './workspaces/machine-routes';
 import { projectRoutes } from './workspaces/project-routes';
 import { reviewRoutes } from './workspaces/review-routes';
@@ -108,7 +114,12 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     });
   const filePath = new RegExp(`^${attachFileRoute.path.replaceAll(/:\w+/g, '[^/]+')}$`);
   const [limit, fileLimit] = [limitTo(largestBody), limitTo(largestFileBody)];
-  app.use('/api/*', (c, next) => (filePath.test(c.req.path) ? fileLimit : limit)(c, next));
+  app.use('/api/*', (c, next) =>
+    (filePath.test(c.req.path) || c.req.path === importWorkspaceRoute.path ? fileLimit : limit)(
+      c,
+      next,
+    ),
+  );
 
   const loginRoutes = createLoginRoutes(options);
   app.get(healthRoute.path, (c) => c.json<Health>({ status: 'ok' }));
@@ -158,6 +169,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   for (const add of [
     ...connectionRoutes(options.openForge, options.openIssueTracker, options.clock),
     ...auditRoutes,
+    ...exportRoutes(options),
     ...projectRoutes(options),
     ...changeRoutes(options),
     ...machineRoutes(services),
