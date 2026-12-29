@@ -13,6 +13,7 @@ import {
   createAgentWork,
   createAiReviewRunner,
   createConflictFixes,
+  createReviewInbox,
   createTerminals,
   createTicketReader,
   createUserQuestions,
@@ -190,6 +191,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   const { openPages, tellUser } = createNews({ ...options, notifier, agents, questions });
   const services = {
     ...libraryServices,
+    inbox: createReviewInbox(options),
     ...{ agents, listAgents: agents.list },
     ...{ questions, listQuestions: questions.list },
   };
@@ -217,6 +219,9 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
       void syncDueCalendars(opened.value, options).catch((err) =>
         logger.warn({ err }, 'calendar sync failed'),
       );
+      void services.inbox
+        .refresh(opened.value, { isUrgent: false })
+        .catch((err) => logger.warn({ err }, 'reading changes failed'));
       void refreshDueToolUsage(opened.value, options).catch((err) =>
         logger.warn({ err }, 'tool usage refresh failed'),
       );
@@ -239,7 +244,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...exportRoutes(options),
     ...notificationRoutes({ notifications: options.notifications, notifier }),
     ...projectRoutes(options),
-    ...changeRoutes(options),
+    ...changeRoutes(services),
     ...machineRoutes(services),
     ...libraryRoutes(services),
     ...projectLibraryRoutes(services),

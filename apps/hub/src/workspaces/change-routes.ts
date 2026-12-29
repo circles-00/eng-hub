@@ -9,20 +9,25 @@ import {
 } from '@eng/contracts';
 import {
   type Clock,
-  createReviewInbox,
   done,
   hideChanges,
   lookedAtChange,
   markViewed,
   type OpenForge,
+  type ReviewInbox,
   readLines,
   readPatches,
   unhideChanges,
 } from '@eng/core';
 import { workspaceRoute } from './workspace-route';
 
-export function changeRoutes({ openForge, clock }: { openForge: OpenForge; clock: Clock }) {
-  const inbox = createReviewInbox({ openForge, clock });
+interface ChangeServices {
+  openForge: OpenForge;
+  clock: Clock;
+  inbox: ReviewInbox;
+}
+
+export function changeRoutes({ openForge, clock, inbox }: ChangeServices) {
   return [
     workspaceRoute(listChangesRoute, async (workspace, { query }) =>
       done(

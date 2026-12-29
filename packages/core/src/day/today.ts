@@ -5,14 +5,16 @@ import type {
   AllWorkspacesTodayResponse,
   TodayActiveAgent,
   TodayMyChangeAttention,
-  TodayMyChangeComment,
   TodayMyChangeItem,
   TodayResponse,
   TodayReviewItem,
   UserQuestion,
 } from '@eng/contracts';
 import { type WorkspaceContext, WorkspaceDamaged } from '../ports/workspace-context';
-import { readTodaySchedule } from './calendars';
+import { isHidden } from '../reviews/change-state';
+import { readFeedback } from '../reviews/feedback';
+import type { ReviewInbox } from '../reviews/inbox';
+import { type CalendarServices, readTodaySchedule, syncCalendars } from './calendars';
 import { listDayNotes } from './notes';
 import {
   dayWindow,
@@ -89,6 +91,18 @@ export function readToday(
     forgeSources,
     openNotes,
   };
+}
+
+/** Asks the forges and the calendars now. What they refuse is told with what they last gave. */
+export async function refreshToday(
+  workspace: WorkspaceContext,
+  services: CalendarServices,
+  inbox: ReviewInbox,
+): Promise<void> {
+  await Promise.all([
+    inbox.refresh(workspace, { isUrgent: true }),
+    syncCalendars(workspace, services),
+  ]);
 }
 
 /**
@@ -205,8 +219,7 @@ function readMyChangesActivity(workspace: WorkspaceContext): {
   let allMyChangesCount = 0;
 
   for (const change of workspace.changes.list()) {
-    if (!mineIds.has(change.id) && !change.listed.mine) continue;
-    if (change.hidden) continue;
+    if (!mineIds.has(change.id) || isHidden(change)) continue;
     const connection = connectionById.get(change.connectionId);
     if (!connection || (connection.service !== 'github' && connection.service !== 'gitlab')) {
       continue;
@@ -214,29 +227,9 @@ function readMyChangesActivity(workspace: WorkspaceContext): {
     allMyChangesCount += 1;
 
     const { listed } = change;
-    const storedDetail = workspace.details.find(change.id);
-    const lookedAt = change.looked?.at ?? null;
-    const reviewerComments: TodayMyChangeComment[] = [];
-    let unreadCommentsCount = 0;
-
-    for (const thread of storedDetail?.threads ?? []) {
-      if (thread.resolved) continue;
-      for (const comment of thread.comments) {
-        if (comment.mine) continue;
-        const cleanBody = cleanCommentPreview(comment.body);
-        if (!cleanBody) continue;
-        if (!lookedAt || comment.at > lookedAt) unreadCommentsCount += 1;
-        reviewerComments.push({
-          id: comment.id,
-          author: comment.author,
-          body: cleanBody,
-          createdAt: comment.at,
-          url: comment.url || null,
-        });
-      }
-    }
-
-    reviewerComments.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const lookedAt = change.looked?.at ?? '';
+    const { comments } = readFeedback(workspace, change);
+    const unreadCommentsCount = comments.filter(({ at }) => at > lookedAt).length;
 
     const aiFindingsCount = workspace.remarks
       .listFor(change.id)
@@ -246,7 +239,7 @@ function readMyChangesActivity(workspace: WorkspaceContext): {
     const conflicts = listed.conflicts === true;
     const attention: TodayMyChangeAttention[] = [];
     if (changesRequested) attention.push('changes_requested');
-    if (unreadCommentsCount > 0 || reviewerComments.length > 0) attention.push('new_comments');
+    if (comments.length > 0) attention.push('new_comments');
     if (conflicts) attention.push('conflicts');
     if (listed.checks === 'failed') attention.push('checks_failed');
     if (aiFindingsCount > 0) attention.push('ai_findings');
@@ -265,9 +258,13 @@ function readMyChangesActivity(workspace: WorkspaceContext): {
       checks: listed.checks,
       conflicts,
       changesRequested,
-      commentsCount: reviewerComments.length,
+      commentsCount: comments.length,
       unreadCommentsCount,
-      latestComments: reviewerComments.slice(0, 2),
+      latestComments: comments.slice(0, 2).map(({ id, author, body, at, url }) => ({
+        ...{ id, author, body },
+        createdAt: at,
+        url: url || null,
+      })),
       aiFindingsCount,
       attention,
     });
@@ -290,12 +287,6 @@ function readMyChangesActivity(workspace: WorkspaceContext): {
   });
 
   return { myChangesActivity: items, allMyChangesCount };
-}
-
-function cleanCommentPreview(raw: string): string {
-  const withoutHtmlComments = raw.replace(/<!--[\s\S]*?-->/g, ' ');
-  const singleLine = withoutHtmlComments.replace(/\s+/g, ' ').trim();
-  return singleLine.length > 180 ? `${singleLine.slice(0, 179).trimEnd()}…` : singleLine;
 }
 
 function readReviewsAwaiting(workspace: WorkspaceContext): {
@@ -321,8 +312,7 @@ function readReviewsAwaiting(workspace: WorkspaceContext): {
 
   const reviewsAwaiting: TodayReviewItem[] = [];
   for (const change of workspace.changes.list()) {
-    if (!toReviewIds.has(change.id)) continue;
-    if (change.hidden) continue;
+    if (!toReviewIds.has(change.id) || isHidden(change)) continue;
     const connection = connectionById.get(change.connectionId);
     if (!connection || (connection.service !== 'github' && connection.service !== 'gitlab')) {
       continue;

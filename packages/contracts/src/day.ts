@@ -582,6 +582,13 @@ export const removeDayNoteRoute = {
   response: doneSchema,
 } as const satisfies RouteContract;
 
+/** Asks GitHub, GitLab and the calendars for news. */
+export const refreshTodayRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/today/refresh',
+  response: doneSchema,
+} as const satisfies RouteContract;
+
 export const readTodayRoute = {
   method: 'GET',
   path: '/api/w/:workspaceId/today',

@@ -26,6 +26,7 @@ import type { AgentActivity } from './agent-runtime';
 import type {
   ForgeChange,
   ForgeChangeDetail,
+  ForgeComment,
   ForgeDiff,
   ForgeProblem,
   ForgeThread,
@@ -60,6 +61,17 @@ export interface StoredChange {
   looked: { commit: string; at: string } | null;
   /** The head commit when a review was last posted from here. */
   reviewedCommit: string | null;
+  /** For the user's own changes, read without opening them. */
+  feedback?: StoredFeedback;
+}
+
+/** What others said on a change and is not settled, cut short. */
+export interface StoredFeedback {
+  readAt: string;
+  /** Which update of the change it is from. Null when it could not be read. */
+  updatedAt: string | null;
+  /** Newest first. */
+  comments: Pick<ForgeComment, 'id' | 'author' | 'body' | 'at' | 'url'>[];
 }
 
 /** Which changes a connection listed when it was last asked. The ID is that of the connection. */

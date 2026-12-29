@@ -12,6 +12,7 @@ import {
   readTicketRecordRoute,
   readTicketRoute,
   readTodayRoute,
+  refreshTodayRoute,
   removeDayNoteRoute,
   removeTimeEntryRoute,
   startTimerRoute,
@@ -21,6 +22,7 @@ import {
 import {
   addDayNote,
   addTimeEntry,
+  type CalendarServices,
   changeDayNote,
   changeTimeEntry,
   createWorkflows,
@@ -29,11 +31,13 @@ import {
   listRecentTickets,
   listTickets,
   listTimeSummary,
+  type ReviewInbox,
   readAllWorkspacesToday,
   readRunningTimer,
   readTicket,
   readTicketRecord,
   readToday,
+  refreshToday,
   removeDayNote,
   removeTimeEntry,
   startTimer,
@@ -47,7 +51,7 @@ import { addRoute } from '../http/add-route';
 import type { HubEnv } from '../http/hub-env';
 import { workspaceRoute } from './workspace-route';
 
-type DayServices = TodayServices & TicketServices;
+type DayServices = TodayServices & TicketServices & CalendarServices & { inbox: ReviewInbox };
 
 /** Hub-level Day routes: global single running timer and read-only All Workspaces Today. */
 export function addHubDayRoutes(app: Hono<HubEnv>, services: TodayServices): void {
@@ -113,5 +117,9 @@ export function dayRoutes(services: DayServices) {
     workspaceRoute(readTodayRoute, (workspace, { query }) =>
       done(readToday(services, workspace, query)),
     ),
+    workspaceRoute(refreshTodayRoute, async (workspace) => {
+      await refreshToday(workspace, services, services.inbox);
+      return done({ done: true });
+    }),
   ];
 }

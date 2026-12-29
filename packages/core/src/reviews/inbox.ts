@@ -5,10 +5,13 @@ import type { Clock } from '../ports/clock';
 import type { ForgeChange, ForgeProblem, ForgeResult, OpenForge } from '../ports/forge';
 import type { StoredChange, StoredLists } from '../ports/records';
 import type { StoredConnection, WorkspaceContext } from '../ports/workspace-context';
-import { isForge, openAccount } from './account';
+import { isForEveryRequest, isForge, openAccount } from './account';
 import { hasUnsent, isHidden, keepConflicts, removeChange, toChange } from './change-state';
+import { refreshFeedback } from './feedback';
 
 const freshForMs = 60_000;
+/** How old they may get when nobody asks for them. */
+const backgroundFreshForMs = 5 * 60_000;
 const keepClosedForMs = 30 * 24 * 60 * 60_000;
 
 interface Reading {
@@ -26,27 +29,45 @@ export function createReviewInbox({ openForge, clock }: { openForge: OpenForge; 
   /** What is being read now, so that two open tabs don't ask twice. */
   const reading = new WeakMap<WorkspaceContext, Map<string, Promise<void>>>();
 
+  function runningIn(workspace: WorkspaceContext) {
+    const running = reading.get(workspace) ?? new Map<string, Promise<void>>();
+    reading.set(workspace, running);
+    return running;
+  }
+
+  async function readFeedbackOnce(workspace: WorkspaceContext, id: string, isUrgent: boolean) {
+    const running = runningIn(workspace);
+    const key = `feedback of ${id}`;
+    const work =
+      running.get(key) ??
+      refreshFeedback(workspace, { openForge, clock }, id, isUrgent).finally(() =>
+        running.delete(key),
+      );
+    running.set(key, work);
+    return work;
+  }
+
   async function refresh(
     workspace: WorkspaceContext,
     connection: StoredConnection,
     isUrgent: boolean,
+    freshFor = freshForMs,
   ) {
-    const running = reading.get(workspace) ?? new Map<string, Promise<void>>();
-    reading.set(workspace, running);
+    const running = runningIn(workspace);
     const already = running.get(connection.id);
     if (already) return already;
-    if (!isDue(workspace.changeLists.find(connection.id), isUrgent)) return;
+    if (!isDue(workspace.changeLists.find(connection.id), isUrgent, freshFor)) return;
     const work = readLists(workspace, connection).finally(() => running.delete(connection.id));
     running.set(connection.id, work);
     return work;
   }
 
-  function isDue(lists: StoredLists | undefined, isUrgent: boolean): boolean {
+  function isDue(lists: StoredLists | undefined, isUrgent: boolean, freshFor: number): boolean {
     if (!lists) return true;
     const now = clock.now().getTime();
     const retryAt = lists.problem?.retryAt;
     if (retryAt && Date.parse(retryAt) > now) return false;
-    return isUrgent || now - Date.parse(lists.triedAt) >= freshForMs;
+    return isUrgent || now - Date.parse(lists.triedAt) >= freshFor;
   }
 
   async function readLists(workspace: WorkspaceContext, connection: StoredConnection) {
@@ -121,12 +142,18 @@ export function createReviewInbox({ openForge, clock }: { openForge: OpenForge; 
       await Promise.all(connections.map((each) => refresh(workspace, each, isUrgent)));
       return showLists(workspace, list);
     },
-  };
-}
 
-/** Whether asking the forge for something else would fail in the same way. */
-function isForEveryRequest({ kind }: ForgeProblem): boolean {
-  return kind === 'token_refused' || kind === 'rate_limited' || kind === 'unreachable';
+    /** Reads the lists and what reviewers said on the user's own changes, for Today. */
+    async refresh(workspace: WorkspaceContext, { isUrgent }: Pick<Reading, 'isUrgent'>) {
+      const connections = workspace.connections.list().filter(({ service }) => isForge(service));
+      await Promise.all(
+        connections.map(async (connection) => {
+          await refresh(workspace, connection, isUrgent, backgroundFreshForMs);
+          await readFeedbackOnce(workspace, connection.id, isUrgent);
+        }),
+      );
+    },
+  };
 }
 
 const keyOf = ({ repository, number }: ForgeChange) => `${repository}#${number}`;

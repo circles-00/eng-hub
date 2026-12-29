@@ -51,7 +51,7 @@ export {
   stopRunningTimer,
   type TimerServices,
 } from './day/timer';
-export { readAllWorkspacesToday, readToday, type TodayServices } from './day/today';
+export { readAllWorkspacesToday, readToday, refreshToday, type TodayServices } from './day/today';
 export { createWorkflows, type Workflows } from './day/workflows';
 export { changeDefaultRule, defaultRules } from './library/default-rules';
 export {
