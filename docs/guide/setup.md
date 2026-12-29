@@ -4,7 +4,7 @@ Install the hub on one computer that stays on. Pick one way: Docker Compose, or 
 
 | | Docker Compose | Without Docker |
 | --- | --- | --- |
-| Runs on | Linux | Linux or macOS |
+| Runs on | Linux | Linux |
 | Needs | [Docker Engine](https://docs.docker.com/engine/install/) with Compose, and Git | Bun 1.3.14, Node 24, Git and OpenSSH |
 | Work on the hub's own computer | Over SSH, as for any other machine | Directly |
 
@@ -43,8 +43,6 @@ The hub starts again with the computer. It keeps everything in two folders besid
 - `secrets`: the key for your saved tokens, and the SSH key that lets the hub into your machines. Keep it private, and [keep a copy](backups.md).
 
 Both belong to `root`, because the hub runs as `root` inside its container.
-
-Docker Desktop on macOS and Windows was not tried. Use the other way there on macOS.
 
 ## Without Docker
 

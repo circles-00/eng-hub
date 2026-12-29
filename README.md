@@ -4,6 +4,7 @@
 
 [![Runtime: Bun](https://img.shields.io/badge/runtime-Bun%201.3.14+-black?logo=bun)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Self-hosted](https://img.shields.io/badge/deploy-Docker%20Compose%20%7C%20Bun-2496ED?logo=docker&logoColor=white)](#quick-start)
 
 Designed for daily use on both desktop and phone (390 px+), `eng-system` brings your daily engineering workflow into one fast, local-first web app running on your own machine or home server.
@@ -26,7 +27,7 @@ Designed for daily use on both desktop and phone (390 px+), `eng-system` brings 
 | Setup method | Platforms | Prerequisites |
 | --- | --- | --- |
 | **Docker Compose** | Linux | [Docker Engine](https://docs.docker.com/engine/install/) with Compose plugin, Git |
-| **Without Docker (Bun)** | Linux, macOS | [Bun](https://bun.sh) 1.3.14+, [Node.js](https://nodejs.org/) 24+, Git, OpenSSH |
+| **Without Docker (Bun)** | Linux | [Bun](https://bun.sh) 1.3.14+, [Node.js](https://nodejs.org/) 24+, Git, OpenSSH |
 
 - ~2 GB free disk space.
 - Optional: [Tailscale](https://tailscale.com/download) if you want HTTPS access from your phone or remote machines.
@@ -83,7 +84,7 @@ Data is persisted beside `docker-compose.yml` in `./data` (SQLite databases & da
 
 ---
 
-### Option C: Without Docker (Linux / macOS)
+### Option C: Without Docker (Linux)
 
 1. **Install Bun 1.3.14+ and Node 24+:**
 
@@ -127,7 +128,7 @@ For running automatically on boot with `systemd`, see [docs/guide/setup.md](docs
 4. **Connect your tools** (all optional, enable only what you use):
    - **GitHub / GitLab / Jira / Redmine** → **Setup → Connections**
    - **Calendars (Outlook, Google, Apple, ICS/CalDAV)** → **Workspace → Settings → Integrations** *(enables the Schedule panel on Today and unlocks the Calendar page)*
-   - **Machines** → **Setup → Machines → Add machine** *(copy and run the printed setup command on any Linux/macOS machine you want to run reviews or agents on, then verify its SSH fingerprint)*
+   - **Machines** → **Setup → Machines → Add machine** *(copy and run the printed setup command on any Linux machine you want to run reviews or agents on, then verify its SSH fingerprint)*
    - **Projects** → **Setup → Projects** *(link repositories, base branches, Jira keys, and local checkout paths)*
 5. **Phone & remote access (optional):**  
    Follow [docs/guide/devices.md](docs/guide/devices.md) to expose the hub over Tailscale HTTPS and install it as a PWA on your phone.
@@ -211,3 +212,11 @@ docs/
 - **Credentials never leave the hub:** API tokens and calendar feed URLs are encrypted at rest with `hub.key` and never returned by the API after saving.
 - **Keep keys separate from backups:** Copying `data/` does not copy `hub.key` or `machines.key`. Back up your key folder separately (see [docs/guide/backups.md](docs/guide/backups.md)).
 - **Machine isolation:** Workspaces on the same machine have separate working directories and tool configs, but run under the same OS user. Use separate OS users or machines if strict OS-level isolation is required.
+
+---
+
+## Platform Support, Maintenance & License
+
+- **macOS:** Not supported and will never be supported. If anyone wants to add or maintain macOS support in their own fork, they are welcome to.
+- **Maintenance:** This is a personal project built for personal use and will not be actively maintained.
+- **License:** Released under the [MIT License](LICENSE).
