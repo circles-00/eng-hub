@@ -4,6 +4,7 @@ import { createLiveSockets } from '../apps/hub/src/live/live-sockets';
 import { createLogger } from '../apps/hub/src/logger';
 import { openStorage } from '../apps/hub/src/open-storage';
 import { serve } from '../apps/hub/src/serve';
+import { createCalendarFeeds } from '../packages/calendar/src/index';
 import type {
   AgentCommand,
   AgentQuestion,
@@ -206,7 +207,7 @@ const app = createApp({
   live,
   isOnline: (machine) => device(machine.device).awake,
   hubUser: 'sam',
-  allowLocalCalendarAddresses: true,
+  calendarFeeds: createCalendarFeeds({ allowLocal: true }),
   mcpAddresses() {
     const address = `${server.url.origin}/mcp`;
     return { here: address, elsewhere: address };

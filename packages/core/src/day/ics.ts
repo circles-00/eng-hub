@@ -1,43 +1,18 @@
 import type { CalendarProvider, TodayCalendarEvent } from '@eng/contracts';
+// The library for repetitions needs the global one.
+import 'temporal-polyfill/global';
+import { RRuleTemporal } from 'rrule-temporal';
+import { Temporal } from 'temporal-polyfill';
+import { findMeetingUrl } from './meeting-link';
+import { windowsTimeZones } from './windows-time-zones';
 
-/**
- * Windows timezone names frequently emitted by Outlook / Exchange ICS feeds mapped to IANA zones.
- */
-const windowsTimeZones: Readonly<Record<string, string>> = {
-  UTC: 'UTC',
-  'GMT Standard Time': 'Europe/London',
-  'Greenwich Standard Time': 'Atlantic/Reykjavik',
-  'W. Europe Standard Time': 'Europe/Berlin',
-  'Central Europe Standard Time': 'Europe/Budapest',
-  'Central European Standard Time': 'Europe/Warsaw',
-  'Romance Standard Time': 'Europe/Paris',
-  'GTB Standard Time': 'Europe/Athens',
-  'FLE Standard Time': 'Europe/Helsinki',
-  'E. Europe Standard Time': 'Europe/Chisinau',
-  'Turkey Standard Time': 'Europe/Istanbul',
-  'Israel Standard Time': 'Asia/Jerusalem',
-  'Arabian Standard Time': 'Asia/Dubai',
-  'India Standard Time': 'Asia/Kolkata',
-  'Singapore Standard Time': 'Asia/Singapore',
-  'China Standard Time': 'Asia/Shanghai',
-  'Tokyo Standard Time': 'Asia/Tokyo',
-  'AUS Eastern Standard Time': 'Australia/Sydney',
-  'New Zealand Standard Time': 'Pacific/Auckland',
-  'Eastern Standard Time': 'America/New_York',
-  'Central Standard Time': 'America/Chicago',
-  'Mountain Standard Time': 'America/Denver',
-  'US Mountain Standard Time': 'America/Phoenix',
-  'Pacific Standard Time': 'America/Los_Angeles',
-  'Atlantic Standard Time': 'America/Halifax',
-  'SA Eastern Standard Time': 'America/Sao_Paulo',
-};
-
-const meetingUrlPattern =
-  /https:\/\/(?:teams\.microsoft\.com\/l\/meetup-join\/[^\s<>"')]+|(?:[\w-]+\.)?zoom\.us\/[jw]\/[^\s<>"')]+|meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}[^\s<>"')]*|(?:[\w-]+\.)?webex\.com\/[^\s<>"')]+)/i;
-
-export interface ParsedIcsEvent extends TodayCalendarEvent {
-  uid: string;
-}
+const dayMs = 86_400_000;
+const longestEventMs = 5 * 366 * dayMs;
+const mostEvents = 500;
+/** Far more than any calendar holds, and little enough to sort at once. */
+const mostOccurrences = 50_000;
+const longestWorkMs = 5_000;
+const turnMs = 20;
 
 interface RawProperty {
   name: string;
@@ -45,126 +20,270 @@ interface RawProperty {
   value: string;
 }
 
-interface RawVEvent {
-  props: Map<string, RawProperty[]>;
+type RawEvent = Map<string, RawProperty[]>;
+
+/** A moment, or a whole day held as midnight UTC. */
+interface Moment {
+  at: Temporal.ZonedDateTime;
+  allDay: boolean;
+}
+
+interface Occurrence {
+  event: RawEvent;
+  startMs: number;
+  endMs: number;
+  allDay: boolean;
+}
+
+export interface ReadFeed {
+  events: TodayCalendarEvent[];
+  /** What of this feed is not in `events` although it may belong there. */
+  leftOut: { unreadable: number; tooMany: number };
 }
 
 /**
- * Parses an RFC 5545 iCalendar (.ics) document and expands single and recurring events overlapping
- * `[windowStartMs, windowEndMs]`.
+ * Reads the events of an iCalendar (RFC 5545) feed that overlap a window. A feed comes from
+ * outside, so the work, the events and each repetition are limited, and the hub gets its turn
+ * in between.
  */
-export function parseIcsEvents(options: {
+export async function readIcsFeed(options: {
   icsText: string;
   calendarId: string;
   calendarLabel: string;
   provider: CalendarProvider;
   windowStartMs: number;
   windowEndMs: number;
-}): ParsedIcsEvent[] {
-  const { icsText, calendarId, calendarLabel, provider, windowStartMs, windowEndMs } = options;
-  const lines = unfoldLines(icsText);
-  const vevents = collectVEvents(lines);
+}): Promise<ReadFeed> {
+  const { calendarId, calendarLabel, provider } = options;
+  const lines = unfoldLines(options.icsText);
+  const ownZone = lines.find((line) => /^X-WR-TIMEZONE:/i.test(line))?.slice(14);
+  const calendarZone = findTimeZone(ownZone) ?? 'UTC';
+  const rawEvents = collectEvents(lines);
 
-  const overrides = new Set<string>();
-  const results: ParsedIcsEvent[] = [];
-
-  // First collect recurrence-id overrides so master RRULE expansion skips overridden instances.
-  for (const vevent of vevents) {
-    const uid = firstValue(vevent, 'UID');
-    const recurrenceProp = firstProp(vevent, 'RECURRENCE-ID');
-    if (uid && recurrenceProp) {
-      const parsed = parseDateTime(recurrenceProp);
-      if (parsed) overrides.add(`${uid}::${dayOrIsoKey(parsed.ms, parsed.allDay)}`);
-    }
+  /** Occurrences with an event of their own, because they were moved, changed or cancelled. */
+  const changedOnes = new Set<string>();
+  for (const event of rawEvents) {
+    const recurrence = firstProp(event, 'RECURRENCE-ID');
+    const moment = recurrence && readMoment(recurrence, calendarZone);
+    if (moment) changedOnes.add(occurrenceKey(event, moment.at.epochMilliseconds));
   }
 
-  for (let idx = 0; idx < vevents.length; idx += 1) {
-    const vevent = vevents[idx];
-    if (!vevent) continue;
-    const statusRaw = (firstValue(vevent, 'STATUS') ?? 'CONFIRMED').toUpperCase();
-    if (statusRaw === 'CANCELLED') continue;
-    const status: 'confirmed' | 'tentative' = statusRaw === 'TENTATIVE' ? 'tentative' : 'confirmed';
-
-    const dtStartProp = firstProp(vevent, 'DTSTART');
-    if (!dtStartProp) continue;
-    const startParsed = parseDateTime(dtStartProp);
-    if (!startParsed) continue;
-
-    const dtEndProp = firstProp(vevent, 'DTEND');
-    const endParsed = dtEndProp ? parseDateTime(dtEndProp) : null;
-    const durationProp = firstValue(vevent, 'DURATION');
-    const defaultDurationMs = startParsed.allDay ? 86_400_000 : 3_600_000;
-    const durationMs =
-      endParsed && endParsed.ms > startParsed.ms
-        ? endParsed.ms - startParsed.ms
-        : durationProp
-          ? parseDurationMs(durationProp, defaultDurationMs)
-          : defaultDurationMs;
-
-    const uid = firstValue(vevent, 'UID') ?? `event-${idx}`;
-    const title = unescapeText(firstValue(vevent, 'SUMMARY') ?? '').trim() || '(No title)';
-    const locationRaw = unescapeText(firstValue(vevent, 'LOCATION') ?? '').trim();
-    const descriptionRaw = unescapeText(firstValue(vevent, 'DESCRIPTION') ?? '').trim();
-    const teamsUrl = unescapeText(
-      firstValue(vevent, 'X-MICROSOFT-SKYPETEAMSMEETINGURL') ??
-        firstValue(vevent, 'X-GOOGLE-CONFERENCE') ??
-        firstValue(vevent, 'URL') ??
-        '',
-    ).trim();
-    const meetingUrl = extractMeetingUrl(teamsUrl, locationRaw, descriptionRaw);
-    const location = locationRaw && locationRaw !== meetingUrl ? locationRaw.slice(0, 240) : null;
-    const organizer = parseOrganizer(firstProp(vevent, 'ORGANIZER'));
-
-    const exdates = new Set<string>();
-    for (const exProp of vevent.props.get('EXDATE') ?? []) {
-      for (const part of exProp.value.split(',')) {
-        const parsed = parseDateTime({ ...exProp, value: part.trim() });
-        if (parsed) exdates.add(dayOrIsoKey(parsed.ms, startParsed.allDay));
-      }
+  const occurrences: Occurrence[] = [];
+  const leftOut = { unreadable: 0, tooMany: 0 };
+  const startedAt = performance.now();
+  let turnStartedAt = startedAt;
+  for (const [index, event] of rawEvents.entries()) {
+    if (performance.now() - turnStartedAt > turnMs) {
+      await new Promise((resolve) => setImmediate(resolve));
+      turnStartedAt = performance.now();
     }
-
-    const rruleRaw = firstValue(vevent, 'RRULE');
-    const recurrenceProp = firstProp(vevent, 'RECURRENCE-ID');
-    const occurrences =
-      rruleRaw && !recurrenceProp
-        ? expandRRule(startParsed.ms, durationMs, startParsed.allDay, rruleRaw, {
-            windowStartMs,
-            windowEndMs,
-            exdates,
-            uid,
-            overrides,
-          })
-        : [startParsed.ms];
-
-    for (const occStartMs of occurrences) {
-      const occEndMs = occStartMs + durationMs;
-      if (occEndMs <= windowStartMs || occStartMs >= windowEndMs) continue;
-      if (!rruleRaw && exdates.has(dayOrIsoKey(occStartMs, startParsed.allDay))) continue;
-      const instanceKey = `${calendarId}:${uid}:${occStartMs}`;
-      results.push({
-        id: instanceKey,
-        uid,
-        calendarId,
-        calendarLabel,
-        provider,
-        title: title.slice(0, 300),
-        startAt: new Date(occStartMs).toISOString(),
-        endAt: new Date(occEndMs).toISOString(),
-        allDay: startParsed.allDay,
-        location,
-        meetingUrl,
-        organizer,
-        status,
-      });
+    if (occurrences.length > mostOccurrences || performance.now() - startedAt > longestWorkMs) {
+      leftOut.tooMany += rawEvents.length - index;
+      break;
     }
+    if (firstValue(event, 'STATUS')?.toUpperCase() === 'CANCELLED') continue;
+    const found = readOccurrences(event, changedOnes, calendarZone, options);
+    if (found) occurrences.push(...found);
+    else leftOut.unreadable += 1;
   }
 
-  results.sort((a, b) => {
-    if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
-    return a.startAt.localeCompare(b.startAt);
-  });
+  occurrences.sort((a, b) => a.startMs - b.startMs);
+  leftOut.tooMany += Math.max(0, occurrences.length - mostEvents);
+  const events = occurrences
+    .slice(0, mostEvents)
+    .map(({ event, startMs, endMs, allDay }, index) => ({
+      id: `${calendarId}:${index}`,
+      calendarId,
+      calendarLabel,
+      provider,
+      startAt: new Date(startMs).toISOString(),
+      endAt: new Date(endMs).toISOString(),
+      allDay,
+      ...describe(event),
+    }));
+  return { events, leftOut };
+}
 
-  return results;
+/** Null when the event can't be read. */
+function readOccurrences(
+  event: RawEvent,
+  changedOnes: ReadonlySet<string>,
+  calendarZone: string,
+  window: { windowStartMs: number; windowEndMs: number },
+): Occurrence[] | null {
+  const startProp = firstProp(event, 'DTSTART');
+  const start = startProp && readMoment(startProp, calendarZone);
+  if (!start) return null;
+  const startMs = start.at.epochMilliseconds;
+  const durationMs = readDuration(event, start, calendarZone);
+  if (durationMs === null) return null;
+
+  let starts = [startMs];
+  if (!event.has('RECURRENCE-ID') && (event.has('RRULE') || event.has('RDATE'))) {
+    const repeated = repeat(event, start, calendarZone, {
+      from: window.windowStartMs - durationMs,
+      to: window.windowEndMs,
+    });
+    if (!repeated) return null;
+    const skipped = new Set(
+      readMoments(event, 'EXDATE', calendarZone).map(({ at }) => at.epochMilliseconds),
+    );
+    starts = [...new Set(repeated)].filter(
+      (ms) => !skipped.has(ms) && !changedOnes.has(occurrenceKey(event, ms)),
+    );
+  }
+  return starts
+    .map((ms) => ({ event, startMs: ms, endMs: ms + durationMs, allDay: start.allDay }))
+    .filter(
+      ({ startMs: from, endMs: to }) =>
+        from < window.windowEndMs && Math.max(to, from + 1) > window.windowStartMs,
+    );
+}
+
+/** The starts between two moments, by the local time of the event's own time zone. */
+function repeat(
+  event: RawEvent,
+  { at, allDay }: Moment,
+  calendarZone: string,
+  between: { from: number; to: number },
+): number[] | null {
+  const extra = readMoments(event, 'RDATE', calendarZone).map((date) => date.at.epochMilliseconds);
+  const rule = firstValue(event, 'RRULE');
+  if (!rule) return [at.epochMilliseconds, ...extra];
+  // Nobody meets every hour, and such a rule is only good for keeping the hub busy.
+  if (/FREQ=(SECONDLY|MINUTELY|HOURLY)/i.test(rule)) return null;
+  const local = at.toPlainDateTime().toString({ smallestUnit: 'second' }).replaceAll(/[-:]/g, '');
+  const startLine = allDay
+    ? `DTSTART;VALUE=DATE:${local.slice(0, 8)}`
+    : `DTSTART;TZID=${at.timeZoneId}:${local}`;
+  try {
+    const recurrence = new RRuleTemporal({
+      rruleString: `${startLine}\nRRULE:${allDay ? rule.replace(/(UNTIL=\d{8})T\w+/i, '$1') : rule}`,
+      maxIterations: 20_000,
+      maxCandidateEvaluations: 50_000,
+    });
+    const hits = recurrence.between(new Date(between.from), new Date(between.to), true);
+    return [...hits.map((hit) => hit.epochMilliseconds), ...extra];
+  } catch {
+    // The library throws for a rule it can't read and for one that passes the limits.
+    return null;
+  }
+}
+
+/** Null when it ends before it starts, or years later. */
+function readDuration(event: RawEvent, start: Moment, calendarZone: string): number | null {
+  const startMs = start.at.epochMilliseconds;
+  let endMs = start.allDay ? startMs + dayMs : startMs;
+  const endProp = firstProp(event, 'DTEND');
+  const duration = firstValue(event, 'DURATION');
+  if (endProp) {
+    const end = readMoment(endProp, calendarZone);
+    if (!end) return null;
+    if (!(start.allDay && end.at.epochMilliseconds === startMs)) endMs = end.at.epochMilliseconds;
+  } else if (duration) {
+    try {
+      endMs = start.at.add(Temporal.Duration.from(duration.trim())).epochMilliseconds;
+    } catch {
+      return null;
+    }
+  }
+  const length = endMs - startMs;
+  return length < 0 || length > longestEventMs ? null : length;
+}
+
+function occurrenceKey(event: RawEvent, startMs: number): string {
+  return `${firstValue(event, 'UID') ?? ''} ${startMs}`;
+}
+
+function describe(event: RawEvent) {
+  const text = (name: string) => unescapeText(firstValue(event, name) ?? '').trim();
+  const location = text('LOCATION');
+  const meetingUrl = findMeetingUrl([
+    text('X-MICROSOFT-SKYPETEAMSMEETINGURL'),
+    text('X-GOOGLE-CONFERENCE'),
+    text('URL'),
+    location,
+    text('DESCRIPTION'),
+  ]);
+  return {
+    title: text('SUMMARY').slice(0, 300) || '(No title)',
+    location: location && location !== meetingUrl ? location.slice(0, 240) : null,
+    meetingUrl,
+    organizer: parseOrganizer(firstProp(event, 'ORGANIZER')),
+    status:
+      text('STATUS').toUpperCase() === 'TENTATIVE'
+        ? ('tentative' as const)
+        : ('confirmed' as const),
+  };
+}
+
+function readMoments(event: RawEvent, name: string, calendarZone: string): Moment[] {
+  return (event.get(name) ?? []).flatMap((prop) =>
+    prop.value.split(',').flatMap((value) => {
+      // An RDATE may be a period, "start/end". Its start is what repeats.
+      const moment = readMoment({ ...prop, value: value.split('/')[0] ?? '' }, calendarZone);
+      return moment ? [moment] : [];
+    }),
+  );
+}
+
+/** Null for a value or a time zone nobody knows: a wrong time is worse than none. */
+function readMoment({ params, value }: RawProperty, calendarZone: string): Moment | null {
+  const raw = value.trim();
+  const utc = /^\d{8}T\d{6}Z$/i.test(raw);
+  const zone = utc ? 'UTC' : params.TZID ? findTimeZone(params.TZID) : calendarZone;
+  try {
+    if (/^\d{8}$/.test(raw)) {
+      return { at: Temporal.PlainDate.from(raw).toZonedDateTime('UTC'), allDay: true };
+    }
+    if (!zone || !/^\d{8}T\d{6}Z?$/i.test(raw)) return null;
+    const at = Temporal.PlainDateTime.from(raw.replace(/z$/i, '')).toZonedDateTime(zone);
+    return { at, allDay: false };
+  } catch {
+    return null;
+  }
+}
+
+function findTimeZone(name: string | undefined): string | null {
+  const cleaned = name?.trim().replace(/^\/+/, '');
+  if (!cleaned) return null;
+  const known = windowsTimeZones[cleaned] ?? cleaned;
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: known }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
+
+function collectEvents(lines: string[]): RawEvent[] {
+  const events: RawEvent[] = [];
+  let current: RawEvent | null = null;
+  let depth = 0;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    const upper = line.slice(0, 20).toUpperCase();
+    if (upper === 'BEGIN:VEVENT') {
+      current = new Map();
+      depth = 0;
+    } else if (upper === 'END:VEVENT') {
+      if (current) events.push(current);
+      current = null;
+    } else if (!current) {
+      // Nothing outside an event matters, such as the feed's own description of a time zone.
+    } else if (upper.startsWith('BEGIN:')) {
+      depth += 1;
+    } else if (upper.startsWith('END:')) {
+      depth -= 1;
+    } else if (depth === 0) {
+      const property = parsePropertyLine(line);
+      if (!property) continue;
+      const others = current.get(property.name);
+      if (others) others.push(property);
+      else current.set(property.name, [property]);
+    }
+  }
+  return events;
 }
 
 function unfoldLines(icsText: string): string[] {
@@ -173,45 +292,6 @@ function unfoldLines(icsText: string): string[] {
     .replace(/\r/g, '\n')
     .replace(/\n[ \t]/g, '');
   return unfolded.split('\n');
-}
-
-function collectVEvents(lines: string[]): RawVEvent[] {
-  const events: RawVEvent[] = [];
-  let current: Map<string, RawProperty[]> | null = null;
-  let nestedDepth = 0;
-
-  for (const rawLine of lines) {
-    const line = rawLine.trimEnd();
-    if (!line) continue;
-    const upper = line.toUpperCase();
-    if (upper === 'BEGIN:VEVENT') {
-      current = new Map();
-      nestedDepth = 0;
-      continue;
-    }
-    if (upper === 'END:VEVENT') {
-      if (current) events.push({ props: current });
-      current = null;
-      continue;
-    }
-    if (!current) continue;
-    if (upper.startsWith('BEGIN:')) {
-      nestedDepth += 1;
-      continue;
-    }
-    if (upper.startsWith('END:')) {
-      nestedDepth = Math.max(0, nestedDepth - 1);
-      continue;
-    }
-    if (nestedDepth > 0) continue;
-
-    const parsed = parsePropertyLine(line);
-    if (!parsed) continue;
-    const existing = current.get(parsed.name) ?? [];
-    existing.push(parsed);
-    current.set(parsed.name, existing);
-  }
-  return events;
 }
 
 function parsePropertyLine(line: string): RawProperty | null {
@@ -261,12 +341,12 @@ function splitParams(header: string): string[] {
   return parts;
 }
 
-function firstProp(vevent: RawVEvent, name: string): RawProperty | undefined {
-  return vevent.props.get(name)?.[0];
+function firstProp(event: RawEvent, name: string): RawProperty | undefined {
+  return event.get(name)?.[0];
 }
 
-function firstValue(vevent: RawVEvent, name: string): string | undefined {
-  return firstProp(vevent, name)?.value;
+function firstValue(event: RawEvent, name: string): string | undefined {
+  return firstProp(event, name)?.value;
 }
 
 function unescapeText(value: string): string {
@@ -277,242 +357,10 @@ function unescapeText(value: string): string {
     .replace(/\\\\/g, '\\');
 }
 
-function parseDateTime(prop: RawProperty): { ms: number; allDay: boolean } | null {
-  const raw = prop.value.trim();
-  const isDateOnly = prop.params.VALUE?.toUpperCase() === 'DATE' || /^\d{8}$/.test(raw);
-  if (isDateOnly) {
-    const match = /^(\d{4})(\d{2})(\d{2})/.exec(raw);
-    if (!match) return null;
-    const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 0, 0, 0);
-    return Number.isNaN(ms) ? null : { ms, allDay: true };
-  }
-  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/i.exec(raw);
-  if (!match) {
-    const fallback = Date.parse(raw);
-    return Number.isNaN(fallback) ? null : { ms: fallback, allDay: false };
-  }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = Number(match[6]);
-  const isUtc = Boolean(match[7]);
-  if (isUtc) {
-    return { ms: Date.UTC(year, month - 1, day, hour, minute, second), allDay: false };
-  }
-  const tzid = resolveIanaTimeZone(prop.params.TZID);
-  if (tzid) {
-    return {
-      ms: zonedWallTimeToUtcMs(year, month, day, hour, minute, second, tzid),
-      allDay: false,
-    };
-  }
-  return { ms: Date.UTC(year, month - 1, day, hour, minute, second), allDay: false };
-}
-
-function resolveIanaTimeZone(tzid: string | undefined): string | null {
-  if (!tzid) return null;
-  const cleaned = tzid.trim().replace(/^\/+/, '');
-  const mapped = windowsTimeZones[cleaned] ?? cleaned;
-  try {
-    Intl.DateTimeFormat('en-US', { timeZone: mapped });
-    return mapped;
-  } catch {
-    return null;
-  }
-}
-
-function zonedWallTimeToUtcMs(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  minute: number,
-  second: number,
-  timeZone: string,
-): number {
-  const targetUtcLike = Date.UTC(year, month - 1, day, hour, minute, second);
-  let guess = targetUtcLike;
-  for (let pass = 0; pass < 2; pass += 1) {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(new Date(guess));
-    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
-    const asUtc = Date.UTC(
-      get('year'),
-      get('month') - 1,
-      get('day'),
-      get('hour'),
-      get('minute'),
-      get('second'),
-    );
-    guess += targetUtcLike - asUtc;
-  }
-  return guess;
-}
-
-function parseDurationMs(raw: string, fallbackMs: number): number {
-  const match = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(
-    raw.trim(),
-  );
-  if (!match) return fallbackMs;
-  const sign = match[1] === '-' ? -1 : 1;
-  const weeks = Number(match[2] ?? 0);
-  const days = Number(match[3] ?? 0);
-  const hours = Number(match[4] ?? 0);
-  const minutes = Number(match[5] ?? 0);
-  const seconds = Number(match[6] ?? 0);
-  const total = (((weeks * 7 + days) * 24 + hours) * 60 + minutes) * 60_000 + seconds * 1_000;
-  return total > 0 && sign > 0 ? total : fallbackMs;
-}
-
-function extractMeetingUrl(...candidates: string[]): string | null {
-  for (const text of candidates) {
-    if (!text) continue;
-    if (/^https:\/\//i.test(text) && !/\s/.test(text) && meetingUrlPattern.test(text)) {
-      return text;
-    }
-    const found = meetingUrlPattern.exec(text);
-    if (found?.[0]) return found[0];
-  }
-  return null;
-}
-
 function parseOrganizer(prop: RawProperty | undefined): string | null {
   if (!prop) return null;
   const cn = prop.params.CN?.trim();
   if (cn) return unescapeText(cn).slice(0, 120);
   const mail = prop.value.replace(/^mailto:/i, '').trim();
   return mail ? mail.slice(0, 120) : null;
-}
-
-function dayOrIsoKey(ms: number, allDay: boolean): string {
-  const iso = new Date(ms).toISOString();
-  return allDay ? iso.slice(0, 10) : iso;
-}
-
-const weekdayMap: Readonly<Record<string, number>> = {
-  SU: 0,
-  MO: 1,
-  TU: 2,
-  WE: 3,
-  TH: 4,
-  FR: 5,
-  SA: 6,
-};
-
-function expandRRule(
-  startMs: number,
-  durationMs: number,
-  allDay: boolean,
-  rruleRaw: string,
-  options: {
-    windowStartMs: number;
-    windowEndMs: number;
-    exdates: Set<string>;
-    uid: string;
-    overrides: Set<string>;
-  },
-): number[] {
-  const rules: Record<string, string> = {};
-  for (const part of rruleRaw.split(';')) {
-    const eq = part.indexOf('=');
-    if (eq > 0) rules[part.slice(0, eq).toUpperCase()] = part.slice(eq + 1).toUpperCase();
-  }
-  const freq = rules.FREQ;
-  if (!freq) return [startMs];
-  const interval = Math.max(1, Number(rules.INTERVAL ?? 1) || 1);
-  const maxCount = rules.COUNT ? Math.min(2_000, Math.max(1, Number(rules.COUNT))) : 2_000;
-  const untilParsed = rules.UNTIL
-    ? parseDateTime({ name: 'UNTIL', params: {}, value: rules.UNTIL })
-    : null;
-  const untilMs = untilParsed
-    ? untilParsed.allDay
-      ? untilParsed.ms + 86_399_999
-      : untilParsed.ms
-    : options.windowEndMs;
-
-  const byDays = rules.BYDAY
-    ? rules.BYDAY.split(',')
-        .map((token) => weekdayMap[token.slice(-2)])
-        .filter((day): day is number => day !== undefined)
-    : null;
-
-  const hits: number[] = [];
-  let generated = 0;
-  const baseDate = new Date(startMs);
-  const timeOfDayMs =
-    ((baseDate.getUTCHours() * 60 + baseDate.getUTCMinutes()) * 60 + baseDate.getUTCSeconds()) *
-    1_000;
-
-  if (freq === 'WEEKLY' && byDays && byDays.length > 0) {
-    // Step week by week from the week containing startMs.
-    const startDayMidnight = Date.UTC(
-      baseDate.getUTCFullYear(),
-      baseDate.getUTCMonth(),
-      baseDate.getUTCDate(),
-    );
-    const startDow = baseDate.getUTCDay();
-    const sundayMs = startDayMidnight - startDow * 86_400_000;
-    const sortedDays = [...new Set(byDays)].sort((a, b) => a - b);
-
-    for (let weekIdx = 0; weekIdx < 600 && generated < maxCount; weekIdx += 1) {
-      const weekBase = sundayMs + weekIdx * interval * 7 * 86_400_000;
-      if (weekBase > untilMs && weekBase > options.windowEndMs) break;
-      for (const dow of sortedDays) {
-        const candidate = weekBase + dow * 86_400_000 + timeOfDayMs;
-        if (candidate < startMs) continue;
-        if (candidate > untilMs) return hits;
-        generated += 1;
-        if (generated > maxCount) return hits;
-        if (candidate >= options.windowEndMs) continue;
-        if (candidate + durationMs > options.windowStartMs) {
-          const key = dayOrIsoKey(candidate, allDay);
-          if (!options.exdates.has(key) && !options.overrides.has(`${options.uid}::${key}`)) {
-            hits.push(candidate);
-          }
-        }
-      }
-    }
-    return hits;
-  }
-
-  for (let stepIdx = 0; stepIdx < 1_500 && generated < maxCount; stepIdx += 1) {
-    let candidate: number;
-    if (freq === 'DAILY') {
-      candidate = startMs + stepIdx * interval * 86_400_000;
-    } else if (freq === 'WEEKLY') {
-      candidate = startMs + stepIdx * interval * 7 * 86_400_000;
-    } else if (freq === 'MONTHLY') {
-      const d = new Date(startMs);
-      d.setUTCMonth(d.getUTCMonth() + stepIdx * interval);
-      candidate = d.getTime();
-    } else if (freq === 'YEARLY') {
-      const d = new Date(startMs);
-      d.setUTCFullYear(d.getUTCFullYear() + stepIdx * interval);
-      candidate = d.getTime();
-    } else {
-      return [startMs];
-    }
-
-    if (candidate > untilMs) break;
-    generated += 1;
-    if (candidate >= options.windowEndMs) break;
-    if (candidate + durationMs > options.windowStartMs) {
-      const key = dayOrIsoKey(candidate, allDay);
-      if (!options.exdates.has(key) && !options.overrides.has(`${options.uid}::${key}`)) {
-        hits.push(candidate);
-      }
-    }
-  }
-
-  return hits;
 }

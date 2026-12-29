@@ -15,6 +15,7 @@ export { testPasswordHasher } from './contracts/password-hasher';
 export { type ReviewEngineUnderTest, testReviewEngine } from './contracts/review-engine';
 export { testWorkspaceContexts } from './contracts/workspace-contexts';
 export { createFakeAgentRuntime, type FakeAgentRuntime } from './fakes/agent-runtime';
+export { createFakeCalendarFeeds } from './fakes/calendar-feeds';
 export { createFakeClock } from './fakes/clock';
 export { setUpDay } from './fakes/day';
 export { createFakeForge } from './fakes/forge';

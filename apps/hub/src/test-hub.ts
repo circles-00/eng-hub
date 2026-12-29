@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { apiErrorSchema, type RouteContract, type RouteResponse } from '@eng/contracts';
 import type {
   AgentRuntime,
+  CalendarFeeds,
   Clock,
   Machines,
   OpenForge,
@@ -104,6 +105,13 @@ const noReviewTools: ReviewTools = {
   },
 };
 
+const noCalendarFeeds: CalendarFeeds = {
+  refusal: () => null,
+  async read() {
+    throw new Error('This test did not expect the hub to read a calendar');
+  },
+};
+
 /** The whole hub on real files in a folder of its own, for tests. */
 export async function createTestHub(
   options: Partial<
@@ -121,8 +129,7 @@ export async function createTestHub(
       | 'live'
       | 'isOnline'
       | 'notifier'
-      | 'fetchCalendar'
-      | 'allowLocalCalendarAddresses'
+      | 'calendarFeeds'
     >
   > & {
     clock?: Clock;
@@ -155,8 +162,7 @@ export async function createTestHub(
       live: options.live,
       isOnline: options.isOnline ?? (() => null),
       notifier: options.notifier,
-      fetchCalendar: options.fetchCalendar,
-      allowLocalCalendarAddresses: options.allowLocalCalendarAddresses,
+      calendarFeeds: options.calendarFeeds ?? noCalendarFeeds,
       hubUser: 'sam',
       setupCode,
       publicOrigin: options.publicOrigin,

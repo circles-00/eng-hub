@@ -11,17 +11,16 @@ export {
 export { createTerminals, type Terminals } from './agents/terminals';
 export {
   addCalendar,
-  type CalendarFetcher,
   type CalendarServices,
   listCalendars,
-  readTodayScheduleEvents,
   removeCalendar,
   syncCalendars,
   syncDueCalendars,
   updateCalendar,
 } from './day/calendars';
 export { findTicket, findTickets } from './day/find-tickets';
-export { type ParsedIcsEvent, parseIcsEvents } from './day/ics';
+export { readIcsFeed } from './day/ics';
+export { findMeetingUrl } from './day/meeting-link';
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
 export { readStandup } from './day/standup';
 export { createTicketReader } from './day/ticket-reader';
@@ -159,6 +158,7 @@ export type {
   UnknownConflicts,
   WantedBranch,
 } from './ports/branches';
+export type { CalendarFeedRead, CalendarFeeds } from './ports/calendar-feeds';
 export type { Clock } from './ports/clock';
 export type {
   ChangeRef,

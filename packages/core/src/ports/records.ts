@@ -193,9 +193,7 @@ export interface StoredCalendar extends CalendarConnection {
   username: string | null;
 }
 
-export interface StoredCalendarEvent extends TodayCalendarEvent {
-  uid: string;
-}
+export type StoredCalendarEvent = TodayCalendarEvent;
 
 /** Everything about projects and reviews that a workspace keeps. */
 export interface ReviewStores {

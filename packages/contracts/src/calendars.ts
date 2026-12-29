@@ -33,6 +33,8 @@ export const calendarSyncStateSchema = z.object({
   at: z.iso.datetime(),
   eventCount: z.number().int().nonnegative(),
   problem: z.string().nullable(),
+  /** What of the feed was left out, although it synced. */
+  notice: z.string().nullable(),
 });
 
 export type CalendarSyncState = z.infer<typeof calendarSyncStateSchema>;

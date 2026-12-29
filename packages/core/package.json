@@ -8,7 +8,9 @@
   },
   "dependencies": {
     "@eng/contracts": "workspace:*",
-    "@eng/diff": "workspace:*"
+    "@eng/diff": "workspace:*",
+    "rrule-temporal": "2.3.2",
+    "temporal-polyfill": "1.0.9"
   },
   "devDependencies": {
     "@eng/testing": "workspace:*"

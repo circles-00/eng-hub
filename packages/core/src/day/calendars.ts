@@ -3,36 +3,30 @@ import type {
   CalendarProvider,
   CalendarRefreshMinutes,
   TodayCalendarEvent,
+  TodaySchedule,
 } from '@eng/contracts';
 import { newId } from '../new-id';
+import type { CalendarFeeds } from '../ports/calendar-feeds';
 import type { Clock } from '../ports/clock';
 import type { StoredCalendar } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
-import { parseIcsEvents } from './ics';
+import { type ReadFeed, readIcsFeed } from './ics';
 
 const secretPrefix = 'calendar:';
-const fetchTimeoutMs = 15_000;
-const maxIcsBytes = 5_000_000;
 const lookBackMs = 24 * 3_600_000;
-const lookAheadMs = 10 * 24 * 3_600_000;
+/** Enough for Today, and for a weekend without a connection. */
+const lookAheadMs = 4 * 24 * 3_600_000;
+const mostEventsToday = 100;
 
 interface StoredCalendarSecret {
   url: string;
   password?: string | undefined;
 }
 
-export type CalendarFetcher = (input: {
-  url: string;
-  headers: Record<string, string>;
-  timeoutMs: number;
-}) => Promise<{ ok: true; text: string } | { ok: false; message: string }>;
-
 export interface CalendarServices {
   clock: Clock;
-  fetchCalendar?: CalendarFetcher | undefined;
-  /** Allow loopback URLs in automated tests only. */
-  allowLocalAddresses?: boolean | undefined;
+  calendarFeeds: CalendarFeeds;
 }
 
 export function listCalendars(workspace: WorkspaceContext): CalendarConnection[] {
@@ -51,7 +45,7 @@ export async function addCalendar(
     refreshMinutes?: CalendarRefreshMinutes | undefined;
   },
 ): Promise<Result<CalendarConnection>> {
-  const normalized = normalizeCalendarUrl(input.url, Boolean(services.allowLocalAddresses));
+  const normalized = normalizeCalendarUrl(services, input.url);
   if (!normalized.ok) return normalized;
 
   const id = newId();
@@ -106,7 +100,7 @@ export async function updateCalendar(
     if (!urlToUse) {
       return refused('invalid', 'Paste the calendar feed address again to update credentials.');
     }
-    const normalized = normalizeCalendarUrl(urlToUse, Boolean(services.allowLocalAddresses));
+    const normalized = normalizeCalendarUrl(services, urlToUse);
     if (!normalized.ok) return normalized;
     nextHost = normalized.value.host;
     nextSecret = {
@@ -196,50 +190,43 @@ export async function syncDueCalendars(
   await Promise.all(due.map((cal) => syncOneCalendar(workspace, services, cal, false)));
 }
 
-export function readTodayScheduleEvents(
+export function readTodaySchedule(
   workspace: WorkspaceContext,
-  windowStartMs: number,
-  windowEndMs: number,
-): {
-  calendarsCount: number;
-  lastSyncedAt: string | null;
-  syncProblem: string | null;
-  events: TodayCalendarEvent[];
-} {
-  const enabledCalendars = workspace.calendars.list().filter((cal) => cal.enabled);
-  const enabledIds = new Set(enabledCalendars.map((cal) => cal.id));
-  let lastSyncedAt: string | null = null;
-  let syncProblem: string | null = null;
-
-  for (const cal of enabledCalendars) {
-    if (cal.lastSync?.at && (!lastSyncedAt || cal.lastSync.at > lastSyncedAt)) {
-      lastSyncedAt = cal.lastSync.at;
-    }
-    if (!syncProblem && cal.lastSync?.problem) {
-      syncProblem = `${cal.label}: ${cal.lastSync.problem}`;
-    }
-  }
-
+  today: { date: string; startMs: number; endMs: number },
+): TodaySchedule {
+  const calendars = workspace.calendars.list().filter((calendar) => calendar.enabled);
+  const enabledIds = new Set(calendars.map((calendar) => calendar.id));
+  const syncTimes = calendars.flatMap(({ lastSync }) => (lastSync ? [lastSync.at] : [])).sort();
+  const problems = calendars.flatMap(({ label, lastSync }) => {
+    const message = lastSync?.problem ?? lastSync?.notice;
+    return message ? [`${label}: ${message}`] : [];
+  });
   const events = workspace.calendarEvents
     .list()
-    .filter((event) => {
-      if (!enabledIds.has(event.calendarId)) return false;
-      const startMs = Date.parse(event.startAt);
-      const endMs = Date.parse(event.endAt);
-      return endMs > windowStartMs && startMs < windowEndMs;
-    })
-    .map(({ uid: _, ...publicEvent }) => publicEvent)
+    .filter((event) => enabledIds.has(event.calendarId) && isToday(event, today))
     .sort((a, b) => {
       if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
       return a.startAt.localeCompare(b.startAt);
     });
-
+  if (events.length > mostEventsToday) {
+    problems.push(`Only the first ${mostEventsToday} of ${events.length} events today are shown.`);
+  }
   return {
-    calendarsCount: enabledCalendars.length,
-    lastSyncedAt,
-    syncProblem,
-    events,
+    calendarsCount: calendars.length,
+    lastSyncedAt: syncTimes.at(-1) ?? null,
+    syncProblem: problems.join(' ') || null,
+    events: events.slice(0, mostEventsToday),
   };
+}
+
+/** A whole-day event belongs to its dates, in whatever time zone the user is. */
+function isToday(
+  event: TodayCalendarEvent,
+  { date, startMs, endMs }: { date: string; startMs: number; endMs: number },
+): boolean {
+  if (event.allDay) return event.startAt.slice(0, 10) <= date && event.endAt.slice(0, 10) > date;
+  const start = Date.parse(event.startAt);
+  return start < endMs && Math.max(Date.parse(event.endAt), start + 1) > startMs;
 }
 
 async function syncOneCalendar(
@@ -251,76 +238,71 @@ async function syncOneCalendar(
   const now = services.clock.now();
   const at = now.toISOString();
   const secret = readCalendarSecret(workspace, calendar.id);
-  if (!secret) {
-    const failed: StoredCalendar = {
-      ...calendar,
-      lastSync: {
-        at,
-        eventCount: 0,
-        problem: 'Calendar feed URL is missing. Paste the feed URL again under Integrations.',
-      },
-    };
-    workspace.calendars.save(failed);
-    return;
-  }
+
+  /** What the user changed or removed meanwhile stays as they left it. */
+  const current = () => {
+    const stored = workspace.calendars.find(calendar.id);
+    const isSame = readCalendarSecret(workspace, calendar.id)?.url === secret?.url;
+    return stored?.enabled && isSame ? stored : null;
+  };
+  const fail = (problem: string) => {
+    const stored = current();
+    if (!stored) return;
+    const eventCount = stored.lastSync?.eventCount ?? 0;
+    workspace.calendars.save({ ...stored, lastSync: { at, eventCount, problem, notice: null } });
+  };
+
+  if (!secret) return fail('Its address is not known here. Enter the address again.');
 
   const headers: Record<string, string> = {
     Accept: 'text/calendar, text/plain;q=0.9, */*;q=0.5',
     'User-Agent': 'eng-system/1.0',
   };
   if (calendar.username && secret.password) {
-    const encoded = Buffer.from(`${calendar.username}:${secret.password}`, 'utf8').toString(
-      'base64',
-    );
-    headers.Authorization = `Basic ${encoded}`;
+    const login = Buffer.from(`${calendar.username}:${secret.password}`, 'utf8');
+    headers.Authorization = `Basic ${login.toString('base64')}`;
   }
-
-  const fetcher = services.fetchCalendar ?? defaultFetchCalendar;
-  const fetched = await fetcher({ url: secret.url, headers, timeoutMs: fetchTimeoutMs });
-  if (!fetched.ok) {
-    workspace.calendars.save({
-      ...calendar,
-      lastSync: { at, eventCount: 0, problem: fetched.message },
-    });
-    return;
-  }
-
+  const fetched = await services.calendarFeeds.read({ url: secret.url, headers });
+  if (!fetched.ok) return fail(fetched.message);
   if (!/BEGIN:VCALENDAR/i.test(fetched.text)) {
-    workspace.calendars.save({
-      ...calendar,
-      lastSync: {
-        at,
-        eventCount: 0,
-        problem: 'The address did not return an iCalendar (.ics) feed. Use the ICS publish link.',
-      },
-    });
-    return;
+    return fail('The address did not return an iCalendar (.ics) feed. Use the ICS publish link.');
   }
 
-  const windowStartMs = now.getTime() - lookBackMs;
-  const windowEndMs = now.getTime() + lookAheadMs;
-  const parsed = parseIcsEvents({
+  const { events, leftOut } = await readIcsFeed({
     icsText: fetched.text,
     calendarId: calendar.id,
     calendarLabel: calendar.label,
     provider: calendar.provider,
-    windowStartMs,
-    windowEndMs,
+    windowStartMs: now.getTime() - lookBackMs,
+    windowEndMs: now.getTime() + lookAheadMs,
   });
-
+  const stored = current();
+  if (!stored) return;
+  const notice = noticeOf(leftOut);
   workspace.atomically(() => {
     clearEventsForCalendar(workspace, calendar.id);
-    for (const event of parsed) {
-      workspace.calendarEvents.save(event);
+    for (const event of events) {
+      workspace.calendarEvents.save({ ...event, calendarLabel: stored.label });
     }
     workspace.calendars.save({
-      ...calendar,
-      lastSync: { at, eventCount: parsed.length, problem: null },
+      ...stored,
+      lastSync: { at, eventCount: events.length, problem: null, notice },
     });
     if (recordAudit) {
-      workspace.audit.record('calendar_synced', `${calendar.label} (${parsed.length} events)`);
+      workspace.audit.record('calendar_synced', `${stored.label} (${events.length} events)`);
     }
   });
+}
+
+function noticeOf({ unreadable, tooMany }: ReadFeed['leftOut']): string | null {
+  const events = (count: number) => (count === 1 ? '1 event' : `${count} events`);
+  const parts = [
+    tooMany > 0 ? `${events(tooMany)} left out, because this calendar holds too many.` : '',
+    unreadable > 0
+      ? `${events(unreadable)} left out, because the time or the repetition could not be read.`
+      : '',
+  ];
+  return parts.filter(Boolean).join(' ') || null;
 }
 
 function clearEventsForCalendar(workspace: WorkspaceContext, calendarId: string): void {
@@ -348,102 +330,22 @@ function readCalendarSecret(
 }
 
 function normalizeCalendarUrl(
+  { calendarFeeds }: CalendarServices,
   rawUrl: string,
-  allowLocalAddresses: boolean,
 ): Result<{ url: string; host: string }> {
-  const replaced = rawUrl
-    .trim()
-    .replace(/^webcals:\/\//i, 'https://')
-    .replace(/^webcal:\/\//i, 'https://');
-  let parsed: URL;
-  try {
-    parsed = new URL(replaced);
-  } catch {
-    return refused('invalid', 'Enter a valid calendar feed URL.');
-  }
-  if (parsed.protocol !== 'https:' && !(allowLocalAddresses && parsed.protocol === 'http:')) {
-    return refused('invalid', 'Calendar feeds must use HTTPS (or webcal://).');
-  }
-  if (parsed.username || parsed.password) {
+  const withHttps = rawUrl.trim().replace(/^webcals?:\/\//i, 'https://');
+  if (!URL.canParse(withHttps)) return refused('invalid', 'Enter a valid calendar feed URL.');
+  const url = new URL(withHttps);
+  if (url.username || url.password) {
     return refused(
       'invalid',
       'Enter any username and password in the separate fields rather than inside the URL.',
     );
   }
-  const hostname = parsed.hostname.toLowerCase();
-  if (!allowLocalAddresses && isPrivateOrLocalHost(hostname)) {
-    return refused(
-      'invalid',
-      'Calendar feeds must point to a calendar provider, not a local address.',
-    );
-  }
-  return done({ url: parsed.toString(), host: hostname });
+  const refusal = calendarFeeds.refusal(url);
+  if (refusal) return refused('invalid', refusal);
+  return done({ url: url.href, host: url.hostname });
 }
-
-function isPrivateOrLocalHost(hostname: string): boolean {
-  if (
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    hostname.endsWith('.local') ||
-    hostname === '::1' ||
-    hostname === '[::1]'
-  ) {
-    return true;
-  }
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
-  if (!ipv4) return false;
-  const [a = 0, b = 0] = [Number(ipv4[1]), Number(ipv4[2])];
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
-  );
-}
-
-const defaultFetchCalendar: CalendarFetcher = async ({ url, headers, timeoutMs }) => {
-  try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers,
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!response.ok) {
-      return {
-        ok: false,
-        message:
-          response.status === 401 || response.status === 403
-            ? `The calendar server refused access (HTTP ${response.status}). Check the ICS link or credentials.`
-            : `The calendar server answered HTTP ${response.status}.`,
-      };
-    }
-    const reader = response.body?.getReader();
-    if (!reader) return { ok: true, text: '' };
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    while (true) {
-      const { done: finished, value } = await reader.read();
-      if (finished) break;
-      total += value.byteLength;
-      if (total > maxIcsBytes) {
-        await reader.cancel();
-        return { ok: false, message: 'This calendar feed is larger than 5 MB.' };
-      }
-      chunks.push(value);
-    }
-    return { ok: true, text: new TextDecoder().decode(Buffer.concat(chunks)) };
-  } catch (error) {
-    const message =
-      error instanceof Error && error.name === 'TimeoutError'
-        ? 'The calendar server did not answer in time.'
-        : 'Could not reach the calendar server.';
-    return { ok: false, message };
-  }
-};
 
 function toPublicCalendar({ username: _, ...publicCalendar }: StoredCalendar): CalendarConnection {
   return publicCalendar;

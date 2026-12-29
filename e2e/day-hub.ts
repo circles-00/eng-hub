@@ -8,6 +8,7 @@ import { createLogger } from '../apps/hub/src/logger';
 import { openStorage } from '../apps/hub/src/open-storage';
 import { serve } from '../apps/hub/src/serve';
 import { stopServer } from '../apps/hub/src/stop-server';
+import { createCalendarFeeds } from '../packages/calendar/src/index';
 import { newId } from '../packages/core/src/index';
 import { openForge } from '../packages/forge/src/index';
 import { createJira } from '../packages/jira/src/index';
@@ -98,7 +99,7 @@ const app = createApp({
   reviewEngine: createFakeReviewEngine().engine,
   reviewTools: fakeReviewTools.reviewTools,
   isOnline: () => true,
-  allowLocalCalendarAddresses: true,
+  calendarFeeds: createCalendarFeeds({ allowLocal: true }),
   hubUser: 'sam',
   clock,
   logger,

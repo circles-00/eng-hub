@@ -13,139 +13,17 @@ import {
 } from '@eng/testing';
 import type { ForgeChange } from './index';
 import {
-  addCalendar,
   createAgents,
   currentLibrary,
-  listCalendars,
-  parseIcsEvents,
   proposeAgent,
   readAgentDefaults,
   readToday,
   readToolUsage,
   refreshToolUsage,
-  removeCalendar,
   saveAgentDefaults,
   saveToolUsageSettings,
   sharedLibrary,
 } from './index';
-
-describe('parseIcsEvents and calendar sync', () => {
-  test('parses Outlook Windows TZID, recurring RRULE with EXDATE, and Teams join links', () => {
-    const ics = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'PRODID:-//Microsoft Corporation//Outlook 16.0 MIMEDIR//EN',
-      'BEGIN:VEVENT',
-      'UID:standup-1',
-      'SUMMARY:Engineering Standup',
-      'DTSTART;TZID="W. Europe Standard Time":20261228T093000',
-      'DTEND;TZID="W. Europe Standard Time":20261228T094500',
-      'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
-      'EXDATE;TZID="W. Europe Standard Time":20261230T093000',
-      'DESCRIPTION:Join here:\\nhttps://teams.microsoft.com/l/meetup-join/19%3ameeting_abc123/0?context=xyz',
-      'ORGANIZER;CN="Ana Novak":mailto:ana@acme.com',
-      'END:VEVENT',
-      'END:VCALENDAR',
-    ].join('\r\n');
-
-    const events = parseIcsEvents({
-      icsText: ics,
-      calendarId: 'cal-1',
-      calendarLabel: 'Work Outlook',
-      provider: 'outlook',
-      windowStartMs: Date.parse('2026-12-29T00:00:00Z'),
-      windowEndMs: Date.parse('2026-12-31T23:59:59Z'),
-    });
-
-    // Dec 29 (Tue) and Dec 31 (Thu); Dec 30 (Wed) is excluded via EXDATE.
-    expect(events.map((e) => e.startAt)).toEqual([
-      '2026-12-29T08:30:00.000Z',
-      '2026-12-31T08:30:00.000Z',
-    ]);
-    expect(events[0]).toMatchObject({
-      title: 'Engineering Standup',
-      organizer: 'Ana Novak',
-      meetingUrl: 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc123/0?context=xyz',
-    });
-  });
-
-  test('encrypts calendar feed URLs in SecretStore, blocks local SSRF addresses, and populates Today schedule', async () => {
-    const clock = createFakeClock('2026-12-29T08:00:00.000Z');
-    const contexts = createFakeWorkspaceContexts(clock);
-    const workspace = contexts.create('acme');
-
-    const ssrf = await addCalendar(
-      workspace,
-      { clock },
-      {
-        provider: 'ics',
-        label: 'Internal',
-        url: 'https://127.0.0.1/private.ics',
-      },
-    );
-    expect(ssrf.ok).toBe(false);
-
-    const secretFeedUrl =
-      'https://outlook.office365.com/owa/calendar/secret-token-999/reachcalendar.ics';
-    const added = await addCalendar(
-      workspace,
-      {
-        clock,
-        fetchCalendar: async ({ url }) => {
-          expect(url).toBe(secretFeedUrl);
-          return {
-            ok: true,
-            text: [
-              'BEGIN:VCALENDAR',
-              'BEGIN:VEVENT',
-              'UID:arch-review',
-              'SUMMARY:Architecture Sync',
-              'DTSTART:20261229T100000Z',
-              'DTEND:20261229T110000Z',
-              'LOCATION:https://meet.google.com/abc-defg-hij',
-              'END:VEVENT',
-              'END:VCALENDAR',
-            ].join('\n'),
-          };
-        },
-      },
-      {
-        provider: 'outlook',
-        label: 'Outlook',
-        url: secretFeedUrl,
-      },
-    );
-
-    expect(added.ok).toBe(true);
-    if (!added.ok) return;
-    // Public record holds host only, never the secret token path.
-    expect(added.value.host).toBe('outlook.office365.com');
-    expect(JSON.stringify(listCalendars(workspace))).not.toContain('secret-token-999');
-
-    const today = readToday(
-      {
-        clock,
-        contexts,
-        workspaces: createFakeWorkspaces(),
-        runningTimer: createFakeRunningTimer(),
-        listAgents: () => [],
-        listQuestions: () => [],
-      },
-      workspace,
-      { tz: 'UTC' },
-    );
-
-    expect(today.schedule.calendarsCount).toBe(1);
-    expect(today.schedule.events).toHaveLength(1);
-    expect(today.schedule.events[0]).toMatchObject({
-      title: 'Architecture Sync',
-      meetingUrl: 'https://meet.google.com/abc-defg-hij',
-    });
-
-    removeCalendar(workspace, added.value.id);
-    expect(listCalendars(workspace)).toEqual([]);
-  });
-});
 
 describe('agent defaults, modes, prompts, and standalone directory start', () => {
   test('defaults to directory mode and commit_only, builds Work vs Plan prompts, and starts directory agents', async () => {

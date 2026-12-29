@@ -12,7 +12,7 @@ import type {
   UserQuestion,
 } from '@eng/contracts';
 import { type WorkspaceContext, WorkspaceDamaged } from '../ports/workspace-context';
-import { readTodayScheduleEvents } from './calendars';
+import { readTodaySchedule } from './calendars';
 import { listDayNotes } from './notes';
 import {
   dayWindow,
@@ -69,7 +69,7 @@ export function readToday(
       doing,
       changedAt,
     }));
-  const schedule = readTodayScheduleEvents(workspace, window.startMs, window.endMs);
+  const schedule = readTodaySchedule(workspace, { date: todayDate, ...window });
 
   return {
     date: todayDate,

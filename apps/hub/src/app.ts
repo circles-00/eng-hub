@@ -8,7 +8,7 @@ import {
 } from '@eng/contracts';
 import {
   type AgentRuntime,
-  type CalendarFetcher,
+  type CalendarFeeds,
   createAgents,
   createAgentWork,
   createAiReviewRunner,
@@ -104,8 +104,7 @@ export interface AppOptions extends LoginOptions {
   webRoot: string;
   /** Known once the hub is listening. */
   mcpAddresses: () => McpAddresses;
-  fetchCalendar?: CalendarFetcher | undefined;
-  allowLocalCalendarAddresses?: boolean | undefined;
+  calendarFeeds: CalendarFeeds;
 }
 
 export function createApp(options: AppOptions): Hono<HubEnv> {
@@ -210,17 +209,12 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     agents.settle(workspace.value);
     questions.endOrphans(workspace.value);
   }
-  const calendarServices = {
-    clock: options.clock,
-    fetchCalendar: options.fetchCalendar,
-    allowLocalAddresses: options.allowLocalCalendarAddresses,
-  };
   const backgroundTimer = setInterval(() => {
     for (const ws of options.workspaces.list()) {
       if (ws.archived) continue;
       const opened = openWorkspace(options.contexts, ws.id);
       if (!opened.ok) continue;
-      void syncDueCalendars(opened.value, calendarServices).catch((err) =>
+      void syncDueCalendars(opened.value, options).catch((err) =>
         logger.warn({ err }, 'calendar sync failed'),
       );
       void refreshDueToolUsage(opened.value, options).catch((err) =>
@@ -253,7 +247,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...aiReviewRoutes(aiReviews),
     ...reviewToolRoutes(options),
     ...toolUsageRoutes(options),
-    ...calendarRoutes(calendarServices),
+    ...calendarRoutes(options),
     ...dayRoutes(services),
     ...terminalRoutes(terminals),
     ...agentRoutes({

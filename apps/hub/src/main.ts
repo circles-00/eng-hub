@@ -2,6 +2,7 @@ import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentProgram, createAgentRuntime } from '@eng/agent-runtime';
+import { createCalendarFeeds } from '@eng/calendar';
 import { newId } from '@eng/core';
 import { openForge } from '@eng/forge';
 import { openIssueTracker } from '@eng/jira';
@@ -89,6 +90,7 @@ const app = createApp({
   logger,
   openForge,
   openIssueTracker,
+  calendarFeeds: createCalendarFeeds(),
   publicOrigin,
   setupCode,
   mcpAddresses: () => mcpAddresses(result.config, server.url.origin),

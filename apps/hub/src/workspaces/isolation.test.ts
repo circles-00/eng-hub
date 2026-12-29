@@ -13,6 +13,7 @@ import {
   addWorldChange,
   addWorldTicket,
   createFakeAgentRuntime,
+  createFakeCalendarFeeds,
   createFakeForge,
   createFakeIssueTracker,
   createFakeMachines,
@@ -69,10 +70,7 @@ const hub = await createTestHub({
     if (!tracker) throw new Error('No Jira tracker for this token');
     return tracker;
   },
-  async fetchCalendar({ url }) {
-    const text = calendarFeeds.get(url);
-    return text ? { ok: true, text } : { ok: false, message: 'No feed for this URL' };
-  },
+  calendarFeeds: createFakeCalendarFeeds((url) => calendarFeeds.get(url)),
 });
 let session: string;
 
