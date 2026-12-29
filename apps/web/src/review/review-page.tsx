@@ -13,7 +13,7 @@ import {
   Switch,
 } from '@eng/ui';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { Keyboard, PanelLeft, PanelRight, SlidersHorizontal, X } from 'lucide-react';
+import { Keyboard, PanelLeft, PanelRight, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FixConflicts } from '../agents/fix-conflicts';
 import { Loaded } from '../hub/loaded';
@@ -359,6 +359,12 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
       back={backToList(workspaceId, list)}
     >
       <ChangePosition changeId={changeId} list={list} />
+      <IconButton
+        label={`Refresh from ${service === 'github' ? 'GitHub' : 'GitLab'}`}
+        icon={RefreshCw}
+        disabled={change.isRefreshing}
+        onClick={() => void change.refresh()}
+      />
       {isWide && (
         <>
           <IconButton

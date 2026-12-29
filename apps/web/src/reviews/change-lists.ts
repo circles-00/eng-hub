@@ -2,22 +2,27 @@ import { type ChangeListName, type ChangeLists, listChangesRoute } from '@eng/co
 import { useQuery } from '@tanstack/react-query';
 import { hubQuery, slowMs } from '../hub/queries';
 
-const refreshMs = 60_000;
-
-/** Shows at once what the hub knew, and keeps asking for what is new. */
+/**
+ * Shows cached changes by default without polling GitHub/GitLab. Only fetches live on first load
+ * when nothing has been cached yet; after that the user refreshes on demand with the Refresh button.
+ */
 export function useChangeLists(workspaceId: string, list: ChangeListName, enabled = true) {
   const params = { workspaceId };
   const saved = useQuery({
     ...hubQuery(listChangesRoute, { params, query: { list, saved: 'yes' } }),
     enabled,
+    staleTime: 'static',
+    refetchOnWindowFocus: false,
   });
   const wasRead = saved.data?.sources.some(({ updatedAt }) => updatedAt) ? saved.data : undefined;
-  return useQuery({
+  const needsInitialRead = enabled && saved.isSuccess && !wasRead;
+  const live = useQuery({
     ...hubQuery(listChangesRoute, { params, query: { list } }, slowMs),
-    enabled,
-    refetchInterval: refreshMs,
-    placeholderData: () => wasRead,
+    enabled: needsInitialRead,
+    staleTime: 'static',
+    refetchOnWindowFocus: false,
   });
+  return needsInitialRead ? live : saved;
 }
 
 export type ChangeGroup = ChangeLists['groups'][number];
