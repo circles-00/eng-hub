@@ -4,13 +4,10 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S8 part 2a, in `.claude/worktrees/s8-final` (`task/S8-final`): what part 1 had to leave, and the small points that the S20 check found.
-- `onWorkspaceChange` in `shell.tsx`, the ref of a pull or merge request in `addWorktree`, checks of IDs, paths and names at import, and the marked places in `docs/guide/`.
+**Now running:** S8 part 2b, the final audit: a fresh verifier in a clean clone of `build` checks every criterion, failure drills, accessibility, speed and size, and security.
 - For the user to decide: the setup command and the machine check print the install line of `herdr-core`, so the hidden name reaches the user.
 
-Then part 2b, the final audit: all checks and browser tests, failure drills, accessibility, speed and size, security, and a fresh verifier from a clean clone.
-
-S20 (`f39894c`), S8 part 1 (`9d0b0b2`), S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. The next free workspace migration is `0015`. **Last pass:** 2026-12-29.
+S8 part 2a (`6597f3a`), S20 (`f39894c`), S8 part 1 (`9d0b0b2`), S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. The next free workspace migration is `0015`. **Last pass:** 2026-12-29.
 
 **agy** finished its part of S20 at 11:37 and is idle. The user asked Claude to take over from there. If it works here again: a worktree of its own, and merge into `build` one at a time.
 
@@ -142,7 +139,6 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 Small things that didn't block a merge.
 
 - S13: a press within 600 ms of a change is ignored without a word; a question that already waits when a page connects makes no sound; if its machine is offline then, it shows only at the next reconnect. Not run for real: a push service, a phone, a second machine, and real Claude, Codex or agy in the terminal controls.
-- S13: on the review page a notice can cover "Start AI review", fully at 820 px; not tested: quiet hours in the browser, two tabs sounding at once, shells left running in an archived workspace, macOS, a real phone.
 - S18 part 2, not run for real: a real model using the tools, agy waiting for an answer, stopping a real agent while it waits, a notification of a question on a phone, and an import of a workspace.
 - **Rule for every agent:** never delete with a wildcard in a shared folder (`/run/user/1000`, `/tmp`), only exact names of your own. On 2026-12-29 the S13 builder removed the sockets of other test sessions that way. The user's `default` session was not hit.
 - Test sessions left behind, whose owner is gone: `eng-test-work-4e685a15`, `-92e19a3c`, `-f3db3d6b`, `-8ac0ec50` and `-7de04a84`. Nobody has stopped them; ask the user first.
@@ -152,14 +148,11 @@ Small things that didn't block a merge.
 - S18: refusing a token takes 0.05 ms longer for a workspace that exists.
 - S18: agents on another machine get no tools of the hub until it has an address that they can reach (`HUB_ORIGIN` or Tailscale). The user's laptop is such a machine.
 - Project library (S10): going back to the workspace's version deletes a newer edit from another tab without saying so, and deleting a workspace item does the same (`DESIGN.md` wants a confirmation to notice); in the dialog of a long default rule an error shows below the text, out of sight (`read-dialog.tsx`); `switchInProject` gives the wrong advice for an item only the project has; the machine page can say "Changed here since they were sent" for the workspace's copy long after a project's was sent (`describeCopies`); files of removed projects stay on machines; `project-library-on-machine.test.ts` leaves a socket file.
-- Not tested in S10: removing a project while its review or agent runs, and an import file with a hostile project ID.
 - `HUB_HOST` accepts any address (S7 must enforce SY-2).
 - Any tailnet device can trigger the global login delay.
-- Workspace names accept text-direction control characters. A missing request body gives a technical message.
 - Machines: ssh processes can stay 5 to 10 s after the hub stops while a machine sleeps; folder names with newlines or tabs show as broken suggestions; shared-library edits have no audit entry; on macOS, read-only Claude auth check cannot see Keychain-only OAuth tokens without `.credentials.json`.
-- The main web bundle is still 588 kB after splitting by page.
+- The main web bundle is 680 kB (212 kB gzipped). Nearly all of it is needed at first. The hub sends files without compression; turning that on would save most.
 - S7 must set `HUB_ORIGIN`. Jira site and email, and self-hosted GitLab addresses, belong to connections (S3, S6).
-- Switching workspaces while on `/w/:wsA/reviews/:changeId` navigates to `/w/:wsB/reviews/:changeId` (404) instead of `/w/:wsB/reviews`.
 - Agents: `working-copies.ts` `git fetch origin <commit>` may fail for fork PRs requiring `refs/pull/<N>/head` or `refs/merge-requests/<N>/head`; on mobile `?show=changes`, `useTerminalLink` stays connected while the terminal is unmounted.
 - Review tools (S11): Start AI review button stays clickable when a previously-checked machine is offline (`machine.online !== false` should gate `canStart`); Codex on "Tool default" leaves `review.model` null instead of extracting the model from JSONL; parsed CLI model/effort lists aren't validated per-entry against `modelSchema`/`effortSchema`; direct API POST on an unchecked machine with an unsupported tool (`gemini`) fails asynchronously instead of 409 synchronously; S7 workspace export (`WS-6`) must include `reviewSettings`; update `ARCHITECTURE.md` to reflect `packages/review-tools` (replacing `packages/claude`) and `owed_stops`.
 
@@ -269,3 +262,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-29: S15 fix round finished (`1626dc7`), merged `build` into S15 (resolved 6 import/contract conflicts), dry-ran workspace migration `0010_old_golden_guardian.sql` on a copy of `data/` (both workspaces migrated `10→11`, `integrity_check: ok`, all 21 tables preserved), and merged S15 into `build` (`5b5784e`): `bun run check` 1343/1343 pass, `e2e/agents.e2e.ts` + `e2e/agent-scroll.e2e.ts` + `e2e/gallery.e2e.ts` 93/93 pass. Restarted `bun dev`. Started S16 in parallel with S7.
 - 2026-12-29: S7 verified independently (3 blockers: Docker Compose env/bridge, approval push payload, `ImportWorkspaceDialog` raw file input & mobile clipping), fixed in its one fix round (`fa481e2`), hub migration `0003_notifications.sql` dry-run on `data/hub.sqlite` (integrity ok, all rows preserved), and merged into `build` (`b6052ab`): S7 unit/contract/isolation suites 301/301 pass, `e2e/pwa-export.e2e.ts` + `e2e/workspaces.e2e.ts` 45/45 pass. Also shipped user UX fixes on `build` (Opening flash, full-width review tables, conflict header + local changes + Back return-to, header spacing + HTML comments/emojis, full-screen local changes, inline `[Image #N]` paste/drop + wide viewer, exact resume command in About, plain-HTTP `randomId()` Send fix, DB-safe conflict rules, cached-by-default forge lists/changes with Refresh button). Started S10 alongside S16's fix round.
 - 2026-12-29: S20, built by agy, failed its independent check with 9 blockers (pull request rule in the prompt, calendar addresses that reach private services, a feed that freezes the hub, wrong recurring meetings, missing comments on Today, usage that shows failures as active, Today on a phone, a side stripe, three failing browser tests). All were fixed in one round on `task/S20-check` (`0643574`), and it was merged (`f39894c`). The orchestrator reran types, lint, deps, 51 agents-on-machine, 22 other hub tests, 73 calendar and Today tests and 32 browser tests (review, login), and tried the calendar protection directly. Migration `0014` was tried on fresh copies of both workspaces: integrity ok, all rows unchanged. There was no second independent check after the fixes; the final audit covers it. Not tried: a signed-in `agy usage`, a real calendar, a real forge.
+- 2026-12-29: S8 part 2a merged (`6597f3a`). On the branch: types, lint, deps, all 1628 unit and hub tests, and all 417 browser tests at three sizes pass. Exports of copies of both of the user's workspaces are accepted by the stricter import.
