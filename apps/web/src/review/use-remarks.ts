@@ -99,6 +99,7 @@ interface RemarkChange {
   text?: string;
   place?: Place;
   decision?: Remark['decision'];
+  fix?: 'accepted' | 'rejected';
 }
 
 export type Remarks = ReturnType<typeof useRemarks>;

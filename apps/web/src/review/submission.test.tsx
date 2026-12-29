@@ -27,6 +27,7 @@ const remark: Remark = {
   decision: 'undecided',
   posted: null,
   mayBePosted: false,
+  fix: null,
   createdAt: '2026-01-03T09:00:00.000Z',
 };
 

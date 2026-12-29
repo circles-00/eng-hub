@@ -217,6 +217,11 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     if (!isUndo) openFinding(nextUndecided(findings, finding.id));
   }
 
+  function checkFix(finding: Remark, fix: 'accepted' | 'rejected') {
+    remarks.change.mutate({ remark: finding, fix });
+    if (fix === 'accepted') openFinding(nextUndecided(findings, finding.id));
+  }
+
   function stepFinding(step: 1 | -1) {
     const shown = findings.filter(({ decision, posted }) => decision !== 'dismissed' || posted);
     const index = shown.findIndex(({ id }) => id === activeId);
@@ -293,6 +298,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     activeId,
     setActive,
     decide,
+    checkFix,
     startComment,
     openFollowUp,
   };

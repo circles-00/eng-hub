@@ -115,6 +115,11 @@
   padding-left: var(--space-6);
 }
 
+.plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .label {
   color: var(--text-muted);
 }

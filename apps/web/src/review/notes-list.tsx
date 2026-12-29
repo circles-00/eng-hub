@@ -62,7 +62,7 @@ function DismissedNotes({ notes }: Pick<NotesListProps, 'notes'>) {
   if (notes.length === 0) {
     return (
       <EmptyState title="Nothing dismissed">
-        Findings that you dismiss leave the code and stay here.
+        Findings that you dismiss, or that are fixed, leave the code and stay here.
       </EmptyState>
     );
   }

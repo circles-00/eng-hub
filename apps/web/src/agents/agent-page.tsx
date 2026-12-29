@@ -65,6 +65,7 @@ import { usePhone } from './use-phone';
 import { useQuestion } from './use-question';
 import { useRoomAboveKeyboard } from './use-room-above-keyboard';
 import { useSending } from './use-sending';
+import { UserQuestionBox, useUserQuestions } from './user-questions';
 
 const from = '/w/$workspaceId/data/agents/$agentId';
 const changesShown = setting('agent.changes', ['yes', 'no'], 'yes');
@@ -175,6 +176,10 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const conversation = useConversation(workspaceId, agent.id);
   const [sending, setSending] = useSending(conversation.items);
   const asked = useQuestion(workspaceId, agent);
+  /** Asked through the hub's tools. The next one shows after it. */
+  const toUser = useUserQuestions(workspaceId).data?.questions.find(
+    ({ agentId }) => agentId === agent.id,
+  );
   const showsQuestion =
     state === 'needs_you' || state === 'unclear' || (Boolean(asked.question) && !isTerminal);
   const showTerminal = () => setView('terminal');
@@ -485,9 +490,23 @@ function OpenAgent({ agent }: { agent: Agent }) {
                     />
                   </div>
                 )}
+                {toUser && (
+                  <div className={styles.asks}>
+                    <UserQuestionBox
+                      key={toUser.id}
+                      workspaceId={workspaceId}
+                      question={toUser}
+                      canAnswer
+                    />
+                  </div>
+                )}
                 {isTerminal && <KeyBar link={link} disabled={!isLive} />}
                 {/* A phone has room for one of them. It stays, as it may still be sending. */}
-                <div hidden={isPhone && showsQuestion && Boolean(asked.question)}>
+                <div
+                  hidden={
+                    isPhone && (Boolean(toUser) || (showsQuestion && Boolean(asked.question)))
+                  }
+                >
                   <Composer
                     workspaceId={workspaceId}
                     agent={agent}

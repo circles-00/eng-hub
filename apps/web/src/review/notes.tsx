@@ -21,6 +21,7 @@ import { type ReactNode, useState } from 'react';
 import { FixFinding } from '../agents/fix-finding';
 import { formatAgo } from '../shared/format-time';
 import layout from '../shared/layout.module.css';
+import { isFixed, isToCheck } from './collect-notes';
 import { CommentForm } from './comment-form';
 import { describePlace } from './describe-place';
 import { followUpOn } from './follow-up-panel';
@@ -236,6 +237,7 @@ function FindingCard({ finding }: { finding: Remark }) {
       {(isOpen || isEditing) && (
         <div className={styles.details}>
           <PlaceOf remark={finding} />
+          <ClaimedFix finding={finding} canCheck={canChange} />
           {isEditing ? (
             <EditForm remark={finding} remarks={remarks} />
           ) : (
@@ -271,7 +273,7 @@ function FindingCard({ finding }: { finding: Remark }) {
                   </Button>
                   {decision === 'dismissed' ? (
                     <Button icon={Undo2} onClick={() => decide(finding, 'dismissed')}>
-                      Undo dismiss
+                      {isFixed(finding) ? 'Open it again' : 'Undo dismiss'}
                     </Button>
                   ) : (
                     <Button variant="danger" icon={X} onClick={() => decide(finding, 'dismissed')}>
@@ -303,11 +305,42 @@ function FindingCard({ finding }: { finding: Remark }) {
   );
 }
 
-export function DecisionMark({ finding: { decision, posted } }: { finding: Remark }) {
+export function DecisionMark({ finding }: { finding: Remark }) {
+  const { decision, posted } = finding;
   if (posted) return <StatusMark kind="success">Posted</StatusMark>;
+  if (isToCheck(finding)) return <StatusMark kind="attention">Fixed, please check</StatusMark>;
+  if (isFixed(finding)) return <StatusMark kind="success">Fixed</StatusMark>;
   if (decision === 'accepted') return <StatusMark kind="success">Accepted</StatusMark>;
   if (decision === 'dismissed') return <StatusMark kind="off">Dismissed</StatusMark>;
   return null;
+}
+
+/** What an agent or a terminal says it did about a finding, and what the user says to that. */
+function ClaimedFix({ finding, canCheck }: { finding: Remark; canCheck: boolean }) {
+  const { checkFix } = useReview();
+  const { fix } = finding;
+  if (!fix) return null;
+  return (
+    <section className={styles.message} aria-label="Its fix">
+      <p className={styles.author}>
+        {fix.state === 'rejected'
+          ? `You said that ${fix.by} did not fix this`
+          : `${fix.by} says that this is fixed`}
+        <time dateTime={fix.at}>{formatAgo(fix.at)}</time>
+      </p>
+      <p className={styles.plain}>{fix.note}</p>
+      {canCheck && isToCheck(finding) && (
+        <div className={layout.actions}>
+          <Button variant="approve" icon={Check} onClick={() => checkFix(finding, 'accepted')}>
+            It is fixed
+          </Button>
+          <Button icon={X} onClick={() => checkFix(finding, 'rejected')}>
+            Not fixed yet
+          </Button>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function Detail({ title, text }: { title: string; text: string | null }) {

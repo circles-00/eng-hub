@@ -17,6 +17,21 @@ export type Severity = z.infer<typeof severitySchema>;
 
 const decisionSchema = z.enum(['undecided', 'accepted', 'dismissed']);
 
+/** What an agent or a terminal says about a finding. It never decides anything. */
+const claimedFixSchema = z.object({
+  /**
+   * - `to_check`: it says that this is fixed, and the user has not looked yet.
+   * - `accepted`: the user agrees, which closes the finding.
+   * - `rejected`: the user says that it isn't fixed.
+   */
+  state: z.enum(['to_check', 'accepted', 'rejected']),
+  by: z.string(),
+  at: z.iso.datetime(),
+  note: z.string(),
+});
+
+export type ClaimedFix = z.infer<typeof claimedFixSchema>;
+
 /** One thing to say about a change: a finding by AI, or a comment by the user. */
 export const remarkSchema = z.object({
   id: z.string(),
@@ -41,6 +56,8 @@ export const remarkSchema = z.object({
   /** It was sent once and could not be found afterwards. Posting it again may repeat it. */
   mayBePosted: z.boolean(),
   createdAt: z.iso.datetime(),
+  /** Null when nobody says that it is fixed. */
+  fix: claimedFixSchema.nullable(),
 });
 
 export type Remark = z.infer<typeof remarkSchema>;
@@ -77,6 +94,8 @@ export const changeRemarkRoute = {
     place: placeSchema.optional(),
     /** For findings only. */
     decision: decisionSchema.optional(),
+    /** For findings that someone says are fixed. Accepting closes it, and nothing is posted. */
+    fix: z.enum(['accepted', 'rejected']).optional(),
   }),
   response: remarkSchema,
 } as const satisfies RouteContract;

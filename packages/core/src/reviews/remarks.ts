@@ -13,9 +13,10 @@ export function toRemark({
   changeId: _,
   commit: __,
   anchor: ___,
+  fix = null,
   ...remark
 }: StoredRemark): Remark {
-  return remark;
+  return { ...remark, fix };
 }
 
 /** The newest diff the hub has of a change. */
@@ -190,17 +191,30 @@ export function changeRemark(
     text?: string | undefined;
     place?: Place | undefined;
     decision?: Remark['decision'] | undefined;
+    fix?: 'accepted' | 'rejected' | undefined;
   },
 ): Result<Remark> {
   const found = findUnsent(workspace, changeId, id);
   if (!found.ok) return found;
   let remark = found.value;
-  const { text, place, decision } = change;
+  const { text, place, decision, fix } = change;
   if (decision !== undefined) {
     if (remark.author === 'user') {
       return refused('invalid', 'Only findings are accepted or dismissed.');
     }
     remark = { ...remark, decision };
+    // Taking back that it is closed also takes back why.
+    if (remark.fix?.state === 'accepted') {
+      remark = { ...remark, fix: { ...remark.fix, state: 'to_check' } };
+    }
+  }
+  if (fix !== undefined) {
+    if (remark.fix?.state !== 'to_check') {
+      return refused('conflict', 'Nobody says any more that this is fixed. Look at it again.');
+    }
+    remark = { ...remark, fix: { ...remark.fix, state: fix } };
+    // Closed like a dismissed one: it leaves the code, is not posted, and does not come back.
+    if (fix === 'accepted') remark = { ...remark, decision: 'dismissed' };
   }
   if (text !== undefined && text !== remark.text) {
     const original = remark.author === 'ai' ? (remark.originalText ?? remark.text) : null;
@@ -232,7 +246,7 @@ export function removeRemark(
   return done({ done: true });
 }
 
-function findUnsent(
+export function findUnsent(
   workspace: WorkspaceContext,
   changeId: string,
   id: string,

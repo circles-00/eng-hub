@@ -13,6 +13,7 @@ import type {
   Remark,
   ReviewSettings,
   Submission,
+  UserQuestion,
   WaitingPrompt,
 } from '@eng/contracts';
 import type { Anchor } from '@eng/diff';
@@ -86,8 +87,10 @@ export interface StoredDiff extends ForgeDiff {
   commit: string;
 }
 
-export interface StoredRemark extends Remark {
+export interface StoredRemark extends Omit<Remark, 'fix'> {
   changeId: string;
+  /** Remarks that were saved before there were fixes to check don't have it. */
+  fix?: Remark['fix'];
   /** The commit that `place` is about. */
   commit: string;
   /** For remarks on lines. */
@@ -293,4 +296,13 @@ export interface StoredMcpConnection extends McpConnection {
   tokenHash: string;
   /** Set for one that the hub gave an agent. It ends with the agent. */
   agentId: string | null;
+}
+
+export interface StoredUserQuestion extends UserQuestion {
+  /** What it was asked through. An agent gets another one when it is started again. */
+  connectionId: string;
+  /** `ended`: a day went by, or whoever asked is gone. */
+  state: 'open' | 'answered' | 'dismissed' | 'ended';
+  /** Null unless it was answered. */
+  answer: string | null;
 }

@@ -2,6 +2,7 @@ import {
   addDayNoteRoute,
   changeListSchema,
   libraryKinds,
+  mostChoices,
   startTimerRoute,
   ticketKeySchema,
   timeCommentSchema,
@@ -11,6 +12,7 @@ import {
   addDayNote,
   addTimeEntry,
   changeDayNote,
+  claimFixed,
   createReviewInbox,
   createWorkflows,
   defaultRules,
@@ -25,8 +27,10 @@ import {
   localDateString,
   newId,
   type OpenForge,
+  type QuestionState,
   type Result,
   readFindings,
+  readFindingsToFix,
   readRunningTimer,
   readStandup,
   readTicketRecord,
@@ -35,16 +39,26 @@ import {
   stopRunningTimer,
   type TicketServices,
   type TodayServices,
+  type UserQuestions,
   type WorkspaceContext,
 } from '@eng/core';
 import { z } from 'zod';
-import { defineTool, type Tool } from './tool';
+import { defineTool, type Tool, type ToolCall } from './tool';
 
 export type ToolServices = TodayServices &
   TicketServices & {
     openForge: OpenForge;
     shared: Library;
+    questions: UserQuestions;
+    /** Tells the open pages of a change that something was said about its findings. */
+    findingsChanged: (workspace: WorkspaceContext, changeId: string) => void;
+    /** Ends the calls that wait, so that the hub can stop. */
+    stopping: AbortSignal;
   };
+
+const dayMs = 86_400_000;
+/** Codex documents a limit of 60 seconds for a call, and Antigravity one of 180. */
+const shortWaitMs = 50_000;
 
 const timeZone = timeZoneSchema
   .default(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
@@ -70,11 +84,20 @@ const repository = z
 export function createTools(services: ToolServices): Tool[] {
   const withWorkflows = { ...services, workflows: createWorkflows(services.clock) };
   const inbox = createReviewInbox(services);
+  const { questions, stopping } = services;
 
   /** Another workspace's timer is none of this one's business, so it doesn't show. */
   function timerOf({ id }: WorkspaceContext) {
     const timer = readRunningTimer(services);
     return timer?.workspaceId === id ? timer : null;
+  }
+
+  async function answerTo(workspace: WorkspaceContext, id: string, call: ToolCall) {
+    const waited = await questions.wait(workspace, call.by, id, {
+      ms: patienceOf(call),
+      signal: AbortSignal.any([call.signal, stopping]),
+    });
+    return waited.ok ? done(describeQuestion(waited.value)) : waited;
   }
 
   return [
@@ -180,6 +203,102 @@ export function createTools(services: ToolServices): Tool[] {
           findings,
         });
       },
+    }),
+    defineTool({
+      name: 'list_findings_to_fix',
+      title: 'List the findings to fix',
+      description:
+        "Lists the open review findings of the change that your branch belongs to, as a to-do list. An agent of the hub needs no input: the hub knows its change. In a terminal, give the repository and the branch. Check each finding before you change anything, because it can be wrong. After you fixed one, say so with mark_finding_fixed. A finding whose fix has the state to_check waits for the user, and for one that is rejected the user says that it isn't fixed yet.",
+      input: z.object({
+        repository: z
+          .string()
+          .trim()
+          .max(500)
+          .optional()
+          .describe('What "git remote get-url origin" prints, or a name such as acme/web.'),
+        branch: z
+          .string()
+          .trim()
+          .max(500)
+          .optional()
+          .describe('What "git branch --show-current" prints.'),
+        changeId: z
+          .string()
+          .optional()
+          .describe('The id from list_changes, for when the branch does not say which change.'),
+      }),
+      run(workspace, input, { by }) {
+        const read = readFindingsToFix(workspace, by, input);
+        if (!read.ok) return read;
+        const { change, findings } = read.value;
+        const { repository, number, title, sourceBranch, url } = change.listed;
+        return done({
+          change: { id: change.id, repository, number, title, sourceBranch, url },
+          findings: findings.map(
+            ({ id, place, outdated, severity, text, explanation, evidence, suggestion, fix }) => ({
+              ...{ findingId: id, place, outdated, severity, text },
+              ...{ explanation, evidence, suggestion, fix },
+            }),
+          ),
+        });
+      },
+    }),
+    defineTool({
+      name: 'mark_finding_fixed',
+      title: 'Mark a finding as fixed',
+      description:
+        'Tells the user that you fixed a finding, so that they check it. It closes nothing and posts nothing: only the user does that. Mark one only after the fix is there and you tried it.',
+      writes: true,
+      input: z.object({
+        findingId: z.string().describe('From list_findings_to_fix.'),
+        note: z
+          .string()
+          .trim()
+          .min(1)
+          .max(1_000)
+          .describe('What you changed and how you know that it works, in a sentence or two.'),
+      }),
+      run(workspace, input, { by }) {
+        const claimed = claimFixed(workspace, services.clock, by, input);
+        if (!claimed.ok) return claimed;
+        services.findingsChanged(workspace, claimed.value.changeId);
+        return done({ findingId: input.findingId, fix: claimed.value.fix });
+      },
+    }),
+    defineTool({
+      name: 'ask_user',
+      title: 'Ask the user',
+      description:
+        'Asks the user one question, on their screen and phone, and waits for the answer. Use it when only they can decide. Give up to four choices, or none for an answer in their own words. They can always answer in their own words. Never ask for a password, a token or another secret, as the question and its answer are saved. When this ends without an answer, or the connection breaks, the question stays open for a day: read_answer gets the answer later.',
+      writes: true,
+      waits: true,
+      isInstructions: true,
+      input: z.object({
+        question: z
+          .string()
+          .trim()
+          .min(1)
+          .max(2_000)
+          .describe('In plain text, with all that they need to know to decide.'),
+        choices: z.array(z.string().trim().min(1).max(200)).max(mostChoices).default([]),
+      }),
+      run(workspace, { question: text, choices }, call) {
+        const asked = questions.ask(workspace, call.by, { text, choices: [...new Set(choices)] });
+        return asked.ok ? answerTo(workspace, asked.value.id, call) : asked;
+      },
+    }),
+    defineTool({
+      name: 'read_answer',
+      title: 'Read an answer of the user',
+      description:
+        'Gets the answer to a question that you asked with ask_user, and waits for it if there is none yet. Without an ID it lists your questions of the last days with their answers, and does not wait.',
+      waits: true,
+      isInstructions: true,
+      input: z.object({ questionId: z.string().optional().describe('From ask_user.') }),
+      run: (workspace, { questionId }, call) =>
+        questionId === undefined
+          ? done({ questions: questions.listAskedBy(workspace, call.by).map(describeQuestion) })
+          : answerTo(workspace, questionId, call),
     }),
     defineTool({
       name: 'read_standup',
@@ -307,6 +426,28 @@ export function createTools(services: ToolServices): Tool[] {
     }),
   ];
 }
+
+/**
+ * Claude Code waits for as long as it hears that the call goes on, and works on meanwhile. Agents of
+ * the hub are started with a limit that is long enough.
+ */
+function patienceOf({ by, client, showsLife }: ToolCall): number {
+  const isPatient = by.agentId !== null || /^claude-code\//.test(client);
+  return isPatient && showsLife ? dayMs : shortWaitMs;
+}
+
+const meanings: Record<QuestionState['state'], string> = {
+  open: 'There is no answer yet, and the question stays open. Go on with what does not depend on it, or call read_answer with this questionId to wait again.',
+  answered: 'The user answered.',
+  dismissed:
+    'The user dismissed the question without an answer. Go on without one, and say what you assumed.',
+  ended:
+    'Nobody answered, and the question is no longer open. Go on without an answer, and say what you assumed.',
+};
+
+const describeQuestion = ({ id, text, state, answer }: QuestionState) => ({
+  ...{ questionId: id, state, meaning: meanings[state], question: text, answer },
+});
 
 function libraryOf(
   { shared }: ToolServices,

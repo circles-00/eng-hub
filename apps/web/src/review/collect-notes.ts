@@ -68,15 +68,26 @@ export interface Counts {
   accepted: number;
   dismissed: number;
   undecided: number;
+  /** Closed because someone fixed them. */
+  fixed: number;
 }
+
+export const isFixed = ({ decision, fix }: Remark) =>
+  decision === 'dismissed' && fix?.state === 'accepted';
+
+/** Someone says that it is fixed, and the user has not looked yet. */
+export const isToCheck = ({ decision, posted, fix }: Remark) =>
+  decision !== 'dismissed' && !posted && fix?.state === 'to_check';
 
 export function countRemarks(remarks: readonly Remark[]): Counts {
   const waiting = remarks.filter(({ posted }) => !posted);
   const count = (decision: Remark['decision']) =>
     waiting.filter((remark) => remark.decision === decision).length;
+  const fixed = waiting.filter(isFixed).length;
   return {
+    fixed,
     accepted: count('accepted'),
-    dismissed: count('dismissed'),
+    dismissed: count('dismissed') - fixed,
     undecided: count('undecided'),
   };
 }

@@ -96,6 +96,9 @@ function newConnection(
 }
 
 export interface McpAccess {
+  connectionId: string;
+  /** Set when an agent of the hub uses it. */
+  agentId: string | null;
   workspace: WorkspaceContext;
   /** Then it can only be read. */
   archived: boolean;
@@ -124,7 +127,7 @@ export function openMcpAccess(
   const tokenHash = hashOf(token);
   const connection = workspace.mcpConnections.list().find((each) => each.tokenHash === tokenHash);
   if (!connection) return undefined;
-  const { agentId, name, lastUsedAt } = connection;
+  const { id: connectionId, agentId, name, lastUsedAt } = connection;
   if (agentId !== null && !isAtWork(workspace, agentId)) return undefined;
 
   const now = clock.now();
@@ -132,10 +135,13 @@ export function openMcpAccess(
   if (!lastUsedAt || now.getTime() - Date.parse(lastUsedAt) >= usedEveryMs) {
     workspace.mcpConnections.save({ ...connection, lastUsedAt: now.toISOString() });
   }
-  return { workspace, archived: stored.archived, name: agentId ? `Agent ${name}` : name };
+  return {
+    ...{ workspace, connectionId, agentId, archived: stored.archived },
+    name: agentId ? `Agent ${name}` : name,
+  };
 }
 
-function isAtWork({ agents }: WorkspaceContext, agentId: string): boolean {
+export function isAtWork({ agents }: WorkspaceContext, agentId: string): boolean {
   const agent = agents.find(agentId);
   return agent !== undefined && agent.phase !== 'stopped';
 }
