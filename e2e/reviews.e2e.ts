@@ -404,6 +404,12 @@ test('conflicts are fixed from the list, by one agent, and the change tells how'
   await expect(page).toHaveURL(new RegExp(`/agents/${id}\\?`));
   // There, the changes have a screen of their own.
   if (isNarrow) await page.getByRole('link', { name: 'Back to the agent' }).click();
+  // The change it works on is told with the rest about it, and not in the header.
+  await expect(page.getByRole('link', { name: 'Its change' })).toHaveCount(0);
+  await page.getByRole('main').getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'About this agent' }).click();
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'Its change' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'Back', exact: true }).click();
   await expect(page).toHaveURL(opened);
   await expect(result).toContainText('Its summary appears here once it is done');

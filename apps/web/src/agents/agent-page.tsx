@@ -38,7 +38,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type DragEvent, useEffect, useRef, useState } from 'react';
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ticketLink } from '../day/ticket-link';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
@@ -187,15 +187,16 @@ function OpenAgent({ agent }: { agent: Agent }) {
       search={{ show: 'changes', from: returnTo }}
     />
   );
-  const about = (
+  const describe = (link: ReactNode) => (
     <span className={styles.facts}>
       <AgentStateMark state={state} />
       <span>{placeOf(agent)}</span>
       {outside && <span>Started elsewhere</span>}
       {branch && <code>{branch}</code>}
-      <SourceLink workspaceId={workspaceId} agent={agent} />
+      {link}
     </span>
   );
+  const source = <SourceLink workspaceId={workspaceId} agent={agent} />;
   const terminalButton = (
     <Button icon={SquareTerminal} onClick={showTerminal}>
       Show terminal
@@ -331,7 +332,7 @@ function OpenAgent({ agent }: { agent: Agent }) {
       <div className={styles.top}>
         <PageHeader
           title={agent.title}
-          detail={!isPhone && about}
+          detail={!isPhone && describe(agent.source?.kind !== 'conflicts' && source)}
           back={backTo(workspaceId, returnTo)}
         >
           {isPhone && <AgentStateMark state={state} />}
@@ -523,7 +524,7 @@ function OpenAgent({ agent }: { agent: Agent }) {
       {dialog === 'about' && (
         <Dialog title="About this agent" description={agent.title} open onOpenChange={closeDialog}>
           <div className={styles.aboutDialog}>
-            {about}
+            {describe(source)}
             {folder && (
               <div className={styles.aboutCommand}>
                 <p>Open its folder on {device}:</p>
