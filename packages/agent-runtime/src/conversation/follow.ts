@@ -1,4 +1,4 @@
-import type { ConversationItem } from '@eng/contracts';
+import type { ConversationItem, SessionDetails } from '@eng/contracts';
 import type {
   AgentActivity,
   ConversationPlace,
@@ -9,9 +9,9 @@ import type {
 } from '@eng/core';
 import { z } from 'zod';
 import { parseJson } from '../connection';
-import { itemsOfUpdates } from './agy';
+import { readAgyUpdates } from './agy';
 import { claudeReader } from './claude';
-import { itemsOfTurn, type Turn, turnSchema } from './codex';
+import { detailsOfTurns, itemsOfTurn, type Turn, turnSchema } from './codex';
 import { type Answer, type Ending, openTool, readLines } from './tool-process';
 
 const tryAgainMs = 3_000;
@@ -22,7 +22,7 @@ const codexEveryMs = 1_500;
 const agyEveryMs = 4_000;
 
 type Machines = Pick<MachineExecutor, 'run' | 'stream'>;
-type Tell = (items: readonly ConversationItem[]) => void;
+type Tell = (items: readonly ConversationItem[], details?: SessionDetails) => void;
 
 interface Reading {
   /** Never rejects. */
@@ -53,7 +53,9 @@ export function followConversation(
 
   void (async () => {
     while (!isStopped) {
-      reading = readers[place.tool](machines, machine, place, (items) => tell({ ok: true, items }));
+      reading = readers[place.tool](machines, machine, place, (items, details) =>
+        tell({ ok: true, items, ...(details ? { details } : {}) }),
+      );
       reading.agentIs(activity);
       const ending = await reading.ended;
       if (ending === 'later') tell({ ok: true, items: [] });
@@ -117,7 +119,7 @@ function readClaude(
         if (left > 0) return;
         timer ??= setTimeout(() => {
           timer = undefined;
-          tell(reader.items());
+          tell(reader.items(), reader.details());
         }, settleMs);
       });
       const ended = await started.value.ended;
@@ -190,7 +192,10 @@ function readCodex(
       const ending = await readTurns();
       if (ending) return ending;
       const all = [...turns.values()];
-      tell(all.flatMap((turn) => itemsOfTurn(turn, folder, isBusy && turn === all.at(-1))));
+      tell(
+        all.flatMap((turn) => itemsOfTurn(turn, folder, isBusy && turn === all.at(-1))),
+        detailsOfTurns(all, isBusy),
+      );
       await looks.next();
     }
     tool.stop();
@@ -233,7 +238,8 @@ function readAgy(
     if (!loaded) return tool.whyNot();
     tool.stop();
     // What it does now is told only after the first look began.
-    tell(itemsOfUpdates(updates, folder, wasBusy || looks.isBusy()));
+    const { items, details } = readAgyUpdates(updates, folder, wasBusy || looks.isBusy());
+    tell(items, details);
     return undefined;
   }
 

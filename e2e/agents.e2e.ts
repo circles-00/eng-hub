@@ -13,8 +13,8 @@ const promptBox = (page: Page) => page.getByLabel('Prompt');
 /** Overflow menu on the agent header (About, Stop, Remove, plus view switches on phones). */
 const openMenu = (page: Page) =>
   page
+    .getByRole('main')
     .getByRole('button', { name: /^More$/ })
-    .first()
     .click();
 
 async function switchTerminal(page: Page) {
@@ -44,7 +44,7 @@ async function openCommands(page: Page) {
   await page.getByRole('button', { name: 'Commands' }).click();
 }
 const agentIn = (page: Page) => new URL(page.url()).pathname.split('/').at(-1) ?? '';
-const agentPage = /\/agents\/[^/?]+$/;
+const agentPage = /\/agents\/[^/?]+(\?from=.+)?$/;
 
 const question: AgentQuestion = {
   id: 'question-1',
@@ -496,7 +496,7 @@ test('multiple findings start one agent in a worktree and link to both agent and
   await expectAccessible(page);
 
   await diffLink.click();
-  await expect(page).toHaveURL(new RegExp(`/agents/${id}\\?show=changes$`));
+  await expect(page).toHaveURL(new RegExp(`/agents/${id}\\?show=changes&from=.+$`));
   const changes = page.getByRole('region', { name: 'Changes of the agent' });
   await expect(changes).toContainText('maxDelayMs: 30_000');
 });
@@ -555,7 +555,9 @@ test('messages, steps, changes and a plan show the same for every tool, and ever
   await expect(page.getByRole('list', { name: 'Attached files' })).toContainText('refund log.txt');
   await promptBox(page).fill('Read this');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('list', { name: 'Attached files' })).toBeHidden();
+  // It leaves the box, and shows with the message.
+  await expect(page.getByRole('list', { name: 'Attached files' })).toHaveCount(1);
+  await expect(view.getByRole('list', { name: 'Attached files' })).toContainText('refund log.txt');
   await github({ do: 'agent', id, seen: { activity: 'waiting' } });
   await github({ do: 'agent_commands', opens: { '/status': 'Model: gpt-6-luna' } });
   await openCommands(page);

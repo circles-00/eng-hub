@@ -14,6 +14,11 @@ import { z } from 'zod';
 import { oneLine, withoutFaint } from './clean-text';
 import { readCommands } from './commands';
 import { type Asked, type Connection, connect } from './connection';
+import {
+  readShellOutput,
+  readSubagentConversation,
+  stopBackgroundShell,
+} from './conversation/details';
 import { followConversation } from './conversation/follow';
 import { findConversations } from './find-conversations';
 import { createGuard, type Guard } from './guard';
@@ -828,6 +833,11 @@ export function createAgentRuntime(
 
     follow: (machine, place, onSighting) =>
       followConversation(machines, machine, place, onSighting),
+    readShellOutput: (machine, place, shellId) =>
+      readShellOutput(machines, machine, place, shellId),
+    stopShell: (machine, place, shellId) => stopBackgroundShell(machines, machine, place, shellId),
+    readSubagent: (machine, place, subagentId) =>
+      readSubagentConversation(machines, machine, place, subagentId),
   };
 }
 

@@ -58,6 +58,7 @@ const auditActionSchema = z.enum([
   'agent_permitted',
   'agent_interrupted',
   'agent_got_file',
+  'agent_shell_stopped',
   'agent_stopped',
   'agent_removed',
   'agent_forgotten',

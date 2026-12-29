@@ -62,7 +62,7 @@ export async function addProject(
     projects.save(project);
     // Its open changes have not been read yet.
     const lists = changeLists.find(connectionId);
-    if (lists) changeLists.save({ ...lists, triedAt: new Date(0).toISOString() });
+    if (lists) changeLists.save({ ...lists, triedAt: new Date(0).toISOString(), completeAt: null });
     audit.record('project_added', repository);
   });
   return done(project);

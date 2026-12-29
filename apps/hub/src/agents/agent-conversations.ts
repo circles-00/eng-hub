@@ -22,6 +22,7 @@ export function createAgentConversations(agents: Agents) {
     /** The first item that the page has. */
     let start = 0;
     let last: string | undefined;
+    let lastDetails: string | undefined;
     let stop = () => {};
 
     function see(
@@ -34,6 +35,11 @@ export function createAgentConversations(agents: Agents) {
         if (text !== last) send(text);
         last = text;
       };
+      const tellDetails = (output: Extract<ConversationOutput, { type: 'details' }>) => {
+        const text = JSON.stringify(output);
+        if (text !== lastDetails) send(text);
+        lastDetails = text;
+      };
       if (!sighting?.ok) {
         const message = isMissing
           ? notFound
@@ -43,6 +49,7 @@ export function createAgentConversations(agents: Agents) {
         // What was read stays on the page, and what comes next still adds to it.
         if (message === undefined) return tell({ type: 'waiting', isAway: sighting !== undefined });
         items = undefined;
+        lastDetails = undefined;
         return tell({ type: 'unreadable', message });
       }
       const before = items;
@@ -51,11 +58,15 @@ export function createAgentConversations(agents: Agents) {
       if (!before || !isSame) {
         const known = before ? -1 : items.findIndex(({ id }) => id === from);
         start = known < 0 ? Math.max(0, items.length - partSize) : known;
-        return tell({ type: 'items', start, items: items.slice(start), replaces: 'all' });
+        tell({ type: 'items', start, items: items.slice(start), replaces: 'all' });
+      } else {
+        let first = start;
+        while (first < items.length && Bun.deepEquals(items[first], before[first])) first += 1;
+        tell({ type: 'items', start: first, items: items.slice(first), replaces: 'end' });
       }
-      let first = start;
-      while (first < items.length && Bun.deepEquals(items[first], before[first])) first += 1;
-      tell({ type: 'items', start: first, items: items.slice(first), replaces: 'end' });
+      if (sighting.details) {
+        tellDetails({ type: 'details', details: sighting.details });
+      }
     }
 
     let page: SocketConnection | undefined;

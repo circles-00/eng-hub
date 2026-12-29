@@ -50,7 +50,7 @@ function refresh(queryClient: QueryClient, paths: string[]) {
   for (const path of paths) void queryClient.invalidateQueries({ queryKey: [path] });
 }
 
-function applyAgent(queryClient: QueryClient, workspaceId: string, event: AgentEvent) {
+export function applyAgent(queryClient: QueryClient, workspaceId: string, event: AgentEvent) {
   const { queryKey } = hubQuery(listAgentsRoute, { params: { workspaceId } });
   const changed = event.type === 'agent' ? event.agent : undefined;
   const id = event.type === 'agent' ? event.agent.id : event.agentId;
@@ -65,6 +65,12 @@ function applyAgent(queryClient: QueryClient, workspaceId: string, event: AgentE
         : [...known.agents, changed],
     };
   });
+  // An answer that is on its way may be older than this, and would undo it.
+  if (queryClient.isFetching({ queryKey, exact: true }) > 0) {
+    void queryClient
+      .cancelQueries({ queryKey, exact: true }, { revert: false })
+      .then(() => queryClient.invalidateQueries({ queryKey, exact: true }));
+  }
   if (before?.state !== changed?.state) refresh(queryClient, showingAgents);
   // The hub still has what was not sent to it.
   if (!changed && before && before.waiting.length > 0) {

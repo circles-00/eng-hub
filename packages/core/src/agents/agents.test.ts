@@ -821,3 +821,120 @@ test('following an outside session whose machine sleeps reports it as away, not 
   stop();
   agents.close();
 });
+
+test('reads background shell output, stops shells with audit log, and opens subagent conversations for hub and outside sessions', async () => {
+  const { fake, agents, workspace, machineId, start } = await setUp();
+  const id = await start();
+  fake.setDetails(id, {
+    shells: [
+      {
+        id: 'sh-1',
+        command: 'bun run dev',
+        description: 'Dev server',
+        state: 'running',
+        exitCode: null,
+        startedAt: '2026-12-28T10:00:00.000Z',
+        endedAt: null,
+        durationMs: null,
+        output: 'starting...',
+        hasLiveOutput: true,
+        canStop: true,
+      },
+    ],
+    subagents: [
+      {
+        id: 'sub-1',
+        title: 'Inspect routes',
+        role: 'Explore',
+        prompt: 'List routes',
+        state: 'done',
+        startedAt: '2026-12-28T10:00:00.000Z',
+        endedAt: '2026-12-28T10:00:03.000Z',
+        durationMs: 3000,
+        stepCount: 2,
+        recentSteps: ['Read routes.ts'],
+        result: 'Found 3 routes',
+        hasConversation: true,
+      },
+    ],
+    telemetry: {
+      turnStartedAt: '2026-12-28T10:00:00.000Z',
+      lastTurnMs: 3000,
+      model: 'claude-sonnet-4-6',
+      tokens: { input: 500, output: 120, cached: 1000 },
+      context: { used: 1500, limit: 200_000 },
+    },
+  });
+  fake.setShellOutput(id, 'sh-1', 'Listening on :3000\n', false);
+  fake.setSubagentConversation(id, 'sub-1', [
+    { id: 'p1', kind: 'prompt', text: 'List routes' },
+    { id: 'a1', kind: 'answer', text: 'Found 3 routes' },
+  ]);
+
+  expect(await agents.readShellOutput(workspace, id, 'sh-1')).toEqual({
+    ok: true,
+    value: { output: 'Listening on :3000\n', cut: false },
+  });
+  expect(await agents.readShellOutput(workspace, id, '../bad')).toMatchObject({
+    ok: false,
+    problem: { code: 'not_found' },
+  });
+  expect(await agents.readSubagent(workspace, id, 'sub-1')).toMatchObject({
+    ok: true,
+    value: {
+      items: [
+        { kind: 'prompt', text: 'List routes' },
+        { kind: 'answer', text: 'Found 3 routes' },
+      ],
+    },
+  });
+  expect(await agents.stopShell(workspace, id, 'sh-1')).toEqual({
+    ok: true,
+    value: { done: true },
+  });
+  const audit = workspace.audit.page({ size: 10 });
+  expect(audit.entries.some((entry) => entry.action === 'agent_shell_stopped')).toBe(true);
+
+  // Also works for sessions started outside the hub
+  const machine = workspace.machines.find(machineId);
+  if (!machine) throw new Error('Machine missing');
+  fake.addOutside(machine, 'ext-1', { folder: '/home/sam/web', activity: 'waiting' });
+  const listed = await agents.listAll(workspace);
+  const outsideAgent = listed.find((each) => each.outside);
+  const outsideId = outsideAgent?.id ?? '';
+  fake.setDetails('ext-1', {
+    shells: [
+      {
+        id: 'ext-sh',
+        command: 'vite',
+        description: null,
+        state: 'running',
+        exitCode: null,
+        startedAt: '2026-12-28T10:00:00.000Z',
+        endedAt: null,
+        durationMs: null,
+        output: 'ready',
+        hasLiveOutput: true,
+        canStop: true,
+      },
+    ],
+    subagents: [],
+    telemetry: {
+      turnStartedAt: null,
+      lastTurnMs: null,
+      model: null,
+      tokens: null,
+      context: null,
+    },
+  });
+  fake.setShellOutput('ext-1', 'ext-sh', 'Vite ready in 120ms', false);
+  expect(await agents.readShellOutput(workspace, outsideId, 'ext-sh')).toEqual({
+    ok: true,
+    value: { output: 'Vite ready in 120ms', cut: false },
+  });
+  expect(await agents.stopShell(workspace, outsideId, 'ext-sh')).toEqual({
+    ok: true,
+    value: { done: true },
+  });
+  agents.close();
+});
