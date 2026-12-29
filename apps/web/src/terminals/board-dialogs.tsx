@@ -159,14 +159,14 @@ function RenameDialog({ board, dialog }: { board: Board; dialog: Of<'rename'> })
 }
 
 function MoveTerminalDialog({ board, id }: { board: Board; id: string }) {
-  const { all, act, goTo, closeDialog } = board;
+  const { all, act, goInto, closeDialog } = board;
   const space = all?.spaces.find(({ tabs }) =>
     tabs.some(({ columns }) => columns.flat().includes(id)),
   );
   const isAlone = space?.tabs.length === 1 && space.tabs[0]?.columns.flat().length === 1;
   const others = all?.terminals.filter((each) => each.id !== id) ?? [];
   const move = (to: { space: string | null } | { side: 'right' | 'below'; of: string }) => () => {
-    act({ do: 'move', id, to }, () => goTo({ terminal: id }));
+    act({ do: 'move', id, to }, () => goInto(id));
     closeDialog();
   };
 

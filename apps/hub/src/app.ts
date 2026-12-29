@@ -155,6 +155,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     publicKey: null,
     async send() {},
   };
+  const terminals = createTerminals({ runtime: options.agentRuntime });
   const openPages = createOpenPages();
   const notificationDispatcher = createNotificationDispatcher({
     store: options.notifications,
@@ -243,7 +244,6 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
       return login === null ? here : elsewhere;
     },
   });
-  const terminals = createTerminals({ runtime: options.agentRuntime });
   const services = { ...libraryServices, agents, listAgents: agents.list };
   const aiReviews = createAiReviewRunner({
     engine: options.reviewEngine,

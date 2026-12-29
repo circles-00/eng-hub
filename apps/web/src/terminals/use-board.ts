@@ -94,6 +94,11 @@ export function useBoard(options: BoardOptions) {
     );
   }
 
+  function goInto(id: string) {
+    setPlace({ terminal: id });
+    if (!options.isTouch) setFocused(id);
+  }
+
   return {
     ...options,
     query,
@@ -123,10 +128,11 @@ export function useBoard(options: BoardOptions) {
     open(where: 'right' | 'below' | 'tab' | 'space') {
       const id = randomId();
       act({ do: 'open', id, from: shown?.terminal ?? null, place: where }, () => {
-        setPlace({ terminal: id });
-        if (!options.isTouch) setFocused(id);
+        goInto(id);
       });
     },
+    /** What is typed after this is meant for it. */
+    goInto,
     zoom() {
       if (!shown) return;
       const { tab, terminal } = shown;

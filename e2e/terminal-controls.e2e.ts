@@ -194,7 +194,8 @@ test('terminals are split, zoomed, named, moved and closed, in the session itsel
   await expect(panes(page)).toHaveCount(4);
   expect((await now()).spaces).toHaveLength(1);
 
-  // What runs is named before it is closed.
+  // What runs is named before it is closed. What was moved has the focus.
+  if (!isTouch(page)) await expect(panes(page).locator('textarea:focus')).toHaveCount(1);
   await type(page, 'sleep 300 & sleep 301');
   await expect(pane(page, 'sleep in storefront')).toBeVisible();
   await more(page, 'Close terminal');
