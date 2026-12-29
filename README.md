@@ -14,7 +14,7 @@ Run from the root, after `bun install`.
 
 | Command | Does |
 | --- | --- |
-| `bun run dev` | Hub and web app with reload, on free ports. Open the address Vite prints. |
+| `bun run dev` | Hub and web app with reload. Open the address Vite prints. The hub is on port 24400 at every start, so that connected terminals keep working. A second one at the same time needs `HUB_PORT=0` (any free port) or another port |
 | `bun run gallery` | A sample app built from the shared components, with invented data, for design work. Open the address Vite prints. |
 | `bun run build` | Builds the web app into `apps/web/dist` |
 | `bun run start` | Runs the hub, serving that build at http://127.0.0.1:4400 |

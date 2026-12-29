@@ -1,4 +1,5 @@
 import {
+  agentTools,
   listMcpConnectionsRoute,
   type McpConnection,
   removeMcpConnectionRoute,
@@ -21,7 +22,7 @@ export function TerminalsPanel({ workspace }: { workspace: Workspace }) {
   );
   const [adding, setAdding] = useState(false);
   const [revoking, setRevoking] = useState<McpConnection>();
-  const addButton = (
+  const addButton = !workspace.archived && (
     <Button icon={Plus} onClick={() => setAdding(true)}>
       Connect a terminal
     </Button>
@@ -33,7 +34,7 @@ export function TerminalsPanel({ workspace }: { workspace: Workspace }) {
         {({ connections, reachesMachines, address }) => (
           <>
             {connections.length === 0 ? (
-              <EmptyState title="No terminal is connected" action={addButton}>
+              <EmptyState title="No terminal is connected" action={addButton || undefined}>
                 Let Claude Code, Codex or Antigravity in your own terminals read the tickets,
                 reviews and rules of {workspace.name}, log time and note blockers. Nothing they do
                 here reaches Jira, GitHub or GitLab.
@@ -64,10 +65,16 @@ export function TerminalsPanel({ workspace }: { workspace: Workspace }) {
                     />
                   ))}
                 </List>
-                <div className={styles.add}>{addButton}</div>
+                {addButton && <div className={styles.add}>{addButton}</div>}
               </>
             )}
-            {!reachesMachines && (
+            {!workspace.archived && (
+              <p className={styles.note}>
+                Agents that the hub starts with {agentTools.agy.name} don&apos;t have these tools,
+                because it has no way to use them without allowing other tool servers too.
+              </p>
+            )}
+            {!workspace.archived && !reachesMachines && (
               <p className={styles.note}>
                 Only the hub&apos;s own computer can reach these tools now. Agents on your other
                 machines start without them until the hub is started with HUB_ORIGIN.

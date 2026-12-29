@@ -1,4 +1,4 @@
-import type { RouteContract } from '@eng/contracts';
+import { type RouteContract, removeMcpConnectionRoute } from '@eng/contracts';
 import {
   openWorkspace,
   refused,
@@ -7,7 +7,8 @@ import {
   type WorkspaceRepository,
   workspaceArchived,
 } from '@eng/core';
-import type { Hono, MiddlewareHandler } from 'hono';
+import type { Context, Hono, MiddlewareHandler } from 'hono';
+import { matchedRoutes } from 'hono/route';
 import { type Answer, addRoute, type RouteRequest, refuse } from '../http/add-route';
 import type { HubEnv } from '../http/hub-env';
 
@@ -24,7 +25,7 @@ export function workspaceRoute<Route extends WorkspaceContract>(
     addRoute(app, contract, (request, c) => handle(c.get('workspace'), request));
 }
 
-/** Archived workspaces can only be read. */
+/** Archived workspaces can only be read. Their tokens can still be revoked. */
 export function enterWorkspace(stores: {
   workspaces: WorkspaceRepository;
   contexts: WorkspaceContexts;
@@ -34,7 +35,7 @@ export function enterWorkspace(stores: {
     if (!workspace) {
       return refuse(c, refused('not_found', 'This workspace does not exist.').problem);
     }
-    if (workspace.archived && c.req.method !== 'GET') {
+    if (workspace.archived && c.req.method !== 'GET' && !revokes(c)) {
       return refuse(c, workspaceArchived().problem);
     }
     const opened = openWorkspace(stores.contexts, workspace.id);
@@ -42,4 +43,9 @@ export function enterWorkspace(stores: {
     c.set('workspace', opened.value);
     return next();
   };
+}
+
+function revokes(c: Context<HubEnv>): boolean {
+  const { method, path } = removeMcpConnectionRoute;
+  return matchedRoutes(c).some((route) => route.method === method && route.path === path);
 }

@@ -48,9 +48,12 @@ export function addMcpEndpoint(app: Hono<HubEnv>, options: Options): void {
     if (!token) return refuse(c, 401, 'Send the token of a connection.');
     const access = openMcpAccess(options, token);
     if (!access) {
-      logger.warn('refused a token for the tools');
       const attempt = attempts.begin();
-      if (attempt.allowed) return refuse(c, 401, 'This token is wrong, or was revoked.');
+      if (attempt.allowed) {
+        // Not while it is blocked, or a client that keeps trying would fill the log.
+        logger.warn('refused a token for the tools');
+        return refuse(c, 401, 'This token is wrong, or was revoked.');
+      }
       c.header('Retry-After', String(attempt.waitSeconds));
       return refuse(c, 429, 'This token is wrong, or was revoked. Too many such attempts.');
     }

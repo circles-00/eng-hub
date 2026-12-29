@@ -27,10 +27,8 @@ export interface Prepared {
   /** The rules, and which skills there are, in words. */
   instructions: string;
   codexServers: string;
-  /** How the tool finds the hub's own MCP server, in a folder that only this agent has. */
-  hubTools: { name: string; folder: string; file: string } | null;
-  /** Those that `agy` has besides that one. */
-  agyServers: string[];
+  /** How the tool finds the hub's own MCP server, in a file that only this agent has. */
+  hubTools: { name: string; file: string } | null;
 }
 
 /** Codex asks before a command that leaves its sandbox. None of these can be left without asking. */
@@ -101,28 +99,21 @@ export const argumentsOf: Record<
     ];
   },
 
-  agy(launch, { library, hubTools, agyServers }) {
-    const { conversation, permissions, prompt, model, folder, staysLocal } = launch;
-    const own = hubTools ? [hubTools.folder] : [];
+  agy({ conversation, permissions, prompt, model, folder, staysLocal }, { library }) {
     const settings = {
-      trustedWorkspaces: [folder, library, ...own],
+      trustedWorkspaces: [folder, library],
       // Without this it comes up in the mode that decides by itself.
       agentMode: { plan: 'plan', manual: '', acceptEdits: 'accept-edits', auto: 'auto' }[
         permissions
       ],
       permissions: {
-        ...(hubTools && { allow: [`mcp(${hubTools.name}/*)`] }),
-        deny: [
-          // A refusal of all would count for the hub's too. Any that is not known is asked about.
-          ...(hubTools ? agyServers.map((name) => `mcp(${name}/*)`) : ['mcp(*)']),
-          ...[library, ...own].map((each) => `write_file(${each})`),
-          ...(staysLocal ? localOnly.agy : []),
-        ],
+        // It finds servers in more places than can be listed, so a list of names would miss some.
+        deny: ['mcp(*)', `write_file(${library})`, ...(staysLocal ? localOnly.agy : [])],
       },
     };
     return [
       ...['--settings', JSON.stringify(settings)],
-      ...[library, ...own].flatMap((each) => ['--add-dir', each]),
+      ...['--add-dir', library],
       ...(model ? ['--model', model] : []),
       ...(conversation
         ? ['--conversation', conversation]

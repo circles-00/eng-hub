@@ -318,7 +318,8 @@ export function createAgents(services: AgentServices) {
     const { folder: workspaceFolder, claudeFolder } = placeOnMachine(workspace, machine);
     const library = `${workspaceFolder}/${libraryFolder(projectId)}`;
     change(workspace, id, { library });
-    const address = services.toolsAddress(machine);
+    const address = agentTools[agent.tool].getsHubTools ? services.toolsAddress(machine) : null;
+    if (address === null) forgetAgentToken(workspace, id);
     const started = await runtime.start(host, {
       agentId: id,
       tool: agent.tool,

@@ -183,6 +183,8 @@ test('every token that does not work gets the same answer, and guessing is slowe
   await post({ authorization: 'Bearer nonsense' });
   const blocked = await post({ authorization: 'Bearer nonsense' });
   expect([blocked.status, blocked.headers.get('retry-after')]).toEqual([429, '30']);
+  const refusals = hub.logLines.filter((line) => line.includes('refused a token'));
+  expect(refusals).toHaveLength(5);
   // The user's own tools go on.
   expect((await post({ authorization: `Bearer ${token}` })).status).toBe(200);
   expect(hub.logLines.join('')).not.toContain(token.slice(-43, -4));
@@ -225,6 +227,24 @@ test('an archived workspace can only be read', async () => {
   expect((await call(client, 'list_notes')).text).toContain('Staging is down');
   const refused = await call(client, 'add_note', { kind: 'blocker', text: 'Another' });
   expect(refused).toMatchObject({ isError: true, text: expect.stringContaining('archived') });
+
+  const { connections } = await ask('GET', inside('/mcp-connections'));
+  const added = await hub.request('POST', inside('/mcp-connections'), {
+    ...{ session, body: { name: 'Another' } },
+  });
+  expect(added.status).toBe(409);
+  await ask('DELETE', inside(`/mcp-connections/${connections[0].id}`));
+  await expect(call(client, 'list_notes')).rejects.toThrow();
+  await client.close();
+});
+
+test('starting a timer says that it stopped one elsewhere, and not where', async () => {
+  const side = await ask('POST', '/api/workspaces', { name: 'Side', colour: 'cobalt' });
+  await ask('POST', `/api/w/${side.id}/timer/start`, { ticketKey: 'SECRET-7' });
+  const client = await connect((await addTerminal()).token);
+  const { text } = await call(client, 'start_timer', { ticketKey: 'WEB-1' });
+  expect(text).toContain('"stopped": "A timer outside of this workspace was running. It stopped."');
+  for (const hidden of ['Side', side.id, 'SECRET-7']) expect(text).not.toContain(hidden);
   await client.close();
 });
 

@@ -264,14 +264,20 @@ export function createTools(services: ToolServices): Tool[] {
       name: 'start_timer',
       title: 'Start the timer',
       description:
-        "Starts the user's timer on a ticket. Only one runs at a time, so any other one stops.",
+        "Starts the user's timer on a ticket. Only one runs at a time, so any other one stops, also outside of this workspace. The answer says so, and the user should hear it.",
       writes: true,
       input: startTimerRoute.body.extend({ ticketSummary, connectionId }),
       run(workspace, input) {
         const started = startTimer(services, workspace.id, input);
         if (!started.ok) return started;
         const { timer, stopped } = started.value;
-        return done({ timer, stopped: stopped?.workspaceId === workspace.id ? stopped : null });
+        const isElsewhere = stopped && stopped.workspaceId !== workspace.id;
+        return done({
+          timer,
+          stopped: isElsewhere
+            ? 'A timer outside of this workspace was running. It stopped.'
+            : stopped,
+        });
       },
     }),
     defineTool({

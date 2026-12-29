@@ -1,5 +1,6 @@
 import { type AgentTool, addMcpConnectionRoute, agentTools, type Workspace } from '@eng/contracts';
-import { Button, Command, Dialog, Notice, Tabs, TextField } from '@eng/ui';
+import { Button, Command, ConfirmDialog, Dialog, Notice, Tabs, TextField } from '@eng/ui';
+import { X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
@@ -10,7 +11,7 @@ const formId = 'connect-terminal';
 
 /** Makes a token, and shows it this once inside of the commands that need it. */
 export function ConnectTerminalDialog({
-  workspace: { id, name },
+  workspace,
   address,
   isLocal,
   onClose,
@@ -21,7 +22,9 @@ export function ConnectTerminalDialog({
   isLocal: boolean;
   onClose: () => void;
 }) {
+  const { id, name } = workspace;
   const add = useHubMutation(addMcpConnectionRoute);
+  const [leaving, setLeaving] = useState(false);
   const { errors, onSubmit } = useForm(addMcpConnectionRoute.body, (body) =>
     add.mutate({ params: { workspaceId: id }, body }),
   );
@@ -32,17 +35,29 @@ export function ConnectTerminalDialog({
       <Dialog
         title={`Connect ${connection.name}`}
         open
-        onOpenChange={onClose}
+        onOpenChange={() => setLeaving(true)}
         actions={
           <Button variant="main" onClick={onClose}>
             Done
           </Button>
         }
       >
-        <TerminalCommands workspaceName={name} address={address} token={token} />
+        <TerminalCommands workspace={workspace} address={address} token={token} />
         {isLocal && (
           <p className={layout.muted}>This address works on the hub&apos;s own computer only.</p>
         )}
+        <ConfirmDialog
+          title="Close without the token?"
+          open={leaving}
+          onOpenChange={setLeaving}
+          confirm={{ label: 'Close without it', icon: X, danger: true }}
+          onConfirm={onClose}
+        >
+          <p>
+            It can&apos;t be shown again. If you didn&apos;t run the command yet, you have to revoke{' '}
+            {connection.name} and connect it anew.
+          </p>
+        </ConfirmDialog>
       </Dialog>
     );
   }
@@ -81,18 +96,18 @@ export function ConnectTerminalDialog({
 }
 
 function TerminalCommands({
-  workspaceName,
+  workspace: { id, name },
   address,
   token,
 }: {
-  workspaceName: string;
+  workspace: Workspace;
   address: string;
   token: string;
 }) {
   const [tool, setTool] = useState<AgentTool>('claude');
-  const words = workspaceName.toLowerCase().match(/[a-z0-9]+/g) ?? ['hub'];
-  // More than one workspace can be connected in the same terminal.
-  const server = `eng-${words.join('-')}`.slice(0, 40).replace(/-$/, '');
+  const words = name.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  // More than one workspace can be connected in the same terminal, and names can come out the same.
+  const server = `${['eng', ...words].join('-').slice(0, 32).replace(/-$/, '')}-${id.slice(0, 4)}`;
   const variable = `${server.replaceAll('-', '_').toUpperCase()}_TOKEN`;
   const header = `--header "Authorization: Bearer ${token}"`;
   const commands: Record<AgentTool, { command: string; note?: ReactNode }> = {

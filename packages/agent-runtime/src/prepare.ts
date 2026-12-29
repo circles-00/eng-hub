@@ -1,7 +1,7 @@
 import type { AgentHost, AgentLaunch, AgentProblem, AgentResult, MachineExecutor } from '@eng/core';
 import { z } from 'zod';
 import { parseJson } from './connection';
-import { type HubToolsFile, hubToolsFile, listAgyServers, readAgyServers } from './hub-tools';
+import { type HubToolsFile, hubToolsFile } from './hub-tools';
 import { ownPath } from './own-path';
 import { type Prepared, programs } from './tools';
 
@@ -87,22 +87,9 @@ export async function prepare(
     codexServers: '{}',
     hubTools: own && {
       name: own.name,
-      folder: `${home}/${workspaceFolder}/mcp/${agentId}`,
       file: `${home}/${workspaceFolder}/mcp/${agentId}/${own.file}`,
     },
-    agyServers: [],
   };
-  if (tool === 'agy' && own) {
-    const listed = await run(machine, {
-      program: '/bin/sh',
-      args: ['-c', listAgyServers, 'sh', folder],
-      timeoutMs: listMs,
-    });
-    if (!listed.ok) return failed({ kind: 'machine', problem: listed.problem });
-    const agyServers = readAgyServers(new TextDecoder().decode(listed.value.output));
-    const found = agyServers ? { agyServers } : { hubTools: null };
-    return { ok: true, value: { ...prepared, ...found } };
-  }
   if (tool !== 'codex') return { ok: true, value: prepared };
 
   /** SY-10. Codex has no switch for all but ours, so each that it knows here is switched off. */

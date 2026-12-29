@@ -24,9 +24,12 @@ export function SettingsPage() {
     <>
       <PageHeader title="Settings" />
       {workspace.archived ? (
-        <Panel>
-          <p>Restore this workspace to change its name or colour.</p>
-        </Panel>
+        <>
+          <Panel>
+            <p>Restore this workspace to change its name or colour.</p>
+          </Panel>
+          <TerminalsPanel workspace={workspace} />
+        </>
       ) : (
         <>
           <NamePanel workspace={workspace} />

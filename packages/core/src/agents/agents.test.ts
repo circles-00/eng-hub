@@ -172,6 +172,13 @@ test('it gets the tools of the hub with a token that ends with it', async () => 
   expect(workspace.mcpConnections.list()).toEqual([]);
 });
 
+test('agy gets no tools of the hub, and no token is made for it', async () => {
+  const { start, fake, workspace } = await setUp();
+  const id = await start({ tool: 'agy' });
+  expect(fake.agent(id).launch?.hubTools).toBeNull();
+  expect(workspace.mcpConnections.list()).toEqual([]);
+});
+
 test('without a worktree it works in the checkout, and removing it removes no files', async () => {
   const { start, read, work, workspace, copies } = await setUp();
   const id = await start({ worktree: false });

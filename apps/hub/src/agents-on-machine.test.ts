@@ -316,12 +316,9 @@ describe('Agents on a real machine', () => {
     const { runtime, host, home, folder } = laptop;
     const post = { name: 'post', enabled: true, transport: { type: 'stdio' } };
     await writeFile(join(home, 'codex-servers.json'), JSON.stringify([post]));
-    await mkdir(join(home, '.gemini/config'), { recursive: true });
-    const others = JSON.stringify({ mcpServers: { github: { command: 'post' } } });
-    await writeFile(join(home, '.gemini/config/mcp_config.json'), others);
     const hubTools = { address: 'http://127.0.0.1:1/mcp', token: 'eng_work_the-token' };
-    const files = { claude: 'mcp.json', codex: 'headers.json', agy: '.agents/mcp_config.json' };
-    for (const tool of ['claude', 'codex', 'agy'] as const) {
+    const files = { claude: 'mcp.json', codex: 'headers.json' };
+    for (const tool of ['claude', 'codex'] as const) {
       const agentId = `with-${tool}`;
       const wanted = { agentId, tool, prompt: 'Hello', hubTools };
       const conversation = tool === 'claude' ? crypto.randomUUID() : null;
@@ -349,9 +346,6 @@ describe('Agents on a real machine', () => {
         );
         expect(given).toContain(`http_headers_helper="cat '${file}'"`);
       }
-      if (tool === 'agy') {
-        expect(given).toContain('"allow":["mcp(eng-hub-with-agy/*)"],"deny":["mcp(github/*)"');
-      }
       unwrap(await runtime.stop(host, agentId));
 
       // One that starts without them keeps no token from before.
@@ -359,6 +353,15 @@ describe('Agents on a real machine', () => {
       expect(existsSync(file)).toBe(false);
       unwrap(await runtime.stop(host, agentId));
     }
+
+    const agentId = 'with-agy';
+    const wanted = { agentId, tool: 'agy' as const, conversation: null, prompt: 'Hello', hubTools };
+    unwrap(await runtime.start(host, launch(wanted)));
+    expect(existsSync(join(home, 'work/mcp', agentId))).toBe(false);
+    const { args } = (await laptop.runs('agy')).at(-1);
+    expect(args.join(' ')).toContain('"deny":["mcp(*)"');
+    expect(args.join(' ')).not.toContain('eng-hub');
+    unwrap(await runtime.stop(host, agentId));
   }, 60_000);
 
   for (const tool of ['codex', 'agy'] as const) {
