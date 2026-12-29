@@ -5,7 +5,8 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 **State:** building
 
 **Now running:** S8 part 2b, the final audit: a fresh verifier in a clean clone of `build` checks every criterion, failure drills, accessibility, speed and size, and security.
-- For the user to decide: the setup command and the machine check print the install line of `herdr-core`, so the hidden name reaches the user.
+- Decided by the user on 2026-12-29: the name `herdr-core` may show in two places, the setup command for a machine and the machine's page when it is missing. Everywhere else it stays hidden.
+- The final audit failed with 3 blockers (Docker build, no rule about pushing after analysing, a side stripe) and faults in backups and on a full disk. They are being fixed on `task/S8-fixes`, in `.claude/worktrees/s8-fixes`.
 
 S8 part 2a (`6597f3a`), S20 (`f39894c`), S8 part 1 (`9d0b0b2`), S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. The next free workspace migration is `0015`. **Last pass:** 2026-12-29.
 
