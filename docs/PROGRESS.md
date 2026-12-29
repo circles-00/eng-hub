@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S10 (`task/S10-project-library`). S16 (`25ead47`), S17, S15 and S7 are merged on `build`. **Last pass:** 2026-12-29.
+**Now running:** S18, the MCP server, first part. The user wants it before S13. S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
 
 ## Handover
 
@@ -43,9 +43,8 @@ Not tried yet: live runs with Claude (haiku), Codex (`gpt-6-luna`), and agy in o
    - Not tried: Stop and live output in the page with a real Claude session, and Stop on a Mac (`lsof`).
    - Fixed with it: review lists ignored Hide and "Add as project" since `e67976e`; an agent's live update could be undone by an older answer, so it stayed "Idle"; "Back to agents" was lost; the browser tests that `09f1da6` broke.
 2. **S7:** merged (`b6052ab`).
-3. **S10:** rules, skills and profiles per project. Built on `task/S10-project-library` (`4703aad`, with `build` merged in at `de35380`), passed by an independent verifier without blockers. Ready to merge. Brief in `docs/briefs/S10-project-library.md`, choices in decision 0019.
+3. **S10:** rules, skills and profiles per project. Built on `task/S10-project-library` (`4703aad`, with `build` merged in at `de35380`), passed by an independent verifier without blockers, and merged (`f155ef9`). Brief in `docs/briefs/S10-project-library.md`, choices in decision 0019.
    - Migration `0011` was tried on private copies of both of the user's workspaces: integrity ok, all 22 existing tables unchanged, one new table. The copies are deleted.
-   - Before merging: the user's `bun dev` has to be stopped, because it could migrate the real data in the middle of the merge. Then merge and start it again.
 4. **S13:** full terminal controls, notifications in the app with sound and mute.
 5. **S8:** the "Later" list, failure drills, guides, final audit with all browser tests.
 
@@ -76,7 +75,7 @@ Still to build (next slice / follow-up):
   - Logging time stays local until the user sends it (S9). Whatever reaches Jira, GitHub or GitLab, or starts an agent, needs the user's approval.
   - Agents started here run with no MCP servers (decisions 0015 and 0018). That changes to "only ours". AI reviews keep having none (0014, 0017).
 
-The next free workspace migration is 0011, taken by S10.
+The next free workspace migration is 0012.
 
 ### Left behind by tests
 
@@ -118,7 +117,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | merged |
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | merged |
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | merged |
-| S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | verifying |
+| S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | merged |
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
@@ -126,7 +125,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | merged |
 | S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | merged |
 | S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
-| S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | waiting |
+| S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | building |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
