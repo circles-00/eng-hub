@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   changeWorkspaceRoute,
   createWorkspaceRoute,
+  defaultAgentDefaults,
   exportWorkspaceRoute,
   importWorkspaceRoute,
   listAuditRoute,
@@ -13,6 +14,7 @@ import {
   readReviewSettingsRoute,
   type Workspace,
 } from '@eng/contracts';
+import { fakeFingerprint } from '@eng/testing';
 import { createTestHub, messageFrom, readAs, type TestHub } from '../test-hub';
 
 let hub: TestHub;
@@ -279,4 +281,133 @@ test('exports a workspace without credentials and imports it onto a fresh hub', 
   } finally {
     await freshHub.close();
   }
+});
+
+const id = (letter: string) => letter.repeat(12);
+
+/** A file with one of everything that has an ID, a path or a name. */
+function exportedFile() {
+  const at = '2026-01-10T08:00:00.000Z';
+  const files = [{ path: 'SKILL.md', content: 'Prefer clarity.', encoding: 'utf8' }];
+  const calendar = {
+    id: id('g'),
+    provider: 'outlook',
+    label: 'Meet\u202eings',
+    refreshMinutes: 30,
+  };
+  const tracked = { ticketKey: 'WEB-1', ticketSummary: null, comment: '', site: null };
+  const { prPolicy: _, ...agentDefaults } = defaultAgentDefaults;
+  return {
+    version: 1,
+    exportedAt: at,
+    workspace: { name: 'Wo\u202erk', colour: 'plum' },
+    connections: [
+      { id: id('a'), service: 'github', label: 'Git\u202eHub', address: null, email: null },
+    ],
+    projects: [
+      {
+        ...{ id: id('b'), connectionId: id('a'), service: 'github', repository: 'acme/web' },
+        ...{ url: 'https://github.com/acme/web', baseBranch: 'main', jiraKeys: ['WEB'] },
+        checkouts: { [id('c')]: '/home/sam/web' },
+      },
+    ],
+    machines: [
+      {
+        ...{ id: id('c'), device: 'laptop', system: 'linux', ownClaude: true },
+        login: { user: 'sam', hostKey: 'ssh-ed25519 AAAA', fingerprint: fakeFingerprint('laptop') },
+      },
+    ],
+    library: [{ id: id('d'), kind: 'skill', name: 'release', files, changedAt: at }],
+    sharedItemsOn: [id('e')],
+    projectLibrary: [
+      {
+        ...{ id: id('f'), projectId: id('b'), kind: 'skill', name: 'release' },
+        ...{ files, changedAt: at, isOff: false, replaces: true },
+      },
+    ],
+    reviewSettings: null,
+    agentSettings: { ...agentDefaults, prPolicy: 'auto_pr' },
+    calendars: [{ ...calendar, host: 'outlook.office365.com', enabled: true }],
+    timeEntries: [{ id: id('h'), ...tracked, day: '2026-01-10', seconds: 60 }],
+    dayNotes: [
+      {
+        ...{ id: id('i'), kind: 'risk', text: 'Late', ticketKey: null, person: null },
+        ...{ followUpDate: null, resolvedAt: null, createdAt: at },
+      },
+    ],
+  };
+}
+
+const importFile = (bundle: unknown) => send('POST', '/api/workspaces/import', { bundle });
+
+test('an import has plain names, and agents that only commit', async () => {
+  const imported = await readAs(importWorkspaceRoute, await importFile(exportedFile()));
+  expect(imported.name).toBe('Work');
+  const workspace = hub.storage.contexts.open(imported.id);
+  expect(workspace.connections.list()).toMatchObject([{ label: 'GitHub' }]);
+  expect(workspace.calendars.list()).toMatchObject([{ label: 'Meetings', lastSync: null }]);
+  expect(workspace.projects.list()).toHaveLength(1);
+  expect(workspace.agentSettings.find('settings')).toMatchObject({ prPolicy: 'commit_only' });
+});
+
+test('a hostile import is refused and leaves nothing behind', async () => {
+  const up = '../../../../tmp/x';
+  type File = ReturnType<typeof exportedFile>;
+  const change =
+    <Name extends keyof File>(name: Name, more: object) =>
+    (file: File) => {
+      const [first] = file[name] as object[];
+      return { ...file, [name]: [{ ...first, ...more }] };
+    };
+  const [connection] = exportedFile().connections;
+  const [skill] = exportedFile().library;
+  const [machine] = exportedFile().machines;
+  const hostile: [string, (file: File) => unknown][] = [
+    ['an ID that is a path', change('projects', { id: up })],
+    ['an ID that is part of every object', change('machines', { id: '__proto__' })],
+    ['a connection twice', (file) => ({ ...file, connections: [connection, connection] })],
+    ['a project of nobody', change('projects', { connectionId: id('z') })],
+    ['a script as an address', change('projects', { url: 'javascript:alert(1)' })],
+    ['a checkout for no machine', change('projects', { checkouts: { [up]: '/home/sam' } })],
+    ['a checkout with a line break', change('projects', { checkouts: { [id('c')]: '/a\nb' } })],
+    ['a token sent elsewhere', change('connections', { address: 'https://evil.example' })],
+    ['a name of nothing', change('connections', { label: '\u202e' })],
+    ['a library name that is a path', change('library', { name: up })],
+    ['a file outside its folder', change('library', { files: [{ ...skill?.files[0], path: up }] })],
+    ['a project item elsewhere', change('projectLibrary', { projectId: up })],
+    [
+      'a host key of two lines',
+      change('machines', {
+        login: { ...machine?.login, hostKey: 'ssh-ed25519 AAAA\nevil ssh-ed25519 AAAA' },
+      }),
+    ],
+    ['a machine that is an option', change('machines', { device: '-oProxyCommand=x' })],
+    ['a calendar with an odd host', change('calendars', { host: 'a b' })],
+    ['a calendar that never rests', change('calendars', { refreshMinutes: 0 })],
+    [
+      'a model that is an option',
+      (file) => ({
+        ...file,
+        agentSettings: {
+          ...file.agentSettings,
+          choices: { claude: { model: '--dangerously', permissions: 'manual' } },
+        },
+      }),
+    ],
+    [
+      'a mode without questions',
+      (file) => ({
+        ...file,
+        agentSettings: {
+          ...file.agentSettings,
+          choices: { claude: { model: null, permissions: 'bypassPermissions' } },
+        },
+      }),
+    ],
+  ];
+  for (const [what, spoil] of hostile) {
+    expect([what, (await importFile(spoil(exportedFile()))).status]).toEqual([what, 400]);
+  }
+  expect(hub.storage.workspaces.list()).toEqual([]);
+  expect(await readdir(join(hub.folder, 'data/workspaces')).catch(() => [])).toEqual([]);
 });

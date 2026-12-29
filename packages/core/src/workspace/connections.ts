@@ -1,4 +1,4 @@
-import type { Connection } from '@eng/contracts';
+import type { Connection, ConnectionService } from '@eng/contracts';
 import { newId } from '../new-id';
 import { plainLine } from '../plain-text';
 import type { StoredConnection, WorkspaceContext } from '../ports/workspace-context';
@@ -31,15 +31,8 @@ export function saveConnection(
     email?: string | undefined;
   },
 ): Result<Connection> {
-  if (service === 'jira') {
-    if (!address) return refused('invalid', 'Enter the Jira site address.');
-    if (!email) return refused('invalid', 'Enter the email address of the Jira account.');
-  } else {
-    if (email) return refused('invalid', 'Only a Jira connection has an account email.');
-    if (address && service !== 'gitlab') {
-      return refused('invalid', 'Only a self-hosted GitLab or Jira has an address of its own.');
-    }
-  }
+  const place = checkPlace({ service, address, email });
+  if (!place.ok) return place;
   const label = plainLine(wanted);
   if (!label) return refused('invalid', 'Enter a label.');
   if (label.includes(token) || email?.includes(token)) return labelRepeatsToken();
@@ -57,6 +50,28 @@ export function saveConnection(
     workspace.audit.record('connection_saved', label);
   });
   return done({ ...connection, status: 'not_checked' });
+}
+
+/** Where a connection leads. Its token goes there. */
+export function checkPlace({
+  service,
+  address,
+  email,
+}: {
+  service: ConnectionService;
+  address?: string | null | undefined;
+  email?: string | null | undefined;
+}): Result<void> {
+  if (service === 'jira') {
+    if (!address) return refused('invalid', 'Enter the Jira site address.');
+    if (!email) return refused('invalid', 'Enter the email address of the Jira account.');
+  } else {
+    if (email) return refused('invalid', 'Only a Jira connection has an account email.');
+    if (address && service !== 'gitlab') {
+      return refused('invalid', 'Only a self-hosted GitLab or Jira has an address of its own.');
+    }
+  }
+  return done(undefined);
 }
 
 export function replaceToken(

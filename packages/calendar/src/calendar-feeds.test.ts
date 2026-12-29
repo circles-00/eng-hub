@@ -1,4 +1,6 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
+import https from 'node:https';
+import { PassThrough } from 'node:stream';
 import { createCalendarFeeds, isPublicAddress } from './index';
 
 const servers: Bun.Server<undefined>[] = [];
@@ -99,6 +101,39 @@ test('follows a redirect without giving the password to another server', async (
   const feeds = createCalendarFeeds({ allowLocal: true });
   expect(await read(feeds, `${first}/a.ics`)).toMatchObject({ ok: true });
   expect(seen).toEqual(['Basic secret', null]);
+});
+
+test('refuses to be redirected from the internet to a local address', async () => {
+  const answers = [
+    ...['http://127.0.0.1:4400/', 'https://127.0.0.1/', 'https://[::1]/', 'https://nas.local/'],
+    ...['http://calendar.example.com/b.ics', 'https://inside.example.com/b.ics'],
+  ];
+  for (const location of answers) {
+    const asked: string[] = [];
+    // The hub can only reach a server on the internet over HTTPS, so its first answer is made up.
+    const get = spyOn(https, 'get').mockImplementation(((
+      url: URL,
+      _: object,
+      answer: (response: object) => void,
+    ) => {
+      asked.push(url.href);
+      const headers = { location };
+      queueMicrotask(() => answer(Object.assign(new PassThrough(), { statusCode: 302, headers })));
+      return new PassThrough();
+    }) as unknown as typeof https.get);
+    const feeds = createCalendarFeeds({
+      resolve: async (host) => [
+        { address: host.startsWith('inside') ? '192.168.1.5' : '8.8.8.8', family: 4 },
+      ],
+    });
+    const result = await read(feeds, 'https://calendar.example.com/a.ics');
+    get.mockRestore();
+    expect([location, result]).toEqual([location, { ok: false, message: expect.any(String) }]);
+    expect(result).toMatchObject({
+      message: expect.stringMatching(/local network|must use HTTPS/),
+    });
+    expect(asked).toEqual(['https://calendar.example.com/a.ics']);
+  }
 });
 
 test('gives up on endless redirects, large feeds and errors', async () => {

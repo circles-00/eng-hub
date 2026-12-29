@@ -100,16 +100,16 @@ function changesBetween(before: StoredWorkspace, after: StoredWorkspace): [Audit
   return changes;
 }
 
-function isTaken(workspaces: WorkspaceRepository, name: string, exceptId?: string): boolean {
+export function isTaken(workspaces: WorkspaceRepository, name: string, exceptId?: string): boolean {
   return workspaces
     .list()
     .some((other) => other.id !== exceptId && other.name.toLowerCase() === name.toLowerCase());
 }
 
-function noName() {
+export function noName() {
   return refused('invalid', 'Enter a name.');
 }
 
-function nameTaken(name: string) {
+export function nameTaken(name: string) {
   return refused('conflict', `You already have a workspace called ${name}.`);
 }
