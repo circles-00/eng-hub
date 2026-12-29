@@ -49,10 +49,10 @@
   - [x] Implement ICS / Outlook published calendar & CalDAV calendar sync (handling VEVENTs, recurring `RRULE`/`EXDATE`, Windows & IANA timezones, all-day events, and Teams/Meet/Zoom meeting join URLs)
   - [x] Surface **PR activity you must not miss**: comments and requested changes on your open GitHub/GitLab PRs/MRs, failing checks or merge conflicts on your PRs, and newly updated PRs awaiting your review
   - [x] Rework **Today** (`/w/$workspaceId/today`) into a high-signal daily dashboard conforming strictly to `docs/DESIGN.md`
-- [~] **T8. Verification, Design Review & Merge Prep**
-  - [ ] Run Biome lint/format, TypeScript `tsc`, `depcruise` + reference checks, and affected unit/contract tests
-  - [ ] Build web + UI gallery and run affected Playwright e2e suites across mobile (390×844), tablet (820×1180), and desktop (1440×900) in light & dark themes
-  - [ ] Dry-run migration `0014` on a throwaway copy of `data/` (after `0013` order check) before any merge to `build`
+- [x] **T8. Verification, Design Review & Merge Prep**
+  - [x] Run Biome lint/format, TypeScript `tsc`, `depcruise` + reference checks, and affected unit/contract tests (263/263 unit + isolation tests passed)
+  - [x] Build web + UI gallery and run affected Playwright e2e suites across mobile (390×844), tablet (820×1180), and desktop (1440×900) in light & dark themes (63/63 targeted browser tests passed)
+  - [x] Dry-run migration `0014` on a throwaway copy of `data/` (after `0013` order check: both `hu34wy8pi42e` and `nk3huquf4asi` migrated `14→15` with `integrity_check: ok` and all 25 existing user tables preserved identically) before merging to `build`
 
 ---
 
