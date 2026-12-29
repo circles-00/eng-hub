@@ -382,7 +382,7 @@ test('conflicts are fixed from the list, by one agent, and the change tells how'
   await expect(dialog.getByLabel('Prompt')).toHaveValue(/Merge “origin\/main” into it/);
   await expectAccessible(page);
   await start.click();
-  await expect(page).toHaveURL(/\/agents\/[^/?]+$/);
+  await expect(page).toHaveURL(/\/agents\/[^/?]+(\?from=.+)?$/);
   const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
   await expect
     .poll(() => github({ do: 'agent_told', id }))
@@ -395,6 +395,17 @@ test('conflicts are fixed from the list, by one agent, and the change tells how'
   await expect(fix).toBeHidden();
   await page.getByRole('link', { name: change.title }).click();
   const result = page.getByRole('region', { name: 'Conflict fix' });
+
+  // Back returns to the change as it was, with the list it was opened from.
+  await expect(result).toBeVisible();
+  const opened = page.url();
+  const isNarrow = (page.viewportSize()?.width ?? 0) < 1024;
+  await result.getByRole('link', { name: 'Local changes' }).click();
+  await expect(page).toHaveURL(new RegExp(`/agents/${id}\\?`));
+  // There, the changes have a screen of their own.
+  if (isNarrow) await page.getByRole('link', { name: 'Back to the agent' }).click();
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page).toHaveURL(opened);
   await expect(result).toContainText('Its summary appears here once it is done');
 
   const text = '## Conflict summary\n\n- `src/refunds.ts`: kept the retry **and** the new limit.';
