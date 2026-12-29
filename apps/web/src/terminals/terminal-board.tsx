@@ -1,5 +1,6 @@
-import { Button, Notice } from '@eng/ui';
-import { X } from 'lucide-react';
+import { Button, ButtonLink, Notice } from '@eng/ui';
+import { Link } from '@tanstack/react-router';
+import { Bot, X } from 'lucide-react';
 import { BoardDialogs } from './board-dialogs';
 import { KeyBar } from './key-bar';
 import { titleOfTerminal } from './places';
@@ -51,12 +52,25 @@ export function TerminalBoard({ board, isPhone }: { board: Board; isPhone: boole
 
 /** Below the terminals: what a keyboard would do, and on phones also the controls. */
 export function TerminalControls({ board, isPhone }: { board: Board; isPhone: boolean }) {
-  const { current, canType, isTouch, handle } = board;
+  const { current, canType, isTouch, handle, agent, workspaceId } = board;
   return (
     <>
       {isPhone && <BoardProblem board={board} />}
       {isPhone && <TerminalBar board={board} isPhone />}
       {canType && <KeyBar onKey={(text) => handle()?.send({ type: 'keys', text })} />}
+      {current?.kind === 'agent' && current.id !== agent?.id && (
+        <ButtonLink
+          icon={Bot}
+          link={
+            <Link
+              to="/w/$workspaceId/agents/$agentId"
+              params={{ workspaceId, agentId: current.id }}
+            />
+          }
+        >
+          Open this agent
+        </ButtonLink>
+      )}
       {canType && isTouch && current?.kind === 'shell' && (
         <ShellInput key={current.id} onSend={(input) => handle()?.send(input)} />
       )}
@@ -102,7 +116,7 @@ function useBoardKeys(board: Board) {
     if (!shown || !board.canArrange) return;
     setDialog({ is, what, id: what === 'terminal' ? shown.terminal : shown[what].id });
   };
-  useKeys({
+  const keys = {
     i: () => handle()?.focus(),
     t: () => open('tab'),
     s: () => open('space'),
@@ -125,7 +139,9 @@ function useBoardKeys(board: Board) {
     y: () => void board.copy(),
     '/': () => board.setFinding(true),
     '?': () => setDialog({ is: 'keys' }),
-  });
+  };
+  // What is typed while a new terminal opens is meant for that.
+  useKeys(board.isBusy || board.focused ? {} : keys);
 }
 
 /** The next one, and after the last one the first. */

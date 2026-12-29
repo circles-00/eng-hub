@@ -61,6 +61,7 @@
   border-color: var(--fill-line);
   background: var(--fill);
   color: var(--text);
+  white-space: nowrap;
 }
 
 .chooser > svg {
@@ -110,6 +111,7 @@
 .count {
   flex: none;
   min-width: 64px;
+  padding-left: var(--space-1);
   color: var(--text-muted);
   font-size: var(--type-13);
   font-variant-numeric: tabular-nums;

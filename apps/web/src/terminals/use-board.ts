@@ -124,7 +124,7 @@ export function useBoard(options: BoardOptions) {
       const id = randomId();
       act({ do: 'open', id, from: shown?.terminal ?? null, place: where }, () => {
         setPlace({ terminal: id });
-        setFocused(id);
+        if (!options.isTouch) setFocused(id);
       });
     },
     zoom() {

@@ -10,7 +10,7 @@ import {
   Notice,
   TextField,
 } from '@eng/ui';
-import { Columns2, Pencil, Rows2, X } from 'lucide-react';
+import { Bot, Columns2, Pencil, Rows2, SquareTerminal, X } from 'lucide-react';
 import { type SubmitEvent, useId } from 'react';
 import { StopAgentDialog } from '../agents/end-dialogs';
 import { useAgents } from '../agents/use-agents';
@@ -205,6 +205,7 @@ function MoveTerminalDialog({ board, id }: { board: Board; id: string }) {
                 <ListRow
                   key={other.id}
                   title={title}
+                  icon={other.kind === 'agent' ? <Bot size={16} /> : <SquareTerminal size={16} />}
                   action={
                     <span className={styles.beside}>
                       <IconButton
