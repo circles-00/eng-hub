@@ -2,13 +2,20 @@ import type { AgentProblem, AgentResult, MachineAccess, MachineExecutor } from '
 
 const writeMs = 75_000;
 const readMs = 30_000;
+/** In bytes, with room for a number behind it. */
+const longestName = 200;
 const exits = { missing: 94, tooLarge: 95 };
 
 type Machines = Pick<MachineExecutor, 'run'>;
 
-/** The folder in `$1` from the home folder, and nothing that a link leads to from there. */
+/**
+ * Whether no link is on the way to the folder in `$1`, from the home folder. Only where nothing is
+ * removed may the user's own `~/.local/share` be somewhere else.
+ */
 const ownFolder = `
-is_own() { [ "$(cd -- "$HOME/$1" 2>/dev/null && pwd -P)" = "$(cd -- "$HOME" && pwd -P)/$1" ]; }
+real() { cd -- "$1" 2>/dev/null && pwd -P; }
+is_own() { [ "$(real "$HOME/$1")" = "$(real "$HOME")/$1" ]; }
+is_inside() { [ "$(real "$HOME/$1")" = "$(real "$HOME/.local/share")/\${1#.local/share/}" ]; }
 `;
 
 /**
@@ -18,9 +25,9 @@ is_own() { [ "$(cd -- "$HOME/$1" 2>/dev/null && pwd -P)" = "$(cd -- "$HOME" && p
 const writeScript = `${ownFolder}
 folder=$1 name=$2 size=$3
 umask 077
-mkdir -p -- "$HOME/$folder" && is_own "$folder" && cd -- "$HOME/$folder" || exit 1
+mkdir -p -- "$HOME/$folder" && is_inside "$folder" && cd -- "$HOME/$folder" || exit 1
 touch .
-find .. -mindepth 1 -maxdepth 1 -type d -name 'outside.*' -mtime +30 -exec rm -rf {} +
+! is_own "$folder" || find .. -mindepth 1 -maxdepth 1 -type d -name 'outside.*' -mtime +30 -exec rm -rf {} +
 case $name in *?.*) stem=\${name%.*} end=.\${name##*.} ;; *) stem=$name end= ;; esac
 file=$name number=1
 while [ -e "$file" ] || [ -L "$file" ]; do number=$((number + 1)) file=$stem-$number$end; done
@@ -31,7 +38,7 @@ printf '%s' "$HOME/$folder/$file"
 
 const readScript = `${ownFolder}
 file=$HOME/$1/$2
-is_own "$1" && [ -f "$file" ] && [ ! -L "$file" ] || exit ${exits.missing}
+is_inside "$1" && [ -f "$file" ] && [ ! -L "$file" ] || exit ${exits.missing}
 [ "$(wc -c <"$file")" -le "$3" ] || exit ${exits.tooLarge}
 exec cat -- "$file"
 `;
@@ -100,12 +107,13 @@ const toScript = (script: string, ...words: string[]) => ({
 });
 
 /** Of a path, and without what a folder or a prompt could take for something else. */
-const fileName = (name: string) =>
-  name
-    .replace(/^.*[\\/]/, '')
-    .replaceAll(/[^\p{L}\p{N}._-]+/gu, '-')
-    .slice(-100)
-    .replace(/^[.-]+/, '') || 'file';
+function fileName(given: string): string {
+  const name = given.replace(/^.*[\\/]/, '').replaceAll(/[^\p{L}\p{N}._-]+/gu, '-');
+  // A file system counts bytes. The end stays, as it says what the file is.
+  const letters = [...name].slice(-100);
+  while (Buffer.byteLength(letters.join('')) > longestName) letters.shift();
+  return letters.join('').replace(/^[.-]+/, '') || 'file';
+}
 
 /** What `fileName` and a number behind it can come to. */
 const givenName = /^[\p{L}\p{N}_][\p{L}\p{N}._-]{0,149}$/u;

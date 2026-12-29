@@ -35,21 +35,76 @@ export function clipboardFiles(data: DataTransfer | null, now = Date.now()): Fil
   });
 }
 
+/** A file on the machine of the agent. A picture has the number that its token in the text has. */
+export interface AttachedFile {
+  number: number | null;
+  path: string;
+}
+
+/** One on each line. A picture that an earlier version kept has no number but its position. */
+export const readAttached = (text: string): AttachedFile[] =>
+  text
+    .split('\n')
+    .filter(Boolean)
+    .map((line, index) => {
+      const [, number, path] = /^(\d+) (\/.*)$/.exec(line) ?? [];
+      if (path) return { number: Number(number), path };
+      return { number: isImagePath(line) ? index + 1 : null, path: line };
+    });
+
+export const writeAttached = (files: readonly AttachedFile[]) =>
+  files.map(({ number, path }) => (number === null ? path : `${number} ${path}`)).join('\n');
+
+const token = /\[Image #(\d+)\]/g;
+const tokenOf = (number: number) => `[Image #${number}]`;
+
+export const highestToken = (text: string) =>
+  Math.max(0, ...[...text.matchAll(token)].map(([, number]) => Number(number)));
+
+/** Puts them where the user types, and behind the word that this is in. */
+export function addTokens(
+  text: string,
+  { from, to }: { from: number; to: number },
+  numbers: readonly number[],
+): { text: string; caret: number } {
+  const isInWord = from === to && /\S$/.test(text.slice(0, from));
+  const end = isInWord ? to + (/^\S*/.exec(text.slice(to))?.[0].length ?? 0) : to;
+  const before = text.slice(0, isInWord ? end : from);
+  const after = text.slice(end).replace(/^ /, '');
+  const space = before === '' || /\s$/.test(before) ? '' : ' ';
+  const start = `${before}${space}${numbers.map(tokenOf).join(' ')} `;
+  return { text: start + after, caret: start.length };
+}
+
+/** Also the space behind it. All other text stays as it was typed. */
+export function removeToken(text: string, number: number) {
+  const from = text.indexOf(tokenOf(number));
+  if (from < 0) return { text, from: 0, length: 0 };
+  const end = from + tokenOf(number).length;
+  const length = end - from + (text[end] === ' ' ? 1 : 0);
+  return { text: text.slice(0, from) + text.slice(from + length), from, length };
+}
+
+/** Only the tokens with a higher number. */
+export const tokensAfter = (text: string, last: number) =>
+  [...text.matchAll(token)]
+    .filter(([, number]) => Number(number) > last)
+    .map(([found]) => `${found} `)
+    .join('');
+
 /**
  * Expands inline `[Image #N]` tokens into `[Image #N: <remotePath>]` right where they appear in the
  * prompt, and appends any remaining unreferenced attachments under `Attached:`.
  */
-export function expandInlineAttachments(text: string, files: readonly string[]): string {
-  if (files.length === 0) return text;
-  const used = new Set<number>();
-  const expanded = text.replace(/\[Image #(\d+)\]/g, (match, raw: string) => {
-    const index = Number(raw) - 1;
-    const path = files[index];
-    if (!path) return match;
-    used.add(index);
-    return `[Image #${raw}: ${path}]`;
+export function expandInlineAttachments(text: string, files: readonly AttachedFile[]): string {
+  const used = new Set<AttachedFile>();
+  const expanded = text.replace(token, (match, raw: string) => {
+    const file = files.find(({ number }) => number === Number(raw));
+    if (!file) return match;
+    used.add(file);
+    return `[Image #${raw}: ${file.path}]`;
   });
-  const rest = files.filter((_, index) => !used.has(index));
+  const rest = files.filter((file) => !used.has(file)).map(({ path }) => path);
   return [expanded, rest.length > 0 && `Attached:\n${rest.join('\n')}`]
     .filter(Boolean)
     .join('\n\n');
