@@ -1,10 +1,11 @@
-import { conversationPath, livePath, shellPath, terminalPath } from '@eng/contracts';
+import { conversationPath, livePath, noticesPath, shellPath, terminalPath } from '@eng/contracts';
 import { type Agents, noSuchMachine, refused, type Terminals } from '@eng/core';
 import type { Context, Hono } from 'hono';
 import type { AgentConversations } from '../agents/agent-conversations';
 import { type ShowTerminal, terminalOfAgent, terminalOfShell } from '../agents/shown-terminals';
 import { refuse } from '../http/add-route';
 import type { HubEnv } from '../http/hub-env';
+import type { createOpenPages } from '../notifications/open-pages';
 import type { SocketUse } from './live-sockets';
 
 interface Options {
@@ -12,6 +13,7 @@ interface Options {
   terminals: Terminals;
   showTerminal: ShowTerminal;
   conversations: AgentConversations;
+  openPages: ReturnType<typeof createOpenPages>;
 }
 
 /**
@@ -20,8 +22,9 @@ interface Options {
  */
 export function addSocketRoutes(
   app: Hono<HubEnv>,
-  { agents, terminals, showTerminal, conversations }: Options,
+  { agents, terminals, showTerminal, conversations, openPages }: Options,
 ): void {
+  app.get(noticesPath, (c) => open(c, openPages.use()));
   app.get(livePath, (c) => open(c));
   app.get(terminalPath, (c) => {
     const workspace = c.get('workspace');
@@ -48,7 +51,8 @@ export function addSocketRoutes(
 
 function open(c: Context<HubEnv>, use?: SocketUse): Response {
   const { tokenHash } = c.get('session');
-  const data = { workspaceId: c.get('workspace').id, tokenHash, ...(use && { use }) };
+  const workspaceId = c.req.param('workspaceId') ?? '';
+  const data = { workspaceId, tokenHash, ...(use && { use }) };
   if (c.env.server?.upgrade(c.req.raw, { data })) return new Response(null);
   return refuse(c, refused('invalid', 'This address is for a WebSocket.').problem);
 }

@@ -68,7 +68,11 @@ self.addEventListener('push', (event) => {
     actions: Array.isArray(payload.actions) ? payload.actions : undefined,
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    tellOpenPages(payload).then(
+      (isTold) => isTold || self.registration.showNotification(title, options),
+    ),
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -99,6 +103,14 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil(openOrFocus(targetUrl));
 });
+
+/** A page that the user sees shows it itself, and then the device does not show it too. */
+async function tellOpenPages(notice) {
+  const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const visible = clients.filter((client) => client.visibilityState === 'visible');
+  for (const client of visible) client.postMessage({ notice });
+  return visible.length > 0;
+}
 
 async function openOrFocus(targetUrl) {
   const fullUrl = new URL(targetUrl, self.location.origin).href;

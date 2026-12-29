@@ -1,5 +1,10 @@
 import { expect, test } from 'bun:test';
-import { createFakeClock, createFakeNotificationStore, createFakeNotifier } from '@eng/testing';
+import {
+  createFakeClock,
+  createFakeNotificationStore,
+  createFakeNotifier,
+  createFakeOpenPages,
+} from '@eng/testing';
 import {
   createNotificationDispatcher,
   defaultNotificationSettings,
@@ -16,6 +21,7 @@ test('notifications are off by default per workspace', async () => {
   const dispatcher = createNotificationDispatcher({
     store,
     notifier: notifier.notifier,
+    pages: createFakeOpenPages().pages,
     clock: createFakeClock('2026-01-10T12:00:00.000Z'),
     onError: () => {},
   });
@@ -60,6 +66,7 @@ test('per-agent mute suppresses notifications only for the muted agent', async (
   const dispatcher = createNotificationDispatcher({
     store,
     notifier: notifier.notifier,
+    pages: createFakeOpenPages().pages,
     clock: createFakeClock('2026-01-10T12:00:00.000Z'),
     onError: () => {},
   });
@@ -99,4 +106,39 @@ test('per-agent mute suppresses notifications only for the muted agent', async (
       new Date('2026-01-10T12:00:00.000Z'),
     ),
   ).toBe(true);
+});
+
+test('an open page is told the same as the devices, unless it shows it already', async () => {
+  const store = createFakeNotificationStore();
+  const notifier = createFakeNotifier();
+  const page = createFakeOpenPages('/w/work/reviews/c1');
+  const { dispatch } = createNotificationDispatcher({
+    store,
+    notifier: notifier.notifier,
+    pages: page.pages,
+    clock: createFakeClock('2026-01-10T12:00:00.000Z'),
+    onError: () => {},
+  });
+  const finished = (changeId: string) =>
+    dispatch({
+      workspaceId: 'work',
+      kind: 'review_finished',
+      title: 'AI review finished',
+      body: 'Two findings',
+      url: `/w/work/reviews/${changeId}`,
+      tag: `review-${changeId}`,
+    });
+
+  expect(await finished('c2')).toBe(false);
+  expect(page.told).toEqual([]);
+
+  saveWorkspaceNotificationSettings(store, 'work', {
+    ...defaultNotificationSettings(),
+    enabled: true,
+  });
+  expect(await finished('c1')).toBe(false);
+  expect(await finished('c2')).toBe(true);
+  expect(page.told).toHaveLength(1);
+  expect(notifier.sent).toEqual(page.told);
+  expect(page.told[0]?.id).toBeTruthy();
 });

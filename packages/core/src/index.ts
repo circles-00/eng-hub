@@ -198,6 +198,8 @@ export type {
   NotificationMessage,
   NotificationStore,
   Notifier,
+  OpenPages,
+  SentNotification,
   StoredPushSubscription,
   StoredVapidKeys,
   StoredWorkspaceNotificationSettings,

@@ -48,6 +48,7 @@ import type { LiveSockets } from './live/live-sockets';
 import { createLoginRoutes, type LoginOptions } from './login/routes';
 import type { McpAddresses } from './mcp/addresses';
 import { addMcpEndpoint } from './mcp/mcp-endpoint';
+import { createOpenPages } from './notifications/open-pages';
 import { securityHeaders } from './security-headers';
 import { webApp } from './web-app';
 import { agentRoutes } from './workspaces/agent-routes';
@@ -154,13 +155,19 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     publicKey: null,
     async send() {},
   };
+  const openPages = createOpenPages();
   const notificationDispatcher = createNotificationDispatcher({
     store: options.notifications,
     notifier,
+    pages: openPages,
     clock: options.clock,
     onError: (error) => logger.warn({ err: error }, 'notification failed'),
   });
   const publish: Pick<LiveSockets, 'send'>['send'] = (workspaceId, event) => {
+    if (event.type === 'agent_removed') openPages.settle(`agent-${event.agentId}`);
+    if (event.type === 'agent' && event.agent.state !== 'needs_you') {
+      openPages.settle(`agent-${event.agent.id}`);
+    }
     options.live?.send(workspaceId, event);
     if (event.type === 'agent' && event.news === 'needs_you') {
       void (async () => {
@@ -287,6 +294,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     terminals,
     showTerminal: createShownTerminals(onAgentError),
     conversations: createAgentConversations(agents),
+    openPages,
   });
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
 

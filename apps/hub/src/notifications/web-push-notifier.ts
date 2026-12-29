@@ -1,8 +1,8 @@
 import { randomBytes, type webcrypto } from 'node:crypto';
 import type {
-  NotificationMessage,
   NotificationStore,
   Notifier,
+  SentNotification,
   StoredPushSubscription,
 } from '@eng/core';
 import type { Logger } from '../logger';
@@ -31,7 +31,7 @@ export async function createWebPushNotifier({
 
   return {
     publicKey,
-    async send(message: NotificationMessage): Promise<void> {
+    async send(message: SentNotification): Promise<void> {
       const subscriptions = store.listSubscriptions();
       if (subscriptions.length === 0) return;
 

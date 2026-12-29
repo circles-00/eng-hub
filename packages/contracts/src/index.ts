@@ -14,6 +14,7 @@ export * from './live';
 export * from './login';
 export * from './machines';
 export * from './mcp';
+export * from './notices';
 export * from './notifications';
 export * from './passkeys';
 export * from './places';

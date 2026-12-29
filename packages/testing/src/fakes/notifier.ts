@@ -1,14 +1,15 @@
 import type { NotificationSettings } from '@eng/contracts';
 import type {
-  NotificationMessage,
   NotificationStore,
   Notifier,
+  OpenPages,
+  SentNotification,
   StoredPushSubscription,
   StoredVapidKeys,
 } from '@eng/core';
 
 export function createFakeNotifier(publicKey: string | null = 'fake-vapid-public-key') {
-  const sent: NotificationMessage[] = [];
+  const sent: SentNotification[] = [];
   const notifier: Notifier = {
     publicKey,
     async send(message) {
@@ -16,6 +17,16 @@ export function createFakeNotifier(publicKey: string | null = 'fake-vapid-public
     },
   };
   return { notifier, sent };
+}
+
+/** One page that shows `shown`, and is told what is new. */
+export function createFakeOpenPages(shown: string | null = null) {
+  const told: SentNotification[] = [];
+  const pages: OpenPages = {
+    isShown: (url) => url === shown,
+    tell: (message) => void told.push(message),
+  };
+  return { pages, told };
 }
 
 export function createFakeNotificationStore(): NotificationStore {

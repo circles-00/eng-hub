@@ -1,6 +1,12 @@
 import type { NotificationSettings, QuietHours } from '@eng/contracts';
+import { newId } from '../new-id';
 import type { Clock } from '../ports/clock';
-import type { NotificationMessage, NotificationStore, Notifier } from '../ports/notifier';
+import type {
+  NotificationMessage,
+  NotificationStore,
+  Notifier,
+  OpenPages,
+} from '../ports/notifier';
 
 export function defaultNotificationSettings(): NotificationSettings {
   return {
@@ -83,11 +89,13 @@ export function shouldNotify(
 export function createNotificationDispatcher({
   store,
   notifier,
+  pages,
   clock,
   onError,
 }: {
   store: Pick<NotificationStore, 'readSettings'>;
   notifier: Notifier;
+  pages: OpenPages;
   clock: Clock;
   onError: (error: unknown) => void;
 }) {
@@ -95,8 +103,11 @@ export function createNotificationDispatcher({
     async dispatch(message: NotificationMessage): Promise<boolean> {
       const settings = readWorkspaceNotificationSettings(store, message.workspaceId);
       if (!shouldNotify(settings, message, clock.now())) return false;
+      if (pages.isShown(message.url)) return false;
+      const sent = { ...message, id: newId() };
+      pages.tell(sent);
       try {
-        await notifier.send(message);
+        await notifier.send(sent);
         return true;
       } catch (error) {
         onError(error);
