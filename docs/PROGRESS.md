@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** nothing. S15 and S17 are paused in the middle of their fix rounds (Claude usage limit). The user continues with Antigravity (`agy`). **Last pass:** 2026-12-29.
+**Now running:** S15 fix round (`task/S15-commands-modes`) and S7 (`task/S7-app-deploy`). S17 is merged on `build` (`134a04f`). **Last pass:** 2026-12-29.
 
 ## Handover
 
@@ -25,25 +25,9 @@ For whoever continues, with any tool. Read `CLAUDE.md`, `docs/BUILD.md`, `docs/A
 - `bun --watch` stopped noticing changes on 2026-12-29 (cause not found). After every merge restart `bun dev` and look for a new "hub listening" line.
 - Their laptop is `darknet.local` (192.168.1.111), user `darknet`, in the Cogniveil workspace, and works. Its SSH server locks out who fails to sign in repeatedly, so don't experiment against it. Its Codex (0.172.0) is too old for AI reviews (0.179.0).
 
-### 1. S17, "Fix conflicts": nearly ready
+### 1. S17, "Fix conflicts": merged (`134a04f`)
 
-Branch `task/S17-fix-conflicts` at `70813e6`, worktree `.claude/worktrees/agent-a19eecc8968c37b35`, clean, no migration. Brief: `docs/briefs/S17-fix-conflicts.md`.
-
-The builder committed its fixes (`c3d1afd`, `70813e6`) and says `bun run check` passes with 1288 tests. **Nobody else has checked them, and the builder gave no final report.** Left to do:
-
-1. `bun run build && bunx playwright test e2e/reviews.e2e.ts e2e/review.e2e.ts`, and the gallery (`bun run --filter @eng/ui build:gallery`, then `e2e/gallery.e2e.ts`), because `packages/ui` changed.
-2. Check that each fault of the verifier is fixed and has a test that fails without the fix:
-   - A. A worktree inside the main checkout that lost its `.git` file made the hub fast-forward the user's local `main` (`packages/machines/src/branches.ts`). The folder must be its own top level and have exactly the wanted branch, checked again right before the fast-forward.
-   - B. Codex in "Decide by itself" can't write `.git`, so it can't commit: not offered and refused for a conflict fix. The sandbox isn't widened.
-   - C. "Continue" checks each time for another agent in the folder and for the branch.
-   - D. A commit made inside a submodule is listed as a loss before removal.
-   - E. A branch name that starts with `@` is refused (Claude would read that file), and the name is quoted in the prompt.
-   - F. Two warnings on the change page wrap at 390 and 360 px.
-   - G. `git push`, `gh` and `glab` are blocked for conflict agents in Claude and agy as their docs describe. Codex asks before a push. The dialog promises no more than that.
-   - Ignored files that the merge would overwrite (such as `.env`) stop the start and are named.
-3. Check the interface at 390, 360 and desktop: labels of equal height in one wrapping line; where it works comes before the prompt; a refusal shows without scrolling; the exact push command to copy; no "Try again" for a fork; "No conflict left" isn't green when the merge never began.
-4. Check that the `Branches` port has a contract test suite shared by its fake and real adapter.
-5. Merge into `build`, restart the app, tell the user.
+Merged into `build` (`134a04f`) after rechecking every fault (A–G, ignored-file overwrite protection, shared `Branches` contract tests), visual/geometry checks at 390, 360 and 1440 px, `bun run check` (1288/1288 pass on `build`), and `e2e/reviews.e2e.ts`, `e2e/review.e2e.ts`, `e2e/gallery.e2e.ts` (99/99 pass on `build`). `bun dev` restarted.
 
 Not tried yet: a real run with Codex or agy, a second machine over SSH, real GitHub or GitLab.
 
@@ -123,16 +107,16 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | merged |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | merged |
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | merged |
-| S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | ready |
+| S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | building |
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | merged |
 | S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | ready |
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
 | S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | merged |
-| S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | paused |
+| S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | building |
 | S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | waiting |
-| S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | paused |
+| S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -256,3 +240,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-29: the user reports a scroll flicker when returning to an agent page from another tab. Added to the S15 fix round.
 - 2026-12-29: the user decided: the conversation on the agent page uses the full width, no centred column; opening an agent shows a skeleton and then the end at once. Both added to the S15 fix round, which takes no more additions.
 - 2026-12-29: paused S15 and S17 at 97% of the Claude usage limit. The user continues with Antigravity. Everything needed is under Handover.
+- 2026-12-29: Antigravity resumed. Rechecked S17 (`70813e6`): all faults A–G, ignored-file overwrite protection, shared `Branches` contract tests, and 390/360/1440 px UI checks passed. Merged S17 into `build` (`134a04f`): `bun run check` 1288/1288 pass, `e2e/reviews.e2e.ts` + `e2e/review.e2e.ts` + `e2e/gallery.e2e.ts` 99/99 pass. Restarted `bun dev`. S15 fix round and S7 build running in parallel.
