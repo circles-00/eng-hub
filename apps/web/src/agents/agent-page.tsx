@@ -19,7 +19,9 @@ import {
   Ellipsis,
   FileDiff,
   Info,
+  Maximize2,
   MessagesSquare,
+  Minimize2,
   PanelRight,
   Play,
   Square,
@@ -139,6 +141,7 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const [shown, setShown] = useSetting(changesShown);
   const [width, setWidth] = useSetting(changesWidth);
   const [view, setView] = useState<'conversation' | 'terminal'>('conversation');
+  const [changesFull, setChangesFull] = useState(false);
   const [dialog, setDialog] = useState<'stop' | 'remove' | 'about'>();
   const changesBox = useRef<HTMLDivElement>(null);
   const closeDialog = () => setDialog(undefined);
@@ -214,6 +217,42 @@ function OpenAgent({ agent }: { agent: Agent }) {
       changesBox.current?.focus({ preventScroll: true });
     }
   }, [show, isWide]);
+
+  useEffect(() => {
+    if (!changesFull) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable], [role="dialog"]')) return;
+      setChangesFull(false);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [changesFull]);
+
+  if (isWide && changesFull) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.top}>
+          <PageHeader
+            title="Changes"
+            detail={agent.title}
+            back={{
+              label: 'Exit full screen',
+              link: <button type="button" onClick={() => setChangesFull(false)} />,
+            }}
+          >
+            <Button icon={Minimize2} onClick={() => setChangesFull(false)}>
+              Exit full screen
+            </Button>
+          </PageHeader>
+        </div>
+        <div ref={changesBox} tabIndex={-1} className={styles.changesFull}>
+          {changes}
+        </div>
+      </div>
+    );
+  }
 
   if (isChangesPage) {
     return (
@@ -397,7 +436,14 @@ function OpenAgent({ agent }: { agent: Agent }) {
             width={width}
             onWidthChange={setWidth}
             action={
-              <IconButton label="Hide changes" icon={X} onClick={() => setChangesPanel('no')} />
+              <span className={styles.panelActions}>
+                <IconButton
+                  label="Full screen changes"
+                  icon={Maximize2}
+                  onClick={() => setChangesFull(true)}
+                />
+                <IconButton label="Hide changes" icon={X} onClick={() => setChangesPanel('no')} />
+              </span>
             }
           >
             <div ref={changesBox} tabIndex={-1} className={styles.changesFocus}>
