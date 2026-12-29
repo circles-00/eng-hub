@@ -13,6 +13,7 @@ import { readConfig } from './config';
 import { createLiveSockets } from './live/live-sockets';
 import { watchMachines } from './live/machine-presence';
 import { createLogger } from './logger';
+import { mcpAddresses } from './mcp/addresses';
 import { createWebPushNotifier } from './notifications/web-push-notifier';
 import { openStorage } from './open-storage';
 import { serve } from './serve';
@@ -90,6 +91,7 @@ const app = createApp({
   openIssueTracker,
   publicOrigin,
   setupCode,
+  mcpAddresses: () => mcpAddresses(result.config, server.url.origin),
   webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)),
 });
 

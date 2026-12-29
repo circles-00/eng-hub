@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 const hubDir = fileURLToPath(new URL('../apps/hub', import.meta.url));
 const webDir = fileURLToPath(new URL('../apps/web', import.meta.url));
 
-const hubPort = freePort();
+const hubPort = findPort();
 const hub = Bun.spawn(['bun', '--watch', 'src/main.ts'], {
   cwd: hubDir,
   env: { ...process.env, HUB_HOST: '127.0.0.1', HUB_PORT: String(hubPort) },
@@ -27,9 +27,20 @@ function stop() {
   web.kill();
 }
 
-// The hub keeps one port across reloads, so it can't pick a free one itself.
-function freePort() {
-  const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
-  probe.stop(true);
-  return probe.port;
+/**
+ * The same at every start, because terminals that were connected to the hub have it in their
+ * settings. The hub can't pick a free one itself, as it would be another after each reload.
+ */
+function findPort(): number {
+  const wanted = Number(process.env.HUB_PORT || 24400);
+  try {
+    const probe = Bun.listen({ hostname: '127.0.0.1', port: wanted, socket: { data() {} } });
+    probe.stop(true);
+    return probe.port;
+  } catch {
+    process.stderr.write(
+      `The hub can't use port ${process.env.HUB_PORT || wanted}. Another \`bun dev\` may be running. Set HUB_PORT to another port, or to 0 for any free one. Terminals that are connected need the same port at every start.\n`,
+    );
+    process.exit(1);
+  }
 }

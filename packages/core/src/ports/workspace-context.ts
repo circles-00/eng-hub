@@ -6,6 +6,7 @@ import type {
   StoredAgent,
   StoredItem,
   StoredMachine,
+  StoredMcpConnection,
   StoredProjectItem,
   StoredPrompt,
 } from './records';
@@ -52,6 +53,8 @@ export interface WorkspaceContext extends ReviewStores, DayStores {
   readonly sharedItemsOn: Records<{ id: string }>;
   /** Only what projects change. All else they take from the workspace. */
   readonly projectLibrary: Records<StoredProjectItem>;
+  /** Who may use the hub's tools for this workspace from outside. */
+  readonly mcpConnections: Records<StoredMcpConnection>;
   readonly secrets: SecretStore;
   readonly audit: AuditLog;
   /** Either everything `work` changes is kept or, when it throws, nothing. */

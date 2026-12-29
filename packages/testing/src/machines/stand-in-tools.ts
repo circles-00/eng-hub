@@ -73,6 +73,9 @@ async function standIn() {
       ...server,
       enabled: !given.includes(`${JSON.stringify(server.name)}={`),
     }));
+    for (const [, name] of given.matchAll(/"([^"]+)"=\{url="[^"]*",http_headers_helper=/g)) {
+      answer.push({ name, enabled: true, transport: { type: 'streamable_http' } });
+    }
     process.stdout.write(JSON.stringify(answer));
     return;
   }

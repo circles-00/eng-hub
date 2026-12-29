@@ -140,15 +140,18 @@ function isHttpsOrigin(text: string): boolean {
   return URL.canParse(text) && text.startsWith('https://') && new URL(text).origin === text;
 }
 
+export function isLoopback(host: string): boolean {
+  return host.toLowerCase() === 'localhost' || host === '::1' || /^127(\.\d+){3}$/.test(host);
+}
+
 export function isLoopbackOrTailscale(host: string): boolean {
+  if (isLoopback(host)) return true;
   const lower = host.toLowerCase();
-  if (lower === 'localhost' || lower === '::1') return true;
   if (lower.startsWith('fd7a:115c:a1e0:')) return true;
   const parts = lower.split('.');
   if (parts.length === 4 && parts.every((part) => /^\d+$/.test(part))) {
     const first = Number(parts[0]);
     const second = Number(parts[1]);
-    if (first === 127) return true;
     if (first === 100 && second >= 64 && second <= 127) return true;
   }
   return false;

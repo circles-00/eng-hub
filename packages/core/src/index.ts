@@ -2,7 +2,9 @@ export { type AgentWork, createAgentWork } from './agents/agent-work';
 export { type AgentServices, type Agents, createAgents } from './agents/agents';
 export { type ConflictFixes, createConflictFixes } from './agents/conflict-fixes';
 export { type ProposalServices, proposeAgent } from './agents/propose-agent';
+export { findTicket, findTickets } from './day/find-tickets';
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
+export { readStandup } from './day/standup';
 export { createTicketReader } from './day/ticket-reader';
 export {
   listTickets,
@@ -38,6 +40,8 @@ export { createWorkflows, type Workflows } from './day/workflows';
 export { changeDefaultRule, defaultRules } from './library/default-rules';
 export {
   createItem,
+  describeItem,
+  itemsInUse,
   type Library,
   listLibrary,
   readItem,
@@ -55,6 +59,7 @@ export {
   switchInProject,
 } from './library/project-library';
 export { currentLibrary, importSkill, type LibraryServices, syncLibrary } from './library/sync';
+export { createAttemptLimit } from './login/attempt-limit';
 export { createPasswordLogin } from './login/password-login';
 export {
   endSessions,
@@ -77,6 +82,13 @@ export {
   trustMachine,
 } from './machines/machines';
 export { machineProblemText, noSuchMachine, refusedByMachine } from './machines/problems';
+export {
+  addMcpConnection,
+  listMcpConnections,
+  type McpAccess,
+  openMcpAccess,
+  removeMcpConnection,
+} from './mcp/connections';
 export { newId } from './new-id';
 export {
   createNotificationDispatcher,
@@ -207,6 +219,7 @@ export type {
   StoredItemFile,
   StoredLists,
   StoredMachine,
+  StoredMcpConnection,
   StoredProjectItem,
   StoredPrompt,
   StoredRemark,
@@ -258,6 +271,7 @@ export {
   createAiReviewRunner,
   type FollowUpInput,
 } from './reviews/ai-reviews';
+export { readFindings } from './reviews/findings';
 export { hideChanges, unhideChanges } from './reviews/hide';
 export { createReviewInbox, type ReviewInbox } from './reviews/inbox';
 export {

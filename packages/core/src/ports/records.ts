@@ -8,6 +8,7 @@ import type {
   LibraryKind,
   MachineCheck,
   MachineTools,
+  McpConnection,
   Project,
   Remark,
   ReviewSettings,
@@ -285,4 +286,11 @@ export interface StoredPrompt extends Omit<WaitingPrompt, 'state'> {
   agentId: string;
   /** Those that were sent are kept for a while without their text, so that none goes twice. */
   state: WaitingPrompt['state'] | 'sent';
+}
+
+/** The token itself is never kept. */
+export interface StoredMcpConnection extends McpConnection {
+  tokenHash: string;
+  /** Set for one that the hub gave an agent. It ends with the agent. */
+  agentId: string | null;
 }

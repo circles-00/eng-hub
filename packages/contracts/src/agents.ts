@@ -66,6 +66,8 @@ interface ToolOffer {
   sendsNow: 'steers' | 'stops';
   /** Another model becomes the user's default there too. */
   keepsModel: boolean;
+  /** The hub's own tools. Only one that can be kept from every other MCP server gets them. */
+  getsHubTools: boolean;
 }
 
 const words = (text: string) => text.trim().split(/\s+/);
@@ -113,6 +115,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
     settingsCommands: ['/model'],
     sendsNow: 'stops',
     keepsModel: false,
+    getsHubTools: true,
   },
   codex: {
     name: reviewToolNames.codex,
@@ -148,6 +151,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
     settingsCommands: ['/model', '/permissions'],
     sendsNow: 'steers',
     keepsModel: false,
+    getsHubTools: true,
   },
   agy: {
     name: reviewToolNames.agy,
@@ -184,6 +188,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
     settingsCommands: ['/model'],
     sendsNow: 'steers',
     keepsModel: true,
+    getsHubTools: false,
   },
 };
 

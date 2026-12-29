@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
+import { agentTools } from '@eng/contracts';
 import type { AgentLaunch } from '@eng/core';
 import { createGuard } from './guard';
+import { hubToolsFile } from './hub-tools';
 import { holds, readInput, withoutOffer } from './input';
 import { localOnly } from './local-only';
 import { readOnScreen } from './question';
@@ -18,6 +20,7 @@ const launch: AgentLaunch = {
   library: '.local/share/eng-system/work/library',
   claudeFolder: null,
   staysLocal: false,
+  hubTools: null,
 };
 const library = '/home/sam/.local/share/eng-system/work/library';
 const prepared: Prepared = {
@@ -30,13 +33,18 @@ const prepared: Prepared = {
   claudeFolder: null,
   instructions: 'Use the words of the spec.',
   codexServers: '{"post"={command="false",enabled=false}}',
+  hubTools: null,
 };
 const questionOn = (screen: string) => readOnScreen('claude', true, screen)?.shown;
 const trusted = 'projects={"/home/sam/web"={trust_level="trusted"}}';
-const words = (more: Partial<AgentLaunch>, hasConversation = false) =>
+const words = (
+  more: Partial<AgentLaunch>,
+  hasConversation = false,
+  found: Partial<Prepared> = {},
+) =>
   argumentsOf[more.tool ?? 'claude'](
     { ...launch, ...more },
-    { ...prepared, hasConversation },
+    { ...prepared, hasConversation, ...found },
     trusted,
   );
 
@@ -92,6 +100,29 @@ test('agy gets its mode, may use no MCP server and gets the library', () => {
   });
   expect(rest).toEqual(['--add-dir', library, '--prompt-interactive', 'Fix the refund retry']);
   expect(words({ tool: 'agy' }).slice(-2)).toEqual(['--conversation', launch.conversation ?? '']);
+});
+
+test('Claude may use the server of the hub, and no other', () => {
+  const file = '/home/sam/.local/share/eng-system/work/mcp/agent-1/mcp.json';
+  const claude = words({}, false, { hubTools: { name: 'eng-hub-agent-1', file } });
+  expect(claude[claude.indexOf('--strict-mcp-config') + 2]).toBe(file);
+  expect(JSON.parse(claude[3] ?? '').permissions.allow).toEqual([
+    `Read(/${library}/**)`,
+    'mcp__eng-hub-agent-1',
+  ]);
+});
+
+test('agy may use no MCP server in any mode, and gets no token', () => {
+  const hubTools = { address: 'http://127.0.0.1:4400/mcp', token: 'eng_work_the-token' };
+  expect(hubToolsFile({ ...launch, tool: 'agy', hubTools })).toBeNull();
+  for (const permissions of agentTools.agy.permissions) {
+    for (const staysLocal of [true, false]) {
+      const given = words({ tool: 'agy', permissions, staysLocal, hubTools });
+      const { allow, deny } = JSON.parse(given[1] ?? '').permissions;
+      expect(deny).toContain('mcp(*)');
+      expect(allow).toBeUndefined();
+    }
+  }
 });
 
 test('no tool can be started in a mode that never asks and has no limits', () => {

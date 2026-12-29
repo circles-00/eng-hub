@@ -12,6 +12,7 @@ import {
 import { sharedLibrary } from '../library/items';
 import { currentLibrary } from '../library/sync';
 import { addMachine, removeMachine } from '../machines/machines';
+import { openMcpAccess } from '../mcp/connections';
 import type { Machines } from '../ports/machines';
 import type { StoredRemark } from '../ports/records';
 import { changeWorkspace } from '../workspace/workspaces';
@@ -66,6 +67,7 @@ async function setUp() {
         if (id === workspace.id) events.push(event);
       },
       onError: (error) => errors.push(error),
+      toolsAddress: () => 'http://127.0.0.1:4400/mcp',
     });
   const agents = open();
   const machine = await addMachine(
@@ -144,6 +146,37 @@ test('an agent starts with the library, a worktree of its own and the chosen per
   expect([...device('laptop').files.keys()].some((path) => path.endsWith('rules.md'))).toBe(true);
   expect(copies.has(agent.folder ?? '')).toBe(true);
   expect(workspace.audit.page({ size: 1 }).entries[0]?.action).toBe('agent_started');
+});
+
+test('it gets the tools of the hub with a token that ends with it', async () => {
+  const { start, fake, agents, workspace, contexts, workspaces, clock, read, work } = await setUp();
+  const stores = { workspaces, contexts, clock };
+  const id = await start();
+  const tokenOf = () => fake.agent(id).launch?.hubTools?.token ?? '';
+  const first = tokenOf();
+  expect(fake.agent(id).launch?.hubTools?.address).toBe('http://127.0.0.1:4400/mcp');
+  expect(openMcpAccess(stores, first)?.workspace.id).toBe(workspace.id);
+  fake.end(id);
+  expect(openMcpAccess(stores, first)).toBeUndefined();
+
+  agents.continue(workspace, id);
+  await until(() => read(id).state !== 'starting');
+  const second = tokenOf();
+  expect(openMcpAccess(stores, first)).toBeUndefined();
+  expect(openMcpAccess(stores, second)).toBeDefined();
+  const loss = await work.loss(workspace, id);
+  if (!loss.ok) throw new Error(loss.problem.message);
+  await agents.stop(workspace, id);
+  expect(openMcpAccess(stores, second)).toBeUndefined();
+  await work.remove(workspace, id, loss.value.id);
+  expect(workspace.mcpConnections.list()).toEqual([]);
+});
+
+test('agy gets no tools of the hub, and no token is made for it', async () => {
+  const { start, fake, workspace } = await setUp();
+  const id = await start({ tool: 'agy' });
+  expect(fake.agent(id).launch?.hubTools).toBeNull();
+  expect(workspace.mcpConnections.list()).toEqual([]);
 });
 
 test('without a worktree it works in the checkout, and removing it removes no files', async () => {

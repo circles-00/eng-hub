@@ -114,6 +114,7 @@ describe('Agents on a real machine', () => {
     library: 'work/library',
     claudeFolder: 'work/claude',
     staysLocal: false,
+    hubTools: null,
     ...more,
   });
 
@@ -373,6 +374,58 @@ describe('Agents on a real machine', () => {
       ...['--resume', conversation],
     ]);
     await cleared('one');
+  }, 60_000);
+
+  test('the token of the hub reaches each tool in a file that only the user can read', async () => {
+    const { runtime, host, home, folder } = laptop;
+    const post = { name: 'post', enabled: true, transport: { type: 'stdio' } };
+    await writeFile(join(home, 'codex-servers.json'), JSON.stringify([post]));
+    const hubTools = { address: 'http://127.0.0.1:1/mcp', token: 'eng_work_the-token' };
+    const files = { claude: 'mcp.json', codex: 'headers.json' };
+    for (const tool of ['claude', 'codex'] as const) {
+      const agentId = `with-${tool}`;
+      const wanted = { agentId, tool, prompt: 'Hello', hubTools };
+      const conversation = tool === 'claude' ? crypto.randomUUID() : null;
+      unwrap(await runtime.start(host, launch({ ...wanted, conversation })));
+      const file = join(home, 'work/mcp', agentId, files[tool]);
+      expect(await readFile(file, 'utf8')).toContain('"Authorization":"Bearer eng_work_the-token"');
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+
+      const processes = await Array.fromAsync(
+        new Bun.Glob('[0-9]*').scan({ cwd: '/proc', onlyFiles: false }),
+      );
+      for (const pid of processes) {
+        for (const part of ['cmdline', 'environ']) {
+          const text = await readFile(join('/proc', pid, part), 'utf8').catch(() => '');
+          expect(text).not.toContain(hubTools.token);
+        }
+      }
+      expect(existsSync(join(folder, '.agents'))).toBe(false);
+      const { args } = (await laptop.runs(tool)).at(-1);
+      const given = args.join(' ');
+      if (tool === 'claude') expect(given).toContain(`--strict-mcp-config --mcp-config ${file}`);
+      if (tool === 'codex') {
+        expect(given).toContain(
+          'mcp_servers={"post"={command="false",enabled=false},"eng-hub-with-cod"',
+        );
+        expect(given).toContain(`http_headers_helper="cat '${file}'"`);
+      }
+      unwrap(await runtime.stop(host, agentId));
+
+      // One that starts without them keeps no token from before.
+      unwrap(await runtime.start(host, launch({ ...wanted, conversation, hubTools: null })));
+      expect(existsSync(file)).toBe(false);
+      unwrap(await runtime.stop(host, agentId));
+    }
+
+    const agentId = 'with-agy';
+    const wanted = { agentId, tool: 'agy' as const, conversation: null, prompt: 'Hello', hubTools };
+    unwrap(await runtime.start(host, launch(wanted)));
+    expect(existsSync(join(home, 'work/mcp', agentId))).toBe(false);
+    const { args } = (await laptop.runs('agy')).at(-1);
+    expect(args.join(' ')).toContain('"deny":["mcp(*)"');
+    expect(args.join(' ')).not.toContain('eng-hub');
+    unwrap(await runtime.stop(host, agentId));
   }, 60_000);
 
   for (const tool of ['codex', 'agy'] as const) {

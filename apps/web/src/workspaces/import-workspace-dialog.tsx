@@ -151,7 +151,8 @@ export function ImportWorkspaceDialog({
             <p className={styles.summary}>
               Includes {bundle.projects.length} project(s), {bundle.library.length} rule/skill
               item(s), {bundle.machines.length} machine(s), and {bundle.connections.length}{' '}
-              connection(s). Saved connections will need new tokens after import.
+              connection(s). Saved connections will need new tokens after import, and terminals have
+              to be connected again in Settings.
             </p>
           </>
         )}

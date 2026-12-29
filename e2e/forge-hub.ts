@@ -187,6 +187,7 @@ const app = createApp({
   live,
   isOnline: (machine) => device(machine.device).awake,
   hubUser: 'sam',
+  mcpAddresses: () => ({ here: `${server.url.origin}/mcp`, elsewhere: null }),
   webRoot: new URL('../apps/web/dist', import.meta.url).pathname,
   openForge: (connection) =>
     connection.service === 'github'

@@ -131,6 +131,7 @@ const app = createApp({
   },
   publicOrigin,
   setupCode,
+  mcpAddresses: () => ({ here: `${server.url.origin}/mcp`, elsewhere: null }),
   webRoot: fileURLToPath(new URL('../apps/web/dist', import.meta.url)),
 });
 

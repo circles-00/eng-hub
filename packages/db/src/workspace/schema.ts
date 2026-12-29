@@ -10,6 +10,7 @@ import type {
   StoredItem,
   StoredLists,
   StoredMachine,
+  StoredMcpConnection,
   StoredProjectItem,
   StoredPrompt,
   StoredRemark,
@@ -51,6 +52,7 @@ export const machines = sqliteTable('machines', records<StoredMachine>());
 export const library = sqliteTable('library', records<StoredItem>());
 export const sharedItemsOn = sqliteTable('shared_items_on', records<{ id: string }>());
 export const projectLibrary = sqliteTable('project_library', records<StoredProjectItem>());
+export const mcpConnections = sqliteTable('mcp_connections', records<StoredMcpConnection>());
 export const projects = sqliteTable('projects', records<Project>());
 export const changes = sqliteTable('changes', records<StoredChange>());
 export const changeLists = sqliteTable('change_lists', records<StoredLists>());

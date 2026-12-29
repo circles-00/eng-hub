@@ -7,7 +7,6 @@
   },
   "dependencies": {
     "@eng/agent-runtime": "workspace:*",
-    "@eng/review-tools": "workspace:*",
     "@eng/contracts": "workspace:*",
     "@eng/core": "workspace:*",
     "@eng/db": "workspace:*",
@@ -15,12 +14,15 @@
     "@eng/forge": "workspace:*",
     "@eng/jira": "workspace:*",
     "@eng/machines": "workspace:*",
+    "@eng/review-tools": "workspace:*",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@simplewebauthn/server": "^14.2.1",
     "hono": "^5.0.6",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@eng/testing": "workspace:*"
+    "@eng/testing": "workspace:*",
+    "@modelcontextprotocol/client": "^2.6.0"
   }
 }

@@ -42,6 +42,7 @@ async function setUp() {
     runtime: fake.runtime,
     otherWorkspaces: (id) => [workspace, side].filter((each) => each.id !== id),
     publish: () => {},
+    toolsAddress: () => null,
     onError(error) {
       throw error;
     },

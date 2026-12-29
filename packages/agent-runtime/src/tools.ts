@@ -27,6 +27,8 @@ export interface Prepared {
   /** The rules, and which skills there are, in words. */
   instructions: string;
   codexServers: string;
+  /** How the tool finds the hub's own MCP server, in a file that only this agent has. */
+  hubTools: { name: string; file: string } | null;
 }
 
 /** Codex asks before a command that leaves its sandbox. None of these can be left without asking. */
@@ -47,7 +49,7 @@ export const argumentsOf: Record<
 > = {
   claude(
     { conversation, permissions, prompt, model, staysLocal },
-    { library, emptyMcp, hasConversation },
+    { library, emptyMcp, hubTools, hasConversation },
   ) {
     const settings = {
       permissions: {
@@ -55,7 +57,7 @@ export const argumentsOf: Record<
         disableBypassPermissionsMode: 'disable',
         // Skills have files of their own. With `--add-dir`, Claude first asks whether to trust the
         // folder, and every agent would wait there instead of starting.
-        allow: [`Read(/${library}/**)`],
+        allow: [`Read(/${library}/**)`, ...(hubTools ? [`mcp__${hubTools.name}`] : [])],
         ...(staysLocal && { deny: localOnly.claude }),
       },
       ...(staysLocal && { hooks: localOnly.claudeHooks }),
@@ -64,8 +66,9 @@ export const argumentsOf: Record<
       ...['--permission-mode', permissions],
       ...(model ? ['--model', model] : []),
       ...['--settings', JSON.stringify(settings)],
-      // SY-10: no external MCP servers, so an agent can't write to GitHub, GitLab or Jira unconfirmed.
-      ...['--strict-mcp-config', '--mcp-config', emptyMcp],
+      // SY-10: no MCP server but the hub's, so an agent can't write to GitHub, GitLab or Jira
+      // unconfirmed.
+      ...['--strict-mcp-config', '--mcp-config', hubTools?.file ?? emptyMcp],
       ...['--plugin-dir', library],
       ...['--append-system-prompt-file', `${library}/rules.md`],
       ...(hasConversation
@@ -104,6 +107,7 @@ export const argumentsOf: Record<
         permissions
       ],
       permissions: {
+        // It finds servers in more places than can be listed, so a list of names would miss some.
         deny: ['mcp(*)', `write_file(${library})`, ...(staysLocal ? localOnly.agy : [])],
       },
     };

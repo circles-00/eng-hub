@@ -45,6 +45,8 @@ import { internalError } from './internal-error';
 import { addSocketRoutes } from './live/live-route';
 import type { LiveSockets } from './live/live-sockets';
 import { createLoginRoutes, type LoginOptions } from './login/routes';
+import type { McpAddresses } from './mcp/addresses';
+import { addMcpEndpoint } from './mcp/mcp-endpoint';
 import { securityHeaders } from './security-headers';
 import { webApp } from './web-app';
 import { agentRoutes } from './workspaces/agent-routes';
@@ -56,6 +58,7 @@ import { addHubDayRoutes, dayRoutes } from './workspaces/day-routes';
 import { addSharedLibraryRoutes, libraryRoutes } from './workspaces/library-routes';
 import { addWorkspaceListRoutes, exportRoutes } from './workspaces/list-routes';
 import { machineRoutes } from './workspaces/machine-routes';
+import { mcpRoutes } from './workspaces/mcp-routes';
 import { addHubPushRoutes, notificationRoutes } from './workspaces/notification-routes';
 import { projectLibraryRoutes } from './workspaces/project-library-routes';
 import { projectRoutes } from './workspaces/project-routes';
@@ -88,6 +91,8 @@ export interface AppOptions extends LoginOptions {
   /** Who the hub runs as. */
   hubUser: string;
   webRoot: string;
+  /** Known once the hub is listening. */
+  mcpAddresses: () => McpAddresses;
 }
 
 export function createApp(options: AppOptions): Hono<HubEnv> {
@@ -224,6 +229,10 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     otherWorkspaces: (workspaceId) => othersThan(options, workspaceId),
     publish,
     onError: onAgentError,
+    toolsAddress({ login }) {
+      const { here, elsewhere } = options.mcpAddresses();
+      return login === null ? here : elsewhere;
+    },
   });
   const services = { ...libraryServices, agents, listAgents: agents.list };
   const aiReviews = createAiReviewRunner({
@@ -249,6 +258,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   for (const add of [
     ...connectionRoutes(options.openForge, options.openIssueTracker, options.clock),
     ...auditRoutes,
+    ...mcpRoutes(options),
     ...exportRoutes(options),
     ...notificationRoutes({ notifications: options.notifications, notifier }),
     ...projectRoutes(options),
@@ -275,6 +285,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   });
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
 
+  addMcpEndpoint(app, services);
   app.route('/', webApp(webRoot));
 
   app.onError((error, c) => {

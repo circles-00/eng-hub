@@ -1,6 +1,7 @@
 import type { AgentHost, AgentLaunch, AgentProblem, AgentResult, MachineExecutor } from '@eng/core';
 import { z } from 'zod';
 import { parseJson } from './connection';
+import { type HubToolsFile, hubToolsFile } from './hub-tools';
 import { ownPath } from './own-path';
 import { type Prepared, programs } from './tools';
 
@@ -12,12 +13,13 @@ const exits = { noFolder: 90, noTool: 92 };
 const emptyMcp = '{"mcpServers":{}}\n';
 
 /**
- * Makes sure that the workspace's empty MCP config exists, and prints the home folder, where the
- * tool is, the path that programs are looked for on, whether Claude has the conversation, and what
- * the library says.
+ * Makes sure that the workspace's empty MCP config exists, keeps what comes in as the agent's own
+ * file, and prints the home folder, where the tool is, the path that programs are looked for on,
+ * whether Claude has the conversation, and what the library says.
  */
 const script = `
 workspace_folder=$HOME/$1 mcp=$2 folder=$3 tool=$4 claude_folder=$5 conversation=$6 library=$HOME/$7
+own_folder=$workspace_folder/mcp/$8 own_file=$9
 [ -d "$folder" ] || exit ${exits.noFolder}
 (
   umask 077
@@ -25,6 +27,8 @@ workspace_folder=$HOME/$1 mcp=$2 folder=$3 tool=$4 claude_folder=$5 conversation
   tmp=$(mktemp "$workspace_folder/empty-mcp.XXXXXX")
   printf '%s' "$mcp" >"$tmp"
   mv -f "$tmp" "$workspace_folder/empty-mcp.json"
+  rm -rf "$own_folder"
+  [ -z "$own_file" ] || { mkdir -p "$(dirname "$own_folder/$own_file")" && cat >"$own_folder/$own_file"; }
 ) || exit 1
 
 ${ownPath}
@@ -51,13 +55,16 @@ export async function prepare(
   { machine }: AgentHost,
   launch: AgentLaunch,
 ): Promise<AgentResult<Prepared>> {
-  const { tool, folder, workspaceFolder, library } = launch;
+  const { agentId, tool, folder, workspaceFolder, library } = launch;
+  const own = hubToolsFile(launch);
   const looked = await run(machine, {
     program: '/bin/sh',
     args: [
       ...['-c', script, 'sh', workspaceFolder, emptyMcp, folder, programs[tool]],
       ...[launch.claudeFolder ?? '.claude', launch.conversation ?? '-', library],
+      ...[agentId, own?.file ?? ''],
     ],
+    ...(own && { input: own.content }),
     timeoutMs: prepareMs,
   });
   if (!looked.ok) return failed({ kind: 'machine', problem: looked.problem });
@@ -78,10 +85,14 @@ export async function prepare(
     claudeFolder: launch.claudeFolder && `${home}/${launch.claudeFolder}`,
     instructions: rest.join('\n').trim(),
     codexServers: '{}',
+    hubTools: own && {
+      name: own.name,
+      file: `${home}/${workspaceFolder}/mcp/${agentId}/${own.file}`,
+    },
   };
   if (tool !== 'codex') return { ok: true, value: prepared };
 
-  /** SY-10. Codex has no switch for all of them, so each one that it knows here is switched off. */
+  /** SY-10. Codex has no switch for all but ours, so each that it knows here is switched off. */
   async function listServers(more: string[]) {
     const listed = await run(machine, {
       program: '/bin/sh',
@@ -102,10 +113,24 @@ export async function prepare(
     const target = transport.type === 'stdio' ? 'command="false"' : 'url="http://127.0.0.1:9"';
     return `${JSON.stringify(name)}={${target},enabled=false}`;
   });
-  const codexServers = `{${off.join(',')}}`;
+  const ours = own && prepared.hubTools && codexServer(own, prepared.hubTools.file);
+  const codexServers = `{${[...off, ...(ours ? [ours] : [])].join(',')}}`;
   const left = await listServers(['-c', `mcp_servers=${codexServers}`]);
-  if (!left || left.some(({ enabled }) => enabled)) return failed({ kind: 'not_isolated', tool });
+  if (!left || left.some(({ enabled, name }) => enabled && name !== own?.name))
+    return failed({ kind: 'not_isolated', tool });
   return { ok: true, value: { ...prepared, codexServers } };
+}
+
+/** It runs the command to get the headers, so that the token is not among its own words. */
+function codexServer({ name, address }: HubToolsFile, file: string): string {
+  const values = {
+    url: address,
+    http_headers_helper: `cat '${file.replaceAll("'", `'\\''`)}'`,
+    // They change nothing outside of the hub, and an agent that nobody watches would wait.
+    default_tools_approval_mode: 'approve',
+  };
+  const written = Object.entries(values).map(([key, value]) => `${key}=${JSON.stringify(value)}`);
+  return `${JSON.stringify(name)}={${written.join(',')}}`;
 }
 
 /** Codex asks about a folder before anything else. The user chose this one in the hub. */

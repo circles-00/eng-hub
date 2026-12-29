@@ -15,6 +15,7 @@ import { useForm } from '../shared/use-form';
 import { useWorkspacePage } from '../shell/workspace';
 import { AiReviewSettingsPanel } from './ai-review-settings-panel';
 import { NotificationSettingsPanel } from './notification-settings-panel';
+import { TerminalsPanel } from './terminals-panel';
 import { WorkspaceFields } from './workspace-fields';
 
 export function SettingsPage() {
@@ -23,14 +24,18 @@ export function SettingsPage() {
     <>
       <PageHeader title="Settings" />
       {workspace.archived ? (
-        <Panel>
-          <p>Restore this workspace to change its name or colour.</p>
-        </Panel>
+        <>
+          <Panel>
+            <p>Restore this workspace to change its name or colour.</p>
+          </Panel>
+          <TerminalsPanel workspace={workspace} />
+        </>
       ) : (
         <>
           <NamePanel workspace={workspace} />
           <AiReviewSettingsPanel workspace={workspace} />
           <NotificationSettingsPanel workspace={workspace} />
+          <TerminalsPanel workspace={workspace} />
           <ExportPanel workspace={workspace} />
           <ArchivePanel workspace={workspace} />
         </>

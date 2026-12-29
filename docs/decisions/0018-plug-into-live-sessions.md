@@ -41,7 +41,7 @@ For all three: the state comes from `events.subscribe`, text goes in with `termi
 - Codex keeps one turn through a run of questions, and only the line "You approved…" above tells two equal ones apart. Claude counts a turn for each. The hub names each question itself, and takes nothing more after an answer until the screen moved on.
 - A `!` in front runs the rest in the shell at once in Claude and Codex, also when it is pasted, so the hub refuses such a prompt. `agy` takes it as text. No other sign that was tried switches a mode.
 - At the end of a prompt, `@file` or `$skill` can open a list that takes the Enter, and then `terminal.send` says `started: false`. A space behind it closes the list. Local commands such as `/status` say `false` too.
-- **No MCP servers:** Claude has its strict empty config. Codex gets every configured server switched off for the run, and `apps` and `plugins` disabled; the adapter checks the result and refuses to start otherwise. `agy` has no such switch: a deny rule refuses every call, but the server processes still start.
+- **No MCP servers but the hub's own** (0020)**:** Claude has a strict config with only that. Codex gets every other configured server switched off for the run, and `apps` and `plugins` disabled; the adapter checks the result and refuses to start otherwise. `agy` has no such switch: a deny rule refuses every call, the hub's own tools too, but the server processes still start.
 - **Rules and skills:** a plugin folder for Claude, `developer_instructions` for Codex, and an added folder with `AGENTS.md` for `agy`.
 - Another mode or model for an agent of the hub means ending the tool and resuming its conversation. The hub offers it only while the agent waits. Sessions from elsewhere: see S15.
 
