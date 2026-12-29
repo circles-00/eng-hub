@@ -29,6 +29,7 @@ import { HubNotice } from '../hub/hub-notice';
 import { Loaded } from '../hub/loaded';
 import { hubQuery } from '../hub/queries';
 import { useLive } from '../hub/use-live';
+import { Notices } from '../notices/notices';
 import { useWaitingReviews } from '../reviews/use-waiting-reviews';
 import { readTheme, rememberLastWorkspace, rememberTheme } from '../shared/browser-memory';
 import { FrontPage } from '../shared/front-page';
@@ -220,6 +221,7 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
           <Outlet key={workspace.id} />
           <SwitchGuard workspaces={workspaces} />
         </AppShell>
+        <Notices workspaces={workspaces} />
       </DayShellProvider>
     </CurrentWorkspace>
   );

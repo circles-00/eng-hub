@@ -8,18 +8,18 @@ export function endRunner(session: string, home: string) {
   const folder = process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.()}`;
   // Asking for its status would start it.
   if (!existsSync(`${folder}/${agentProgram.program}/${session}.sock`)) return;
-  const ask = (...args: string[]) =>
-    JSON.parse(
-      Bun.spawnSync([program, ...args], {
-        env: {
-          HOME: home,
-          PATH: process.env.PATH ?? '',
-          XDG_RUNTIME_DIR: folder,
-          HC_SESSION: session,
-        },
-      }).stdout.toString(),
-    );
-  for (const { address } of ask('ls', '--json').terminals) ask('kill', address, '--json');
+  const run = (...args: string[]) =>
+    Bun.spawnSync([program, ...args], {
+      env: {
+        HOME: home,
+        PATH: process.env.PATH ?? '',
+        XDG_RUNTIME_DIR: folder,
+        HC_SESSION: session,
+      },
+    }).stdout.toString();
+  const ask = (...args: string[]) => JSON.parse(run(...args));
+  // A shell is gone once it is ended, and then this has no answer.
+  for (const { address } of ask('ls', '--json').terminals) run('kill', address);
   const { pid, holder } = ask('server', 'status', '--json');
   for (const each of [pid, holder.pid]) process.kill(each);
   const sockets = new Bun.Glob(`${session}*`).scanSync({

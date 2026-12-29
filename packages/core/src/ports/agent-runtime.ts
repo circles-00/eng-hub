@@ -4,6 +4,7 @@ import type {
   AgentQuestion,
   AgentSettings,
   AgentTool,
+  Arrangement,
   ConversationItem,
   SessionDetails,
   SessionTelemetry,
@@ -122,7 +123,9 @@ export type AgentProblem =
   /** That background shell or subagent is not in this conversation. */
   | { kind: 'not_found' }
   /** This tool does not let the hub stop a background shell directly. */
-  | { kind: 'cannot_stop' };
+  | { kind: 'cannot_stop' }
+  /** No shell can start in that folder. */
+  | { kind: 'no_folder' };
 
 export type AgentResult<Value> = { ok: true; value: Value } | { ok: false; problem: AgentProblem };
 
@@ -148,6 +151,16 @@ export interface AgentTerminal {
   /** Settles when it is over, whoever ended it. */
   closed: Promise<void>;
   close(): void;
+}
+
+export interface SeenTerminal {
+  /** Of the agent or the shell. */
+  id: string;
+  kind: 'agent' | 'shell';
+  /** The full path. For a shell the one that it is in now. Untrusted. */
+  folder: string;
+  /** The program that a shell runs now. Untrusted. Null while it waits, and for agents. */
+  running: string | null;
 }
 
 /** What is known of a conversation: all of it, or why it can't be read now. */
@@ -233,13 +246,41 @@ export interface AgentRuntime {
    * `start` or `stop` returned, nothing from before that is told.
    */
   watch(host: AgentHost, onSighting: (sighting: AgentSighting) => void): { stop(): void };
-  /** Any number may be open. The size of the last one counts. */
+  /**
+   * Any number may be open. The size of the last one counts, except for one that was started without
+   * the hub, which keeps its own.
+   */
   openTerminal(
     host: AgentHost,
     agentId: string,
     size: TerminalSize,
     onScreen: (screen: TerminalScreen) => void,
   ): Promise<AgentResult<AgentTerminal>>;
+  /** Those of the hub, the oldest first, and how they were arranged. None where nothing runs. */
+  terminals(host: AgentHost): Promise<
+    AgentResult<{
+      terminals: SeenTerminal[];
+      /** Null while nothing was kept. */
+      arrangement: Arrangement | null;
+      /** Of the arrangement. */
+      version: number;
+    }>
+  >;
+  /** Keeps it on the machine. False, and nothing is kept, when another came after `version`. */
+  arrange(
+    host: AgentHost,
+    arrangement: Arrangement,
+    version: number,
+  ): Promise<AgentResult<boolean>>;
+  /**
+   * Opens a shell that `openTerminal` reaches by this ID. Does nothing when there is one. Null for
+   * the home folder.
+   */
+  openShell(host: AgentHost, id: string, folder: string | null): Promise<AgentResult<void>>;
+  /** All that would end with these shells, by ID. Only those that run something. Untrusted. */
+  runningIn(host: AgentHost, ids: readonly string[]): Promise<AgentResult<Map<string, string[]>>>;
+  /** Ends it with all that runs in it. Never an agent. One that isn't there is fine too. */
+  closeShell(host: AgentHost, id: string): Promise<AgentResult<void>>;
   /**
    * Ends what an earlier version of the hub started with this conversation, which only its own
    * runner could see.

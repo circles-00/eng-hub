@@ -47,18 +47,17 @@ import { setting, size } from '../shared/browser-memory';
 import { useMedia } from '../shared/use-media';
 import { useSetting } from '../shared/use-setting';
 import { useWorkspace, useWorkspacePage } from '../shell/workspace';
+import { TerminalBoard, TerminalControls } from '../terminals/terminal-board';
+import { useBoard } from '../terminals/use-board';
 import { AgentChanges } from './agent-changes';
 import styles from './agent-page.module.css';
 import { AgentQuestion } from './agent-question';
-import { AgentTerminal } from './agent-terminal';
 import { AgentStateMark, placeOf } from './agent-words';
 import { PicturesOf } from './attached-picture';
 import { Composer, ComposerPlaceholder } from './composer';
 import { ConversationPlaceholder, ConversationView } from './conversation-view';
 import { RemoveAgentDialog, StopAgentDialog } from './end-dialogs';
-import { KeyBar } from './key-bar';
 import { SessionDetails } from './session-details';
-import { useTerminalLink } from './terminal-link';
 import { UnsentPrompts } from './unsent-prompts';
 import { useAgents } from './use-agents';
 import { useConversation } from './use-conversation';
@@ -173,7 +172,12 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const isStopped = state === 'stopped';
   const isRunning = !isStopped && state !== 'starting';
   const isTerminal = view === 'terminal' && isRunning;
-  const { link, isLive } = useTerminalLink(workspaceId, agent.id, isTerminal);
+  const board = useBoard({
+    ...{ workspaceId, agent, device, isTouch },
+    machineId: agent.machineId,
+    canType: !archived,
+    isOn: isTerminal,
+  });
   const conversation = useConversation(workspaceId, agent.id);
   const [sending, setSending] = useSending(conversation.items);
   const asked = useQuestion(workspaceId, agent);
@@ -184,6 +188,11 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const showsQuestion =
     state === 'needs_you' || state === 'unclear' || (Boolean(asked.question) && !isTerminal);
   const showTerminal = () => setView('terminal');
+  // What is typed below must not go to an agent that the user does not see. With touch, that box
+  // is the one way to type, so there it is for the terminal in front.
+  const isAgentInFront = isTouch
+    ? board.current?.id === agent.id
+    : (board.shown?.tab.columns.flat().includes(agent.id) ?? false);
   const otherView = isTerminal
     ? { name: 'Conversation', icon: MessagesSquare, show: () => setView('conversation') }
     : { name: 'Terminal', icon: SquareTerminal, show: showTerminal };
@@ -415,12 +424,7 @@ function OpenAgent({ agent }: { agent: Agent }) {
               </div>
             )}
             {isTerminal ? (
-              <AgentTerminal
-                link={link}
-                isLive={isLive}
-                canType={canEdit && !isTouch}
-                device={device}
-              />
+              <TerminalBoard board={board} isPhone={isPhone} />
             ) : state === 'starting' && !conversation.items?.length ? (
               <div className={styles.instead}>
                 <EmptyState title="Starting">{doing}</EmptyState>
@@ -504,11 +508,12 @@ function OpenAgent({ agent }: { agent: Agent }) {
                     />
                   </div>
                 )}
-                {isTerminal && <KeyBar link={link} disabled={!isLive} />}
-                {/* A phone has room for one of them. It stays, as it may still be sending. */}
+                {isTerminal && <TerminalControls board={board} isPhone={isPhone} />}
+                {/* It stays although it is hidden, as it may still be sending. */}
                 <div
                   hidden={
-                    isPhone && (Boolean(toUser) || (showsQuestion && Boolean(asked.question)))
+                    (isPhone && (Boolean(toUser) || (showsQuestion && Boolean(asked.question)))) ||
+                    (isTerminal && !isAgentInFront)
                   }
                 >
                   <Composer

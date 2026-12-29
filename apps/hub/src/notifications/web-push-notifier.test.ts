@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
-import type { NotificationMessage } from '@eng/core';
+import type { SentNotification } from '@eng/core';
 import { createFakeNotificationStore, testNotifier } from '@eng/testing';
 import pino from 'pino';
 import { createWebPushNotifier, toBase64Url } from './web-push-notifier';
@@ -78,14 +78,14 @@ testNotifier('web-push', async () => {
     createdAt: '2026-01-10T09:00:00.000Z',
   });
 
-  const received: NotificationMessage[] = [];
+  const received: SentNotification[] = [];
   const fakeFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     expect(headers.get('content-encoding')).toBe('aes128gcm');
     expect(headers.get('authorization')).toStartWith('vapid t=');
     const body = init?.body as Uint8Array<ArrayBuffer>;
     const plaintext = await decryptAes128Gcm(body, uaKeys.privateKey, uaPublicBytes, authSecret);
-    received.push(JSON.parse(plaintext) as NotificationMessage);
+    received.push(JSON.parse(plaintext) as SentNotification);
     return new Response(null, { status: 201 });
   }) as typeof fetch;
 
@@ -125,6 +125,7 @@ test('removes expired subscriptions when push service returns 410 Gone', async (
   });
 
   await notifier.send({
+    id: 'notice-1',
     workspaceId: 'work',
     kind: 'agent_finished',
     title: 'Done',

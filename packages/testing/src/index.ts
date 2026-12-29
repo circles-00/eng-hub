@@ -60,7 +60,11 @@ export {
   type WorldJiraTransition,
 } from './fakes/jira-world';
 export { createFakeMachines, type FakeDevice, fakeFingerprint } from './fakes/machines';
-export { createFakeNotificationStore, createFakeNotifier } from './fakes/notifier';
+export {
+  createFakeNotificationStore,
+  createFakeNotifier,
+  createFakeOpenPages,
+} from './fakes/notifier';
 export { fakePasswordHasher } from './fakes/password-hasher';
 export {
   createFakeReviewEngine,

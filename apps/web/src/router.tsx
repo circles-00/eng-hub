@@ -42,6 +42,10 @@ const SetupPage = lazyRouteComponent(() => import('./login/setup-page'), 'SetupP
 const SharedItemPage = lazyRouteComponent(() => import('./library/item-page'), 'SharedItemPage');
 const SubmitPage = lazyRouteComponent(() => import('./review/submit-page'), 'SubmitPage');
 const SignInPage = lazyRouteComponent(() => import('./login/sign-in-page'), 'SignInPage');
+const TerminalsPage = lazyRouteComponent(
+  () => import('./terminals/terminals-page'),
+  'TerminalsPage',
+);
 const TicketPage = lazyRouteComponent(() => import('./day/ticket-page'), 'TicketPage');
 const TicketsPage = lazyRouteComponent(() => import('./day/tickets-page'), 'TicketsPage');
 const TimePage = lazyRouteComponent(() => import('./day/time-page'), 'TimePage');
@@ -184,6 +188,12 @@ const routeTree = rootRoute.addChildren([
         validateSearch: addMachineSearch,
       }),
       createRoute({ ...insideData, path: 'machines/$machineId', component: MachinePage }),
+      createRoute({
+        ...insideData,
+        path: 'machines/$machineId/terminals',
+        component: TerminalsPage,
+        staticData: { space: 'screen' },
+      }),
       createRoute({
         ...insideData,
         path: 'library',

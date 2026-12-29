@@ -14,6 +14,7 @@ export * from './live';
 export * from './login';
 export * from './machines';
 export * from './mcp';
+export * from './notices';
 export * from './notifications';
 export * from './passkeys';
 export * from './places';
@@ -27,6 +28,7 @@ export type {
   RouteQuery,
   RouteResponse,
 } from './route';
+export * from './terminals';
 export * from './tickets';
 export * from './user-questions';
 export * from './workspaces';

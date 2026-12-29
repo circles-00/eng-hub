@@ -1,6 +1,15 @@
 import type { NotificationSettings, QuietHours } from '@eng/contracts';
+import { newId } from '../new-id';
+import { plainLine, plainText } from '../plain-text';
 import type { Clock } from '../ports/clock';
-import type { NotificationMessage, NotificationStore, Notifier } from '../ports/notifier';
+import type { WorkspaceRepository } from '../ports/hub-repositories';
+import type {
+  NotificationMessage,
+  NotificationStore,
+  Notifier,
+  OpenPages,
+  SentNotification,
+} from '../ports/notifier';
 
 export function defaultNotificationSettings(): NotificationSettings {
   return {
@@ -80,23 +89,54 @@ export function shouldNotify(
   return true;
 }
 
+/** Browsers show no more buttons on a notification than this. */
+const mostOnDevice = 2;
+
 export function createNotificationDispatcher({
+  workspaces,
   store,
   notifier,
+  pages,
   clock,
   onError,
 }: {
+  workspaces: Pick<WorkspaceRepository, 'find'>;
   store: Pick<NotificationStore, 'readSettings'>;
   notifier: Notifier;
+  pages: OpenPages;
   clock: Clock;
   onError: (error: unknown) => void;
 }) {
+  /** Undefined when the user is not to be told. */
+  function prepare(message: NotificationMessage): SentNotification | undefined {
+    const { workspaceId, title, body, url, actions } = message;
+    if (workspaces.find(workspaceId)?.archived) return undefined;
+    const settings = readWorkspaceNotificationSettings(store, workspaceId);
+    if (!shouldNotify(settings, message, clock.now()) || pages.isShown(url)) return undefined;
+    return {
+      ...message,
+      id: newId(),
+      title: plainLine(title),
+      body: plainText(body),
+      actions: actions?.map((each) => ({ ...each, title: plainLine(each.title) })),
+    };
+  }
+
   return {
+    /** For a page that has just connected: what waited before that, by the same rules. */
+    remind(message: NotificationMessage, tell: (sent: SentNotification) => void): void {
+      const sent = prepare(message);
+      if (sent) tell(sent);
+    },
+
     async dispatch(message: NotificationMessage): Promise<boolean> {
-      const settings = readWorkspaceNotificationSettings(store, message.workspaceId);
-      if (!shouldNotify(settings, message, clock.now())) return false;
+      const sent = prepare(message);
+      if (!sent) return false;
+      pages.tell(sent);
+      // The answers that a device leaves out could be the ones that refuse.
+      const fits = (sent.actions?.length ?? 0) <= mostOnDevice;
       try {
-        await notifier.send(message);
+        await notifier.send(fits ? sent : { ...sent, actions: undefined });
         return true;
       } catch (error) {
         onError(error);

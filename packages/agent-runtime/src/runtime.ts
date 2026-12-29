@@ -1,4 +1,9 @@
-import { type AgentPermissions, type AgentTool, typedText } from '@eng/contracts';
+import {
+  type AgentPermissions,
+  type AgentTool,
+  arrangementSchema,
+  typedText,
+} from '@eng/contracts';
 import type {
   AgentActivity,
   AgentHost,
@@ -27,11 +32,16 @@ import { drawnSince, holds, isPending, readInput, withoutOffer } from './input';
 import { prepare, trust } from './prepare';
 import { type OnScreen, optionAt, readOnScreen } from './question';
 import { codexModes, leavesPlan, readKeptSettings, readShownSettings } from './settings';
-import { openTerminal, readDrawnScreen } from './terminal';
+import { runningIn, runningNow } from './shells';
+import { openTerminal, readDrawnScreen, watchTerminal } from './terminal';
 import { argumentsOf, toolNames } from './tools';
 
 /** The labels by which the hub knows its own terminals. */
-const ownLabels = { agent: 'agent', tool: 'tool' };
+const ownLabels = { agent: 'agent', tool: 'tool', shell: 'shell' };
+/** Where the session keeps how the hub arranged its terminals. */
+const arrangementName = 'eng-arrangement';
+/** Until somebody looks at it. */
+const firstSize = { cols: 120, rows: 40 };
 const lookEveryMs = 5_000;
 /** The user can begin another conversation without a new turn. */
 const lookUpEveryMs = 10_000;
@@ -72,6 +82,8 @@ const terminalSchema = z.object({
   cwd: z.string(),
   state: z.string(),
   created_ms: z.number(),
+  /** Null for a moment, while it is being created. */
+  pid: z.number().nullable(),
   title: z.string().nullish(),
   turn: z.number().default(0),
   status: statusSchema.nullish(),
@@ -83,6 +95,7 @@ const terminalSchema = z.object({
 const listSchema = z.object({ terminals: z.array(terminalSchema) });
 const readSchema = z.object({ text: z.string() });
 const sentSchema = z.object({ started: z.boolean().nullable() });
+const keptSchema = z.object({ value: z.unknown(), version: z.number() });
 const subscribedSchema = z.object({ channel: z.number() });
 
 type Terminal = z.infer<typeof terminalSchema>;
@@ -121,9 +134,14 @@ export function createAgentRuntime(
     return guard;
   }
 
-  function open(host: AgentHost, mayStart = false): Promise<AgentResult<Connection>> {
+  async function open(host: AgentHost, mayStart = false): Promise<AgentResult<Connection>> {
     const session = sessionOf(host);
-    if (session.connection) return session.connection;
+    if (session.connection) {
+      const opened = await session.connection;
+      const isFinal = opened.ok || opened.problem.kind !== 'not_running' || !mayStart;
+      // That attempt was one that may not start it.
+      return isFinal ? opened : open(host, mayStart);
+    }
     const opening = connect(machines, host, mayStart);
     session.connection = opening;
     const forget = () => {
@@ -194,7 +212,8 @@ export function createAgentRuntime(
     for (const terminal of listed.value) {
       const id = idOf(host, terminal);
       const tool = toolOf(terminal);
-      if (!id || !tool) continue;
+      // The user may run a tool in a shell too.
+      if (!id || !tool || terminal.labels[ownLabels.shell]) continue;
       agents.set(id, {
         activity: activityOf(terminal),
         turn: terminal.turn,
@@ -493,6 +512,12 @@ export function createAgentRuntime(
       if (!erased.ok) return erased;
     }
     return failed({ kind: 'not_taken' });
+  }
+
+  async function homeOn({ machine }: AgentHost): Promise<string | null> {
+    const args = ['-c', 'printf %s "$HOME"'];
+    const asked = await machines.run(machine, { program: '/bin/sh', args });
+    return asked.ok ? new TextDecoder().decode(asked.value.output) || null : null;
   }
 
   /** Runs `work`, after which `watch` tells nothing that it saw before. */
@@ -807,7 +832,11 @@ export function createAgentRuntime(
       if (!found.ok) return found;
       const opened = await open(host);
       if (!opened.ok) return opened;
-      const terminal = await openTerminal(opened.value, found.value.address, size, onScreen);
+      const { address } = found.value;
+      const terminal =
+        host.session === null
+          ? await watchTerminal(opened.value, address, onScreen)
+          : await openTerminal(opened.value, address, size, onScreen);
       if (!terminal.ok) return terminal;
       const { press, paste, close } = terminal.value;
       const guard = guardOf(host, agentId);
@@ -818,6 +847,84 @@ export function createAgentRuntime(
         // What was typed before goes first.
         close: () => void guard.inTurn(async () => close()),
       });
+    },
+
+    async terminals(host) {
+      const listed = await list(host);
+      if (!listed.ok) return listed;
+      const read = await ask(host, 'doc.get', { name: arrangementName });
+      if (!read.ok && read.problem.kind !== 'not_running') return read;
+      const { value, version } = read.ok
+        ? keptSchema.parse(read.value)
+        : { value: null, version: 0 };
+      const arrangement = arrangementSchema.safeParse(value);
+      return ready({
+        terminals: listed.value
+          .toSorted((a, b) => a.created_ms - b.created_ms)
+          .flatMap((terminal) => {
+            const id = idOf(host, terminal);
+            if (!id) return [];
+            const isShell = terminal.labels[ownLabels.shell] !== undefined;
+            return {
+              id,
+              kind: isShell ? ('shell' as const) : ('agent' as const),
+              folder: (isShell && terminal.foreground?.cwd) || terminal.cwd,
+              running: isShell ? runningNow(terminal) : null,
+            };
+          }),
+        arrangement: arrangement.success ? arrangement.data : null,
+        version,
+      });
+    },
+
+    async arrange(host, value, version) {
+      const kept = await ask(host, 'doc.set', { name: arrangementName, value, version });
+      if (kept.ok) return ready(true);
+      return 'refusal' in kept && kept.refusal === 'conflict' ? ready(false) : kept;
+    },
+
+    async openShell(host, id, folder) {
+      const opened = await open(host, true);
+      if (!opened.ok) return opened;
+      const running = await find(host, id);
+      if (running.ok) return ready(undefined);
+      if (running.problem.kind !== 'not_running') return running;
+      const cwd = folder ?? (await homeOn(host));
+      if (cwd === null) return failed({ kind: 'no_folder' });
+      const started = await ask(
+        host,
+        'terminal.run',
+        {
+          cwd,
+          size: firstSize,
+          env: { COLORTERM: 'truecolor' },
+          labels: { [ownLabels.shell]: id },
+          no_parent: true,
+          no_notify: true,
+          rm: true,
+        },
+        keysMs,
+      );
+      if (started.ok) return ready(undefined);
+      const isRefused = 'refusal' in started && started.refusal === 'spawn_failed';
+      return isRefused ? failed({ kind: 'no_folder' }) : started;
+    },
+
+    async runningIn(host, ids) {
+      const listed = await list(host);
+      if (!listed.ok) return listed;
+      const shells = listed.value.flatMap(({ labels, pid }) => {
+        const id = labels[ownLabels.shell];
+        return id && ids.includes(id) && pid !== null ? [{ id, pid }] : [];
+      });
+      return runningIn(machines, host.machine, shells);
+    },
+
+    async closeShell(host, id) {
+      const found = await find(host, id);
+      if (!found.ok) return found.problem.kind === 'not_running' ? ready(undefined) : found;
+      if (!found.value.labels[ownLabels.shell]) return failed({ kind: 'not_found' });
+      return end(host, id);
     },
 
     async endEarlier(machine, conversation) {
@@ -873,7 +980,7 @@ const isHere = ({ address }: Terminal) => !address.includes('/');
 
 /** Its own ID for one of the hub, and the name of its terminal for others. */
 const idOf = ({ session }: AgentHost, { labels, address }: Terminal) =>
-  session === null ? address : labels[ownLabels.agent];
+  session === null ? address : (labels[ownLabels.agent] ?? labels[ownLabels.shell]);
 
 /** One of the hub is known before it has told anything. */
 const toolOf = ({ status, foreground, labels }: Terminal) =>

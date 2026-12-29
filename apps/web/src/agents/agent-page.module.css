@@ -62,42 +62,6 @@
   min-height: 0;
 }
 
-/* The terminal is dark in both themes, as the tools' own colours are made for that. */
-.terminal {
-  position: relative;
-  display: flex;
-  flex: 1 1 0;
-  min-height: 0;
-  padding: var(--space-2);
-  background: #131413;
-}
-
-.terminal:focus-within {
-  box-shadow: inset 0 0 0 2px var(--focus);
-}
-
-.screen {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  touch-action: none;
-}
-
-.terminal[data-old] .screen {
-  opacity: 0.5;
-}
-
-.connecting {
-  position: absolute;
-  top: var(--space-3);
-  right: var(--space-3);
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--corner);
-  background: var(--panel);
-  color: var(--text);
-}
-
 .controls {
   display: flex;
   flex: none;
@@ -128,39 +92,6 @@
 
 .controls:empty {
   display: none;
-}
-
-.keys {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  gap: 2px;
-}
-
-.keys > button {
-  display: grid;
-  place-items: center;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--fill-line);
-  border-radius: var(--corner);
-  background: var(--fill);
-  font: var(--strong) var(--type-13) var(--sans);
-  touch-action: manipulation;
-}
-
-.keys > button:active {
-  background: var(--fill-pressed);
-}
-
-@media (hover: hover) {
-  .keys > button:hover {
-    background: var(--fill-hover);
-  }
-}
-
-.keys > button:disabled {
-  color: var(--text-muted);
 }
 
 .stopped {
@@ -197,10 +128,6 @@
   .main {
     border: 0;
     border-radius: 0;
-  }
-
-  .terminal {
-    padding: var(--space-1);
   }
 
   .controls {
