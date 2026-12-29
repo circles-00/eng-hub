@@ -71,7 +71,7 @@ Each port has one contract test suite, run against both its fake and its real ad
 ```
 data/
   hub.sqlite                      login, sessions, workspace list, shared library items
-  workspaces/<id>/workspace.sqlite  projects, machines, workspace library items, reviews, audit
+  workspaces/<id>/workspace.sqlite  projects, machines, workspace and project library items, reviews, audit
   backups/
 ```
 
@@ -92,7 +92,7 @@ data/
 - **Connection:** system OpenSSH with connection sharing, a dedicated hub key, strict host key checking and pinned keys in the hub's own known-hosts file. In Docker the hub's own laptop is reached over SSH like any other; running natively it may use local execution.
 - **Running commands:** the executor takes a program and an argument array and does the shell quoting in one tested place. No other code builds shell strings.
 - **Per workspace on a machine:** herdr-core session `eng-<workspace>`, own folder under `~/.local/share/eng-system/<workspace>/`, and own `CLAUDE_CONFIG_DIR` when the machine serves more than one workspace.
-- **Rules and skills:** synced there as a plugin folder and passed with `--plugin-dir` and an appended system prompt. `~/.claude` is not touched.
+- **Rules and skills:** synced there as a plugin folder and passed with `--plugin-dir` and an appended system prompt. Each project has a folder of its own, `library-<project>`, so sending one never changes what an agent of another reads (decision 0019). `itemsInUse` in `core/src/library/items.ts` decides what a project gets, and nothing else does. `~/.claude` is not touched.
 
 ## Agents
 
@@ -126,7 +126,7 @@ Reviews are jobs saved in the workspace database. After a hub restart, a job is 
 - A worktree made for it is marked `keepsBranch`: removing the agent removes that folder and never the branch. A folder that was there before is not recorded as the agent's, so it can't be removed.
 - The page of the change shows the summary from the agent's own last message, and beside it what Git says about the merge. The two are never mixed.
 - It is told not to push. `AgentRuntime` also passes what each tool documents for refusing the usual push commands, `gh` and `glab` (`agent-runtime/src/local-only.ts`). This stops habits, not intent: a script can still push. Codex has no such setting, and asks first in the modes it is offered in.
-- Its rules, like those of a review, are built in (`core/src/library/default-rules.ts`) until the workspace has a rule of the same name, `conflicts` or `review`.
+- Its rules, like those of a review, are built in (`core/src/library/default-rules.ts`) until the project or its workspace has a rule of the same name, `conflicts` or `review`.
 
 ## Security rules
 

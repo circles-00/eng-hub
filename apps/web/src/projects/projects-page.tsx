@@ -79,6 +79,12 @@ export function ProjectsPage() {
                   <ListRow
                     key={project.id}
                     title={project.repository}
+                    opener={
+                      <Link
+                        to="/w/$workspaceId/projects/$projectId"
+                        params={{ ...params, projectId: project.id }}
+                      />
+                    }
                     detail={
                       <span className={styles.detail}>
                         <span>
@@ -231,6 +237,7 @@ function RemoveProjectDialog({ workspaceId, project, onClose }: DialogProps) {
         Its open changes leave the lists, except those that ask for your review. Nothing changes on{' '}
         {serviceNames[project.service]}, and you can add it again.
       </p>
+      <p>Rules, skills and agent profiles that only this project has are deleted for good.</p>
     </ConfirmDialog>
   );
 }

@@ -1,6 +1,8 @@
 import {
   type LibraryKind,
   libraryKinds,
+  type Project,
+  projectItemRoutes,
   sharedItemRoutes,
   type Workspace,
   workspaceItemRoutes,
@@ -22,16 +24,27 @@ export interface LibraryDialogProps {
   onClose: () => void;
 }
 
-export function NewItemDialog({ workspace, to, onClose }: LibraryDialogProps) {
-  const params = { workspaceId: workspace.id };
+interface NewItemDialogProps extends Omit<LibraryDialogProps, 'to'> {
+  to: LibraryDialogProps['to'] | Project;
+}
+
+const routesFor = { workspace: workspaceItemRoutes, shared: sharedItemRoutes };
+
+export function NewItemDialog({ workspace, to, onClose }: NewItemDialogProps) {
+  const project = typeof to === 'object' ? to : undefined;
+  const params = { workspaceId: workspace.id, projectId: project?.id ?? '' };
   const navigate = useNavigate();
   const [kind, setKind] = useState<LibraryKind>('rule');
   const isShared = to === 'shared';
   const create = useHubMutation(
-    isShared ? sharedItemRoutes.create : workspaceItemRoutes.create,
+    typeof to === 'object' ? projectItemRoutes.create : routesFor[to].create,
     ({ id }) =>
       navigate({
-        to: isShared ? '/w/$workspaceId/shared-library/$itemId' : '/w/$workspaceId/library/$itemId',
+        to: project
+          ? '/w/$workspaceId/projects/$projectId/library/$itemId'
+          : isShared
+            ? '/w/$workspaceId/shared-library/$itemId'
+            : '/w/$workspaceId/library/$itemId',
         params: { ...params, itemId: id },
       }),
   );
@@ -42,7 +55,9 @@ export function NewItemDialog({ workspace, to, onClose }: LibraryDialogProps) {
 
   return (
     <Dialog
-      title={isShared ? 'Add to the shared library' : `Add to ${workspace.name}`}
+      title={
+        isShared ? 'Add to the shared library' : `Add to ${project?.repository ?? workspace.name}`
+      }
       open
       onOpenChange={onClose}
       actions={

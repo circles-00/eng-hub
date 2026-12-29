@@ -1,21 +1,11 @@
 import { changeDefaultRuleRoute, type DefaultRuleName } from '@eng/contracts';
-import { Button, Dialog, List, ListRow, Notice, Panel } from '@eng/ui';
+import { Button, List, ListRow, Notice, Panel } from '@eng/ui';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Pencil } from 'lucide-react';
 import { useHubMutation } from '../hub/queries';
-import { Markdown } from '../review/markdown';
 import { useWorkspace } from '../shell/workspace';
-
-const words: Record<DefaultRuleName, { title: string; use: string }> = {
-  review: {
-    title: 'Default review rules',
-    use: 'For AI reviews: what they look for, and how they word findings.',
-  },
-  conflicts: {
-    title: 'Default conflict rules',
-    use: 'For “Fix conflicts”: how an agent merges, solves each conflict and tells what it did.',
-  },
-};
+import { defaultRuleWords } from './kinds';
+import { ReadDialog } from './read-dialog';
 
 /** The hub's own, which become a rule of this workspace once they are changed. */
 export function DefaultRules({ rules }: { rules: { name: DefaultRuleName; text: string }[] }) {
@@ -31,7 +21,7 @@ export function DefaultRules({ rules }: { rules: { name: DefaultRuleName; text: 
     !archived && (
       <Button
         icon={Pencil}
-        aria-label={`Change: ${words[name].title}`}
+        aria-label={`Change: ${defaultRuleWords[name].title}`}
         pending={change.isPending && change.variables.body.name === name}
         onClick={() => change.mutate({ params, body: { name } })}
       >
@@ -45,9 +35,9 @@ export function DefaultRules({ rules }: { rules: { name: DefaultRuleName; text: 
         {rules.map(({ name }) => (
           <ListRow
             key={name}
-            title={words[name].title}
+            title={defaultRuleWords[name].title}
             opener={<Link to="/w/$workspaceId/library" params={params} search={{ rule: name }} />}
-            detail={words[name].use}
+            detail={defaultRuleWords[name].use}
             action={changeButton(name)}
           >
             {change.error && !open && change.variables?.body.name === name && (
@@ -57,21 +47,16 @@ export function DefaultRules({ rules }: { rules: { name: DefaultRuleName; text: 
         ))}
       </List>
       {open && (
-        <Dialog
-          title={words[open.name].title}
+        <ReadDialog
+          title={defaultRuleWords[open.name].title}
           description="Used until this workspace has its own. Changing them makes a copy for it."
-          open
-          onOpenChange={() =>
+          text={open.text}
+          problem={change.error?.message}
+          onClose={() =>
             navigate({ to: '/w/$workspaceId/library', params, search: {}, replace: true })
           }
-          actions={changeButton(open.name)}
-        >
-          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard scrolls the dialog from here. */}
-          <section aria-label={words[open.name].title} tabIndex={0} data-focus-first>
-            <Markdown>{open.text}</Markdown>
-          </section>
-          {change.error && <Notice kind="error" title={change.error.message} />}
-        </Dialog>
+          action={changeButton(open.name)}
+        />
       )}
     </Panel>
   );

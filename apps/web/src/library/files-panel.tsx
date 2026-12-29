@@ -17,7 +17,7 @@ import { useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useForm } from '../shared/use-form';
 import { useWorkspace } from '../shell/workspace';
-import type { ItemRoutes } from './item-routes';
+import { type ItemRoutes, useItemParams } from './item-routes';
 
 interface FilesPanelProps {
   item: LibraryItemDetail;
@@ -94,14 +94,14 @@ interface AddFileDialogProps extends Pick<FilesPanelProps, 'item' | 'routes' | '
 }
 
 function AddFileDialog({ item, routes, onOpen, onClose }: AddFileDialogProps) {
-  const { id: workspaceId } = useWorkspace();
+  const params = useItemParams(item.id);
   const save = useHubMutation(routes.saveFile);
   const isNew = (path: string) => !item.files.some((file) => file.path === path);
   const schema = z.object({ path: itemPathSchema.refine(isNew, 'There already is such a file.') });
   const { errors, onSubmit } = useForm(schema, ({ path }) =>
     save.mutate(
       {
-        params: { workspaceId, itemId: item.id },
+        params,
         body: { path, text: '', basedOn: item.changedAt },
       },
       {
@@ -148,7 +148,7 @@ interface RemoveFileDialogProps extends Pick<FilesPanelProps, 'item' | 'routes'>
 }
 
 function RemoveFileDialog({ item, routes, path, onClose }: RemoveFileDialogProps) {
-  const { id: workspaceId } = useWorkspace();
+  const params = useItemParams(item.id);
   const remove = useHubMutation(routes.removeFile, onClose);
   return (
     <ConfirmDialog
@@ -158,7 +158,7 @@ function RemoveFileDialog({ item, routes, path, onClose }: RemoveFileDialogProps
       confirm={{ label: 'Delete file', icon: Trash2, danger: true }}
       pending={remove.isPending}
       problem={remove.error?.message}
-      onConfirm={() => remove.mutate({ params: { workspaceId, itemId: item.id }, query: { path } })}
+      onConfirm={() => remove.mutate({ params, query: { path } })}
     >
       <p>The hub deletes it from {item.name} for good.</p>
     </ConfirmDialog>

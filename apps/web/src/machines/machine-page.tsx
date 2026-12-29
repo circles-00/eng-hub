@@ -164,8 +164,9 @@ function LibraryPanel({ machine: { id, device, library } }: { machine: Machine }
           <Link to="/w/$workspaceId/library" params={params}>
             rules and skills
           </Link>
-        </TextLink>
-        . Your own Claude settings there are never changed.
+        </TextLink>{' '}
+        with what each project changes. New ones get the latest first. Your own Claude settings
+        there are never changed.
       </p>
       {send.error && <Notice kind="error" title={send.error.message} />}
       {!archived && (
