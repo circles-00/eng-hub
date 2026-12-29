@@ -35,7 +35,7 @@ export function workspaceLibrary({ library, audit, atomically }: WorkspaceContex
   };
 }
 
-/** What is done to it is not about any one workspace, so no audit log has it. */
+/** It is not about any one workspace. The hub writes what is done to it in the log of each. */
 export function sharedLibrary(items: Records<StoredItem>): Library {
   return { items, change: (_action, _name, work) => work() };
 }

@@ -155,6 +155,26 @@ test('a shared item reaches only the workspaces that switched it on', async () =
   expect(onLaptop()['rules.md']).not.toContain('Be brief');
 });
 
+test('what is done to a shared item is in the audit log of each workspace', async () => {
+  const side = await createWorkspace('Side');
+  const item = await create(shared, 'rule', 'style');
+  const changed = await readAs(
+    sharedItemRoutes.saveFile,
+    await save(shared, item, 'style.md', 'Be brief'),
+  );
+  expect((await save(shared, item, 'style.md', 'Refused')).status).toBe(409);
+  await remove(shared, changed);
+  for (const workspace of [work, side]) {
+    const { entries } = await readAs(listAuditRoute, await send('GET', `${workspace}/audit`));
+    expect(entries.slice(0, 4).map(({ action, subject }) => [action, subject])).toEqual([
+      ['item_removed', 'style, shared by all workspaces'],
+      ['item_changed', 'style, shared by all workspaces'],
+      ['item_added', 'style, shared by all workspaces'],
+      ['workspace_created', expect.any(String)],
+    ]);
+  }
+});
+
 test('a machine gets a plugin folder, and shows when it is behind', async () => {
   const library = `${work}/library`;
   const skill = await create(library, 'skill', 'review');

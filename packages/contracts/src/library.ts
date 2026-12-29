@@ -122,8 +122,8 @@ function itemRoutes<Place extends string>(place: Place) {
     remove: {
       method: 'DELETE',
       path: `/api/${place}/:itemId`,
-      /** The item's `changedAt` that the user saw, so that no newer change is deleted. */
-      query: z.object({ basedOn: z.iso.datetime() }),
+      /** The item's `changedAt` that the user saw. With it, no newer change is deleted. */
+      query: z.object({ basedOn: z.iso.datetime().optional() }),
       response: doneSchema,
     },
   } as const satisfies Record<string, RouteContract>;
