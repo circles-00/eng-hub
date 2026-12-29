@@ -270,6 +270,7 @@ interface SendDialogProps {
 
 function SendDialog({ prompt, params, onClose, onSent }: SendDialogProps) {
   const [text, setText] = useState(prompt);
+  const [promptId] = useState(() => crypto.randomUUID());
   const send = useHubMutation(sendPromptRoute, onSent);
   return (
     <Dialog
@@ -284,7 +285,7 @@ function SendDialog({ prompt, params, onClose, onSent }: SendDialogProps) {
             icon={SendHorizontal}
             pending={send.isPending}
             disabled={text.trim() === ''}
-            onClick={() => send.mutate({ params, body: { text } })}
+            onClick={() => send.mutate({ params, body: { text, when: 'in_turn', promptId } })}
           >
             Send to the agent
           </Button>
@@ -293,7 +294,7 @@ function SendDialog({ prompt, params, onClose, onSent }: SendDialogProps) {
     >
       <TextArea
         label="Prompt"
-        hint="It gets this as one prompt. You can still change it."
+        hint="It gets this as one prompt, once it is done with what it does now. You can still change it."
         value={text}
         onChange={(event) => setText(event.target.value)}
       />

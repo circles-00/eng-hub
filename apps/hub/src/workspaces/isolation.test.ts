@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { conversationPath, livePath, terminalPath } from '@eng/contracts';
+import { type AgentQuestion, conversationPath, livePath, terminalPath } from '@eng/contracts';
 import { newId, type OpenForge, type OpenIssueTracker } from '@eng/core';
 import {
   addWorldChange,
@@ -171,7 +171,13 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     ...{ tool: 'claude', model: null, permissions: 'manual' },
     prompt: mark,
   }),
-  [`POST ${agent}/prompt`]: () => ({ text: 'Sent by the test' }),
+  [`POST ${agent}/prompt`]: () => ({
+    text: 'Sent by the test',
+    promptId: crypto.randomUUID(),
+  }),
+  [`POST ${agent}/waiting/send`]: ({ promptId }) => ({ promptId }),
+  [`POST ${agent}/waiting/remove`]: ({ promptId }) => ({ promptId }),
+  [`POST ${agent}/permissions`]: () => ({ permissions: 'manual' }),
   [`POST ${agent}/settings`]: () => ({ model: 'haiku', permissions: 'manual' }),
   [`POST ${agent}/files`]: () => ({ name: 'notes.txt', content: 'aGVsbG8=' }),
   [`POST ${agent}/answer`]: () => ({ questionId: 'question', key: '1' }),
@@ -305,10 +311,14 @@ async function createFull(mark: string) {
     return started.id;
   };
   const agentId = await startAgent();
-  fakeAgents.set(agentId, { activity: 'asking' }, { id: 'question', text: mark, options });
+  fakeAgents.set(agentId, { activity: 'asking' }, question(mark));
   // One that asks nothing, for telling it something.
   const talkingId = await startAgent();
   fakeAgents.set(talkingId, { activity: 'waiting' });
+  // One at work, with something that waits for it.
+  const busyId = await startAgent();
+  const promptId = crypto.randomUUID();
+  await make('POST', `/agents/${busyId}/prompt`, { text: mark, promptId });
   const { folder } = await make('GET', `/agents/${agentId}`);
   Object.assign(copies.work(folder), {
     diff: `diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+${mark}\n`,
@@ -325,6 +335,8 @@ async function createFull(mark: string) {
   const ids: Ids = {
     agentId,
     talkingId,
+    busyId,
+    promptId,
     version,
     lossId: loss.id,
     unusedMachineId: unused.id,
@@ -349,7 +361,10 @@ async function createFull(mark: string) {
   return { mark, ids };
 }
 
-const options = [{ key: '1', label: 'Yes' }];
+const question = (text: string): AgentQuestion => ({
+  ...{ id: 'question', kind: 'question', text, actions: [], leftOut: [] },
+  options: [{ key: '1', label: 'Yes', detail: null, isCurrent: false }],
+});
 
 function addressOf(path: string, ids: Ids): string {
   return path.replaceAll(/:(\w+)/g, (_, name) => {
@@ -375,11 +390,22 @@ function contentsOf({ ids }: { ids: Ids }) {
 }
 
 /** Some things can't be done to the same one. */
-function suited({ mark, ids }: { mark: string; ids: Ids }, name: string) {
-  const { talkingId = '', unusedMachineId = '' } = ids;
+async function suited(
+  { mark, ids }: { mark: string; ids: Ids },
+  name: string,
+): Promise<{ mark: string; ids: Ids }> {
+  const { talkingId = '', busyId = '', unusedMachineId = '' } = ids;
   if (name.endsWith('/continue')) fakeAgents.end(talkingId);
   if (/\/(prompt|continue|settings)$/.test(name))
     return { mark, ids: { ...ids, agentId: talkingId } };
+  if (name.includes('/waiting/')) return { mark, ids: { ...ids, agentId: busyId } };
+  if (name.endsWith('/permissions')) {
+    const machine = { id: ids.machineId ?? '', device: 'laptop', login: null };
+    fakeAgents.addOutside(machine, `outside-${mark}`, { folder: '/elsewhere', doing: mark });
+    const { text } = await send('GET', `/api/w/${ids.workspaceId}/agents`);
+    const [outside] = JSON.parse(text).agents.filter((each: { outside: boolean }) => each.outside);
+    return { mark, ids: { ...ids, agentId: outside.id } };
+  }
   if (name === 'DELETE /api/w/:workspaceId/machines/:machineId') {
     return { mark, ids: { ...ids, machineId: unusedMachineId } };
   }
@@ -407,8 +433,8 @@ test.each(routes.filter((route) => !isSocket(route)))(
   '$name reaches only its own workspace',
   async ({ method, path, name }) => {
     count += 1;
-    const mine = suited(await createFull(`mine-${count}`), name);
-    const theirs = suited(await createFull(`theirs-${count}`), name);
+    const mine = await suited(await createFull(`mine-${count}`), name);
+    const theirs = await suited(await createFull(`theirs-${count}`), name);
     const before = contentsOf(theirs);
     const bodyFor = (ids: Ids) => bodies[name]?.(ids, mine.mark);
     const body = bodyFor(mine.ids);

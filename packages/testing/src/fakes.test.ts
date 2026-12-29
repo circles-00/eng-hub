@@ -68,11 +68,14 @@ testAgentRuntime(async () => {
   const machine = { id: 'laptop', device: 'laptop', login: null };
   const question = {
     id: 'question',
+    kind: 'question' as const,
     text: 'Do you want to proceed?',
     options: [
-      { key: '1', label: 'Yes' },
-      { key: '2', label: 'No' },
+      { key: '1', label: 'Yes', detail: null, isCurrent: false },
+      { key: '2', label: 'No', detail: null, isCurrent: false },
     ],
+    actions: [],
+    leftOut: [],
   };
   return {
     runtime: fake.runtime,

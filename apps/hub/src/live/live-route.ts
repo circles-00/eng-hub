@@ -27,7 +27,9 @@ export function addSocketRoutes(
     app.get(path, (c) => {
       const workspace = c.get('workspace');
       const agent = agents.read(workspace, c.req.param('agentId'));
-      return agent.ok ? open(c, use(workspace, agent.value.id)) : refuse(c, agent.problem);
+      return agent.ok
+        ? open(c, use(workspace, agent.value.id, c.req.query('from')))
+        : refuse(c, agent.problem);
     });
   }
 }

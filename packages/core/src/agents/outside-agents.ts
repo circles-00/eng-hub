@@ -1,4 +1,4 @@
-import { type Agent, type AgentEvent, agentTools } from '@eng/contracts';
+import { type Agent, type AgentEvent, agentTools, type WaitingPrompt } from '@eng/contracts';
 import { isSameAccount } from '../machines/machines';
 import { noSuchMachine } from '../machines/problems';
 import type {
@@ -22,6 +22,9 @@ interface OutsideServices {
   runtime: AgentRuntime;
   otherWorkspaces: OtherWorkspaces;
   publish: (workspaceId: string, event: AgentEvent) => void;
+  waitingFor: (workspace: WorkspaceContext, agentId: string) => WaitingPrompt[];
+  /** Sends what was kept until it waits, or drops that when it is gone. */
+  tend: (workspace: WorkspaceContext, agentId: string) => void;
   onError: (error: unknown) => void;
 }
 
@@ -31,6 +34,8 @@ export interface ViewedConversation {
   activity: AgentActivity | 'ended';
   /** It should have a conversation, and none was found. */
   isMissing: boolean;
+  /** True when its machine does not answer, so the hub can't tell whether it has a conversation. */
+  isAway?: boolean;
 }
 
 interface Watched {
@@ -57,7 +62,7 @@ export const isOutsideId = (id: string) => id.startsWith('outside.');
 
 /** Sessions that were started on a machine without the hub. Nothing of them is kept. */
 export function createOutsideAgents(services: OutsideServices) {
-  const { runtime, otherWorkspaces, publish, onError } = services;
+  const { runtime, otherWorkspaces, publish, waitingFor, tend, onError } = services;
   const watched = new Map<string, Watched>();
   const hostOn = (machine: MachineAccess): AgentHost => ({ machine, session: null });
 
@@ -95,8 +100,9 @@ export function createOutsideAgents(services: OutsideServices) {
     const repository = findRepository(workspace, machine, seen.folder);
     if (repository === undefined) return undefined;
     const state = stateOf({ phase: 'running', seen, unread: false }, true);
+    const id = idOf(machine.id, terminal, seen);
     return {
-      id: idOf(machine.id, terminal, seen),
+      id,
       title: seen.doing ?? agentTools[seen.tool].name,
       state,
       doing: null,
@@ -112,6 +118,7 @@ export function createOutsideAgents(services: OutsideServices) {
       permissions: null,
       folder: seen.folder,
       branch: null,
+      waiting: waitingFor(workspace, id),
       startedAt: seen.startedAt,
       changedAt: told?.state === state ? told.changedAt : new Date().toISOString(),
     };
@@ -138,10 +145,13 @@ export function createOutsideAgents(services: OutsideServices) {
     for (const agent of now.values()) {
       if (!Bun.deepEquals(agent, before.get(agent.id))) {
         publish(workspace.id, { type: 'agent', agent, news: null });
+        if (agent.state === 'idle') tend(workspace, agent.id);
       }
     }
     for (const id of before.keys()) {
-      if (!now.has(id)) publish(workspace.id, { type: 'agent_removed', agentId: id });
+      if (now.has(id)) continue;
+      publish(workspace.id, { type: 'agent_removed', agentId: id });
+      tend(workspace, id);
     }
   }
 
@@ -202,9 +212,27 @@ export function createOutsideAgents(services: OutsideServices) {
     return done({ agent, machine, name: terminal, seen });
   }
 
+  /** False while its machine was not looked at yet, or does not answer. */
+  function isGone(workspace: WorkspaceContext, id: string): boolean {
+    const [, machineId = ''] = id.split('.');
+    const machine = workspace.machines.find(machineId);
+    if (!machine) return true;
+    const entry = watch(workspace, machine);
+    return entry.last?.ok === true && !agentsIn(entry, machineId).some((each) => each.id === id);
+  }
+
   const subjectOf = ({ title, device }: Agent) => `${title} on ${device}, started elsewhere`;
 
   return {
+    isGone,
+
+    /** Tells what is different about one, other than what is seen of it. */
+    refresh(workspace: WorkspaceContext, id: string): void {
+      const [, machineId = ''] = id.split('.');
+      const entry = watched.get(`${workspace.id}/${machineId}`);
+      if (entry?.last) see(entry, machineId, entry.last);
+    },
+
     async list(workspace: WorkspaceContext): Promise<Agent[]> {
       const machines = workspace.machines.list();
       stopRemoved(workspace);
@@ -238,7 +266,15 @@ export function createOutsideAgents(services: OutsideServices) {
       const found = find(workspace, id);
       if (!found.ok) return { place: null, activity: 'ended', isMissing: true };
       const { machine, agent, seen } = found.value;
-      if (!seen) return { machine, place: null, activity: 'waiting', isMissing: false };
+      if (!seen) {
+        return {
+          machine,
+          place: null,
+          activity: 'waiting',
+          isMissing: false,
+          isAway: agent.state === 'offline',
+        };
+      }
       const { conversation, activity, tool, turn } = seen;
       return {
         machine,

@@ -3,7 +3,7 @@ import type { AgentLaunch } from '@eng/core';
 import { createGuard } from './guard';
 import { holds, readInput, withoutOffer } from './input';
 import { localOnly } from './local-only';
-import { readQuestion } from './question';
+import { readOnScreen } from './question';
 import { argumentsOf, type Prepared } from './tools';
 
 const launch: AgentLaunch = {
@@ -31,6 +31,7 @@ const prepared: Prepared = {
   instructions: 'Use the words of the spec.',
   codexServers: '{"post"={command="false",enabled=false}}',
 };
+const questionOn = (screen: string) => readOnScreen('claude', true, screen)?.shown;
 const trusted = 'projects={"/home/sam/web"={trust_level="trusted"}}';
 const words = (more: Partial<AgentLaunch>, hasConversation = false) =>
   argumentsOf[more.tool ?? 'claude'](
@@ -73,9 +74,10 @@ test('codex gets a sandbox, no servers or apps and the library, also when it goe
     expect(each.join(' ')).toContain('--disable apps --disable plugins');
     expect(each.join(' ')).toContain('Use the words of the spec.');
   }
-  expect(start.join(' ')).toContain('-a on-request -s read-only');
+  const asksUser = '-c approvals_reviewer="user"';
+  expect(start.join(' ')).toContain(`-a on-request -s read-only ${asksUser}`);
   expect(start.slice(-2)).toEqual(['--', 'Fix the refund retry']);
-  expect(resume.join(' ')).toContain('-a on-request -s workspace-write');
+  expect(resume.join(' ')).toContain(`-a on-request -s workspace-write ${asksUser}`);
   expect(resume[0]).toBe('resume');
   expect(resume.at(-1)).toBe(launch.conversation ?? '');
   expect(words({ tool: 'codex' }).join(' ')).toContain('-a never -s workspace-write');
@@ -103,7 +105,7 @@ test('no tool can be started in a mode that never asks and has no limits', () =>
 });
 
 test('a question is read from the screen of each tool, with only its own words', () => {
-  const claude = readQuestion(
+  const claude = questionOn(
     [
       '● 1. An older list',
       '────────────────────',
@@ -135,16 +137,48 @@ test('a question is read from the screen of each tool, with only its own words',
     '› 1. Yes, proceed (y)',
     '  2. No (esc)',
   ].join('\n');
-  expect(readQuestion(codex)?.text).toBe(
+  expect(questionOn(codex)?.text).toBe(
     'Would you like to run the following command?\n  $ touch a.txt',
   );
-  expect(readQuestion(codex)?.options.map(({ label }) => label)).toEqual(['Yes, proceed', 'No']);
-  expect(readQuestion('1. One\n2. Two')).toBeNull();
+  expect(questionOn(codex)?.options.map(({ label }) => label)).toEqual(['Yes, proceed', 'No']);
+  expect(questionOn('1. One\n2. Two')).toBeUndefined();
+});
+
+test('an answer that lets it do anything unasked is named, and has no key', () => {
+  // The screen of 2.1.358, started with that mode available.
+  const plan = questionOn(
+    [
+      '● Updated plan',
+      '────────────────────',
+      ' Ready to code?',
+      ' Here is Claude’s plan:',
+      ' Create hi.txt in the repo root containing the word hi.',
+      '────────────────────',
+      ' Would you like to proceed?',
+      '',
+      ' ❯ 1. Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session',
+      '   2. Yes, manually approve edits',
+      '   3. Tell Claude what to change',
+      '      shift+tab to approve with this feedback',
+      '',
+      ' ctrl+g to edit in nano · esc to cancel',
+    ].join('\n'),
+  );
+  expect(plan?.options).toMatchObject([
+    { key: '2', label: 'Yes, manually approve edits' },
+    { key: '3', label: expect.stringContaining('Tell Claude what to change') },
+  ]);
+  expect(plan?.leftOut).toEqual([
+    'Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session',
+  ]);
 });
 
 test('the same question again is another one only when something shows that it is', () => {
   const guard = createGuard();
-  const shown = { text: 'Proceed?', options: [{ key: '1', label: 'Yes' }], answered: [] };
+  const shown = {
+    ...{ kind: 'question' as const, text: 'Proceed?', actions: [], leftOut: [], answered: [] },
+    options: [{ key: '1', label: 'Yes', detail: null, isCurrent: false }],
+  };
   const first = guard.see(shown, '1');
   expect(guard.see(shown, '1')).toEqual(first);
   guard.close();
@@ -174,6 +208,7 @@ test('the box of each tool is found, with what is still in it', () => {
   expect(readInput('codex', codex)?.text).toBe('Fix it\n  and more');
   expect(readInput('codex', '! ls\n\n  GPT')?.isShell).toBe(true);
   expect(readInput('claude', 'Pick a theme')).toBeUndefined();
+  expect(readInput('claude', `❯ Reply ok\n${rule}\n  Select model`)).toBeUndefined();
 
   expect(holds('Fix it\n  and more', 'Fix it\nand more ')).toBe(true);
   expect(holds('[Pasted text #1 +40 lines]', 'a long one')).toBe(true);

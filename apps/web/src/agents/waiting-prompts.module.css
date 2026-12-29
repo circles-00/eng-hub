@@ -1,0 +1,88 @@
+.waiting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--bg);
+}
+
+.waiting ol {
+  max-height: 24dvh;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 44px;
+  padding-left: var(--space-3);
+}
+
+.waiting li + li,
+.row + ol {
+  border-top: 1px solid var(--line);
+}
+
+.about {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--space-3);
+  align-items: baseline;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.about[aria-expanded="true"] {
+  flex-direction: column;
+  gap: 0;
+}
+
+.about[aria-expanded="true"] > .text {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.state {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.row[data-held] .about {
+  display: grid;
+  gap: 0;
+}
+
+.row[data-held] .state {
+  color: var(--warn);
+}
+
+.count {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}

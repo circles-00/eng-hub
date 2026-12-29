@@ -6,6 +6,7 @@ import type {
   StoredAgent,
   StoredItem,
   StoredMachine,
+  StoredPrompt,
 } from './records';
 
 export type StoredConnection = Omit<Connection, 'status'>;
@@ -43,6 +44,7 @@ export interface WorkspaceContext extends ReviewStores, DayStores {
   readonly connections: ConnectionRepository;
   readonly machines: Records<StoredMachine>;
   readonly agents: Records<StoredAgent>;
+  readonly prompts: Records<StoredPrompt>;
   /** Its own rules, skills and agent profiles. */
   readonly library: Records<StoredItem>;
   /** IDs of the items of the shared library that it uses. */

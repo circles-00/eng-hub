@@ -1,31 +1,30 @@
-.question {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-}
-
-.asked {
-  max-height: 20dvh;
-  padding: var(--space-2) var(--space-3);
-  overflow: auto;
-  border-radius: var(--corner);
-  background: var(--bg);
-  color: var(--text);
-  font: var(--regular) var(--type-13) var(--mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.answers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 .start {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
+}
+
+.unsent {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unsent > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-2);
+}
+
+.unsent p {
+  grid-column: 1 / -1;
+}
+
+.unsent pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .long {
@@ -52,14 +51,13 @@
   overflow-wrap: anywhere;
 }
 
-/* One below the other, each easy to hit with a thumb. */
-@media (max-width: 639px) {
-  .answers {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
+.model {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
 
-  .answers > button {
-    min-height: 48px;
-  }
+.model > p {
+  color: var(--text-muted);
+  font-size: 13px;
 }
