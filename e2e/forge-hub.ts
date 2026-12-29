@@ -18,6 +18,7 @@ import type {
 import {
   addFindings,
   type BranchProblem,
+  type ConflictedFiles,
   type NewFinding,
   newId,
   type ReviewTools,
@@ -260,7 +261,14 @@ export type Command = { service: Service } & (
   | { do: 'agent_ends'; id: string }
   | { do: 'agent_files'; folder: string; work: Partial<FakeWork> }
   /** What git says about the branch of a change: where it is, what blocks it, how merged it is. */
-  | { do: 'branch'; name: string; folder?: string; blocked?: BranchProblem; merge?: MergeChanges }
+  | {
+      do: 'branch';
+      name: string;
+      folder?: string;
+      blocked?: BranchProblem;
+      merge?: MergeChanges;
+      conflicts?: ConflictedFiles;
+    }
   | { do: 'laptop_sleeps'; asleep: boolean }
 );
 
@@ -389,6 +397,7 @@ function run(command: Command): unknown {
       if (command.folder) copies.folders.set(command.name, command.folder);
       copies.block(command.blocked);
       copies.setMerge(command.merge ?? {});
+      if (command.conflicts) copies.setConflicts(command.conflicts);
       return undefined;
     case 'laptop_sleeps':
       return void fakeAgents.setUnreachable('laptop', command.asleep ? 'no_answer' : undefined);

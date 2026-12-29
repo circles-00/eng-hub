@@ -153,8 +153,11 @@ export const changedFileSchema = z.object({
   oldMode: z.string().nullable(),
   newMode: z.string().nullable(),
   generated: z.boolean(),
-  /** Why there are no lines to show, if that is the case. */
-  omitted: z.enum(['binary', 'too_large']).nullable(),
+  /**
+   * Why there are no lines to show, if that is the case. `unchanged`: a merge would have changed
+   * it, and it was kept as it was.
+   */
+  omitted: z.enum(['binary', 'too_large', 'unchanged']).nullable(),
   /** Stays while the file's own changes stay the same. */
   viewed: z.boolean(),
   /** Compared with the user's last look. Null when there is nothing to compare. */

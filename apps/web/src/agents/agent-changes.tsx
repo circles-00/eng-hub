@@ -22,10 +22,11 @@ import type { Note } from '../review/rows';
 import { placeOf, type Selection } from '../review/selection';
 import { type Typing, useNewTyping } from '../review/typing-context';
 import { useLinesFrom } from '../review/use-file-lines';
-import { useRows } from '../review/use-rows';
 import { placeKey, type TypedPlace, typedPlaces } from '../review/use-typed';
 import { randomId } from '../shared/random-id';
 import styles from './agent-changes.module.css';
+import { useChangeRows } from './conflict-groups';
+import { count } from './count';
 import { writeComments } from './write-comments';
 
 interface AgentChangesProps {
@@ -114,13 +115,11 @@ function OpenChanges(props: OpenChangesProps) {
     () => collectNotes({ files, threads: [], remarks: [] }, typed),
     [files, typed],
   );
-  const fileRows = useRows({
-    files,
-    lines,
-    notes,
-    split: false,
-    isCollapsed: ({ path, generated }) => collapsed[path] ?? generated,
-  });
+  const {
+    rows: fileRows,
+    drawGroup,
+    drawState,
+  } = useChangeRows({ changes, lines, notes, collapsed });
   // A comment on a file that is no longer changed still has to be somewhere.
   const rows = useMemo(
     () => [
@@ -181,6 +180,11 @@ function OpenChanges(props: OpenChangesProps) {
           Your comments stay. Those on lines move to their file.
         </Notice>
       )}
+      {changes.conflicts?.problem && files.length > 0 && (
+        <Notice kind="info" title={changes.conflicts.problem}>
+          All files are in one list.
+        </Notice>
+      )}
       {rows.length === 0 ? (
         <EmptyState title="No changes yet">What it changes in files appears here.</EmptyState>
       ) : (
@@ -198,15 +202,19 @@ function OpenChanges(props: OpenChangesProps) {
           onJumped={onJumped}
           onTopChange={ignoreTop}
           onToggleFile={(path, value) => setCollapsed((all) => ({ ...all, [path]: value }))}
-          fileActions={(file: ChangedFile) =>
-            canEdit && (
-              <IconButton
-                label="Comment on the file"
-                icon={MessageSquarePlus}
-                onClick={() => startComment({ kind: 'file', path: file.path })}
-              />
-            )
-          }
+          fileActions={(file: ChangedFile) => (
+            <>
+              {drawState(file)}
+              {canEdit && (
+                <IconButton
+                  label="Comment on the file"
+                  icon={MessageSquarePlus}
+                  onClick={() => startComment({ kind: 'file', path: file.path })}
+                />
+              )}
+            </>
+          )}
+          drawGroup={drawGroup}
           drawNote={(note) => note.kind === 'typed' && <Comment note={note} typing={typing} />}
         />
       )}
@@ -307,8 +315,6 @@ function SendDialog({ prompt, params, onClose, onSent }: SendDialogProps) {
     </Dialog>
   );
 }
-
-const count = (number: number, word: string) => `${number} ${word}${number === 1 ? '' : 's'}`;
 
 function describe({ files, commits, uncommitted }: Changes): string {
   if (files.length === 0) return 'No files changed';

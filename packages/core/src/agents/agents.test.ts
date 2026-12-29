@@ -489,7 +489,9 @@ test('it is stopped at what it does, given a file, and its conversation is follo
   const file = { name: 'notes.txt', content: new Uint8Array() };
   expect(await agents.attach(workspace, id, file)).toEqual({
     ok: true,
-    value: { path: '/files/notes.txt' },
+    value: {
+      path: `/home/sam/.local/share/eng-system/${workspace.id}/attachments/${id}/notes.txt`,
+    },
   });
   fake.set(id, { conversation: null });
   fake.hideConversation(id);

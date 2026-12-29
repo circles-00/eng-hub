@@ -499,6 +499,17 @@ export const attachFileRoute = {
   slow: true,
 } as const satisfies RouteContract;
 
+/**
+ * A picture that was attached, by the name of its file. It answers with the picture itself, or with
+ * an error like any other route.
+ */
+export const readPictureRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/agents/:agentId/pictures/:name',
+  response: z.unknown(),
+  slow: true,
+} as const satisfies RouteContract;
+
 const agentQuestionSchema = z.object({
   /** Identifies this question, so that an answer never reaches another one. */
   id: z.string(),
@@ -594,6 +605,17 @@ const agentChangesSchema = z.object({
   version: z.string(),
   files: z.array(changedFileSchema),
   complete: z.boolean(),
+  /** Null unless it solves conflicts. By what Git says, and not the agent. */
+  conflicts: z
+    .object({
+      /** Why it can't be told which files had conflicts. Nothing is listed then. */
+      problem: z.string().nullable(),
+      /** Those that had conflicts, and whether some are left in it. */
+      files: z.array(z.object({ path: z.string(), left: z.boolean() })),
+      /** Those that are just as Git merged them. */
+      clean: z.array(z.string()),
+    })
+    .nullable(),
   commits: z.array(commitLineSchema),
   /** Whether some of the changes are in no commit. */
   uncommitted: z.boolean(),

@@ -569,7 +569,10 @@ test('messages, steps, changes and a plan show the same for every tool, and ever
     'Model: gpt-6-luna',
   );
   expect(await github({ do: 'agent_told', id })).toMatchObject({
-    prompts: ['Read this\n\nAttached:\n/files/refund log.txt', '/status'],
+    prompts: [
+      expect.stringMatching(/^Read this\n\nAttached:\n\/home\/sam\/.+\/refund log\.txt$/),
+      '/status',
+    ],
   });
 
   // A conversation that can't be read says so and leads to the terminal.
@@ -577,6 +580,145 @@ test('messages, steps, changes and a plan show the same for every tool, and ever
   await expect(view).toContainText("This conversation can't be shown here");
   await view.getByRole('button', { name: 'Show terminal' }).click();
   await expect(terminal(page)).toBeVisible();
+});
+
+test('pictures that go with a message are still there after a reload, and say why when not', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Look at the refund page');
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  const buffer = await page.screenshot();
+  const png = { name: 'refund page.png', mimeType: 'image/png', buffer };
+  const page2 = { name: 'page.png', mimeType: 'image/png', buffer: Buffer.from('<svg></svg>') };
+  await page.getByLabel('Files to attach').setInputFiles([png, page2]);
+  const box = page.getByRole('list', { name: 'Attached files' });
+  const isDrawn = (picture: ReturnType<Page['locator']>) =>
+    picture.evaluate((image: HTMLImageElement) => image.naturalWidth > 0);
+  await expect.poll(() => isDrawn(box.locator('img').first())).toBe(true);
+  await expect(box).toContainText('Image #2It is no picture that can be shown.');
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Leave out Image #2' }).click();
+  await expect(promptBox(page)).toHaveValue('[Image #1] ');
+  // What waits to be sent also has its picture after a reload.
+  await page.reload();
+  await expect.poll(() => isDrawn(box.locator('img').first())).toBe(true);
+  await promptBox(page).pressSequentially('Why is this empty?');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+
+  const messages = said(page).getByRole('region', { name: 'You' });
+  const message = messages.filter({ hasText: 'Why is this empty?' });
+  await expect(message).toContainText('Why is this empty?');
+  await page.reload();
+  await expect.poll(() => isDrawn(message.locator('img'))).toBe(true);
+  await message.getByRole('button', { name: 'Image #1' }).click();
+  const whole = page.getByRole('dialog', { name: 'Image #1' });
+  await expect.poll(() => isDrawn(whole.getByRole('img', { name: 'Image #1' }))).toBe(true);
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+
+  // One that is gone keeps its place in the text.
+  const text = 'Compare [Image #1: old.png] with this';
+  await github({ do: 'agent_says', id, items: [{ id: 'old', kind: 'prompt', text }] });
+  const old = messages.last();
+  await expect(old).toContainText('This picture is no longer on laptop.');
+  await expect(old).toContainText('with this');
+  await expect(old.getByRole('button')).toHaveCount(0);
+  await expectAccessible(page);
+
+  // While the machine sleeps it says so, and the picture comes back with the machine.
+  await page.getByLabel('Files to attach').setInputFiles(png);
+  await expect.poll(() => isDrawn(box.locator('img').first())).toBe(true);
+  await github({ do: 'laptop_sleeps', asleep: true });
+  await page.reload();
+  const waiting = page.getByRole('listitem').filter({ hasText: 'Image #1' });
+  await expect(waiting).toContainText('laptop does not answer');
+  await expect(page.getByText('laptop does not answer', { exact: true })).toBeVisible();
+  await github({ do: 'laptop_sleeps', asleep: false });
+  await expect.poll(() => isDrawn(message.locator('img'))).toBe(true);
+  await expect.poll(() => isDrawn(waiting.locator('img'))).toBe(true);
+});
+
+test('each picture keeps its number and its place, whatever comes, goes or fails meanwhile', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Look at the refund page');
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  const buffer = await page.screenshot();
+  const png = (name: string) => ({ name, mimeType: 'image/png', buffer });
+  const picker = page.getByLabel('Files to attach');
+  const box = promptBox(page);
+  const chips = page.getByRole('list', { name: 'Attached files' }).last().getByRole('listitem');
+  const leaveOut = (number: number) =>
+    page.getByRole('button', { name: `Leave out Image #${number}` }).click();
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  const lastPrompt = async () => {
+    const told = (await github({ do: 'agent_told', id })) as { prompts: string[] };
+    return told.prompts.at(-1);
+  };
+  await page.route('**/files', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await (route.request().postData()?.includes('"bad') ? route.abort() : route.continue());
+  });
+
+  // Typing goes on in the middle of the text while three are on their way.
+  await box.fill('compare these now');
+  await box.evaluate((area: HTMLTextAreaElement) => area.setSelectionRange(10, 10));
+  await picker.setInputFiles([png('a.png'), png('b.png'), png('c.png')]);
+  await box.pressSequentially('and say why ', { delay: 100 });
+  await expect(chips).toHaveCount(3);
+  const typed = 'and say why now';
+  await expect(box).toHaveValue(`compare these [Image #1] [Image #2] [Image #3] ${typed}`);
+  await leaveOut(1);
+  await expect(chips).toHaveText([/Image #2/, /Image #3/]);
+  // Also after a reload, and once it is sent nothing of it is left.
+  await page.reload();
+  await expect(box).toHaveValue(`compare these [Image #2] [Image #3] ${typed}`);
+  await send.click();
+  await expect(box).toHaveValue('');
+  expect(await lastPrompt()).toMatch(
+    /^compare these \[Image #2: \S+\/b\.png\] \[Image #3: \S+\/c\.png\] and say why now$/,
+  );
+
+  // Two that are pasted right after each other, and one that is left out while the next is on its way.
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  await page.reload();
+  const paste = () =>
+    box.evaluate((area, data) => {
+      const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([bytes], 'image.png', { type: 'image/png' }));
+      area.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    }, buffer.toString('base64'));
+  await box.focus();
+  await paste();
+  await page.waitForTimeout(100);
+  await paste();
+  await expect(box).toHaveValue('[Image #1] [Image #2] ');
+  await expect(chips).toHaveCount(1);
+  await leaveOut(1);
+  await expect(chips).toHaveText([/Image #2/]);
+  await expect(box).toHaveValue('[Image #2] ');
+
+  // One that fails is named, and the others still come.
+  await picker.setInputFiles([png('bad.png'), png('good.png')]);
+  await expect(box).toHaveValue('[Image #2] [Image #3] [Image #4] ');
+  await expect(page.getByText('Not attached: bad.png')).toBeVisible();
+  await expect(chips).toHaveText([/Image #2/, /Image #4/]);
+  await expect(box).toHaveValue('[Image #2] [Image #4] ');
+  await expectAccessible(page);
+  await send.click();
+  await expect(box).toHaveValue('');
+  expect(await lastPrompt()).toMatch(/^\[Image #2: \S+\.png\] \[Image #4: \S+\/good\.png\]$/);
 });
 
 test('a long conversation opens at its end, and what came before is there on request', async ({

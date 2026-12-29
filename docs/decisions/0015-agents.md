@@ -31,3 +31,9 @@ Numbered answers on the screen become buttons, and the button presses that numbe
 ## Changes
 
 The diff compares the commit where the agent started with all its files, committed or not, through a temporary index, so the user's own index is never touched. The hub keeps the last 8 versions in memory while someone reads them. Comments stay in the browser until they are sent as one prompt.
+
+For an agent that fixes conflicts, `git merge-tree --write-tree` merges the newest commit of the target that the branch has into where the agent started. What differs from that is somebody's own work, however it got there, since an agent can also merge a branch that it made. The merges in between are only done again to find their conflicts. That needs Git 2.38 on the machine. The user's own programs for merging a file (`merge.*.driver`) are not run for this, so a file that has one counts as a file with conflicts.
+
+## Attached files
+
+The runner has a call that puts a file on the machine. It deletes the file when the terminal ends, which the hub causes with each stop, continue and new mode, and it can't be asked where its folder is. So the hub writes the file itself, to `~/.local/share/eng-system/<workspace>/attachments/<agent>`. Where `~/.local` or `~/.local/share` is a link, files can be attached and read there, but the hub removes none. Nothing tells when a session that was started elsewhere is over, so folders of those go when something is attached in that workspace and they had nothing new for 30 days.

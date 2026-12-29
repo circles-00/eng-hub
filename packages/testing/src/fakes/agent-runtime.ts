@@ -75,6 +75,8 @@ export function createFakeAgentRuntime() {
   const watchers = new Set<Watcher>();
   const opens = new Map<string, Opened | string>();
   const added: AgentCommand[] = [];
+  /** Files that agents were given, by path from the home folder. */
+  const attached = new Map<string, Uint8Array<ArrayBuffer>>();
   const unreachable = new Map<string, MachineProblem>();
   /** How long it takes until a conversation is read. */
   let readMs = 0;
@@ -286,9 +288,31 @@ export function createFakeAgentRuntime() {
       set(agentId, { activity: 'waiting' });
       return done;
     },
-    async attach(host, agentId, { name }) {
+    async attach(host, agentId, folder, { name, content }) {
       const agent = reach(host, agentId);
-      return agent.ok ? { ok: true, value: `/files/${name}` } : agent;
+      if (!agent.ok) return agent;
+      const given = name.replace(/^.*\//, '');
+      const [stem, end = ''] = given.split(/(\.[^.]*)$/, 2);
+      let file = given;
+      for (let number = 2; attached.has(`${folder}/${file}`); number += 1) {
+        file = `${stem}-${number}${end}`;
+      }
+      attached.set(`${folder}/${file}`, new Uint8Array(content));
+      return { ok: true, value: `/home/sam/${folder}/${file}` };
+    },
+    async readAttachment({ device }, folder, { name, largest }) {
+      const problem = unreachable.get(device);
+      if (problem) return failed({ kind: 'machine', problem });
+      const content = attached.get(`${folder}/${name}`);
+      return content && !name.includes('/') && content.length <= largest
+        ? { ok: true, value: content }
+        : failed({ kind: 'not_found' });
+    },
+    async removeAttachments({ device }, folder) {
+      const problem = unreachable.get(device);
+      if (problem) return failed({ kind: 'machine', problem });
+      for (const path of attached.keys()) if (path.startsWith(`${folder}/`)) attached.delete(path);
+      return done;
     },
     async question(host, agentId) {
       const agent = reach(host, agentId);
@@ -524,6 +548,7 @@ export function createFakeAgentRuntime() {
       tellAll();
     },
     endedEarlier,
+    attached,
     /** It exits by itself. */
     end,
     /** Undefined makes the machine answer again. */

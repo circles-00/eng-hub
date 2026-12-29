@@ -119,9 +119,11 @@ export type {
 export type {
   Branches,
   BranchProblem,
+  ConflictedFiles,
   FoundBranch,
   MergeState,
   OpenedBranch,
+  UnknownConflicts,
   WantedBranch,
 } from './ports/branches';
 export type { Clock } from './ports/clock';

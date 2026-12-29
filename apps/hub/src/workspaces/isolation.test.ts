@@ -401,6 +401,9 @@ async function createFull(mark: string) {
     uncommitted: [`${mark}.txt`],
   });
   const { version } = await make('GET', `/agents/${agentId}/changes`);
+  const name = `${mark}.png`;
+  const content = Buffer.from(`\x89PNG\r\n\x1a\n${mark}`, 'latin1').toString('base64');
+  await make('POST', `/agents/${agentId}/files`, { name, content });
   const loss = await make('GET', `/agents/${agentId}/loss`);
   // Neither can be removed while an agent runs there or nothing uses it.
   const unused = await make('POST', '/machines', {
@@ -411,6 +414,7 @@ async function createFull(mark: string) {
   const ids: Ids = {
     mcpConnectionId: terminal.connection.id,
     agentId,
+    name,
     shellId,
     subagentId,
     talkingId,

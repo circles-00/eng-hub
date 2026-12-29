@@ -40,6 +40,8 @@ interface CodeRow {
 
 export type Row =
   | { type: 'overview'; key: string; path: undefined }
+  /** Begins files that belong together. */
+  | { type: 'group'; key: string; path: undefined; group: string }
   | { type: 'file'; key: string; path: string; file: ChangedFile; collapsed: boolean }
   | { type: 'message'; key: string; path: string; file: ChangedFile; isLoading: boolean }
   | { type: 'gap'; key: string; path: string; start: number; end: number | undefined }

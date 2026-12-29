@@ -114,45 +114,14 @@
   background: var(--bg);
 }
 
-.files span {
+.files > li:not(.imageChip) > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.imageChip {
-  padding-left: var(--space-1);
-}
-
-.thumbButton {
-  display: inline-flex;
-  gap: var(--space-2);
-  align-items: center;
-  min-width: 0;
-  min-height: 44px;
-  padding: var(--space-1);
-  border: 0;
-  border-radius: var(--corner);
-  background: none;
-  color: var(--text);
-  cursor: pointer;
-}
-
-.thumb {
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  object-fit: cover;
-}
-
-.lightboxImage {
-  display: block;
-  max-width: 100%;
-  max-height: 75dvh;
-  margin: 0 auto;
-  border-radius: var(--corner);
-  object-fit: contain;
+.files > .imageChip {
+  padding-left: 0;
 }
 
 /* Five lines, then it scrolls. A second button goes below, as the box would be too narrow. */

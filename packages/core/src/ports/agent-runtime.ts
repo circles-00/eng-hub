@@ -183,12 +183,26 @@ export interface AgentRuntime {
   ): Promise<{ taken: number; problem: AgentProblem | null }>;
   /** Ends what it does now, and not the agent. */
   interrupt(host: AgentHost, agentId: string): Promise<AgentResult<void>>;
-  /** Puts a file on its machine, for as long as it runs. Returns the full path. */
+  /**
+   * Puts a file where an agent that runs can read it, in a folder that is only for its files, from
+   * the home folder. It gets another name when there is one of that name. Returns the full path.
+   */
   attach(
     host: AgentHost,
     agentId: string,
+    folder: string,
     file: { name: string; content: Uint8Array },
   ): Promise<AgentResult<string>>;
+  /**
+   * What is in such a file, also when the agent stopped. `not_found` for a name that leads out of
+   * the folder, a link, and a file that is larger or gone.
+   */
+  readAttachment(
+    machine: MachineAccess,
+    folder: string,
+    wanted: { name: string; largest: number },
+  ): Promise<AgentResult<Uint8Array<ArrayBuffer>>>;
+  removeAttachments(machine: MachineAccess, folder: string): Promise<AgentResult<void>>;
   /** What it runs with, read without touching it. */
   settings(
     host: AgentHost,

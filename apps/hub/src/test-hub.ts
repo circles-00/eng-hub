@@ -70,6 +70,8 @@ const noAgentRuntime: AgentRuntime = {
   openTerminal: noAgents,
   interrupt: noAgents,
   attach: noAgents,
+  readAttachment: noAgents,
+  removeAttachments: noAgents,
   endEarlier: noAgents,
   follow: noAgents,
   readShellOutput: noAgents,

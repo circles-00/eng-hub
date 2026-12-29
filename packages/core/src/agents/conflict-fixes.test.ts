@@ -373,6 +373,81 @@ test('the prompt has the words of others as a quote that names no files', async 
   expect(prompt).toContain(`its branch “${branch}” checked out`);
 });
 
+const edit = (path: string, more = '') =>
+  `diff --git a/${path} b/${path}\n${more}--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+new\n`;
+
+test('files with conflicts come first, and only what Git merged by itself is called that', async () => {
+  const { started, workspace, copies, work } = await setUp();
+  const id = await started();
+  const { folder: at = '' } = workspace.agents.find(id)?.work ?? {};
+  const moved = 'similarity index 90%\nrename from old-name.ts\nrename to z-name.ts\n';
+  Object.assign(copies.work(at), {
+    diff: [
+      edit('a-clean.ts'),
+      edit('b.ts'),
+      edit('c-more.ts'),
+      edit('d-clean.ts'),
+      edit('z-name.ts', moved).replaceAll('a/z-name.ts', 'a/old-name.ts'),
+    ].join(''),
+  });
+  const read = async () => {
+    const changes = await work.changes(workspace, id);
+    if (!changes.ok) throw new Error(changes.problem.message);
+    return changes.value;
+  };
+  copies.setConflicts({
+    ok: true,
+    conflicts: [
+      { path: 'old-name.ts', left: true },
+      { path: 'z-name.ts', left: false },
+      { path: 'b.ts', left: false },
+      { path: 'logo.png', left: false },
+      { path: 'gone.ts', left: false },
+    ],
+    changed: ['undone.ts', 'c-more.ts'],
+    missing: ['gone.ts', 'old-name.ts'],
+  });
+  const { files, conflicts, version } = await read();
+  expect(files.map(({ path, status, omitted }) => [path, status, omitted])).toEqual([
+    ['b.ts', 'modified', null],
+    ['gone.ts', 'removed', 'unchanged'],
+    ['logo.png', 'modified', 'unchanged'],
+    ['z-name.ts', 'renamed', null],
+    ['c-more.ts', 'modified', null],
+    ['undone.ts', 'modified', 'unchanged'],
+    ['a-clean.ts', 'modified', null],
+    ['d-clean.ts', 'modified', null],
+  ]);
+  expect(conflicts).toEqual({
+    problem: null,
+    files: [
+      { path: 'z-name.ts', left: true },
+      ...['b.ts', 'logo.png', 'gone.ts'].map((path) => ({ path, left: false })),
+    ],
+    clean: ['a-clean.ts', 'd-clean.ts'],
+  });
+  const patches = work.patches(workspace, id, { version, from: 0 });
+  expect(patches).toMatchObject({ value: { patches: files.map(({ path }) => ({ path })) } });
+
+  copies.setConflicts({ ok: false, reason: 'old_git' });
+  expect(await read()).toMatchObject({
+    files: ['a-clean.ts', 'b.ts', 'c-more.ts', 'd-clean.ts', 'z-name.ts'].map((path) => ({ path })),
+    conflicts: { problem: expect.stringContaining('Git on laptop is too old'), clean: [] },
+  });
+});
+
+test('other agents keep one list', async () => {
+  const { workspace, agents, wanted, copies, work } = await setUp();
+  const other = agents.start(workspace, {
+    ...{ ...wanted, source: { kind: 'project', projectId: 'web' } },
+  });
+  if (!other.ok) throw new Error(other.problem.message);
+  const { id } = other.value;
+  await until(() => workspace.agents.find(id)?.phase === 'running');
+  copies.setConflicts({ ok: true, conflicts: [], changed: [], missing: [] });
+  expect(await work.changes(workspace, id)).toMatchObject({ value: { conflicts: null } });
+});
+
 test('the summary is what the agent wrote, and the state of the merge is what git says', async () => {
   const { started, workspace, fake, fixes, copies } = await setUp();
   const read = async () => {
