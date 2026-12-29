@@ -1,0 +1,31 @@
+# Single-file deployment for eng-system (SY-4).
+# All persistent state lives in ./data (move this folder to move the hub).
+# The encryption key lives separately in ./secrets/hub.key (mode 0600, never inside ./data).
+# The hub listens on loopback or a Tailscale address only; serve over HTTPS via `tailscale serve`
+# or set HUB_TLS_CERT, HUB_TLS_KEY, and HUB_ORIGIN.
+
+services:
+  hub:
+    build: .
+    restart: unless-stopped
+    environment:
+      HUB_IN_CONTAINER: "yes"
+      HUB_HOST: "${HUB_HOST:-127.0.0.1}"
+      HUB_PORT: "4400"
+      HUB_DATA_DIR: "/srv/eng-system/data"
+      HUB_KEY_FILE: "/srv/eng-system/secrets/hub.key"
+      HUB_ORIGIN: "${HUB_ORIGIN:-}"
+      HUB_TLS_CERT: "${HUB_TLS_CERT:-}"
+      HUB_TLS_KEY: "${HUB_TLS_KEY:-}"
+      HUB_LOCAL_NETWORK: "${HUB_LOCAL_NETWORK:-auto}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+    ports:
+      # Bind only to loopback or your Tailscale IP (never 0.0.0.0).
+      - "${HUB_BIND_IP:-127.0.0.1}:${HUB_PORT:-4400}:4400"
+    volumes:
+      - ./data:/srv/eng-system/data
+      - ./secrets:/srv/eng-system/secrets
+      # Host Tailscale socket for discovering devices on the tailnet (MA-1).
+      - /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock:ro
+      # Optional: mount Tailscale HTTPS certs when serving TLS directly from the hub.
+      # - /var/lib/tailscale/certs:/srv/eng-system/certs:ro

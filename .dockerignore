@@ -1,0 +1,10 @@
+.git
+.claude
+node_modules
+data
+secrets
+e2e
+playwright-report
+test-results
+*.log
+.DS_Store
