@@ -385,3 +385,49 @@ test('a page that is open shows a push itself, once', async ({ app: { page }, hu
   await expect(cards(page)).toHaveCount(1);
   expect(await onDevice()).toEqual([]);
 });
+
+/** What the notices cover and no scrolling frees, found by scrolling and looking. */
+const keptFromUse = (page: Page) =>
+  page.evaluate(() => {
+    const isCovered = (control: Element) => {
+      const { x, y, width, height } = control.getBoundingClientRect();
+      const on = document.elementFromPoint(x + width / 2, y + height / 2);
+      return on?.closest('[aria-label="Notices"]') != null;
+    };
+    const covered = [...document.querySelectorAll('main :is(a[href], button, input, textarea)')]
+      .filter(isCovered)
+      .filter((control) => {
+        for (const block of ['start', 'center', 'end'] as const) {
+          control.scrollIntoView({ block });
+          if (!isCovered(control)) return false;
+        }
+        return true;
+      });
+    return covered.map((control) => control.getAttribute('aria-label') ?? control.textContent);
+  });
+
+test('notices keep no button of any page from being used', async ({
+  app: { page },
+  told,
+}, testInfo) => {
+  test.setTimeout(60_000);
+  const ids = [await told.start('One'), await told.start('Two'), await told.start('Three')];
+  const [workspace] = page.url().split('/today');
+  for (const id of ids) await told.asks(id);
+  const other = await told.start('Four');
+  for (const path of [
+    `reviews/${told.changeId}`,
+    `reviews/${told.changeId}/submit`,
+    `agents/${other}`,
+    `machines/${told.machineId}`,
+    `machines/${told.machineId}/terminals`,
+    ...['today', 'reviews', 'agents', 'projects', 'connections', 'library', 'settings'],
+  ]) {
+    await page.goto(`${workspace}/${path}`);
+    await expect(cards(page).first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath(`${path.replaceAll('/', '-')}.png`) });
+    expect.soft(await keptFromUse(page), path).toEqual([]);
+  }
+});
