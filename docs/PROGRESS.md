@@ -39,11 +39,25 @@ Not tried yet: live runs with Claude (haiku), Codex (`gpt-6-luna`), and agy in o
 
 ### 3. After that, in the order the user approved
 
-1. **S16:** background shells, subagents and other live details of a session, with everything the terminal shows. After S15. No brief yet.
-2. **S7:** install as an app, notifications, Docker, Tailscale HTTPS, backup, export.
+1. **S16:** background shells, subagents and other live details of a session, with everything the terminal shows. Currently in independent verification (`task/S16-live-session-details`).
+2. **S7:** install as an app, notifications, Docker, Tailscale HTTPS, backup, export. Currently in its one fix round (`task/S7-app-deploy`).
 3. **S10:** rules, skills and profiles per project.
 4. **S13:** full terminal controls, notifications in the app with sound and mute.
 5. **S8:** the "Later" list, failure drills, guides, final audit with all browser tests.
+
+### User requests added on 2026-12-29 (for handover & follow-up)
+
+Done on `build`:
+- Delay showing the `"Opening"` panel (200 ms) so fast loads never flash an empty card (`6ada6d5`).
+- Full-width review comments and markdown tables with collapsed borders and no outer horizontal scroll (`aeedfb1`).
+- Review page header always shows running conflict-fix agent status (`Fixing conflicts` / `Agent needs you` / `Agent is done`), adds a **Local changes** button beside **Open its agent**, and passes `from` so the agent page's **Back** button always returns to the exact origin URL (`09f1da6`).
+- Review header spacing, stripping CI bot HTML comments (`<!-- ... -->`), and rendering GitHub/GitLab `:emoji:` shortcodes in Markdown (`2fe550b`).
+- Full-screen toggle (`Maximize2` / `Exit full screen` + `Esc`) on the agent's local Changes side panel (`95ec024`).
+- Paste images/text and drag-and-drop files anywhere onto the agent chat, with clickable inline image thumbnails and full-size viewer dialog in both composer and sent messages (and CSP `img-src 'self' blob: data:`).
+
+Still to build (next slice / follow-up):
+- **Conflict local changes grouping:** On a conflict-fix agent's local Changes view, group files into **Conflicted / resolved conflict files** (expanded by default so the user can focus on them) vs **Staged / non-conflicted merge files** (collapsed by default), so 200+ clean-merged files don't drown out the actual conflict resolutions.
+- **Persistent image previews across reloads:** Currently pasted/dropped image previews are kept in browser memory for the session; serving attached images from a workspace-scoped hub route (with strict path check to the agent's attachments folder) would keep clickable thumbnails working even after a full page reload.
 
 The next free workspace migration is 0011.
 

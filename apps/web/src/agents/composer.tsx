@@ -19,12 +19,19 @@ import {
   SquareSlash,
   X,
 } from 'lucide-react';
-import { type KeyboardEvent, useRef, useState } from 'react';
+import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useHubMutation } from '../hub/queries';
 import { useDraft } from '../shared/use-draft';
 import { useMedia } from '../shared/use-media';
 import { AgentSettingsDialog } from './agent-settings-dialog';
 import { permissionText } from './agent-words';
+import {
+  clipboardFiles,
+  isImageFile,
+  isImagePath,
+  previewOf,
+  rememberPreview,
+} from './attached-images';
 import { CommandRows, CommandsDialog, findCommands, useCommands, useHighlight } from './commands';
 import styles from './composer.module.css';
 import { enterDoes } from './keys';
@@ -47,6 +54,9 @@ interface ComposerProps {
   /** A command is on its way. What it opens can be there before the answer is. */
   onCommand: () => void;
   onSent: (sent: SentPrompt) => void;
+  /** Files dropped anywhere onto the chat panel, handed to the composer to attach. */
+  droppedFiles?: readonly File[] | undefined;
+  onDroppedHandled?: (() => void) | undefined;
 }
 
 /** One command that is still being typed. */
@@ -55,7 +65,14 @@ const isCommand = (text: string) => /^[/$]/.test(text);
 const isMac = /mac/i.test(navigator.platform);
 
 /** Everything the user can tell an agent, as a box and buttons. What is typed is kept until it was sent. */
-export function Composer({ workspaceId, agent, onCommand, onSent }: ComposerProps) {
+export function Composer({
+  workspaceId,
+  agent,
+  onCommand,
+  onSent,
+  droppedFiles,
+  onDroppedHandled,
+}: ComposerProps) {
   const { id, tool, state, waiting } = agent;
   const params = { workspaceId, agentId: id };
   const { settingsCommands, sendsNow } = agentTools[tool];
@@ -66,6 +83,7 @@ export function Composer({ workspaceId, agent, onCommand, onSent }: ComposerProp
   const tried = useDraft(`agent-sent.${id}`, '');
   const files = attached.text.split('\n').filter(Boolean);
   const [dialog, setDialog] = useState<'settings' | 'commands' | 'more'>();
+  const [viewing, setViewing] = useState<{ path: string; src: string }>();
   /** The text for which the user closed the list of commands. */
   const [closedFor, setClosedFor] = useState<string>();
   const [tooLarge, setTooLarge] = useState<string>();
@@ -187,7 +205,7 @@ export function Composer({ workspaceId, agent, onCommand, onSent }: ComposerProp
     }
   }
 
-  async function putFiles(chosen: FileList | null) {
+  async function putFiles(chosen: FileList | readonly File[] | null) {
     setTooLarge(undefined);
     let paths = attached.text;
     for (const file of chosen ?? []) {
@@ -195,15 +213,32 @@ export function Composer({ workspaceId, agent, onCommand, onSent }: ComposerProp
         setTooLarge(`${file.name} is larger than 5 MB.`);
         continue;
       }
-      const content = await contentOf(file);
+      const dataUrl = await dataUrlOf(file);
+      const content = dataUrl.split(',')[1] ?? '';
       const put = await attach
         .mutateAsync({ params, body: { name: file.name, content } })
         .catch(() => undefined);
       if (!put) return;
+      if (isImageFile(file)) rememberPreview(put.path, dataUrl);
       paths = `${paths}\n${put.path}`.trim();
       attached.change(paths);
     }
   }
+
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (isAway) return;
+    const pasted = clipboardFiles(event.clipboardData);
+    if (pasted.length === 0) return;
+    if (!event.clipboardData.getData('text/plain')) event.preventDefault();
+    void putFiles(pasted);
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only run when new files are dropped.
+  useEffect(() => {
+    if (!droppedFiles || droppedFiles.length === 0 || isAway) return;
+    onDroppedHandled?.();
+    void putFiles(droppedFiles);
+  }, [droppedFiles]);
 
   const chooseFiles = () => {
     setDialog(undefined);
@@ -255,16 +290,30 @@ export function Composer({ workspaceId, agent, onCommand, onSent }: ComposerProp
       />
       {files.length > 0 && (
         <ul className={styles.files} aria-label="Attached files">
-          {files.map((path) => (
-            <li key={path}>
-              <span>{nameOf(path)}</span>
-              <IconButton
-                label={`Leave out ${nameOf(path)}`}
-                icon={X}
-                onClick={() => attached.change(files.filter((each) => each !== path).join('\n'))}
-              />
-            </li>
-          ))}
+          {files.map((path) => {
+            const src = isImagePath(path) ? previewOf(path) : undefined;
+            return (
+              <li key={path} className={src ? styles.imageChip : undefined}>
+                {src ? (
+                  <button
+                    type="button"
+                    className={styles.thumbButton}
+                    onClick={() => setViewing({ path, src })}
+                  >
+                    <img src={src} alt={nameOf(path)} className={styles.thumb} />
+                    <span>{nameOf(path)}</span>
+                  </button>
+                ) : (
+                  <span>{nameOf(path)}</span>
+                )}
+                <IconButton
+                  label={`Leave out ${nameOf(path)}`}
+                  icon={X}
+                  onClick={() => attached.change(files.filter((each) => each !== path).join('\n'))}
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
       {isTypingCommand && (found.length > 0 || commands.isPending) && (
@@ -302,6 +351,7 @@ export function Composer({ workspaceId, agent, onCommand, onSent }: ComposerProp
           readOnly={send.isPending}
           onChange={(event) => draft.change(event.target.value)}
           onKeyDown={pressKey}
+          onPaste={handlePaste}
         />
         {isStopFirst ? (
           stop
@@ -404,6 +454,11 @@ export function Composer({ workspaceId, agent, onCommand, onSent }: ComposerProp
           onOpenModels={openModels}
         />
       )}
+      {viewing && (
+        <Dialog title={nameOf(viewing.path)} open onOpenChange={() => setViewing(undefined)}>
+          <img src={viewing.src} alt={nameOf(viewing.path)} className={styles.lightboxImage} />
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -414,11 +469,11 @@ const pressedIn = ({ key, shiftKey, ctrlKey, metaKey, repeat }: KeyboardEvent) =
 
 const nameOf = (path: string) => path.split('/').at(-1) ?? path;
 
-/** As text, without the words in front that say what kind of file it is. */
-function contentOf(file: File): Promise<string> {
+/** Full data URL so we can upload the base64 payload and preview images locally. */
+function dataUrlOf(file: File): Promise<string> {
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+  reader.onload = () => resolve(String(reader.result));
   reader.onerror = () => reject(reader.error);
   reader.readAsDataURL(file);
   return promise;

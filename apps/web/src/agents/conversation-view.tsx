@@ -1,18 +1,21 @@
 import type { Agent, ConversationItem } from '@eng/contracts';
-import { Button, EmptyState, Placeholder, PlaceholderBar } from '@eng/ui';
+import { Button, Dialog, EmptyState, Placeholder, PlaceholderBar } from '@eng/ui';
 import {
   ArrowDown,
   Check,
   ChevronRight,
   Circle,
   CircleDot,
+  Image as ImageIcon,
   LoaderCircle,
+  Paperclip,
   RotateCw,
   SquareTerminal,
   X,
 } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useEffect, useState } from 'react';
 import { Markdown } from '../review/markdown';
+import { isImagePath, previewOf, splitPromptAttachments } from './attached-images';
 import type { SentPrompt } from './composer';
 import styles from './conversation.module.css';
 import { countLines, StepDiff } from './step-diff';
@@ -175,11 +178,7 @@ const Item = memo(
   function Item({ item, part }: { item: ConversationItem; part: string }) {
     switch (item.kind) {
       case 'prompt':
-        return (
-          <section className={styles.prompt} aria-label="You">
-            {item.text}
-          </section>
-        );
+        return <PromptBubble text={item.text} />;
       case 'answer':
         return (
           <section aria-label="The agent">
@@ -199,6 +198,63 @@ const Item = memo(
   // Each message from the hub makes all of them anew.
   (before, after) => JSON.stringify(before.item) === JSON.stringify(after.item),
 );
+
+/** User prompt bubble, rendering any attached images as clickable inline chips with a viewer dialog. */
+function PromptBubble({ text }: { text: string }) {
+  const { body, attachments } = splitPromptAttachments(text);
+  const [viewing, setViewing] = useState<{ path: string; src: string }>();
+  return (
+    <section className={styles.prompt} aria-label="You">
+      {body && <div className={styles.promptText}>{body}</div>}
+      {attachments.length > 0 && (
+        <ul className={styles.attachments} aria-label="Attached files">
+          {attachments.map((path) => {
+            const name = path.split('/').at(-1) ?? path;
+            const image = isImagePath(path);
+            const src = image ? previewOf(path) : undefined;
+            if (image && src) {
+              return (
+                <li key={path}>
+                  <button
+                    type="button"
+                    className={styles.attachmentButton}
+                    onClick={() => setViewing({ path, src })}
+                  >
+                    <img src={src} alt={name} className={styles.attachmentThumb} />
+                    <span>{name}</span>
+                  </button>
+                </li>
+              );
+            }
+            return (
+              <li key={path} className={styles.attachmentStatic}>
+                {image ? (
+                  <ImageIcon size={16} aria-hidden="true" />
+                ) : (
+                  <Paperclip size={16} aria-hidden="true" />
+                )}
+                <span>{name}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {viewing && (
+        <Dialog
+          title={viewing.path.split('/').at(-1) ?? viewing.path}
+          open
+          onOpenChange={() => setViewing(undefined)}
+        >
+          <img
+            src={viewing.src}
+            alt={viewing.path.split('/').at(-1) ?? viewing.path}
+            className={styles.lightboxImage}
+          />
+        </Dialog>
+      )}
+    </section>
+  );
+}
 
 const stepStates = {
   running: { icon: LoaderCircle, text: 'Under way' },

@@ -260,3 +260,21 @@
   gap: var(--space-1);
   align-items: center;
 }
+
+.main[data-dropping] {
+  position: relative;
+  border: 2px dashed var(--accent);
+}
+
+.dropHint {
+  position: absolute;
+  inset: var(--space-3);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: var(--corner);
+  background: var(--accent-tint);
+  color: var(--text);
+  font: var(--strong) var(--type-18) var(--sans);
+  pointer-events: none;
+}

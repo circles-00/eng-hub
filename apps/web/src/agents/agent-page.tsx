@@ -29,7 +29,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type DragEvent, useEffect, useRef, useState } from 'react';
 import { ticketLink } from '../day/ticket-link';
 import { Loaded } from '../hub/loaded';
 import { useHubMutation } from '../hub/queries';
@@ -142,6 +142,9 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const [width, setWidth] = useSetting(changesWidth);
   const [view, setView] = useState<'conversation' | 'terminal'>('conversation');
   const [changesFull, setChangesFull] = useState(false);
+  const [isDragging, setDragging] = useState(false);
+  const [droppedFiles, setDroppedFiles] = useState<readonly File[]>();
+  const dragDepth = useRef(0);
   const [dialog, setDialog] = useState<'stop' | 'remove' | 'about'>();
   const changesBox = useRef<HTMLDivElement>(null);
   const closeDialog = () => setDialog(undefined);
@@ -278,6 +281,36 @@ function OpenAgent({ agent }: { agent: Agent }) {
     );
   }
 
+  const hasDraggedFiles = (event: DragEvent) =>
+    Array.from(event.dataTransfer.types).includes('Files');
+
+  function onDragEnter(event: DragEvent) {
+    if (!isRunning || !canEdit || !hasDraggedFiles(event)) return;
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDragging(true);
+  }
+
+  function onDragOver(event: DragEvent) {
+    if (!isRunning || !canEdit || !hasDraggedFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function onDragLeave(event: DragEvent) {
+    if (!hasDraggedFiles(event)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  }
+
+  function onDrop(event: DragEvent) {
+    dragDepth.current = 0;
+    setDragging(false);
+    if (!isRunning || !canEdit || event.dataTransfer.files.length === 0) return;
+    event.preventDefault();
+    setDroppedFiles(Array.from(event.dataTransfer.files));
+  }
+
   return (
     <div className={styles.page} data-keyboard={room && true} style={room}>
       <div className={styles.top}>
@@ -346,7 +379,20 @@ function OpenAgent({ agent }: { agent: Agent }) {
         {problem && !isStopped && <Notice kind="warning" title={problem} />}
       </div>
       <div className={styles.panes}>
-        <div className={styles.main}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: chat drop target for dragging files onto the conversation */}
+        <div
+          className={styles.main}
+          data-dropping={isDragging || undefined}
+          onDragEnter={onDragEnter}
+          onDragOver={onDragOver}
+          onDragLeave={onDragLeave}
+          onDrop={onDrop}
+        >
+          {isDragging && (
+            <div className={styles.dropHint} aria-hidden="true">
+              Drop files to attach
+            </div>
+          )}
           {isTerminal ? (
             <AgentTerminal
               link={link}
@@ -424,6 +470,8 @@ function OpenAgent({ agent }: { agent: Agent }) {
                   agent={agent}
                   onCommand={asked.look}
                   onSent={setSending}
+                  droppedFiles={droppedFiles}
+                  onDroppedHandled={() => setDroppedFiles(undefined)}
                 />
               </div>
             </div>
