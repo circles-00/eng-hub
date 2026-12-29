@@ -2,7 +2,7 @@ import type { Thread } from '@eng/contracts';
 import { Button, IconButton, StatusMark } from '@eng/ui';
 import { CheckCheck, Undo2 } from 'lucide-react';
 import { FixComments, useCommentAgent } from '../agents/fix-comments';
-import layout from '../shared/layout.module.css';
+import styles from './notes.module.css';
 import { useReview } from './review-context';
 
 interface MarkHandledProps {
@@ -34,7 +34,7 @@ export function ThreadState({ thread }: { thread: Thread }) {
   const isTaken = agent !== undefined && agent.state !== 'stopped';
   if (open.handled.includes(thread.id)) {
     return (
-      <div className={layout.actions}>
+      <div className={styles.state}>
         <StatusMark kind="off">You marked it as handled</StatusMark>
         {canEdit && (
           <Button
@@ -49,7 +49,7 @@ export function ThreadState({ thread }: { thread: Thread }) {
   }
   if (!open.unresolved.includes(thread.id)) return null;
   return (
-    <div className={layout.actions}>
+    <div className={styles.state}>
       <StatusMark kind="attention">Unresolved</StatusMark>
       {(canEdit || isTaken) && <FixComments change={open.change} threadIds={[thread.id]} />}
       {canEdit && <MarkHandled thread={thread} />}

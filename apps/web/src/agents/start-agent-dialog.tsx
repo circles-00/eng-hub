@@ -401,6 +401,8 @@ function StartForm({
     />
   );
 
+  const rules = guidelines && !present && <p className={styles.guidelines}>{guidelines}</p>;
+
   return (
     <Dialog
       title={titleFor(source)}
@@ -454,7 +456,7 @@ function StartForm({
         )}
 
         {!onBranch && prompt}
-        {guidelines && !present && <p className={styles.guidelines}>{guidelines}</p>}
+        {!onBranch && rules}
 
         {!isLockedToProject && !isForFix && (
           <Select
@@ -604,6 +606,7 @@ function StartForm({
               <ConflictRules projectId={matchedProject.id} />
             )}
             {prompt}
+            {rules}
           </>
         ) : (
           !isBareHome && (

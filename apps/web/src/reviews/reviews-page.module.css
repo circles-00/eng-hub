@@ -84,8 +84,10 @@
     justify-items: end;
   }
 
+  /* One below the other when there are many, as the title needs the room. */
   .state {
     justify-content: end;
+    max-width: 188px;
   }
 }
 

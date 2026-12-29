@@ -63,7 +63,7 @@ test('comments on my change are found under Mine and fixed by one agent on its b
 
   // What waits, what is approved, and the way to the forge, in a new tab and beside the row.
   const waiting = row(page, title);
-  await expect(waiting).toContainText('2 unresolved comments');
+  await expect(waiting).toContainText('2 unresolved');
   await expect(waiting).toContainText('Changes requested');
   const approved = row(page, 'Cache product prices');
   await expect(approved).toContainText('Approved');
@@ -104,6 +104,7 @@ test('comments on my change are found under Mine and fixed by one agent on its b
   const changelog = list.getByRole('listitem').filter({ hasText: 'changelog' });
   await changelog.getByRole('button', { name: 'Mark as handled' }).click();
   await expect(list).toContainText('1 unresolved comment');
+  await expect(page.getByText('1 unresolved', { exact: true })).toBeVisible();
   await list.getByText('Marked as handled (1)').click();
   await list.getByRole('button', { name: 'Undo' }).click();
   await expect(list).toContainText('2 unresolved comments');
@@ -175,7 +176,7 @@ test('several comments go to one agent, also from Today, and a refusal says why'
   await setupProjectAndMachine({ github, call, connected });
   await openReviews(page);
   await page.getByRole('tab', { name: 'Mine' }).click();
-  await expect(row(page, title)).toContainText('2 unresolved comments');
+  await expect(row(page, title)).toContainText('2 unresolved');
   await openSection(page, 'Today');
   await expect(row(page, title)).toContainText('2 unresolved comments');
   await expect(row(page, title).getByRole('button', { name: 'Fix with AI' })).toBeVisible();
@@ -211,5 +212,6 @@ test('several comments go to one agent, also from Today, and a refusal says why'
       prompts: [expect.stringMatching(/^Fix 2 review comments[\s\S]*never open another/)],
     });
   await page.goto(`/w/${connected.workspaceId}`);
-  await expect(row(page, title).getByRole('link', { name: 'Fixing comments' })).toBeVisible();
+  // There is a row for the agent too.
+  await expect(page.getByRole('link', { name: 'Fixing comments' })).toBeVisible();
 });

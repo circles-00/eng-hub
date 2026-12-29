@@ -26,11 +26,13 @@ export function UnresolvedComments() {
     ids.flatMap((id) => open.threads.find((thread) => thread.id === id) ?? []);
   const unresolved = find(open.unresolved);
   const handled = find(open.handled);
-  if (unresolved.length === 0 && handled.length === 0) return null;
-
   const all = unresolved.map(({ id }) => id);
   const chosen = all.filter((id) => chosenThreads.has(id));
+  const agent = useCommentAgent(open.change.id, all);
+  const isTaken = agent !== undefined && agent.state !== 'stopped';
   const shown = showsAll ? unresolved : unresolved.slice(0, mostAtOnce);
+
+  if (unresolved.length === 0 && handled.length === 0) return null;
 
   function toggle(id: string) {
     const next = new Set(chosen);
@@ -47,8 +49,9 @@ export function UnresolvedComments() {
               ? '1 unresolved comment'
               : `${unresolved.length} unresolved comments`}
           </span>
-          {canEdit && all.length > 1 && (
+          {canEdit && all.length > 1 && (chosen.length > 0 || !isTaken) && (
             <FixComments
+              again
               change={open.change}
               threadIds={chosen.length > 0 ? chosen : all}
               label={

@@ -85,7 +85,12 @@ export function useRemarks(workspaceId: string, changeId: string, edit: Edit) {
     scope,
     mutationFn: (body: { threadId: string; commentId: string | null }) =>
       callHub(markHandledRoute, { params, body }),
-    onSuccess: (waiting) => edit((open) => ({ ...open, ...waiting })),
+    onSuccess: (waiting) =>
+      edit((open) => ({
+        ...open,
+        ...waiting,
+        change: { ...open.change, unresolvedComments: waiting.unresolved.length },
+      })),
     onSettled,
   });
 

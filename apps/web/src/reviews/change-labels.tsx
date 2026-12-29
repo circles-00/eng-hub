@@ -23,7 +23,7 @@ export function ChangeLabels({ change }: { change: Labelled }) {
           <StatusMark kind="idle">Partly approved</StatusMark>
         ))}
       {unresolvedComments !== null && unresolvedComments > 0 && (
-        <StatusMark kind="attention">{unresolvedWords(unresolvedComments)}</StatusMark>
+        <StatusMark kind="attention">{`${unresolvedComments} unresolved`}</StatusMark>
       )}
     </>
   );

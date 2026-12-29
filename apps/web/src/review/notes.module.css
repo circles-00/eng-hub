@@ -50,6 +50,13 @@
   margin-left: auto;
 }
 
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
 .form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
