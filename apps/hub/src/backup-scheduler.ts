@@ -42,11 +42,15 @@ export function startBackupScheduler({
     }
   }
 
-  runIfDue();
+  // Defer the initial check slightly so startup listening is never delayed by a backup.
+  const initialDelayMs = Math.min(60_000, intervalMs);
+  const initialTimer = setTimeout(runIfDue, initialDelayMs);
+  initialTimer.unref();
   const timer = setInterval(runIfDue, intervalMs);
   timer.unref();
   return {
     stop() {
+      clearTimeout(initialTimer);
       clearInterval(timer);
     },
   };

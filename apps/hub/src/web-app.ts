@@ -20,37 +20,16 @@ export function webApp(root: string): Hono {
     (c) => c.text('Not found', 404),
   );
   app.get(
-    '/manifest.webmanifest',
-    serveStatic({
-      root,
-      join,
-      getContent: readFile,
-      onFound: (_path, c) => {
-        c.header('Content-Type', 'application/manifest+json; charset=utf-8');
-        c.header('Cache-Control', 'no-cache');
-      },
-    }),
-    (c) => c.text('Not found', 404),
-  );
-  app.get(
-    '/sw.js',
-    serveStatic({
-      root,
-      join,
-      getContent: readFile,
-      onFound: (_path, c) => {
-        c.header('Content-Type', 'application/javascript; charset=utf-8');
-        c.header('Cache-Control', 'no-cache');
-        c.header('Service-Worker-Allowed', '/');
-      },
-    }),
-    (c) => c.text('Not found', 404),
-  );
-  app.get(
     '*',
     async (c, next) => {
       c.header('Cache-Control', 'no-cache');
+      if (c.req.path === '/sw.js') {
+        c.header('Service-Worker-Allowed', '/');
+      }
       await next();
+      if (c.req.path === '/manifest.webmanifest' && c.res.ok) {
+        c.header('Content-Type', 'application/manifest+json; charset=utf-8');
+      }
     },
     serveStatic({ root, join, getContent: readFile }),
     serveStatic({ root, join, getContent: readFile, path: 'index.html' }),
