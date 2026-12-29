@@ -116,6 +116,28 @@ test('one occurrence that was moved or cancelled replaces the original', async (
   ]);
 });
 
+test('all later occurrences are moved with one, by the local time, until the next change', async () => {
+  const at = (day: string, hour: string) => `TZID=Europe/Berlin:${day}T${hour}0000`;
+  const later = `RECURRENCE-ID;RANGE=THISANDFUTURE`;
+  const { events, leftOut } = await read(
+    [
+      `UID:a\nSUMMARY:Early\nDTSTART;${at('20270320', '09')}\nRRULE:FREQ=DAILY;COUNT=20`,
+      `UID:a\nSUMMARY:Late\n${later};${at('20270326', '09')}\nDTSTART;${at('20270327', '15')}\nDURATION:PT2H`,
+      `UID:a\nSUMMARY:Once\nRECURRENCE-ID;${at('20270329', '09')}\nDTSTART;${at('20270329', '10')}`,
+      `UID:a\nSTATUS:CANCELLED\n${later};${at('20270330', '09')}\nDTSTART;${at('20270330', '09')}`,
+    ],
+    { from: '2027-03-25T00:00:00Z', to: '2027-04-05T00:00:00Z' },
+  );
+  expect(leftOut).toEqual({ unreadable: 0, tooMany: 0 });
+  expect(events.map(({ title, startAt, endAt }) => [title, startAt, endAt.slice(11, 16)])).toEqual([
+    ['Early', '2027-03-25T08:00:00.000Z', '08:00'],
+    ['Late', '2027-03-27T14:00:00.000Z', '16:00'],
+    ['Late', '2027-03-28T13:00:00.000Z', '15:00'],
+    ['Once', '2027-03-29T08:00:00.000Z', '08:00'],
+    ['Late', '2027-03-29T13:00:00.000Z', '15:00'],
+  ]);
+});
+
 test('a whole-day event ends on the day before its end date', async () => {
   const { events } = await read(['DTSTART;VALUE=DATE:20261229\nDTEND;VALUE=DATE:20261231']);
   expect(events[0]).toMatchObject({
@@ -158,23 +180,69 @@ test('a rule made to be slow ends soon', async () => {
   expect(performance.now() - startedAt).toBeLessThan(3_000);
 });
 
+/** How long the hub got no turn at the most. */
+async function longestWait(work: () => Promise<void>): Promise<number> {
+  let longest = 0;
+  let last = performance.now();
+  const tick = () => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  };
+  const ticking = setInterval(tick, 5);
+  await work();
+  tick();
+  clearInterval(ticking);
+  return longest;
+}
+
 test('20,000 daily events are cut to the first ones, and the hub gets its turns meanwhile', async () => {
   const event = 'DTSTART;TZID=Europe/Berlin:20230101T100000\nRRULE:FREQ=DAILY';
-  let longestWait = 0;
-  let last = performance.now();
-  const ticking = setInterval(() => {
-    longestWait = Math.max(longestWait, performance.now() - last);
-    last = performance.now();
-  }, 5);
-  const { events, leftOut } = await read(
-    Array.from({ length: 20_000 }, (_, i) => `UID:${i}\n${event}`),
-  );
-  clearInterval(ticking);
-  expect(events).toHaveLength(500);
-  expect(events[0]?.startAt).toBe('2026-12-28T09:00:00.000Z');
-  expect(leftOut.tooMany).toBeGreaterThan(20_000);
-  expect(longestWait).toBeLessThan(1_000);
+  const waited = await longestWait(async () => {
+    const { events, leftOut } = await read(
+      Array.from({ length: 20_000 }, (_, i) => `UID:${i}\n${event}`),
+    );
+    expect(events).toHaveLength(500);
+    expect(events[0]?.startAt).toBe('2026-12-28T09:00:00.000Z');
+    expect(leftOut.tooMany).toBeGreaterThan(20_000);
+  });
+  expect(waited).toBeLessThan(1_000);
 }, 20_000);
+
+const many = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    new Date(Date.UTC(2027, 0, 1, 0, index)).toISOString().replaceAll(/[-:]|\.\d+Z/g, ''),
+  );
+
+test.each([
+  [
+    'one event with 280,000 dates taken out',
+    1,
+    () => [`DTSTART:20261229T100000Z\nRRULE:FREQ=DAILY\nEXDATE:${many(280_000).join(',')}`],
+  ],
+  [
+    'one event with 280,000 dates added',
+    1,
+    () => [`DTSTART:20261229T100000Z\nRDATE:${many(280_000).join(',')}`],
+  ],
+  [
+    '45,000 events that change others',
+    0,
+    () =>
+      many(45_000).map(
+        (at) => `RECURRENCE-ID;TZID=Europe/Berlin:${at}\nDTSTART;TZID=Europe/Berlin:${at}`,
+      ),
+  ],
+])(
+  'the hub gets its turns while it reads %s',
+  async (_, unreadable, events) => {
+    const feed = events();
+    const waited = await longestWait(async () => {
+      expect((await read(feed)).leftOut.unreadable).toBe(unreadable);
+    });
+    expect(waited).toBeLessThan(500);
+  },
+  20_000,
+);
 
 test('only a link whose own host is a meeting service joins a meeting', async () => {
   const join = async (event: string) =>
