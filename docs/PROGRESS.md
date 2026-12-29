@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S19 (`task/S19-conflict-files-and-images`) and S18, the MCP server, first part (`task/S18-mcp-server`). The user wants it before S13. S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
+**Now running:** the fix round of S19 (failed at `cd20cfa`: files of the agent's own could hide in the folded group; the composer can send the wrong picture; `task/S19-conflict-files-and-images`) and the fix round of S18 part 1, the MCP server (failed at `48e94cf`, `task/S18-mcp-server`). Decided there: agents started with agy get no hub tools and keep refusing every MCP server, because agy reads servers from more places than the hub can list. The user's own agy terminal can still be connected. Also in this round: the hub's address must stay the same across restarts of `bun dev`, which picks a new port each time today. The user wants it before S13. S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
 
 ## Handover
 
@@ -133,6 +133,8 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 
 Small things that didn't block a merge.
 
+- S18: refusing a token takes 0.05 ms longer for a workspace that exists.
+- S18: agents on another machine get no tools of the hub until it has an address that they can reach (`HUB_ORIGIN` or Tailscale). The user's laptop is such a machine.
 - Project library (S10): going back to the workspace's version deletes a newer edit from another tab without saying so, and deleting a workspace item does the same (`DESIGN.md` wants a confirmation to notice); in the dialog of a long default rule an error shows below the text, out of sight (`read-dialog.tsx`); `switchInProject` gives the wrong advice for an item only the project has; the machine page can say "Changed here since they were sent" for the workspace's copy long after a project's was sent (`describeCopies`); files of removed projects stay on machines; `project-library-on-machine.test.ts` leaves a socket file.
 - Not tested in S10: removing a project while its review or agent runs, and an import file with a hostile project ID.
 - `scripts/check-references.ts`: check "allowed" before "deeper" so the advice is right.
