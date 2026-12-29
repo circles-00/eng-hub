@@ -138,6 +138,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 
 Small things that didn't block a merge.
 
+- Two browser tests fail on a busy machine and pass otherwise: "no press meant for one question" counts on a pause of 400 ms being less than the guard's 600 (the recording showed 720), and "AI review shows live progress" needs up to 25 of its 30 s. Make them independent of speed in S8.
 - S18: agents started with agy get no hub tools, and servers that the user or a repository set up for agy still start as processes, though every call is refused; in a container, Settings says that the hub's own computer can reach the tools, but agents there start without them; not run for real: Claude or another real model calling a tool, a second machine, macOS.
 - `bun dev` uses hub port 24400. In a second worktree at the same time it needs `HUB_PORT=0`.
 - S19: after a rebase of the merge there is one list with the reason; attachments are never removed on a machine where `~/.local` is a link; not tested: closing the page during an upload, macOS, Git older than 2.38, and a real Claude, Codex or agy opening a picture from the new folder.
