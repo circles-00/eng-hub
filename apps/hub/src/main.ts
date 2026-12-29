@@ -31,6 +31,7 @@ const {
   host,
   port,
   publicOrigin,
+  tls,
   dataFolder,
   keyFile,
   tailscale,
@@ -93,7 +94,7 @@ if (storage.login.passwords.read() === undefined) {
 
 function listen() {
   try {
-    return serve({ host, port, logger, live, fetch: app.fetch });
+    return serve({ host, port, tls, logger, live, fetch: app.fetch });
   } catch (error) {
     logger.error({ err: error, host, port }, 'could not listen');
     process.exit(1);
