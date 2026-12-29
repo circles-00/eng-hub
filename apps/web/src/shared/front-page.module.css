@@ -10,3 +10,14 @@
 .title {
   font: var(--strong) var(--type-24) var(--sans);
 }
+
+/* A quick opening never flashes an empty panel. */
+.delayed {
+  animation: wait 200ms steps(1) backwards;
+}
+
+@keyframes wait {
+  from {
+    visibility: hidden;
+  }
+}

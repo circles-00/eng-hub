@@ -43,8 +43,28 @@ For all three: the state comes from `events.subscribe`, text goes in with `termi
 - At the end of a prompt, `@file` or `$skill` can open a list that takes the Enter, and then `terminal.send` says `started: false`. A space behind it closes the list. Local commands such as `/status` say `false` too.
 - **No MCP servers:** Claude has its strict empty config. Codex gets every configured server switched off for the run, and `apps` and `plugins` disabled; the adapter checks the result and refuses to start otherwise. `agy` has no such switch: a deny rule refuses every call, but the server processes still start.
 - **Rules and skills:** a plugin folder for Claude, `developer_instructions` for Codex, and an added folder with `AGENTS.md` for `agy`.
-- Another mode or model means ending the tool and resuming its conversation, because no tool takes them in a way that can be checked. The hub offers it only while the agent waits.
-- Claude asks whether to trust a new repository with answers that have no numbers. That question is only shown in the terminal.
+- Another mode or model for an agent of the hub means ending the tool and resuming its conversation. The hub offers it only while the agent waits. Sessions from elsewhere: see S15.
+
+## Seen while building S15
+
+**Lists and other screens.** What a command opens leaves the status at `idle`, so the page reads the screen. Each tool ends such a screen with a line that names its keys, and that line is how one is known. The options, what counts now and the keys come from there. An answer moves the pointer, reads the screen again, and only then takes the option. A choice that would let the tool do everything unasked is named and never offered.
+
+| | Claude | Codex | `agy` |
+| --- | --- | --- | --- |
+| Another mode | `shift+tab`, read back from the screen | `/permissions`, opened again to read it back | `shift+tab`, read back |
+| Another model | `/model`, taken with `s`: this session only | `/model`, then the effort, taken with `s`: this session only | `/model`: **also the default for new sessions**, and the page says so |
+| Send now | `ctrl+enter`: stops the answer. A shell command goes on in the background | Enter: reaches it as it works | `alt+m`: reaches it as it works |
+| Own commands | files of commands and skills | `skills/list` of `app-server`, called with `$` | `agy acp`, `available_commands_update` |
+
+- Typing `/model <name>` in Claude, or Enter in its list, saves the default. The page never presses Enter there.
+- After `s`, Claude may ask "Switch model?" because the conversation is cached. Yes keeps it to this session. Seen with an empty file in the place of the user's settings: it stayed empty, and got the model after Enter in the list.
+- `terminal.send` takes about 5 s to answer for a command that starts no turn, so the page looks for a list before the answer is there. Another mode in Codex opens its list twice and takes about 11 s.
+- `-a on-request` alone lets Codex's own reviewer approve. Asking the user needs `-c approvals_reviewer="user"` too.
+- **An unfinished command is completed by the tool.** `/exi` with Enter ended Claude, also with a space behind it. Codex completes it only without the space, and otherwise leaves it in its box. `agy` does not complete it, but left it in its box too. So the hub sends only a command that it knows exactly: those listed in `packages/contracts/src/agents.ts` and what the machine tells. An exact one was the first choice in every list that was tried. With words behind it, or as a path such as `/tmp/a`, nothing is completed. A new command of a tool has to be added to that list.
+- **Text in the box joins the next prompt**, so a prompt is held while somebody's text is there. What the tools suggest in an empty box is drawn faint, which only `terminal.attach` shows. With `observe` it leaves the size as it is.
+- **Claude with bypass available** goes from planning to that mode with the next `shift+tab`, and to auto only after it. The hub finds out from the words it was started with and the settings files, and then does not leave planning that way. The question about a plan offers the mode as the first answer, which is named and has no key.
+- **Messages that wait are kept by the hub**, not in the tools' own queues, because those can't be taken back one by one. Each is marked before it is sent. After a restart in that moment nobody knows whether it arrived, so it is held for the user to decide.
+- What a shell command changed is in Claude's file as `bashEditDiff`, but only where Claude has that switched on. It was missing in a plain session and there with `CLAUDE_CODE_BASH_EDIT_DIFF=1`, which is not documented. It covers whatever changed while the command ran. Its `screened` was true although Claude's own terminal showed the lines, so the page shows them too. Codex and `agy` keep nothing of the kind, so there the command is shown.
 
 ## Not tested
 

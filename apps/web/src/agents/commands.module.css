@@ -1,0 +1,60 @@
+.rows {
+  display: grid;
+  grid-auto-rows: max-content;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.command {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-3);
+  align-content: center;
+  min-height: 44px;
+  padding: 6px var(--space-3);
+  border-radius: var(--corner);
+  cursor: pointer;
+}
+
+.name {
+  color: var(--code);
+  font: var(--strong) var(--type-13) var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.whose {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.does {
+  display: -webkit-box;
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 13px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (hover: hover) {
+  .command:hover {
+    background: var(--accent-tint);
+  }
+}
+
+.command[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+
+.command:active {
+  background: var(--fill-pressed);
+}
+
+@media (pointer: coarse) {
+  .command {
+    min-height: 56px;
+  }
+}

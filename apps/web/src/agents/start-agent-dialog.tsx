@@ -20,7 +20,7 @@ import {
   Link as TextLink,
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { Bot } from 'lucide-react';
 import { useState } from 'react';
 import { HubError } from '../hub/call-hub';
@@ -114,12 +114,14 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
     `new-agent.${workspaceId}.${source ? JSON.stringify(source) : 'any'}`,
     proposal.prompt,
   );
+  const returnTo = useLocation({ select: ({ href }) => href });
   const start = useHubMutation(startAgentRoute, (agent) => {
     draft.discard();
     onClose();
     void navigate({
       to: '/w/$workspaceId/agents/$agentId',
       params: { workspaceId, agentId: agent.id },
+      search: { from: returnTo },
     });
   });
 

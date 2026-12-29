@@ -192,9 +192,10 @@ test('signing out ends the terminal, and nothing typed after it arrives', async 
 });
 
 /** What a page has of a conversation, put together as the page does it. */
-async function openConversation(id: string, agentId: string) {
+async function openConversation(id: string, agentId: string, from = '') {
   const address = new URL(`/api/w/${id}/agents/${agentId}/conversation`, server.url);
   address.protocol = 'ws:';
+  address.searchParams.set('from', from);
   const socket = new WebSocket(address, {
     headers: { origin: server.url.origin, cookie: `__Host-eng-session=${session}` },
   });
@@ -233,6 +234,11 @@ test('a long conversation comes in parts, and then only what is new', async () =
   await until(() => page.start() === 0);
   expect(page.ids()).toHaveLength(151);
   expect(new Set(page.ids()).size).toBe(151);
+
+  // A page that comes back gets all from the first one it had.
+  const back = await openConversation(id, agentId, 'a20');
+  await until(() => back.ids().length > 0);
+  expect([back.start(), back.ids().length]).toEqual([21, 130]);
 
   fake.say(agentId, answer(149, 'Longer'), answer(150));
   await until(() => page.ids().length === 152);

@@ -156,6 +156,13 @@ describe('Agents on a real machine', () => {
       watching.stop();
     }
   }
+  async function until(isTrue: () => Promise<boolean>) {
+    const giveUpAt = performance.now() + 15_000;
+    while (!(await isTrue())) {
+      if (performance.now() > giveUpAt) throw new Error('It did not happen');
+      await Bun.sleep(100);
+    }
+  }
   const does = (activity: string) => (sighting: AgentSighting) =>
     sighting.ok && sighting.agents.get('one')?.activity === activity;
 
@@ -380,6 +387,203 @@ describe('Agents on a real machine', () => {
       unwrap(await runtime.stop(host, tool));
     }, 60_000);
   }
+
+  for (const tool of ['claude', 'codex', 'agy'] as const) {
+    describe(`${tool} in a session of its own`, () => {
+      const agentId = `own-${tool}`;
+      const setup = () => ({
+        ...{ tool, folder: laptop.folder, claudeFolder: 'work/claude', library: 'work/library' },
+        conversation: null,
+      });
+      const at = (activity: string) => (sighting: AgentSighting) =>
+        sighting.ok && sighting.agents.get(agentId)?.activity === activity;
+      const question = async () => unwrap(await laptop.runtime.question(laptop.host, agentId));
+      const press = async (label: string) => {
+        const shown = await question();
+        const [chosen] = [...(shown?.options ?? []), ...(shown?.actions ?? [])].filter(
+          (each) => each.label === label,
+        );
+        const answer = { questionId: shown?.id ?? '', key: chosen?.key ?? 'none' };
+        return laptop.runtime.answer(laptop.host, agentId, answer);
+      };
+      const settings = async () =>
+        unwrap(await laptop.runtime.settings(laptop.host, agentId, setup()));
+      const type = async (...keys: string[]) => {
+        const size = { columns: 100, rows: 40 };
+        const terminal = unwrap(
+          await laptop.runtime.openTerminal(laptop.host, agentId, size, () => {}),
+        );
+        for (const key of keys) terminal.press(key);
+        await Bun.sleep(300);
+        terminal.close();
+        await terminal.closed;
+      };
+      /** What reached its conversation, in order. */
+      async function prompts() {
+        const sighting = await sight(at('waiting'));
+        const seen = sighting.ok ? sighting.agents.get(agentId)?.conversation : undefined;
+        const read = Promise.withResolvers<string[]>();
+        const { folder, runtime, machine } = laptop;
+        const place = { tool, folder, id: seen?.id ?? '', claudeFolder: 'work/claude' };
+        const followed = runtime.follow(machine, place, (told) => {
+          if (!told.ok) return;
+          read.resolve(told.items.flatMap((item) => (item.kind === 'prompt' ? item.text : [])));
+        });
+        // Nothing can be read before the first prompt.
+        const found = await Promise.race([read.promise, Bun.sleep(2_000).then(() => [])]);
+        followed.stop();
+        return found;
+      }
+
+      test('asks whether to trust the folder, and only the press of the user answers', async () => {
+        const { runtime, host, folder } = laptop;
+        await writeFile(join(folder, 'untrusted'), '');
+        const wanted = {
+          agentId,
+          tool,
+          conversation: tool === 'claude' ? crypto.randomUUID() : null,
+        };
+        unwrap(await runtime.start(host, launch({ ...wanted, prompt: 'Hello' })));
+        await until(async () => (await question()) !== null);
+        await rm(join(folder, 'untrusted'));
+        const shown = await question();
+        expect(shown?.text).toContain('Do you trust');
+        expect(shown?.options.map(({ label }) => label).toSorted()).toEqual([
+          'No, exit',
+          'Yes, I trust this folder',
+        ]);
+        const sent = await runtime.prompt(host, agentId, 'Go on');
+        expect(sent.ok).toBe(false);
+        expect(unwrap(await press('Yes, I trust this folder'))).toBe('Yes, I trust this folder');
+        await until(async () => (await prompts()).length > 0);
+        expect(await prompts()).toEqual(['Hello']);
+      }, 60_000);
+
+      test('changes its mode while it waits, and is asked again whether it did', async () => {
+        const { runtime, host } = laptop;
+        for (const permissions of ['auto', 'acceptEdits', 'manual'] as const) {
+          unwrap(await runtime.permit(host, agentId, permissions));
+          expect((await settings()).permissions).toBe(permissions);
+        }
+        expect(await question()).toBeNull();
+        unwrap(await runtime.prompt(host, agentId, 'slow'));
+        await sight(at('working'));
+        expect(await runtime.permit(host, agentId, 'auto')).toMatchObject({
+          problem: { kind: 'working' },
+        });
+        unwrap(await runtime.interrupt(host, agentId));
+        await sight(at('waiting'));
+      }, 60_000);
+
+      test('shows the list that a command opens, which takes one press and no prompt', async () => {
+        const { runtime, host, home } = laptop;
+        unwrap(await runtime.prompt(host, agentId, '/model'));
+        const list = await question();
+        expect(list).toMatchObject({ kind: 'screen', text: 'Select model' });
+        expect(list?.options.map(({ isCurrent }) => isCurrent)).toEqual([true, false, false]);
+        expect(await runtime.prompt(host, agentId, 'Hello')).toMatchObject({
+          problem: { kind: 'showing' },
+        });
+        const wanted = list?.options[2];
+        const answer = { questionId: list?.id ?? '', key: wanted?.key ?? '' };
+        const answers = [1, 2].map(() => runtime.answer(host, agentId, answer));
+        expect((await Promise.all(answers)).map(({ ok }) => ok)).toEqual([true, false]);
+        expect(await question()).toBeNull();
+        if (tool !== 'claude') expect((await settings()).model).toContain('Small');
+        // Claude can change it for this session only.
+        expect(existsSync(join(home, 'default-model.txt'))).toBe(tool !== 'claude');
+        await rm(join(home, 'default-model.txt'), { force: true });
+
+        unwrap(await runtime.prompt(host, agentId, '/model'));
+        expect((await question())?.options.map(({ isCurrent }) => isCurrent)).toEqual([
+          ...[false, false, true],
+        ]);
+        // Somebody moves in the terminal at the same time.
+        await type('\u001b[A', '\u001b[A');
+        unwrap(await press('Middle'));
+        if (tool !== 'claude') expect((await settings()).model).toContain('Middle');
+        unwrap(await runtime.prompt(host, agentId, '/status'));
+        expect((await question())?.text).toContain('Version: 0');
+        unwrap(await press('Close'));
+        expect(await question()).toBeNull();
+      }, 60_000);
+
+      test('tells what a command only writes', async () => {
+        const said = unwrap(await laptop.runtime.prompt(laptop.host, agentId, '/rename Fix it'));
+        // Claude keeps it in the conversation.
+        expect(said).toBe(tool === 'claude' ? null : 'Named Fix it');
+      }, 60_000);
+
+      test('gets nothing while its box holds what somebody else typed, which stays there', async () => {
+        const { runtime, host } = laptop;
+        const before = await prompts();
+        await type(...'Mine');
+        const problem = { kind: 'has_text' } as const;
+        expect(await runtime.prompt(host, agentId, 'Hello')).toMatchObject({ problem });
+        expect(await runtime.steer(host, agentId, ['Hello'])).toEqual({
+          ...{ taken: 0, problem },
+        });
+        await type('\r');
+        await until(async () => (await prompts()).length > before.length);
+        expect(await prompts()).toEqual([...before, 'Mine']);
+      }, 60_000);
+
+      test('reads what is sent in the middle of its work, each once and in order', async () => {
+        const { runtime, host } = laptop;
+        const before = (await prompts()).length;
+        unwrap(await runtime.prompt(host, agentId, 'slow'));
+        await sight(at('working'));
+        expect(await runtime.prompt(host, agentId, 'later')).toMatchObject({
+          problem: { kind: 'working' },
+        });
+        expect(await runtime.steer(host, agentId, ['first', 'second'])).toEqual({
+          ...{ taken: 2, problem: null },
+        });
+        if (tool !== 'claude') unwrap(await runtime.interrupt(host, agentId));
+        await until(async () => (await prompts()).length === before + 3);
+        expect((await prompts()).slice(before)).toEqual(['slow', 'first', 'second']);
+      }, 60_000);
+
+      test('takes nothing that is sent now for an answer', async () => {
+        const { runtime, host, folder } = laptop;
+        await rm(join(folder, 'answer.txt'), { force: true });
+        unwrap(await runtime.prompt(host, agentId, 'ask'));
+        await sight(at('asking'));
+        expect(await runtime.steer(host, agentId, ['1'])).toEqual({
+          ...{ taken: 0, problem: { kind: 'asking' } },
+        });
+        expect(existsSync(join(folder, 'answer.txt'))).toBe(false);
+        unwrap(await runtime.stop(host, agentId));
+      }, 60_000);
+    });
+  }
+
+  test('Claude does not get into the mode that never asks on the way to another', async () => {
+    const { runtime, host, folder } = laptop;
+    await mkdir(join(folder, '.claude'));
+    const settings = { permissions: { defaultMode: 'bypassPermissions' } };
+    await writeFile(join(folder, '.claude/settings.local.json'), JSON.stringify(settings));
+    unwrap(await runtime.start(host, launch({ conversation: crypto.randomUUID(), prompt: 'Hi' })));
+    await sight(does('waiting'));
+    let seen = '';
+    const size = { columns: 100, rows: 40 };
+    const terminal = unwrap(
+      await runtime.openTerminal(host, 'one', size, ({ text }) => {
+        seen += text;
+      }),
+    );
+    unwrap(await runtime.permit(host, 'one', 'plan'));
+    for (const permissions of ['manual', 'auto'] as const) {
+      expect(await runtime.permit(host, 'one', permissions)).toMatchObject({
+        problem: { kind: 'passes_anything' },
+      });
+    }
+    terminal.close();
+    expect(seen).toContain('plan mode on');
+    expect(seen).not.toContain('bypass');
+    unwrap(await runtime.stop(host, 'one'));
+    await rm(join(folder, '.claude'), { recursive: true });
+  }, 60_000);
 
   test('what an earlier version of the hub started is ended by its conversation', async () => {
     const earlier = crypto.randomUUID();

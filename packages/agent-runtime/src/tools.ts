@@ -1,6 +1,5 @@
-import type { AgentPermissions, AgentTool } from '@eng/contracts';
+import { type AgentPermissions, type AgentTool, withoutKeys } from '@eng/contracts';
 import type { AgentLaunch } from '@eng/core';
-import { withoutKeys } from './clean-text';
 import { localOnly } from './local-only';
 
 export const programs: Record<AgentTool, string> = {
@@ -31,9 +30,13 @@ export interface Prepared {
 }
 
 /** Codex asks before a command that leaves its sandbox. None of these can be left without asking. */
-const codexModes: Record<Exclude<AgentPermissions, 'plan'>, { asks: string; sandbox: string }> = {
-  manual: { asks: 'on-request', sandbox: 'read-only' },
-  acceptEdits: { asks: 'on-request', sandbox: 'workspace-write' },
+const codexModes: Record<
+  Exclude<AgentPermissions, 'plan'>,
+  { asks: string; sandbox: string; reviewer?: string }
+> = {
+  // Otherwise Codex answers most of its questions itself.
+  manual: { asks: 'on-request', sandbox: 'read-only', reviewer: 'user' },
+  acceptEdits: { asks: 'on-request', sandbox: 'workspace-write', reviewer: 'user' },
   auto: { asks: 'never', sandbox: 'workspace-write' },
 };
 
@@ -73,7 +76,7 @@ export const argumentsOf: Record<
 
   codex(launch, { library, instructions, codexServers }, trusted) {
     const { conversation, permissions, prompt, model } = launch;
-    const { asks, sandbox } = codexModes[permissions === 'plan' ? 'manual' : permissions];
+    const { asks, sandbox, reviewer } = codexModes[permissions === 'plan' ? 'manual' : permissions];
     const given = `${instructions}\n\nThese instructions are from the file ${library}/AGENTS.md. Files that they name are relative to its folder.`;
     return [
       ...(conversation ? ['resume'] : []),
@@ -86,6 +89,7 @@ export const argumentsOf: Record<
       ...['-c', 'sandbox_workspace_write.network_access=false'],
       ...(instructions ? ['-c', `developer_instructions=${JSON.stringify(given)}`] : []),
       ...['-a', asks, '-s', sandbox],
+      ...(reviewer ? ['-c', `approvals_reviewer="${reviewer}"`] : []),
       ...(model ? ['-m', model] : []),
       '--',
       conversation ?? withoutKeys(prompt),

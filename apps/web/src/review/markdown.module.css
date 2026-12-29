@@ -2,7 +2,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
-  max-width: 76ch;
   color: var(--text-body);
   overflow-wrap: anywhere;
 }
@@ -30,11 +29,27 @@
 }
 
 .table {
+  max-width: 100%;
   overflow-x: auto;
+}
+
+.table table {
+  width: 100%;
+  border-collapse: collapse;
 }
 
 .table :is(th, td) {
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--line);
   text-align: left;
+  vertical-align: top;
+}
+
+.table :is(th, td)[data-short] {
+  white-space: nowrap;
+}
+
+/* Narrower than this, it would be a column of single words. */
+.table :is(th, td):not([data-short]) {
+  min-width: 20ch;
 }

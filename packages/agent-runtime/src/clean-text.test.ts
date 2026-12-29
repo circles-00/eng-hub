@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test';
-import { asPaste, oneLine, screenFilter, withoutKeys } from './clean-text';
-import { readQuestion } from './question';
+import { withoutKeys } from '@eng/contracts';
+import { asPaste, oneLine, screenFilter, withoutFaint } from './clean-text';
+import { readOnScreen } from './question';
 
 const esc = '\u001b';
+const readQuestion = (screen: string) => readOnScreen('claude', true, screen)?.shown ?? null;
 
 test('a prompt keeps its lines and presses no key', () => {
   expect(withoutKeys(`a\r\nb\rc\td${esc}[A\u0003\u009b201~é`)).toBe('a\nb\nc\td[A201~é');
@@ -70,7 +72,7 @@ test('reads what Claude asks, and answers that take two lines', () => {
   expect(question?.text).toBe(
     'Bash command\n\n   bun test src/refunds\n\n Do you want to proceed?',
   );
-  expect(question?.options).toEqual([
+  expect(question?.options.map(({ key, label }) => ({ key, label }))).toEqual([
     { key: '1', label: 'Yes' },
     { key: '2', label: "Yes, and don't ask again for bun test commands in /home/sam/web" },
     { key: '3', label: 'No' },
@@ -83,4 +85,11 @@ test('leaves what it does not know to the terminal', () => {
   expect(readQuestion(trust)).toBeNull();
   expect(readQuestion(' Steps:\n 1. Read it\n 2. Change it\n')).toBeNull();
   expect(readQuestion('')).toBeNull();
+});
+
+test('what a tool suggests in its empty box is told from what was typed there', () => {
+  const box = (text: string) => `${esc}[38;2;2;22;0m──${esc}[0m\r\n❯ ${text}\r\n──`;
+  expect(withoutFaint(box(`${esc}[0m${esc}[2mTry "fix it"${esc}[0m`))).toBe('──\n❯ \n──');
+  expect(withoutFaint(box(`${esc}[1;2;38;5;2mTry${esc}[22m this`))).toBe('──\n❯  this\n──');
+  expect(withoutFaint(box(`${esc}[38;2;2;2;2mmine${esc}[m`))).toBe('──\n❯ mine\n──');
 });

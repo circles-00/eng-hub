@@ -5,6 +5,7 @@ import { createLogger } from '../apps/hub/src/logger';
 import { openStorage } from '../apps/hub/src/open-storage';
 import { serve } from '../apps/hub/src/serve';
 import type {
+  AgentCommand,
   AgentQuestion,
   ConversationItem,
   FoundTool,
@@ -227,9 +228,16 @@ export type Command = { service: Service } & (
       later?: AgentQuestion[];
       lines?: string[];
     }
+  /** What a command opens or, for a string, only writes, and what the project added. */
+  | {
+      do: 'agent_commands';
+      opens?: Record<string, string | (Pick<AgentQuestion, 'text'> & Partial<AgentQuestion>)>;
+      added?: AgentCommand[];
+    }
   | { do: 'agent_told'; id: string }
   | { do: 'agent_says'; id: string; items: ConversationItem[] }
   | { do: 'agent_unreadable'; id: string }
+  | { do: 'agent_reading'; ms: number; parts?: number }
   | {
       do: 'agent_outside';
       workspaceId: string;
@@ -325,12 +333,19 @@ function run(command: Command): unknown {
         command.question ?? null,
         ...(command.later ?? []),
       );
+    case 'agent_commands':
+      for (const [text, opened] of Object.entries(command.opens ?? {})) {
+        fakeAgents.opens.set(text, opened);
+      }
+      return void fakeAgents.added.push(...(command.added ?? []));
     case 'agent_told': {
       const { prompts, typed, launch, size } = fakeAgents.agent(command.id);
       return { prompts, typed, size, launch };
     }
     case 'agent_says':
       return void fakeAgents.say(command.id, ...command.items);
+    case 'agent_reading':
+      return void fakeAgents.setReadTime(command.ms, command.parts);
     case 'agent_unreadable':
       return void fakeAgents.hideConversation(command.id);
     case 'agent_outside': {

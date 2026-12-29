@@ -13,7 +13,7 @@ interface SocketUse {
 }
 
 /** A WebSocket to the hub that is opened again whenever it is lost, until it is closed. */
-export function keepSocket(address: string, use: SocketUse) {
+export function keepSocket(addressNow: () => string, use: SocketUse) {
   let socket: WebSocket | undefined;
   let waitMs = firstWaitMs;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -21,7 +21,7 @@ export function keepSocket(address: string, use: SocketUse) {
 
   function connect() {
     if (use.onlyVisible && !isVisible()) return;
-    const opened = new WebSocket(address);
+    const opened = new WebSocket(addressNow());
     socket = opened;
     opened.onopen = use.onOpen;
     opened.onmessage = ({ data }) => {
@@ -48,7 +48,10 @@ export function keepSocket(address: string, use: SocketUse) {
 
   function onVisibility() {
     if (!isVisible()) {
-      if (use.onlyVisible) letGo();
+      if (use.onlyVisible) {
+        letGo();
+        use.onLost?.();
+      }
       return;
     }
     // A phone that was asleep must not wait for the timer.
@@ -63,6 +66,11 @@ export function keepSocket(address: string, use: SocketUse) {
     /** Does nothing without a connection. Nothing is kept to be sent later. */
     send(message: unknown) {
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    },
+    /** Lets go of it and opens it anew at once. */
+    reopen() {
+      letGo();
+      connect();
     },
     close() {
       document.removeEventListener('visibilitychange', onVisibility);

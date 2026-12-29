@@ -25,6 +25,8 @@ export function ExternalLink({ standalone = false, children, ...props }: Externa
   return (
     <a {...props} className={linkClass(standalone)} target="_blank" rel="noopener noreferrer">
       {children}
+      {/* Joins them, so that the arrow never stands alone on a line. */}
+      {'\u2060'}
       <ArrowUpRight size={16} role="img" aria-label="(opens in a new tab)" />
     </a>
   );

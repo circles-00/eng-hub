@@ -39,6 +39,7 @@
   flex: 1 1 0;
   flex-direction: column;
   gap: var(--space-4);
+  min-width: 0;
   min-height: 0;
   padding: var(--space-3);
   overflow-y: auto;
@@ -49,15 +50,19 @@
   flex: none;
 }
 
+.top {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
 @media (max-width: 1023px) {
   .page {
     gap: 0;
   }
 
   .top {
-    display: grid;
-    flex: none;
-    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--line);
@@ -67,9 +72,9 @@
 .labels {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-2) var(--space-3);
   align-items: center;
-  margin-top: var(--space-1);
+  margin-top: var(--space-2);
 }
 
 .tests {

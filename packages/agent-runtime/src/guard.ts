@@ -30,12 +30,16 @@ export function createGuard() {
       }
       const shows = JSON.stringify([turn, shown]);
       if (asked?.shows !== shows) asked = { shows, id: crypto.randomUUID(), isAnswered: false };
-      const { text, options } = shown;
-      return asked.isAnswered ? null : { id: asked.id, text, options };
+      const { answered, ...question } = shown;
+      return asked.isAnswered ? null : { id: asked.id, ...question };
     },
     /** Nothing more is accepted for the question that was seen last. */
     close() {
       if (asked) asked.isAnswered = true;
+    },
+    /** Nothing came of the press, so what is still shown can be answered again, as a new one. */
+    reopen() {
+      asked = undefined;
     },
     /** It was answered, and the screen still shows it. */
     isMovingOn: () => asked?.isAnswered === true,

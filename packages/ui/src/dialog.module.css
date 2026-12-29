@@ -76,6 +76,16 @@
     animation: rise var(--motion) ease-out;
   }
 
+  .dialog[data-size="tall"] {
+    height: calc(100dvh - 48px);
+  }
+
+  .dialog[data-size="full"] {
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+
   .actions > * {
     flex: 1 1 0;
     min-width: fit-content;
@@ -90,6 +100,15 @@
     max-height: min(640px, 100dvh - 64px);
     translate: -50% -50%;
     animation: appear var(--motion) ease-out;
+  }
+
+  .dialog[data-size="tall"] {
+    height: min(640px, 100dvh - 64px);
+  }
+
+  .dialog[data-size="full"] {
+    width: min(1120px, 100vw - 32px);
+    max-height: calc(100dvh - 64px);
   }
 }
 

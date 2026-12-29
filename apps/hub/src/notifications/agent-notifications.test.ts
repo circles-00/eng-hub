@@ -89,12 +89,15 @@ test('agent needs_you notification includes questionId and answer:<key> approval
     { activity: 'asking' },
     {
       id: 'q-approve-1',
+      kind: 'question',
       text: 'Allow running bun test?',
       options: [
-        { key: '1', label: 'Yes' },
-        { key: '2', label: 'No' },
-        { key: '3', label: 'Always' },
+        { key: '1', label: 'Yes', detail: null, isCurrent: true },
+        { key: '2', label: 'No', detail: null, isCurrent: false },
+        { key: '3', label: 'Always', detail: null, isCurrent: false },
       ],
+      actions: [],
+      leftOut: [],
     },
   );
 

@@ -62,7 +62,7 @@ packages/
 
 ### Ports in `core`
 
-`MachineDirectory` (discover), `MachineExecutor` (run, stream), `Branches` (find, open, read a merge), `AgentRuntime` (start, stop, prompt, interrupt, attach a file, read and answer a question, watch, follow a conversation, open terminal), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `SecretStore`, `Notifier`, `Clock`, and repositories.
+`MachineDirectory` (discover), `MachineExecutor` (run, stream), `Branches` (find, open, read a merge), `AgentRuntime` (start, stop, prompt, steer, interrupt, attach a file, read and answer a question, read and change settings, list commands, watch, follow a conversation, open terminal), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `SecretStore`, `Notifier`, `Clock`, and repositories.
 
 Each port has one contract test suite, run against both its fake and its real adapter. A fake that drifts from reality therefore fails.
 
@@ -99,6 +99,8 @@ data/
 Each agent is the tool's own terminal program, kept by `herdr-core` on its machine. The hub is never its parent, so agents outlive the page and the hub. Decision 0018 says why, and lists what the adapter must do. Read it before touching `agent-runtime`.
 
 The conversation is read from beside the session: Claude's file, `codex app-server` or `agy acp`. One reader per tool turns it into `ConversationItem`s, and nothing after that knows which tool it was. What differs between tools (names, modes, commands) is data in `agentTools` in `contracts`. When a conversation can't be read, the page says so and offers the terminal.
+
+What a session shows over its conversation, a question or what a command opened, becomes one `AgentQuestion` with buttons. All that presses keys goes through the guard in `agent-runtime`, so a press only meets the screen that it was meant for. Messages that wait are records of the workspace, sent by one lane for each agent in `core`.
 
 Sessions started without the hub run in the default session. They are listed by machine and matched to a project by folder, longest checkout first. One that belongs to another workspace is never listed or named. Nothing about them is stored, and the hub never offers to remove their folder.
 

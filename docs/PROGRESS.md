@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S15 fix round (`task/S15-commands-modes`) and S7 (`task/S7-app-deploy`). S17 is merged on `build` (`134a04f`). **Last pass:** 2026-12-29.
+**Now running:** S7 (`task/S7-app-deploy`) and S16 (`task/S16-live-session-details`). S17 (`134a04f`) and S15 (`5b5784e`) are merged on `build`. **Last pass:** 2026-12-29.
 
 ## Handover
 
@@ -31,41 +31,34 @@ Merged into `build` (`134a04f`) after rechecking every fault (A–G, ignored-fil
 
 Not tried yet: a real run with Codex or agy, a second machine over SSH, real GitHub or GitLab.
 
-### 2. S15, agent page: in the middle of its fix round
+### 2. S15, agent page: merged (`5b5784e`)
 
-Branch `task/S15-commands-modes`, worktree `.claude/worktrees/agent-ae8d2e67ef7e383e1`. Decision 0018 describes it. It has migration `0010_old_golden_guardian.sql`, which only adds the table `prompts`; the verifier found that it loses nothing.
+Merged into `build` (`5b5784e`) after finishing the fix round (B1 refused/unfinished/control-char commands, B2 numbered plan question bypass filter + hub refusal, M1 strict message ordering, M2 non-empty input hold + restart recovery, scroll flicker fix, delayed loading skeleton + whole initial load + sleeping machine "Try again", full-width conversation + `DESIGN.md` exception, and `e2e/agent-scroll.e2e.ts`). Workspace migration `0010_old_golden_guardian.sql` was dry-run on a copy of `data/` with a throwaway key before merging: both workspaces (`nk3huquf4asi`, `hu34wy8pi42e`) migrated `10→11` with `integrity_check: ok` and all 21 existing tables preserved. On merged `build`: `bun run check` 1343/1343 pass, `e2e/agents.e2e.ts` + `e2e/agent-scroll.e2e.ts` + `e2e/gallery.e2e.ts` 93/93 pass. `bun dev` restarted.
 
-`999891f` and `da5bda7` are the fixes of the blockers, committed as unfinished. The last commit, "wip(S15)", is what was open when the builder was stopped: **unfinished and untested, it may not even compile.** Start with `bun run typecheck` there.
-
-Must be fixed, each with a test that fails without the fix:
-
-- B1. Refused commands got through. `/exi` was completed by Claude's own list to `/exit` and ended the session. Control characters (`/ex\u0001it`) passed the check and were cleaned afterwards. Check exactly the text that is typed, in the hub too, and send only known commands. Never try the real `/logout`.
-- B2. Claude's plan question offered "switch to BYPASS PERMISSIONS" as the main button. The filter must cover numbered questions, and the hub must refuse that key.
-- M1. A message never passes an earlier one that waits or is being sent (`packages/core/src/agents/waiting-prompts.ts`).
-- M2. When the tool's box already holds text, type nothing, hold the message and say why. Never clear the box: it may be the user's draft. After a restart with an unsure message, later ones wait until the user settled that one.
-
-Asked by the user on 2026-12-29:
-
-- **Flicker:** coming back to an agent from another browser tab or page makes the scroll jump. The first painted frame must already be in the right place: at the end if they were there, else where they were. Nothing is emptied and filled again.
-- **Opening an agent:** a skeleton while it loads, with header and message box already in place (none when it is ready almost at once), then the whole conversation at once, at its end. No travel through the history and no second jump when code or diffs finish. Smooth scrolling only for new messages while at the end and for the "Latest" button. A slow or sleeping machine gives a message and "Try again".
-- **Full width:** the conversation, tables, code, diffs, questions and message box fill the panel, with no centred column and no maximum text width. Keys such as `COG-2603` and links with their arrow stay on one line, and the long column gets the rest. Too wide tables scroll inside themselves. "Latest" covers no text. Note the exception in DESIGN.md.
-- `e2e/agent-scroll.e2e.ts` is begun for this: it should watch positions per frame, at three sizes, with a fast and a slow hub.
-
-Smaller, if they fit: `cycleModes` passes through bypass for a moment; a long approval command must be readable in full on a phone before "Yes"; waiting messages open on tap at 360 px; waiting messages of a session that ended elsewhere don't vanish without notice; say whether Claude's "Switch model?" stays for the session only.
-
-Decided: don't set `CLAUDE_CODE_BASH_EDIT_DIFF` (undocumented), show the command when there is no diff; keep showing the lines of diffs.
-
-Then: `bun run check`, `e2e/agents.e2e.ts`, `e2e/agent-scroll.e2e.ts` and the gallery; one real try with Claude (haiku), Codex (`gpt-6-luna`) and agy in own sessions; look at every phone screenshot; the migration procedure above; merge, restart, tell the user.
-
-S15 and S17 conflict in `packages/core/src/agents/agents.ts`, `apps/hub/src/workspaces/agent-routes.ts` and `docs/ARCHITECTURE.md`, mostly import lines: keep both sides. Merge S17 first, then `build` into S15, then run the type check.
+Not tried yet: live runs with Claude (haiku), Codex (`gpt-6-luna`), and agy in own sessions.
 
 ### 3. After that, in the order the user approved
 
-1. **S16:** background shells, subagents and other live details of a session, with everything the terminal shows. After S15. No brief yet.
-2. **S7:** install as an app, notifications, Docker, Tailscale HTTPS, backup, export.
+1. **S16:** background shells, subagents and other live details of a session, with everything the terminal shows. Currently in independent verification (`task/S16-live-session-details`).
+2. **S7:** install as an app, notifications, Docker, Tailscale HTTPS, backup, export. Currently in its one fix round (`task/S7-app-deploy`).
 3. **S10:** rules, skills and profiles per project.
 4. **S13:** full terminal controls, notifications in the app with sound and mute.
 5. **S8:** the "Later" list, failure drills, guides, final audit with all browser tests.
+
+### User requests added on 2026-12-29 (for handover & follow-up)
+
+Done on `build`:
+- Delay showing the `"Opening"` panel (200 ms) so fast loads never flash an empty card (`6ada6d5`).
+- Full-width review comments and markdown tables with collapsed borders and no outer horizontal scroll (`aeedfb1`).
+- Review page header always shows running conflict-fix agent status (`Fixing conflicts` / `Agent needs you` / `Agent is done`), adds a **Local changes** button beside **Open its agent**, and passes `from` so the agent page's **Back** button always returns to the exact origin URL (`09f1da6`).
+- Review header spacing, stripping CI bot HTML comments (`<!-- ... -->`), and rendering GitHub/GitLab `:emoji:` shortcodes in Markdown (`2fe550b`).
+- Full-screen toggle (`Maximize2` / `Exit full screen` + `Esc`) on the agent's local Changes side panel (`95ec024`).
+- Paste images/text and drag-and-drop files anywhere onto the agent chat, with clickable inline image thumbnails and full-size viewer dialog in both composer and sent messages (and CSP `img-src 'self' blob: data:`).
+- Keep `cwd` in the worktree for safety (never run worktree agents from project root), and put a copyable `cd <folder> && <tool> --resume` command inside the `...` → **About this agent** dialog (keeping the header uncluttered; user wants clean, intuitive UX without clogged headers).
+
+Still to build (next slice / follow-up):
+- **Conflict local changes grouping:** On a conflict-fix agent's local Changes view, group files into **Conflicted / resolved conflict files** (expanded by default so the user can focus on them) vs **Staged / non-conflicted merge files** (collapsed by default), so 200+ clean-merged files don't drown out the actual conflict resolutions.
+- **Persistent image previews across reloads:** Currently pasted/dropped image previews are kept in browser memory for the session; serving attached images from a workspace-scoped hub route (with strict path check to the agent's attachments folder) would keep clickable thumbnails working even after a full page reload.
 
 The next free workspace migration is 0011.
 
@@ -114,8 +107,8 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
 | S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | merged |
-| S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | building |
-| S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | waiting |
+| S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | merged |
+| S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | building |
 | S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
@@ -241,3 +234,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-29: the user decided: the conversation on the agent page uses the full width, no centred column; opening an agent shows a skeleton and then the end at once. Both added to the S15 fix round, which takes no more additions.
 - 2026-12-29: paused S15 and S17 at 97% of the Claude usage limit. The user continues with Antigravity. Everything needed is under Handover.
 - 2026-12-29: Antigravity resumed. Rechecked S17 (`70813e6`): all faults A–G, ignored-file overwrite protection, shared `Branches` contract tests, and 390/360/1440 px UI checks passed. Merged S17 into `build` (`134a04f`): `bun run check` 1288/1288 pass, `e2e/reviews.e2e.ts` + `e2e/review.e2e.ts` + `e2e/gallery.e2e.ts` 99/99 pass. Restarted `bun dev`. S15 fix round and S7 build running in parallel.
+- 2026-12-29: S15 fix round finished (`1626dc7`), merged `build` into S15 (resolved 6 import/contract conflicts), dry-ran workspace migration `0010_old_golden_guardian.sql` on a copy of `data/` (both workspaces migrated `10→11`, `integrity_check: ok`, all 21 tables preserved), and merged S15 into `build` (`5b5784e`): `bun run check` 1343/1343 pass, `e2e/agents.e2e.ts` + `e2e/agent-scroll.e2e.ts` + `e2e/gallery.e2e.ts` 93/93 pass. Restarted `bun dev`. Started S16 in parallel with S7.

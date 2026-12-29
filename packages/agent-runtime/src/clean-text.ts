@@ -1,15 +1,9 @@
+import { withoutKeys } from '@eng/contracts';
 import { agentProgram } from './program';
 
 const esc = '\u001b';
 const pasteStart = `${esc}[200~`;
 const pasteEnd = `${esc}[201~`;
-
-/**
- * Text without anything a terminal would take for a key: no Escape, no Ctrl-C, no end of a paste.
- * Only line breaks and tabs are kept of the control characters.
- */
-export const withoutKeys = (text: string) =>
-  text.replaceAll(/\r\n?/g, '\n').replaceAll(/(?![\n\t])\p{Cc}/gu, '');
 
 export const asPaste = (text: string) => `${pasteStart}${withoutKeys(text)}${pasteEnd}`;
 
@@ -45,6 +39,30 @@ export function screenFilter(): (piece: string) => string {
         .replaceAll(new RegExp(`${esc}[\\]PX^_]`, 'g'), '')
     );
   };
+}
+
+/** Text that a command wrote for a terminal, without its colours. */
+export const withoutStyle = (text: string) =>
+  withoutKeys(text.replaceAll(new RegExp(`${esc}\\[[\\d;:?]*[A-Za-z]`, 'g'), ''));
+
+/** Text that was drawn for a terminal, without what is faint there, as suggestions are. */
+export function withoutFaint(drawn: string): string {
+  let isFaint = false;
+  let text = '';
+  for (const part of drawn.split(new RegExp(`(${esc}\\[[\\d;:?]*[A-Za-z])`))) {
+    const [, style] = new RegExp(`^${esc}\\[([\\d;:]*)m$`).exec(part) ?? [];
+    if (style === undefined) {
+      text += isFaint ? part.replaceAll(/[^\r\n]/g, '') : part;
+      continue;
+    }
+    // The numbers of a colour mean something else.
+    const codes = style.replaceAll(/[345]8[;:](?:5[;:]\d+|2(?:[;:]\d*){3})/g, '1').split(/[;:]/);
+    for (const code of codes) {
+      if (code === '2') isFaint = true;
+      else if (code === '' || code === '0' || code === '22') isFaint = false;
+    }
+  }
+  return withoutStyle(text);
 }
 
 /** One line for a list, from a title that the agent set. */

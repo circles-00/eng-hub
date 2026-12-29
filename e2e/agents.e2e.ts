@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import type { ConversationItem } from '../packages/contracts/src/index';
+import type { AgentQuestion, ConversationItem } from '../packages/contracts/src/index';
 import { worldFile } from '../packages/testing/src/fakes/forge-world';
 import { expectAccessible, openSection } from './app';
 import { daysAgo, type Forge, openReviews, setupProjectAndMachine, test } from './forges';
@@ -7,19 +7,56 @@ import { daysAgo, type Forge, openReviews, setupProjectAndMachine, test } from '
 const isNarrow = (page: Page) => (page.viewportSize()?.width ?? 0) < 1024;
 const terminal = (page: Page) => page.locator('.xterm-rows');
 const said = (page: Page) => page.getByRole('region', { name: 'Conversation' });
-const switchTerminal = (page: Page) =>
-  page.getByRole('button', { name: /^(Terminal|Conversation)$/ }).click();
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 640;
+const promptBox = (page: Page) => page.getByLabel('Prompt');
+
+/** Overflow menu on the agent header (About, Stop, Remove, plus view switches on phones). */
+const openMenu = (page: Page) =>
+  page
+    .getByRole('button', { name: /^More$/ })
+    .first()
+    .click();
+
+async function switchTerminal(page: Page) {
+  const name = /^(Terminal|Conversation)$/;
+  if (isPhone(page)) {
+    await openMenu(page);
+    await page.getByRole('menuitem', { name }).click();
+  } else await page.getByRole('button', { name }).click();
+}
+
+async function openChanges(page: Page) {
+  if (isPhone(page)) {
+    await openMenu(page);
+    await page.getByRole('menuitem', { name: 'Changes' }).click();
+  } else if (isNarrow(page)) await page.getByRole('link', { name: 'Changes' }).click();
+}
+
+/** Where a phone tells what the agent is for. */
+async function openAbout(page: Page) {
+  if (!isPhone(page)) return;
+  await openMenu(page);
+  await page.getByRole('menuitem', { name: 'About this agent' }).click();
+}
+
+async function openCommands(page: Page) {
+  if (isPhone(page)) await page.getByRole('button', { name: 'More to send' }).click();
+  await page.getByRole('button', { name: 'Commands' }).click();
+}
 const agentIn = (page: Page) => new URL(page.url()).pathname.split('/').at(-1) ?? '';
 const agentPage = /\/agents\/[^/?]+$/;
 
-const question = {
+const question: AgentQuestion = {
   id: 'question-1',
+  kind: 'question',
   text: 'Bash command\n\n  bun test src/refunds\n  Run the tests of refunds\n\nDo you want to proceed?',
   options: [
     { key: '1', label: 'Yes' },
     { key: '2', label: "Yes, and don't ask again for bun test commands in this folder" },
     { key: '3', label: 'No, and tell Claude what to do differently' },
-  ],
+  ].map((option) => ({ ...option, detail: null, isCurrent: false })),
+  actions: [],
+  leftOut: [],
 };
 
 /** The fake GitHub knows a repository once it has a change. */
@@ -100,9 +137,9 @@ test('an agent is started, answered, told more, looked at and removed', async ({
   await expect(terminal(page)).toBeHidden();
 
   await github({ do: 'agent', id, seen: { activity: 'waiting' } });
-  const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  const prompt = promptBox(page);
   await prompt.fill('Cap it at five');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(prompt).toHaveValue('');
   await expect(said(page)).toContainText('Cap it at five');
   expect(await github({ do: 'agent_told', id })).toMatchObject({
@@ -126,7 +163,7 @@ test('an agent is started, answered, told more, looked at and removed', async ({
     },
   });
   await github({ do: 'agent', id, seen: { activity: 'waiting' } });
-  if (isNarrow(page)) await page.getByRole('link', { name: 'Changes' }).click();
+  await openChanges(page);
   const changes = page.getByRole('region', { name: 'Changes of the agent' });
   await expect(changes).toContainText('retry(() => refund(id))');
   await expect(page.getByText('1 file, +1 −1, 1 commit, and some not committed')).toBeVisible();
@@ -144,7 +181,7 @@ test('an agent is started, answered, told more, looked at and removed', async ({
   if (isNarrow(page)) await page.goBack();
 
   // Removing names all that would be lost, and starts on Cancel.
-  await page.getByRole('button', { name: 'Stop or remove' }).click();
+  await openMenu(page);
   await page.getByRole('menuitem', { name: 'Remove agent' }).click();
   const removing = page.getByRole('dialog', { name: 'Remove this agent?' });
   await expect(removing).toContainText('ccccccc Add a retry helper');
@@ -235,9 +272,9 @@ test('a prompt that would run in the shell is refused, and its text is kept', as
   await setupProjectAndMachine({ github, call, connected });
   const id = await startAgent(page, 'Look at the refunds');
   await github({ do: 'agent', id, seen: { activity: 'waiting' } });
-  const prompt = page.getByRole('textbox', { name: 'Prompt' });
+  const prompt = promptBox(page);
   await prompt.fill('  !touch file');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Type shell commands in the terminal')).toBeVisible();
   await expect(prompt).toHaveValue('  !touch file');
   await expectAccessible(page);
@@ -360,6 +397,7 @@ test('a finding starts an agent in a worktree of its own', async ({
   await dialog.getByRole('button', { name: 'Start agent' }).click();
   await expect(page).toHaveURL(agentPage);
   await expect(said(page)).toContainText('A retry can refund twice');
+  await openAbout(page);
   await page.getByRole('link', { name: 'Its review' }).click();
   await finding.click();
   await expect(page.getByRole('link', { name: 'Open its agent' }).first()).toBeVisible();
@@ -439,6 +477,7 @@ test('multiple findings start one agent in a worktree and link to both agent and
     await expect(page.getByRole('region', { name: 'Changes of the agent' })).toBeHidden();
   }
 
+  await openAbout(page);
   await page.getByRole('link', { name: 'Its review' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Retry failed refunds' })).toBeVisible();
 
@@ -478,13 +517,14 @@ test('messages, steps, changes and a plan show the same for every tool, and ever
   await expect(dialog.getByLabel('What it may do').getByRole('option')).toHaveCount(3);
   await dialog.getByRole('button', { name: 'Start agent' }).click();
   await expect(page).toHaveURL(agentPage);
+  await openAbout(page);
   await expect(page.getByText('Codex in northwind/storefront on laptop')).toBeVisible();
+  if (isPhone(page)) await page.keyboard.press('Escape');
   const id = agentIn(page);
   await github({ do: 'agent_says', id, items: story });
   const view = said(page);
   await expect(view.getByRole('region', { name: 'The agent' }).last()).toContainText('It works.');
   await expect(view.getByRole('region', { name: 'Plan' })).toContainText('Plan, 1 of 3 done');
-  await view.getByText('Edit src/refunds/retry.ts').click();
   await expect(view.getByRole('region', { name: /^Changes in/ })).toContainText('cap(attempts)');
   await view.getByText('bun test src/refunds').click();
   await expect(view.getByRole('region', { name: 'Result' })).toContainText('12 pass');
@@ -493,13 +533,13 @@ test('messages, steps, changes and a plan show the same for every tool, and ever
   // Stop, then another mode, which starts it again with the same conversation.
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(view).toContainText('You stopped it here.');
-  await page.getByRole('button', { name: 'Ask first' }).click();
+  await page.getByRole('button', { name: /^Ask first/ }).click();
   const settings = page.getByRole('dialog', { name: 'Mode and model' });
   await settings.getByLabel('What it may do').selectOption('acceptEdits');
   await expectAccessible(page);
   await settings.getByRole('button', { name: 'Use these' }).click();
   await expect(settings).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Edit files freely' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Edit files freely/ })).toBeVisible();
   await expect(view).toContainText('It works.');
   expect(await github({ do: 'agent_told', id })).toMatchObject({
     launch: { permissions: 'acceptEdits', tool: 'codex' },
@@ -513,22 +553,24 @@ test('messages, steps, changes and a plan show the same for every tool, and ever
     buffer: Buffer.from('refunded twice'),
   });
   await expect(page.getByRole('list', { name: 'Attached files' })).toContainText('refund log.txt');
-  await page.getByRole('textbox', { name: 'Prompt' }).fill('Read this');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await promptBox(page).fill('Read this');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Attached files' })).toBeHidden();
   await github({ do: 'agent', id, seen: { activity: 'waiting' } });
-  await page.getByRole('button', { name: 'Commands' }).click();
-  await page.getByRole('menuitem', { name: /^\/status/ }).click();
-  await expect(page.getByRole('textbox', { name: 'Prompt' })).toHaveValue('/status ');
-  await page.getByRole('button', { name: 'Send' }).click();
-  // Only the terminal shows what this one says.
-  await expect(terminal(page)).toContainText('/status');
+  await github({ do: 'agent_commands', opens: { '/status': 'Model: gpt-6-luna' } });
+  await openCommands(page);
+  await page.getByRole('option', { name: /^\/status/ }).click();
+  await expect(promptBox(page)).toHaveValue('/status ');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  // Only its screen has what this one says.
+  await expect(view.getByRole('region', { name: 'What the command showed' })).toContainText(
+    'Model: gpt-6-luna',
+  );
   expect(await github({ do: 'agent_told', id })).toMatchObject({
     prompts: ['Read this\n\nAttached:\n/files/refund log.txt', '/status'],
   });
 
   // A conversation that can't be read says so and leads to the terminal.
-  await switchTerminal(page);
   await github({ do: 'agent_unreadable', id });
   await expect(view).toContainText("This conversation can't be shown here");
   await view.getByRole('button', { name: 'Show terminal' }).click();
@@ -566,8 +608,314 @@ test('a long conversation opens at its end, and what came before is there on req
   });
   await expect(page.getByText('The newest')).toBeAttached();
   await expect(page.getByText('The newest')).not.toBeInViewport();
-  await page.getByRole('button', { name: 'Latest' }).click();
+  await page.getByRole('button', { name: 'Jump to latest' }).click();
   await expect(page.getByText('The newest')).toBeInViewport();
+
+  // Leaving and coming back leads to what was being read, with what was typed.
+  await page.getByText('Message number 90').scrollIntoViewIfNeeded();
+  await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+  await promptBox(page).fill('Not sent yet');
+  await page.getByRole('link', { name: 'Back to agents' }).click();
+  await page.getByRole('link', { name: 'Go through all of it' }).click();
+  await expect(page.getByText('Message number 90')).toBeInViewport();
+  await expect(page.getByText('The newest')).not.toBeInViewport();
+  await expect(promptBox(page)).toHaveValue('Not sent yet');
+});
+
+test('what is sent while it works waits, is sent now or taken back, and goes there once', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+  context,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Go');
+  const told = async () =>
+    ((await github({ do: 'agent_told', id })) as { prompts: string[] }).prompts;
+  const prompt = promptBox(page);
+  const waiting = page.getByRole('region', { name: 'Waiting messages' });
+  const queue = async (text: string) => {
+    await prompt.fill(text);
+    await page.getByRole('button', { name: 'Queue', exact: true }).click();
+    await expect(prompt).toHaveValue('');
+  };
+  await expect(page.getByText('Working').first()).toBeVisible();
+  const long = `first, ${'and then the refunds of last month, '.repeat(6)}and tell me`;
+  await queue(long);
+  await expect(waiting).toContainText('first');
+  await expect(waiting).toContainText('Waiting');
+  await queue('second');
+  await queue('third');
+  await expect(waiting).toContainText('3 messages wait');
+  await expect(waiting.getByRole('listitem')).toHaveCount(0);
+  await expectAccessible(page);
+  await waiting.getByRole('button', { name: '3 messages wait' }).click();
+  await expect(waiting.getByRole('listitem')).toHaveCount(3);
+  expect(await told()).toEqual(['Go']);
+  await page.waitForTimeout(700);
+
+  // A long one opens on a press. None passes the one before it, so only the first has a button.
+  const row = waiting
+    .getByRole('listitem')
+    .first()
+    .getByRole('button', { name: /^first/ });
+  const heightOf = async () => (await row.boundingBox())?.height ?? 0;
+  expect(await heightOf()).toBeLessThan(50);
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(heightOf).toBeGreaterThan(60);
+  await row.click();
+  await expect(waiting.getByRole('button', { name: /^Send now/ })).toHaveCount(1);
+
+  // Taken back into the box, and another one sent now by two tabs at once.
+  await waiting.getByRole('button', { name: 'Take back: third' }).click();
+  await expect(prompt).toHaveValue('third');
+  await prompt.fill('');
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const now = (where: Page) => where.getByRole('button', { name: /^Send now: first/ });
+  await expect(now(other)).toBeVisible();
+  await other.waitForTimeout(800);
+  const press = (where: Page) =>
+    now(where)
+      .click({ timeout: 2_000 })
+      .catch(() => 'It was gone already');
+  await Promise.all([press(page), press(other)]);
+  await expect.poll(told).toEqual(['Go', long]);
+  await expect(waiting.getByRole('listitem')).toHaveCount(1);
+  await other.close();
+
+  // The rest goes by itself once the agent is done, and then it works on that.
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  await expect.poll(told).toEqual(['Go', long, 'second']);
+  await expect(waiting).toBeHidden();
+
+  // What is typed can go now too.
+  await prompt.fill('right away');
+  await page.getByRole('button', { name: 'Send now', exact: true }).click();
+  await expect.poll(told).toEqual(['Go', long, 'second', 'right away']);
+
+  // Nothing that waits answers a question, and sending now is not offered then.
+  await queue('after the question');
+  const asks = {
+    ...question,
+    text: `${'bun test src/refunds\n'.repeat(60)}Do you want to proceed?`,
+  };
+  await github({ do: 'agent', id, seen: { activity: 'asking' }, question: asks });
+  const asked = page.getByRole('region', { name: 'What it asks' });
+  await expect(asked).toBeVisible();
+  // However long it is, all that can be pressed is in sight, and it says that there is more.
+  const more = page.getByRole('button', { name: 'More below' });
+  await expect(more).toBeInViewport({ ratio: 1 });
+  for (const name of ['Yes', 'No, and tell Claude what to do differently', 'Stop']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await more.click();
+  await expect.poll(() => asked.evaluate(({ scrollTop }) => scrollTop)).toBeGreaterThan(20);
+  await asked.evaluate((box) => box.scrollTo({ top: box.scrollHeight }));
+  await expect(more).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Send now/ })).toHaveCount(0);
+  await page.waitForTimeout(700);
+  expect(await told()).toHaveLength(4);
+  await page.getByRole('button', { name: 'Yes', exact: true }).click();
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  await expect.poll(told).toHaveLength(5);
+});
+
+test('Enter sends or queues with a keyboard, and makes a new line with a finger', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+  hasTouch,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Go');
+  const told = async () =>
+    ((await github({ do: 'agent_told', id })) as { prompts: string[] }).prompts;
+  const prompt = promptBox(page);
+  const waiting = page.getByRole('region', { name: 'Waiting messages' });
+  await expect(page.getByText('Working').first()).toBeVisible();
+  await prompt.fill('one');
+  await prompt.press('Shift+Enter');
+  await expect(prompt).toHaveValue('one\n');
+  await prompt.fill('one');
+  await prompt.press('Enter');
+  if (hasTouch) {
+    await expect(prompt).toHaveValue('one\n');
+    expect(await told()).toEqual(['Go']);
+    return;
+  }
+  await expect(waiting).toContainText('one');
+  await expect(page.getByText(/^Ctrl\+Enter sends what waits now, which stops/)).toBeVisible();
+  // Sending now never passes a message that already waits: both go in order.
+  await prompt.fill('two');
+  await expect(page.getByText(/^Enter queues it until the agent is done/)).toBeVisible();
+  await prompt.press('Control+Enter');
+  await expect.poll(told).toEqual(['Go', 'one', 'two']);
+  await expect(waiting).toBeHidden();
+  // With an empty box it sends what waits.
+  await prompt.fill('later');
+  await prompt.press('Enter');
+  await expect(waiting).toContainText('later');
+  await expect(prompt).toHaveValue('');
+  await prompt.press('Control+Enter');
+  await expect.poll(told).toEqual(['Go', 'one', 'two', 'later']);
+
+  // Held down it sends once.
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  await expect(page.getByText(/^Enter sends\./)).toBeVisible();
+  await prompt.fill('three');
+  await prompt.focus();
+  for (let count = 0; count < 6; count += 1) {
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(60);
+  }
+  await page.keyboard.up('Enter');
+  await expect.poll(told).toEqual(['Go', 'one', 'two', 'later', 'three']);
+
+  // The box grows, and then scrolls.
+  const height = async () => (await prompt.boundingBox())?.height ?? 0;
+  const low = await height();
+  await prompt.fill('a\nb\nc');
+  expect(await height()).toBeGreaterThan(low);
+  await prompt.fill('line\n'.repeat(60));
+  expect(await height()).toBeLessThan(300);
+});
+
+test('a command is found by typing, and what it opens is answered in the page', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Go');
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  await github({
+    do: 'agent_commands',
+    added: [{ command: '/release-notes', does: 'Write the <b>notes</b>', from: 'project' }],
+    opens: {
+      '/theme': {
+        text: 'Choose the text style',
+        options: [
+          { key: '1', label: 'Dark', detail: 'For dark rooms', isCurrent: true },
+          { key: '2', label: 'Light', detail: null, isCurrent: false },
+        ],
+      },
+    },
+  });
+  const prompt = promptBox(page);
+  await prompt.fill('/rel');
+  const list = page.getByRole('listbox', { name: 'Commands' });
+  await expect(list.getByRole('option').first()).toContainText('/release-notes');
+  await expect(list).toContainText('Write the <b>notes</b>');
+  await expectAccessible(page);
+  await prompt.press('Enter');
+  await expect(prompt).toHaveValue('/release-notes ');
+  await expect(list).toBeHidden();
+
+  await prompt.fill('/theme');
+  await prompt.press('Escape');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'What it shows' })).toContainText(
+    'Choose the text style',
+  );
+  await expect(page.getByRole('button', { name: /^Dark Now/ })).toBeVisible();
+  await expectAccessible(page);
+  await page.waitForTimeout(700);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('region', { name: 'What it shows' })).toBeHidden();
+  await expect(prompt).toBeVisible();
+
+  // One that ends the session is refused with the reason, and stays in the box.
+  await prompt.fill('/exit');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('Your text is still here.')).toBeVisible();
+  await expect(page.getByText('only its terminal can show')).toHaveCount(0);
+  await expect(prompt).toHaveValue('/exit');
+  // So is one that is not finished, which the tool would complete to that.
+  await prompt.fill('/exi');
+  await prompt.press('Escape');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('The hub knows no command /exi');
+  await expect(prompt).toHaveValue('/exi');
+  expect(await github({ do: 'agent_told', id })).toMatchObject({ prompts: ['Go', '/theme'] });
+});
+
+test('the mode and model of a session from elsewhere are shown and changed while it runs', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const { workspaceId } = connected;
+  await github({
+    ...{ do: 'agent_outside', workspaceId, terminal: 't1', items: story },
+    seen: { folder: '/home/sam/storefront', doing: 'Tidy the refunds' },
+  });
+  await github({
+    do: 'agent_commands',
+    opens: {
+      '/model': {
+        text: 'Select model',
+        options: [
+          { key: '1', label: 'Opus', detail: null, isCurrent: true },
+          { key: '2', label: 'Haiku', detail: null, isCurrent: false },
+        ],
+      },
+    },
+  });
+  await openSection(page, 'Agents');
+  await page.getByRole('link', { name: 'Tidy the refunds' }).click();
+  await page.getByRole('button', { name: /^Ask first/ }).click();
+  const settings = page.getByRole('dialog', { name: 'Mode and model' });
+  await expect(settings).toContainText('Now: Ask first, Opus.');
+  await settings.getByLabel('What it may do').selectOption('plan');
+  await settings.getByRole('button', { name: 'Change mode' }).click();
+  await expect(settings).toContainText('Now: Only plan, Opus.');
+  await expectAccessible(page);
+  await settings.getByRole('button', { name: 'Choose another model' }).click();
+  await expect(settings).toBeHidden();
+  await expect(page.getByRole('button', { name: /^Haiku/ })).toBeVisible();
+  await page.waitForTimeout(700);
+  await page.getByRole('button', { name: /^Haiku/ }).click();
+  await expect(page.getByRole('button', { name: /Haiku$/ })).toBeVisible();
+  // It was never started again.
+  expect(await github({ do: 'agent_told', id: 't1' })).toMatchObject({ prompts: ['/model'] });
+});
+
+test('a script that edits files shows as their changes, with the command folded away', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+}) => {
+  await addChange(github);
+  await setupProjectAndMachine({ github, call, connected });
+  const id = await startAgent(page, 'Go');
+  await github({ do: 'agent_says', id, items: [scriptEdit] });
+  const changes = said(page).getByRole('region', { name: /^Changes in/ });
+  await expect(changes).toContainText('+const timeout = 1;');
+  await expect(changes).toContainText('−const timeout = 0;');
+  await expect(changes).toContainText(
+    'Also changed, but their lines were not kept with this step:',
+  );
+  await expect(changes).toContainText('data/refunds.bin');
+  await expect(page.getByText('python3')).toHaveCount(0);
+  await expectAccessible(page);
+  await page.getByText('Command and result').click();
+  await expect(page.getByRole('region', { name: 'Given' })).toContainText('python3');
+  await changes.getByRole('button', { name: 'Show all 40 lines' }).click();
+  await expect(page.getByText('const line39 = 39;')).toBeAttached();
+  const width = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(width).toBeLessThanOrEqual(0);
 });
 
 test('sessions started elsewhere are listed, opened and only stopped after a question', async ({
@@ -595,14 +943,16 @@ test('sessions started elsewhere are listed, opened and only stopped after a que
   await expectAccessible(page);
   await page.getByRole('link', { name: 'Tidy the refunds' }).click();
   await expect(said(page)).toContainText('It works.');
-  await page.getByRole('textbox', { name: 'Prompt' }).fill('Go on');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await promptBox(page).fill('Go on');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(said(page)).toContainText('Go on');
   expect(await github({ do: 'agent_told', id: 't1' })).toMatchObject({ prompts: ['Go on'] });
 
+  // On a phone it takes the place of Send, so a press right after that does nothing.
+  await page.waitForTimeout(700);
   await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
   await expect(said(page)).toContainText('You stopped it here.');
-  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await openMenu(page);
   await expect(page.getByRole('menuitem', { name: 'Remove agent' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Stop agent' }).click();
   const stopping = page.getByRole('dialog', { name: 'Stop this agent?' });
@@ -611,6 +961,22 @@ test('sessions started elsewhere are listed, opened and only stopped after a que
   await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
   await expect(page.getByText('Tidy the refunds')).toBeHidden();
   await expect(page.getByText('Sort my notes')).toBeVisible();
+
+  // One that ends by itself gives back what it never got.
+  await page.getByRole('link', { name: 'Sort my notes' }).click();
+  await github({ do: 'agent', id: 't2', seen: { activity: 'working' } });
+  await promptBox(page).fill('And file them');
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Waiting messages' })).toContainText('And file');
+  await github({ do: 'agent_ends', id: 't2' });
+  const unsent = page.getByText('A session ended before these messages were sent');
+  await expect(unsent).toBeVisible();
+  await expect(page.getByRole('region', { name: 'the message' })).toHaveText('And file them');
+  await expectAccessible(page);
+  await page.getByRole('link', { name: 'Back to agents' }).click();
+  await expect(unsent).toBeVisible();
+  await page.getByRole('button', { name: 'Remove: And file them' }).click();
+  await expect(unsent).toBeHidden();
 });
 
 const story: ConversationItem[] = [
@@ -641,6 +1007,23 @@ const story: ConversationItem[] = [
   },
   { id: 's3', kind: 'answer', text: 'It works. A refund is now tried **five times** at most.' },
 ];
+
+const scriptEdit: ConversationItem = {
+  ...{ id: 'script', kind: 'step', title: 'Edit 3 files', state: 'done', cut: false },
+  input: "python3 - <<'EOF'\nrewrite()\nEOF",
+  output: 'rewritten',
+  changes: [
+    {
+      ...{ path: 'src/refunds/timeout.ts', status: 'modified' },
+      patch: '@@ -1,2 +1,2 @@\n-const timeout = 0;\n+const timeout = 1;\n export { timeout };',
+    },
+    {
+      ...{ path: 'src/refunds/lines.ts', status: 'added' },
+      patch: `@@ -0,0 +1,40 @@\n${Array.from({ length: 40 }, (_, at) => `+const line${at} = ${at};`).join('\n')}`,
+    },
+    { path: 'data/refunds.bin', status: 'modified', patch: null },
+  ],
+};
 
 const diffOf = (path: string, before: string, after: string) =>
   `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,3 @@\n export async function refund(id: string) {\n-  ${before}\n+  ${after}\n }\n`;

@@ -1,4 +1,4 @@
-import { type Agent, type AgentState, agentTools } from '@eng/contracts';
+import { type Agent, type AgentState, agentTools, type WaitingPrompt } from '@eng/contracts';
 import { machineProblemText } from '../machines/problems';
 import type { AgentProblem } from '../ports/agent-runtime';
 import type { MachineAccess } from '../ports/machine-access';
@@ -7,7 +7,11 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { type Result, refused } from '../result';
 
 /** `reachable` is false once its machine did not answer. */
-export function describeAgent(agent: StoredAgent, reachable: boolean): Agent {
+export function describeAgent(
+  agent: StoredAgent,
+  reachable: boolean,
+  waiting: WaitingPrompt[],
+): Agent {
   const { id, title, machineId, device, repository, source, permissions, tool, model } = agent;
   const { startedAt, changedAt, problem, step, seen, work, worktree } = agent;
   return {
@@ -27,6 +31,8 @@ export function describeAgent(agent: StoredAgent, reachable: boolean): Agent {
     permissions,
     folder: work?.folder ?? null,
     branch: worktree?.branch ?? null,
+    conversation: agent.conversation,
+    waiting,
     startedAt,
     changedAt,
   };
@@ -81,9 +87,21 @@ export function agentProblemText(
       return 'It shows something the hub does not know. Look at its terminal and answer it there.';
     case 'in_shell':
       return 'Its terminal is set to run a shell command. Clear that there, and send this again.';
+    case 'has_text':
+      return 'There is unsent text in the box of its terminal, which this would join. Send or clear that there, and send this again.';
+    case 'showing':
+      return 'It shows what a command opened. Close that first, and send this after it.';
+    case 'working':
+      return 'It is at work. Stop what it does, or wait until it is done.';
+    case 'unsure':
+      return 'The connection broke, so this may have arrived. Look at the conversation before you try again.';
+    case 'not_changed':
+      return 'It did not change that, and still works as before.';
+    case 'passes_anything':
+      return 'This was not changed. This session can work without asking at all, and would do that for a moment on the way there. Change it in its terminal with Shift+Tab.';
     case 'not_taken':
       return 'It did not take this, and nothing was sent. Try again, or type it in the terminal.';
     case 'other_question':
-      return 'It asks something else by now. Nothing was pressed.';
+      return 'It shows something else by now, so nothing was chosen. Look at it again.';
   }
 }

@@ -6,7 +6,10 @@ const item = (id: string, text = id): ConversationItem => ({ id, kind: 'answer',
 const ids = ({ items }: Conversation) => items?.map(({ id }) => id).join('');
 
 test('a conversation is put together from its parts', () => {
-  const empty = { items: undefined, start: 0, unreadable: undefined, isLive: false };
+  const empty = {
+    ...{ items: undefined, start: 0, unreadable: undefined },
+    ...{ isLive: false, isAway: false },
+  };
   const latest = takeOutput(empty, {
     type: 'items',
     start: 2,
@@ -29,8 +32,13 @@ test('a conversation is put together from its parts', () => {
   expect(ids(changed)).toBe('abcde');
   expect(changed.items?.[3]).toEqual(item('d', 'longer'));
 
-  const away = takeOutput(changed, { type: 'waiting' });
+  const away = takeOutput(changed, { type: 'waiting', isAway: true });
   expect([ids(away), away.isLive]).toEqual(['abcde', false]);
+  expect(takeOutput(empty, { type: 'waiting', isAway: true })).toMatchObject({
+    items: undefined,
+    isAway: true,
+  });
+  expect(takeOutput(empty, { type: 'waiting', isAway: false }).items).toEqual([]);
   const lost = takeOutput(changed, { type: 'unreadable', message: 'Not known' });
   expect([lost.items, lost.unreadable]).toEqual([undefined, 'Not known']);
 });

@@ -45,7 +45,7 @@ export function useTerminalLink(workspaceId: string, agentId: string, isOn: bool
     const address = terminalPath
       .replace(':workspaceId', encodeURIComponent(workspaceId))
       .replace(':agentId', encodeURIComponent(agentId));
-    const opened = keepSocket(address, {
+    const opened = keepSocket(() => address, {
       onlyVisible: true,
       onOpen: () => size.current && link.resize(size.current),
       onMessage(data) {

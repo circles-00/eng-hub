@@ -21,6 +21,7 @@ export { Notice } from './notice';
 export type { Opener } from './opener';
 export { PageHeader } from './page-header';
 export { Panel } from './panel';
+export { Placeholder, PlaceholderBar } from './placeholder';
 export { Select } from './select';
 export { SidePanel } from './side-panel';
 export { StatusMark } from './status-mark';

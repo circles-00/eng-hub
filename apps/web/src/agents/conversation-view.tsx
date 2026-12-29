@@ -1,74 +1,45 @@
 import type { Agent, ConversationItem } from '@eng/contracts';
-import { Button, EmptyState, ListPlaceholder } from '@eng/ui';
+import { Button, Dialog, EmptyState, Placeholder, PlaceholderBar } from '@eng/ui';
 import {
   ArrowDown,
   Check,
   ChevronRight,
   Circle,
   CircleDot,
+  Image as ImageIcon,
   LoaderCircle,
+  Paperclip,
+  RotateCw,
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, memo, type ReactNode, useEffect, useState } from 'react';
 import { Markdown } from '../review/markdown';
+import { isImagePath, parsePromptSegments, previewOf } from './attached-images';
+import type { SentPrompt } from './composer';
 import styles from './conversation.module.css';
-import { countLines, StepChanges } from './step-changes';
+import { countLines, StepDiff } from './step-diff';
 import type { Conversation } from './use-conversation';
+import { useOpened } from './use-opened';
+import { useReadingPlace } from './use-reading-place';
 
 interface ConversationViewProps {
   agent: Agent;
-  conversation: Conversation & { askOlder: () => void };
+  conversation: Conversation & { askOlder: () => void; tryAgain: () => void };
   /** What was just sent, until the conversation has it. */
-  sending: string | undefined;
+  sending: SentPrompt | undefined;
   onShowTerminal: () => void;
 }
 
-/** This close to the end, the view stays at the end. */
-const nearEnd = 80;
+/** After this long without a word from the hub, something is wrong. */
+const slowMs = 10_000;
 
 /** What was said and done, the same for every tool. */
 export function ConversationView(props: ConversationViewProps) {
   const { agent, conversation, sending, onShowTerminal } = props;
   const { items, start, unreadable, isLive, askOlder } = conversation;
-  const box = useRef<HTMLElement>(null);
-  const isAtEnd = useRef(true);
-  const [isAway, setAway] = useState(false);
+  const reading = useReadingPlace(agent.id, items, isLive);
   const isRunning = agent.state !== 'stopped';
-
-  // What came before is put above, and what is being read stays where it is.
-  const above = useRef({ start, height: 0 });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: everything that is drawn can move the end.
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    if (start < above.current.start) {
-      element.scrollTop += element.scrollHeight - above.current.height;
-    } else if (isAtEnd.current) element.scrollTop = element.scrollHeight;
-    above.current = { start, height: element.scrollHeight };
-  }, [items, start, sending, agent.state]);
-
-  useEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    // The question or the keyboard takes some of its height.
-    const observer = new ResizeObserver(() => {
-      if (isAtEnd.current) element.scrollTop = element.scrollHeight;
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  function onScroll() {
-    const element = box.current;
-    if (!element) return;
-    isAtEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < nearEnd;
-    setAway(!isAtEnd.current);
-  }
-
-  function goToEnd() {
-    box.current?.scrollTo({ top: box.current.scrollHeight });
-  }
 
   const showTerminal = isRunning && (
     <Button icon={SquareTerminal} onClick={onShowTerminal}>
@@ -76,29 +47,29 @@ export function ConversationView(props: ConversationViewProps) {
     </Button>
   );
   return (
-    <div className={styles.frame} data-old={(!isLive && items !== undefined) || undefined}>
+    <div className={styles.frame}>
       <section
-        ref={box}
+        ref={reading.box}
         className={styles.scroller}
         aria-label="Conversation"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard has to reach it.
         tabIndex={0}
-        onScroll={onScroll}
+        {...reading.handlers}
       >
+        {start > 0 && (
+          <div className={styles.older}>
+            <Button onClick={askOlder}>Show earlier messages</Button>
+          </div>
+        )}
         {unreadable !== undefined ? (
           <EmptyState title="This conversation can't be shown here" action={showTerminal}>
             {unreadable}
           </EmptyState>
         ) : items === undefined ? (
-          <ListPlaceholder label="Reading the conversation" rows={3} />
+          <Unread agent={agent} conversation={conversation} />
         ) : (
-          <div className={styles.items}>
-            {start > 0 && (
-              <div className={styles.older}>
-                <Button onClick={askOlder}>Show earlier messages</Button>
-              </div>
-            )}
-            {items.length === 0 && !sending && (
+          <div ref={reading.list} className={styles.items}>
+            {items.length === 0 && !sending && agent.state !== 'working' && (
               <EmptyState title="Nothing was said yet">
                 {isRunning
                   ? 'What you and the agent say appears here.'
@@ -106,13 +77,14 @@ export function ConversationView(props: ConversationViewProps) {
               </EmptyState>
             )}
             {items.map((item) => (
-              <Item key={item.id} item={item} />
+              <Item key={item.id} item={item} part={`${agent.id}/${item.id}`} />
             ))}
             {sending !== undefined && (
-              <div className={styles.prompt} data-sending>
-                {sending}
+              <div className={styles.prompt} data-sending={sending.said === null || undefined}>
+                {sending.text}
               </div>
             )}
+            {sending?.said && <Output text={sending.said} />}
             {agent.state === 'working' && (
               <p className={styles.working} role="status">
                 <LoaderCircle size={16} aria-hidden />
@@ -122,10 +94,10 @@ export function ConversationView(props: ConversationViewProps) {
           </div>
         )}
       </section>
-      {isAway && (
+      {reading.isAway && (
         <div className={styles.latest}>
-          <Button icon={ArrowDown} onClick={goToEnd}>
-            Latest
+          <Button icon={ArrowDown} onClick={reading.goToEnd}>
+            Jump to latest
           </Button>
         </div>
       )}
@@ -133,32 +105,180 @@ export function ConversationView(props: ConversationViewProps) {
   );
 }
 
+/** Until the conversation is there. */
+function Unread({ agent, conversation }: Pick<ConversationViewProps, 'agent' | 'conversation'>) {
+  const { isAway, tryAgain } = conversation;
+  const [tries, setTries] = useState(0);
+  const [slowTry, setSlowTry] = useState<number>();
+  useEffect(() => {
+    const timer = setTimeout(() => setSlowTry(tries), slowMs);
+    return () => clearTimeout(timer);
+  }, [tries]);
+  const isSilent = isAway || (agent.state === 'offline' && tries === 0);
+  if (!isSilent && slowTry !== tries) return <ConversationPlaceholder />;
+  return (
+    <div role="alert">
+      <EmptyState
+        title="The conversation can't be read now"
+        action={
+          <Button
+            icon={RotateCw}
+            onClick={() => {
+              setTries(tries + 1);
+              tryAgain();
+            }}
+          >
+            Try again
+          </Button>
+        }
+      >
+        {isSilent
+          ? `${agent.device} does not answer. It may be asleep or off the network.`
+          : `${agent.device} takes long to send it. It may be asleep or have a slow connection.`}{' '}
+        Nothing is lost, and it shows here by itself once it arrives.
+      </EmptyState>
+    </div>
+  );
+}
+
+/** In the shape of what comes: a message, the answer to it, and steps. */
+export function ConversationPlaceholder() {
+  return (
+    <Placeholder label="Reading the conversation">
+      <div className={styles.items}>
+        {placeholderAnswers.map((lines) => (
+          <Fragment key={lines.join()}>
+            <div className={styles.prompt}>
+              <PlaceholderBar width="38%" />
+            </div>
+            <div>
+              {lines.map((width) => (
+                <div key={width}>
+                  <PlaceholderBar width={width} />
+                </div>
+              ))}
+            </div>
+            <div className={styles.head}>
+              <PlaceholderBar width={16} />
+              <PlaceholderBar width="24%" />
+            </div>
+          </Fragment>
+        ))}
+      </div>
+    </Placeholder>
+  );
+}
+
+const placeholderAnswers = [
+  ['92%', '97%', '61%'],
+  ['88%', '95%', '90%', '34%'],
+];
+
 const Item = memo(
-  function Item({ item }: { item: ConversationItem }) {
+  function Item({ item, part }: { item: ConversationItem; part: string }) {
     switch (item.kind) {
       case 'prompt':
-        return (
-          <section className={styles.prompt} aria-label="You">
-            {item.text}
-          </section>
-        );
+        return <PromptBubble text={item.text} />;
       case 'answer':
         return (
-          <section className={styles.answer} aria-label="The agent">
-            <Markdown>{item.text}</Markdown>
+          <section aria-label="The agent">
+            <Markdown wide>{item.text}</Markdown>
           </section>
         );
       case 'step':
-        return <Step step={item} />;
+        return <Step step={item} part={part} />;
       case 'plan':
         return <Plan steps={item.steps} />;
       case 'note':
         return <p className={styles.note}>{item.text}</p>;
+      case 'output':
+        return <Output text={item.text} />;
     }
   },
   // Each message from the hub makes all of them anew.
   (before, after) => JSON.stringify(before.item) === JSON.stringify(after.item),
 );
+
+/** User prompt bubble, rendering any attached images inline with the text and clickable to view. */
+function PromptBubble({ text }: { text: string }) {
+  const { segments, attachments } = parsePromptSegments(text);
+  const [viewing, setViewing] = useState<{ label: string; src: string }>();
+  return (
+    <section className={styles.prompt} aria-label="You">
+      {segments.length > 0 && (
+        <div className={styles.promptText}>
+          {segments.map((segment, index) => {
+            if (segment.kind === 'text') {
+              // biome-ignore lint/suspicious/noArrayIndexKey: ordered prompt text segments.
+              return <Fragment key={index}>{segment.value}</Fragment>;
+            }
+            const src = previewOf(segment.path);
+            return src ? (
+              <button
+                // biome-ignore lint/suspicious/noArrayIndexKey: ordered inline image tokens.
+                key={index}
+                type="button"
+                className={styles.inlineImage}
+                onClick={() => setViewing({ label: segment.label, src })}
+              >
+                <img src={src} alt={segment.label} className={styles.inlineThumb} />
+                <span>{segment.label}</span>
+              </button>
+            ) : (
+              <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: ordered inline image tokens.
+                key={index}
+                className={styles.inlineImageStatic}
+                title={segment.path}
+              >
+                <ImageIcon size={14} aria-hidden="true" />
+                <span>{segment.label}</span>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      {attachments.length > 0 && (
+        <ul className={styles.attachments} aria-label="Attached files">
+          {attachments.map((path) => {
+            const name = path.split('/').at(-1) ?? path;
+            const image = isImagePath(path);
+            const src = image ? previewOf(path) : undefined;
+            if (image && src) {
+              return (
+                <li key={path}>
+                  <button
+                    type="button"
+                    className={styles.attachmentButton}
+                    onClick={() => setViewing({ label: name, src })}
+                  >
+                    <img src={src} alt={name} className={styles.attachmentThumb} />
+                    <span>{name}</span>
+                  </button>
+                </li>
+              );
+            }
+            return (
+              <li key={path} className={styles.attachmentStatic}>
+                {image ? (
+                  <ImageIcon size={16} aria-hidden="true" />
+                ) : (
+                  <Paperclip size={16} aria-hidden="true" />
+                )}
+                <span>{name}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {viewing && (
+        <Dialog title={viewing.label} size="full" open onOpenChange={() => setViewing(undefined)}>
+          <img src={viewing.src} alt={viewing.label} className={styles.lightboxImage} />
+        </Dialog>
+      )}
+    </section>
+  );
+}
 
 const stepStates = {
   running: { icon: LoaderCircle, text: 'Under way' },
@@ -166,36 +286,77 @@ const stepStates = {
   failed: { icon: X, text: 'Failed' },
 };
 
-/** One line that can be opened. What is in it is only drawn then. */
-function Step({ step }: { step: ConversationItem & { kind: 'step' } }) {
-  const [isOpen, setOpen] = useState(false);
-  const { title, state, input, output, changes, cut } = step;
-  const { icon: Icon, text } = stepStates[state];
-  const { additions, deletions } = countLines(changes);
+/** What a command said, just as it wrote it. */
+function Output({ text }: { text: string }) {
+  return <Text label="What the command showed" text={text} />;
+}
+
+type StepItem = ConversationItem & { kind: 'step' };
+
+/** A change shows what it changed. Any other step is one line that can be opened. */
+function Step({ step, part }: { step: StepItem; part: string }) {
+  const { state, changes } = step;
+  if (changes.length === 0) {
+    return <Details state={state} head={<StepHead step={step} />} step={step} part={part} />;
+  }
+  return (
+    <section className={styles.change} data-state={state}>
+      <div className={styles.head}>
+        <StepHead step={step} />
+      </div>
+      <StepDiff changes={changes} part={part} />
+      {(step.input || step.output || step.cut) && (
+        <Details head="Command and result" step={step} part={part} />
+      )}
+    </section>
+  );
+}
+
+function StepHead({ step }: { step: StepItem }) {
+  const { icon: Icon, text } = stepStates[step.state];
+  const { additions, deletions } = countLines(step.changes);
+  return (
+    <>
+      <Icon className={styles.state} size={16} aria-label={text} />
+      <span className={styles.title}>{step.title}</span>
+      {additions + deletions > 0 && (
+        <span className={styles.lines}>
+          +{additions} −{deletions}
+        </span>
+      )}
+    </>
+  );
+}
+
+interface DetailsProps {
+  state?: StepItem['state'];
+  head: ReactNode;
+  step: StepItem;
+  part: string;
+}
+
+/** What is in it is only drawn once it is open. */
+function Details({ state, head, step, part }: DetailsProps) {
+  const [isOpen, setOpen] = useOpened(part);
+  const { input, output, cut } = step;
   return (
     <details
       className={styles.step}
+      open={isOpen}
       data-state={state}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>
         <ChevronRight className={styles.arrow} size={16} aria-hidden />
-        <Icon className={styles.state} size={16} aria-label={text} />
-        <span className={styles.title}>{title}</span>
-        {changes.length > 0 && additions + deletions > 0 && (
-          <span className={styles.lines}>
-            +{additions} −{deletions}
-          </span>
-        )}
+        {head}
       </summary>
       {isOpen && (
         <div className={styles.inside}>
           {input && <Text label="Given" text={input} />}
-          {changes.length > 0 && <StepChanges step={step} />}
           {output && <Text label="Result" text={output} />}
-          {!input && !output && changes.length === 0 && (
+          {!input && !output && (
             <p className={styles.note}>
-              {state === 'running' ? 'Nothing to show yet.' : 'Nothing to show.'}
+              {step.state === 'running' ? 'Nothing to show yet.' : 'Nothing to show.'}
             </p>
           )}
           {cut && (

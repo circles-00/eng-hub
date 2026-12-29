@@ -7,9 +7,11 @@
 }
 
 .scroller {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
 }
 
@@ -21,39 +23,114 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-  max-width: 860px;
-  margin-inline: auto;
   padding: var(--space-4);
 }
 
 .older {
   display: grid;
   justify-items: center;
+  padding-top: var(--space-4);
 }
 
+/* Below the text and not over it. */
 .latest {
-  position: absolute;
-  right: var(--space-4);
-  bottom: var(--space-3);
-  border-radius: var(--corner);
-  background: var(--panel);
+  display: grid;
+  flex: none;
+  justify-items: end;
+  padding: var(--space-1) var(--space-4);
+  border-top: 1px solid var(--line);
 }
 
 .prompt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--panel-corner);
-  background: var(--accent-tint);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--corner);
+  background: var(--accent-soft);
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.prompt[data-sending] {
-  color: var(--text-muted);
+.promptText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.answer {
-  padding-inline: var(--space-1);
+.inlineImage,
+.inlineImageStatic {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  margin-inline: 2px;
+  padding: 2px var(--space-2) 2px 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--panel);
+  color: var(--text);
+  font: var(--medium) var(--type-13) var(--sans);
+  vertical-align: middle;
+}
+
+.inlineImage {
+  cursor: pointer;
+}
+
+.inlineThumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.attachmentButton,
+.attachmentStatic {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  max-width: 100%;
+  min-height: 44px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--panel);
+  color: var(--text);
+  font: var(--medium) var(--type-13) var(--sans);
+}
+
+.attachmentButton {
+  cursor: pointer;
+}
+
+.attachmentThumb {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.lightboxImage {
+  display: block;
+  max-width: 100%;
+  max-height: 75dvh;
+  margin: 0 auto;
+  border-radius: var(--corner);
+  object-fit: contain;
+}
+
+.prompt[data-sending] {
+  color: var(--text-muted);
 }
 
 /* One line for each step, close together, so that the words around them stand out. */
@@ -61,14 +138,23 @@
   margin-top: calc(-1 * var(--space-2));
 }
 
+.change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.head,
 .step > summary {
   display: flex;
   gap: var(--space-2);
   align-items: center;
   min-height: 32px;
-  padding-inline: var(--space-1) var(--space-2);
   border-radius: var(--corner);
   color: var(--text-muted);
+}
+
+.step > summary {
   cursor: pointer;
   list-style: none;
 }
@@ -84,7 +170,8 @@
   }
 }
 
-.step svg {
+.step svg,
+.head svg {
   flex: none;
 }
 
@@ -92,7 +179,7 @@
   rotate: 90deg;
 }
 
-.step[data-state="failed"] .state {
+:is(.step, .change)[data-state="failed"] .state {
   color: var(--danger);
 }
 
@@ -128,14 +215,6 @@
   font: var(--regular) var(--type-13) var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.changes {
-  display: flex;
-  flex-direction: column;
-  overflow: clip;
-  border: 1px solid var(--line);
-  border-radius: var(--corner);
 }
 
 .note {
@@ -192,7 +271,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .working > svg,
-  .step[data-state="running"] .state {
+  :is(.step, .change)[data-state="running"] .state {
     animation: turn 1.2s linear infinite;
   }
 }
@@ -212,6 +291,10 @@
 @media (max-width: 1023px) {
   .items {
     padding: var(--space-3);
+  }
+
+  .latest {
+    padding-inline: var(--space-3);
   }
 
   .inside {
