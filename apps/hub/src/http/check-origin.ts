@@ -16,16 +16,23 @@ export function checkOrigin(publicOrigin: string | undefined): MiddlewareHandler
     // A socket starts as a GET, and browsers let any site open one.
     const onlyReads =
       readingMethods.includes(c.req.method) && c.req.header('upgrade') === undefined;
-    if (onlyReads || isHub(origin, c.req.header('host'))) {
+    if (onlyReads || isHub(publicOrigin, origin, c.req.header('host'))) {
       return next();
     }
     return refuse(c, refused('forbidden', 'This request did not come from the hub.').problem);
   };
+}
 
-  function isHub(origin: string | undefined, host: string | undefined): boolean {
-    if (origin === undefined || !URL.canParse(origin)) return false;
-    if (origin === publicOrigin) return true;
-    const url = new URL(origin);
-    return thisComputer.includes(url.hostname) && url.host === host;
-  }
+export const isThisComputer = (hostname: string) => thisComputer.includes(hostname);
+
+/** Whether a page's origin is the hub that it asked, by the name in `host`. */
+export function isHub(
+  publicOrigin: string | undefined,
+  origin: string | undefined,
+  host: string | undefined,
+): boolean {
+  if (origin === undefined || !URL.canParse(origin)) return false;
+  if (origin === publicOrigin) return true;
+  const url = new URL(origin);
+  return isThisComputer(url.hostname) && url.host === host;
 }

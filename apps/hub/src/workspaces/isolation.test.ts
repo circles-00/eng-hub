@@ -17,6 +17,7 @@ import {
   fakeFingerprint,
   requestReview,
 } from '@eng/testing';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createTestHub } from '../test-hub';
 
 // Tries every route inside a workspace with another workspace's IDs. New routes are picked up by
@@ -196,6 +197,7 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
   [`POST ${agent}/answer`]: () => ({ questionId: 'question', key: '1' }),
   [`POST ${agent}/remove`]: ({ lossId }) => ({ lossId }),
   [`PUT ${agent}/mute`]: () => ({ muted: true }),
+  'POST /api/w/:workspaceId/mcp-connections': () => ({ name: 'Added by the test' }),
   'PUT /api/w/:workspaceId/notifications/settings': () => ({
     enabled: true,
     quietHours: { enabled: true, start: '22:00', end: '08:00', timeZone: 'UTC' },
@@ -405,7 +407,9 @@ async function createFull(mark: string) {
     device: 'unused',
     login: { user: mark, fingerprint: fakeFingerprint('unused') },
   });
+  const terminal = await make('POST', '/mcp-connections', { name: mark });
   const ids: Ids = {
+    mcpConnectionId: terminal.connection.id,
     agentId,
     shellId,
     subagentId,
@@ -435,7 +439,7 @@ async function createFull(mark: string) {
     entryId: timeEntry.id,
     noteId: dayNote.id,
   };
-  return { mark, ids };
+  return { mark, ids, token: terminal.token as string };
 }
 
 const question = (text: string): AgentQuestion => ({
@@ -554,3 +558,78 @@ test.each(routes.filter((route) => !isSocket(route)))(
     expect((await send(method, unknown, body)).status).toBe(404);
   },
 );
+
+/** What each tool is given: the IDs and names of the workspace that `ids` are of. */
+const toolInputs: Record<string, (ids: Ids, mark: string) => Record<string, unknown>> = {
+  find_tickets: () => ({}),
+  read_ticket: ({ ticketKey, jiraConnectionId: connectionId }) => ({ ticketKey, connectionId }),
+  read_timer: () => ({}),
+  list_time: () => ({ date: '2026-01-05' }),
+  list_notes: () => ({}),
+  list_changes: () => ({}),
+  read_findings: ({ changeId }) => ({ changeId }),
+  read_standup: () => ({}),
+  list_rules_and_skills: () => ({ repository: 'acme/web' }),
+  read_rule_or_skill: (_, mark) => ({ kind: 'skill', name: mark }),
+  log_time: ({ ticketKey, jiraConnectionId: connectionId }) => ({
+    ...{ ticketKey, connectionId, minutes: 5 },
+  }),
+  start_timer: ({ ticketKey, jiraConnectionId: connectionId }) => ({ ticketKey, connectionId }),
+  stop_timer: () => ({}),
+  add_note: () => ({ kind: 'blocker', text: 'Added by the test' }),
+  resolve_note: ({ noteId }) => ({ noteId }),
+};
+
+async function connectTools(token: string) {
+  const client = new Client({ name: 'test', version: '1' });
+  const transport = new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
+    fetch: async (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('host', 'localhost');
+      return hub.app.request(String(url), { ...init, headers });
+    },
+    requestInit: { headers: { authorization: `Bearer ${token}` } },
+  });
+  await client.connect(transport);
+  return client;
+}
+
+test('every tool reaches only its own workspace, and says nothing about another', async () => {
+  const mine = await createFull('mine-tools');
+  const theirs = await createFull('theirs-tools');
+  const { workspaceId, ticketKey, jiraConnectionId: connectionId } = theirs.ids;
+  // Theirs has the one timer that runs, and mine must not learn of it.
+  await send('POST', `/api/w/${workspaceId}/timer/start`, { ticketKey, connectionId });
+  const before = contentsOf(theirs);
+  const client = await connectTools(mine.token);
+  const { tools } = await client.listTools();
+  expect(tools.map(({ name }) => name).sort()).toEqual(Object.keys(toolInputs).sort());
+
+  const call = async (name: string, { ids, mark }: { ids: Ids; mark: string }) => {
+    const input = toolInputs[name]?.(ids, mark) ?? {};
+    const { content, isError } = await client.callTool({ name, arguments: input });
+    return { text: JSON.stringify(content), isError: isError === true };
+  };
+  const timer = async () =>
+    JSON.parse((await send('GET', '/api/timer')).text).timer?.workspaceId as string | undefined;
+  // Starting comes last, as the hub has one timer, and starting it here stops theirs.
+  const names = tools.map(({ name }) => name).filter((name) => name !== 'start_timer');
+  for (const name of [...names, 'start_timer']) {
+    const input = (of: typeof mine) => toolInputs[name]?.(of.ids, of.mark);
+    if (!Bun.deepEquals(input(mine), input(theirs))) {
+      const crossed = await call(name, theirs);
+      expect([name, crossed.isError]).toEqual([name, true]);
+      expect(crossed.text.replaceAll(theirs.mark, '')).not.toContain('theirs');
+    }
+    if (name === 'start_timer') {
+      expect(contentsOf(theirs)).toEqual(before);
+      expect(await timer()).toBe(workspaceId);
+    }
+    const own = await call(name, mine);
+    expect([name, own.isError, own.text]).toEqual([name, false, own.text]);
+    expect(own.text).not.toContain(theirs.mark);
+    expect(own.text).not.toContain(workspaceId ?? '');
+  }
+  expect(await timer()).toBe(mine.ids.workspaceId);
+  await client.close();
+});

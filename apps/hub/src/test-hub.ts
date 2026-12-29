@@ -149,6 +149,7 @@ export async function createTestHub(
       hubUser: 'sam',
       setupCode,
       publicOrigin: options.publicOrigin,
+      mcpAddresses: () => ({ here: 'http://localhost/mcp', elsewhere: null }),
       webRoot: options.webRoot ?? join(folder, 'web'),
     });
     const stop = () => {
