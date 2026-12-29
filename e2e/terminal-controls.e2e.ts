@@ -208,15 +208,19 @@ test('terminals are split, zoomed, named, moved and closed, in the session itsel
   await closing.getByRole('button', { name: 'Cancel' }).click();
   expect((await now()).running).toBe(4);
   await more(page, 'Close terminal');
+  await expect(closing).toBeVisible();
+  await settle(page);
   await closing.getByRole('button', { name: 'Close terminal' }).click();
   await expect(panes(page)).toHaveCount(3);
   expect((await now()).running).toBe(3);
 
   // A tab with an agent says so. The terminal of the agent itself is ended as an agent.
+  await settle(page);
   await more(page, 'Close tab');
   await expect(page.getByRole('alert')).toContainText('Stop it or move it first');
   await press(page, 'Dismiss');
   await pane(page, 'Retry failed refunds').getByRole('button').first().click();
+  await settle(page);
   await more(page, 'Close terminal');
   await expect(page.getByRole('dialog', { name: 'Stop this agent?' })).toBeVisible();
   await page.getByRole('button', { name: 'Stop agent' }).click();
@@ -228,6 +232,7 @@ test('terminals are split, zoomed, named, moved and closed, in the session itsel
   await page.getByRole('link', { name: 'Terminals' }).click();
   await expect(panes(page)).toHaveCount(2);
   await expectAccessible(page);
+  await settle(page);
   await more(page, 'Close space');
   await expect(page.getByText('No terminals are open')).toBeVisible();
   await press(page, 'Open a shell');
