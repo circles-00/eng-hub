@@ -2,13 +2,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
-  max-width: 76ch;
   color: var(--text-body);
   overflow-wrap: anywhere;
-}
-
-.markdown[data-wide] {
-  max-width: none;
 }
 
 .markdown :is(h1, h2, h3, h4, h5, h6) {
@@ -34,11 +29,13 @@
 }
 
 .table {
+  max-width: 100%;
   overflow-x: auto;
 }
 
 .table table {
   width: 100%;
+  border-collapse: collapse;
 }
 
 .table :is(th, td) {
