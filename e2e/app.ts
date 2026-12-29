@@ -46,6 +46,16 @@ export async function openSection(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }
 
+/** Its pages are in the sidebar, or where there is none in a strip over the page. */
+export async function openSettingsPage(page: Page, name: string, title = name): Promise<void> {
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .or(page.getByRole('group', { name: 'Settings pages' }))
+    .getByRole('link', { name, exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+}
+
 export async function expectAccessible(page: Page): Promise<void> {
   // Halfway through fading in, text has less contrast than it ends up with. Spinners never end.
   await page.waitForFunction(() =>

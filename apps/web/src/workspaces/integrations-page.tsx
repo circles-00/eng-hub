@@ -102,8 +102,8 @@ export function IntegrationsSettingsPage() {
                   )
                 }
               >
-                Connect your Outlook / Microsoft 365, Google, Apple, or CalDAV calendar feed so
-                meetings and join links show up automatically on Today.
+                Outlook, Google, Apple and most other calendars give an iCalendar (.ics) address.
+                With it, meetings and their join links show on Today.
               </EmptyState>
             ) : (
               <List label="Connected calendars">

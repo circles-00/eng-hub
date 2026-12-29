@@ -42,6 +42,33 @@ async function addWorkspace(page: Page, name: string) {
   await createWorkspace(page, name);
 }
 
+test('switching on a page of one item opens the list of its kind', async ({ app: { page } }) => {
+  const first = page.url().replace(/\/today$/, '');
+  await openSection(page, 'Workspaces');
+  await page.getByRole('button', { name: 'New workspace' }).click();
+  await createWorkspace(page, 'Side projects');
+  const second = page.url().replace(/\/today$/, '');
+  for (const [from, to] of [
+    ['reviews/abc', 'reviews'],
+    ['reviews/abc/submit?list=mine', 'reviews'],
+    ['tickets/WEB-1?site=abc', 'tickets'],
+    ['agents/abc?show=changes', 'agents'],
+    ['projects/abc', 'projects'],
+    ['projects/abc/library/def', 'projects'],
+    ['machines/abc', 'machines'],
+    ['machines/abc/terminals', 'machines'],
+    ['library/abc', 'library'],
+    ['machines/add', 'machines/add'],
+    ['settings/agents', 'settings/agents'],
+    ['workspaces', 'workspaces'],
+  ]) {
+    await page.goto(`${second}/${from}`);
+    await expect(page.getByRole('main')).toBeVisible();
+    await page.keyboard.press('Alt+Shift+Digit1');
+    await expect(page).toHaveURL(`${first}/${to}`);
+  }
+});
+
 test('switching asks before it discards what was typed', async ({ app: { page } }) => {
   await addWorkspace(page, 'Side projects');
   await openSection(page, 'Settings');

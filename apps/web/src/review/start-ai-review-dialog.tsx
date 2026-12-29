@@ -179,7 +179,11 @@ function StartAiReviewFormDialog({
   const usable = machine ? usableToolsOn(machine) : [];
   const warning = machine ? machineWarning?.(machine.id) : undefined;
   const canStart = Boolean(
-    machine && status?.kind === 'ready' && !warning?.blocks && !modelState.modelError,
+    machine &&
+      machine.online !== false &&
+      status?.kind === 'ready' &&
+      !warning?.blocks &&
+      !modelState.modelError,
   );
 
   function onSelectTool(nextTool: ReviewTool) {
@@ -189,7 +193,7 @@ function StartAiReviewFormDialog({
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!machine || status?.kind !== 'ready' || warning?.blocks) return;
+    if (!machine || !canStart) return;
     let model = modelState.model;
     if (modelState.customMode) {
       const checked = validateModelInput(modelState.customText);

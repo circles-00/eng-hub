@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { worldFile } from '../packages/testing/src/fakes/forge-world';
 import { fakeFingerprint } from '../packages/testing/src/fakes/machines';
-import { expectAccessible, openSection } from './app';
+import { expectAccessible, openSection, openSettingsPage } from './app';
 import { daysAgo, openReviews, setupProjectAndMachine, test } from './forges';
 
 const retryPath = 'src/refunds/retry.ts';
@@ -547,11 +547,7 @@ test('Settings AI reviews configures per-tool models, efforts, custom model vali
 }) => {
   // Works even with no machines connected yet, under the dedicated AI reviews settings sub-page.
   await openSection(page, 'Settings');
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'AI reviews' })
-    .click();
-  await expect(page.getByRole('heading', { level: 1, name: 'AI review settings' })).toBeVisible();
+  await openSettingsPage(page, 'AI reviews', 'AI review settings');
   const aiPanel = page.locator('section').filter({
     has: page.getByRole('heading', { level: 2, name: 'AI reviews' }),
   });
@@ -606,6 +602,33 @@ test('Settings AI reviews configures per-tool models, efforts, custom model vali
   await page.reload();
   await expect(aiPanel.getByText('laptop is offline')).toBeVisible();
   await github({ do: 'machine_online', machine: 'laptop', online: true });
+});
+
+test('an AI review is not started on a machine that is offline', async ({
+  app: { page },
+  github,
+  connected,
+  call,
+}) => {
+  await github({
+    do: 'add',
+    change: { number: 506, repository: 'northwind/storefront', title: 'Round amounts', files },
+    request: { at: daysAgo(1) },
+  });
+  await setupProjectAndMachine({ github, call, connected });
+  await openReviews(page);
+  await page.getByRole('link', { name: 'Round amounts' }).click();
+  const open = page.getByRole('button', { name: 'Start AI review' });
+  const dialog = page.getByRole('dialog', { name: 'Start AI review' });
+  const start = dialog.getByRole('button', { name: 'Start AI review' });
+  await open.click();
+  await expect(start).toBeEnabled();
+  await github({ do: 'machine_online', machine: 'laptop', online: false });
+  await page.reload();
+  await open.click();
+  await expect(dialog.getByText('laptop is offline')).toBeVisible();
+  await expect(start).toBeDisabled();
+  await expectAccessible(page);
 });
 
 test('Start AI review refuses when machine is unchecked or lacks default tool, switches tool defaults without changing settings, and shows tool/model and notGiven warning on review', async ({
