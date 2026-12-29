@@ -158,6 +158,21 @@ test('changes to review are grouped by project, newest first', async () => {
   expect(await hub.titles('open')).toEqual([]);
 });
 
+test('a change that was saved before approvals were read has none until the next reading', async () => {
+  const hub = start();
+  const approved = { author: 'ana', verdict: 'approve' as const, commit: 'abc' };
+  const { id } = await hub.openNew({ reviews: [approved] });
+  const stored = hub.workspace.changes.find(id);
+  if (!stored) throw new Error('It is gone');
+  const { approvals: _, ...listed } = stored.listed;
+  hub.workspace.changes.save({ ...stored, listed: listed as typeof stored.listed });
+  const saved = async () =>
+    unwrap(await openChange(hub.workspace, hub.services, id, { saved: true })).change.approvals;
+  expect(await saved()).toEqual({ by: [], enough: false });
+  await hub.list('to_review', true);
+  expect(await saved()).toEqual({ by: ['ana'], enough: true });
+});
+
 test('a change is new, then waits for the author, then is updated', async () => {
   const hub = start();
   const { change, id } = await hub.openNew();

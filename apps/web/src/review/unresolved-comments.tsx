@@ -22,7 +22,6 @@ const waitingIn = ({ comments }: Thread) =>
 export function UnresolvedComments() {
   const { open, canEdit, chosenThreads, setChosenThreads } = useReview();
   const [showsAll, setShowsAll] = useState(false);
-  const [showsHandled, setShowsHandled] = useState(false);
   const find = (ids: readonly string[]) =>
     ids.flatMap((id) => open.threads.find((thread) => thread.id === id) ?? []);
   const unresolved = find(open.unresolved);
@@ -81,11 +80,7 @@ export function UnresolvedComments() {
         </div>
       )}
       {handled.length > 0 && (
-        <Disclosure
-          title={`Marked as handled (${handled.length})`}
-          open={showsHandled}
-          onOpenChange={setShowsHandled}
-        >
+        <Disclosure title={`Marked as handled (${handled.length})`}>
           <ul className={styles.list}>
             {handled.map((thread) => (
               <HandledRow key={thread.id} thread={thread} />

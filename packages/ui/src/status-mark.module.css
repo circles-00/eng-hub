@@ -10,9 +10,10 @@
   flex: none;
 }
 
-/* Only a state that waits for the user gets a background. */
+/* Only a state that asks something of the user gets a background. An approved change can be merged. */
 .failure,
-.attention {
+.attention,
+.approved {
   padding: 1px var(--space-2) 1px 6px;
   border-radius: var(--corner);
   font-weight: var(--strong);
@@ -26,6 +27,11 @@
 .attention {
   background: var(--warn-soft);
   color: var(--warn);
+}
+
+.approved {
+  background: var(--ok-soft);
+  color: var(--ok);
 }
 
 .suggestion,

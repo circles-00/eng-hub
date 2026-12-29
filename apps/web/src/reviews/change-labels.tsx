@@ -16,13 +16,14 @@ export function ChangeLabels({ change }: { change: Labelled }) {
         ) : (
           <StatusMark kind="attention">Changes requested</StatusMark>
         ))}
+      {approvals.by.length > 0 &&
+        (approvals.enough ? (
+          <StatusMark kind="approved">Approved</StatusMark>
+        ) : (
+          <StatusMark kind="idle">Partly approved</StatusMark>
+        ))}
       {unresolvedComments !== null && unresolvedComments > 0 && (
         <StatusMark kind="attention">{unresolvedWords(unresolvedComments)}</StatusMark>
-      )}
-      {approvals.by.length > 0 && (
-        <StatusMark kind={approvals.enough ? 'success' : 'idle'}>
-          {approvals.enough ? 'Approved' : 'Needs more approvals'}
-        </StatusMark>
       )}
     </>
   );
@@ -41,20 +42,21 @@ export function hasLabels(change: Labelled): boolean {
   );
 }
 
-/** The same in words, with who asked. Shown where there is room for it. */
+/** The same in words, with who said it. Shown where there is room for it. */
 export function explainLabels(change: Labelled & Pick<Change, 'targetBranch'>): string {
   const names = (askedAgain: boolean) =>
     change.changesRequested
       .filter((each) => each.askedAgain === askedAgain)
       .map(({ by }) => by)
       .join(', ');
+  const { by, enough } = change.approvals;
   const [waiting, answered] = [names(false), names(true)];
   return [
     change.conflicts && `Conflicts with ${change.targetBranch}.`,
     waiting && `${waiting} requested changes and has not been asked to look again.`,
     answered && `${answered} requested changes and has been asked to look again.`,
-    change.approvals.by.length > 0 &&
-      `Approved by ${change.approvals.by.join(', ')}${change.approvals.enough ? '' : ', and it needs more approvals'}.`,
+    by.length > 0 && `Approved by ${by.join(', ')}.`,
+    by.length > 0 && !enough && 'It still needs other approvals.',
   ]
     .filter(Boolean)
     .join(' ');
