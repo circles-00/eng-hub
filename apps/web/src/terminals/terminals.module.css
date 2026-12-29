@@ -1,0 +1,302 @@
+.bar {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+/* Above the terminals, where a mouse is. On phones it is in the controls below them. */
+.bar[data-top] {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab,
+.chooser {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--corner);
+  background: transparent;
+  color: var(--text-muted);
+  font: var(--medium) var(--type-13) var(--sans);
+  cursor: pointer;
+}
+
+.tab {
+  flex: 0 0 auto;
+  max-width: 200px;
+}
+
+.tab > span,
+.chooser > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab[aria-current] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.chooser {
+  flex: 0 1 auto;
+  max-width: 200px;
+  border-color: var(--fill-line);
+  background: var(--fill);
+  color: var(--text);
+}
+
+.chooser > svg {
+  flex: none;
+}
+
+@media (hover: hover) {
+  .tab:hover {
+    background: var(--fill);
+    color: var(--text);
+  }
+
+  .tab[aria-current]:hover {
+    background: var(--accent-soft);
+  }
+
+  .chooser:hover {
+    background: var(--fill-hover);
+  }
+}
+
+.tab:active,
+.chooser:active {
+  background: var(--fill-pressed);
+}
+
+.bar:not([data-top]) > .chooser {
+  flex: 1 1 0;
+  justify-content: space-between;
+  max-width: none;
+}
+
+.find {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.find > :first-child {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 360px;
+}
+
+.count {
+  flex: none;
+  min-width: 64px;
+  color: var(--text-muted);
+  font-size: var(--type-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.panes {
+  display: flex;
+  flex: 1 1 0;
+  gap: 1px;
+  min-height: 0;
+  background: var(--line);
+}
+
+.column {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pane {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.name {
+  flex: none;
+  padding: var(--space-1) var(--space-3);
+  overflow: hidden;
+  border: 0;
+  background: var(--panel);
+  color: var(--text-muted);
+  font: var(--medium) var(--type-13) var(--sans);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pane[data-active] > .name {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* The terminal is dark in both themes, as the tools' own colours are made for that. */
+.terminal {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: var(--space-2);
+  background: #131413;
+}
+
+.terminal:focus-within {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.screen {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+/* It has the size that it was given elsewhere. */
+.screen[data-pans] {
+  overflow: auto;
+}
+
+.terminal[data-old] .screen {
+  opacity: 0.5;
+}
+
+.connecting {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.keys {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+}
+
+.keys > button {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--fill-line);
+  border-radius: var(--corner);
+  background: var(--fill);
+  font: var(--strong) var(--type-13) var(--sans);
+  touch-action: manipulation;
+}
+
+.keys > button:active {
+  background: var(--fill-pressed);
+}
+
+@media (hover: hover) {
+  .keys > button:hover {
+    background: var(--fill-hover);
+  }
+}
+
+.input {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.input > :first-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.problem {
+  flex: none;
+}
+
+.bar[data-top] ~ .problem {
+  padding: var(--space-2);
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.beside {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.programs {
+  margin: 0;
+  padding-left: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1023px) {
+  .terminal {
+    padding: var(--space-1);
+  }
+}
+
+/* One below the other, each with enough lines to read. */
+@media (max-width: 639px), (max-height: 500px) and (pointer: coarse) {
+  .panes {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .column {
+    flex: 1 0 auto;
+  }
+
+  .pane {
+    min-height: 140px;
+  }
+}
+
+@media (pointer: coarse) {
+  .name {
+    min-height: 44px;
+  }
+}
+
+/* Read by screen readers alone. */
+.told {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

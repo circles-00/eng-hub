@@ -1,9 +1,4 @@
-import {
-  type TerminalInput,
-  type TerminalOutput,
-  terminalOutputSchema,
-  terminalPath,
-} from '@eng/contracts';
+import { type TerminalInput, type TerminalOutput, terminalOutputSchema } from '@eng/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepSocket } from '../hub/keep-socket';
@@ -20,8 +15,8 @@ export interface TerminalLink {
   onScreen: (show: (screen: Screen) => void) => () => void;
 }
 
-/** The connection to an agent's terminal, for as long as the page can be seen. */
-export function useTerminalLink(workspaceId: string, agentId: string, isOn: boolean) {
+/** The connection to the terminal at an address of the hub, while the page can be seen. */
+export function useTerminalLink(address: string) {
   const queryClient = useQueryClient();
   const [isLive, setLive] = useState(false);
   const socket = useRef<ReturnType<typeof keepSocket>>(undefined);
@@ -41,10 +36,6 @@ export function useTerminalLink(workspaceId: string, agentId: string, isOn: bool
   }, [screens]);
 
   useEffect(() => {
-    if (!isOn) return;
-    const address = terminalPath
-      .replace(':workspaceId', encodeURIComponent(workspaceId))
-      .replace(':agentId', encodeURIComponent(agentId));
     const opened = keepSocket(() => address, {
       onlyVisible: true,
       onOpen: () => size.current && link.resize(size.current),
@@ -63,7 +54,7 @@ export function useTerminalLink(workspaceId: string, agentId: string, isOn: bool
       socket.current = undefined;
       setLive(false);
     };
-  }, [workspaceId, agentId, isOn, link, screens, queryClient]);
+  }, [address, link, screens, queryClient]);
 
   return { link, isLive };
 }

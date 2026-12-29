@@ -6,8 +6,7 @@ import {
   CornerDownLeft,
   type LucideIcon,
 } from 'lucide-react';
-import styles from './agent-page.module.css';
-import type { TerminalLink } from './terminal-link';
+import styles from './terminals.module.css';
 
 const keys: { name: string; text: string; show: string | LucideIcon }[] = [
   { name: 'Esc', text: '\u001b', show: 'Esc' },
@@ -21,7 +20,7 @@ const keys: { name: string; text: string; show: string | LucideIcon }[] = [
 ];
 
 /** The keys that a terminal needs, in one row, so that no keyboard has to have them. */
-export function KeyBar({ link, disabled }: { link: TerminalLink; disabled: boolean }) {
+export function KeyBar({ onKey }: { onKey: (text: string) => void }) {
   return (
     <div className={styles.keys} role="toolbar" aria-label="Keys for the terminal">
       {keys.map(({ name, text, show: Show }) => (
@@ -29,10 +28,9 @@ export function KeyBar({ link, disabled }: { link: TerminalLink; disabled: boole
           key={name}
           type="button"
           aria-label={name}
-          disabled={disabled}
           // Keeps the focus in the prompt, and so the keyboard open.
           onPointerDown={(event) => event.preventDefault()}
-          onClick={() => link.send({ type: 'keys', text })}
+          onClick={() => onKey(text)}
         >
           {typeof Show === 'string' ? Show : <Show size={20} aria-hidden />}
         </button>
