@@ -72,6 +72,8 @@ const actions: Record<AuditAction, string> = {
   terminal_connected: 'Connected a terminal',
   terminal_revoked: 'Revoked a terminal',
   tool_used: 'Used a tool of this hub',
+  question_answered: 'Answered a question',
+  question_dismissed: 'Dismissed a question',
 };
 
 export function AuditPage() {

@@ -67,6 +67,8 @@ const auditActionSchema = z.enum([
   'terminal_connected',
   'terminal_revoked',
   'tool_used',
+  'question_answered',
+  'question_dismissed',
 ]);
 
 export type AuditAction = z.infer<typeof auditActionSchema>;

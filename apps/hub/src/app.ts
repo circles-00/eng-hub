@@ -1,4 +1,5 @@
 import {
+  type Agent,
   attachFileRoute,
   type Health,
   healthRoute,
@@ -13,6 +14,7 @@ import {
   createConflictFixes,
   createNotificationDispatcher,
   createTicketReader,
+  createUserQuestions,
   currentLibrary,
   type MachineServices,
   type Machines,
@@ -25,6 +27,7 @@ import {
   type ReviewEngine,
   type ReviewTools,
   type RunningTimerRepository,
+  readFindings,
   refused,
   type StoredItem,
   sharedLibrary,
@@ -62,6 +65,7 @@ import { mcpRoutes } from './workspaces/mcp-routes';
 import { addHubPushRoutes, notificationRoutes } from './workspaces/notification-routes';
 import { projectLibraryRoutes } from './workspaces/project-library-routes';
 import { projectRoutes } from './workspaces/project-routes';
+import { questionRoutes } from './workspaces/question-routes';
 import { reviewRoutes } from './workspaces/review-routes';
 import { reviewToolRoutes } from './workspaces/review-tool-routes';
 import { enterWorkspace, workspacePath } from './workspaces/workspace-route';
@@ -160,6 +164,10 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   });
   const publish: Pick<LiveSockets, 'send'>['send'] = (workspaceId, event) => {
     options.live?.send(workspaceId, event);
+    if (event.type === 'agent_removed' || (event.type === 'agent' && hasEnded(event.agent))) {
+      const opened = openWorkspace(options.contexts, workspaceId);
+      if (opened.ok) questions.endOrphans(opened.value);
+    }
     if (event.type === 'agent' && event.news === 'needs_you') {
       void (async () => {
         let questionId: string | undefined;
@@ -219,8 +227,20 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
         url: `/w/${workspaceId}/reviews/${event.changeId}`,
         tag: `review-${event.changeId}`,
       });
+    } else if (event.type === 'user_questions' && event.asked) {
+      const { id, askedBy, agentId, text } = event.asked;
+      void notificationDispatcher.dispatch({
+        workspaceId,
+        kind: 'agent_needs_you',
+        title: `${askedBy} asks you something`,
+        body: text,
+        url: `/w/${workspaceId}/agents${agentId ? `/${agentId}` : ''}`,
+        tag: `question-${id}`,
+        agentId: agentId ?? undefined,
+      });
     }
   };
+  const questions = createUserQuestions({ clock: options.clock, publish });
   const onAgentError = (error: unknown) =>
     logger.error({ err: error }, 'an agent could not be followed');
   const agents = createAgents({
@@ -234,7 +254,11 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
       return login === null ? here : elsewhere;
     },
   });
-  const services = { ...libraryServices, agents, listAgents: agents.list };
+  const services = {
+    ...libraryServices,
+    ...{ agents, listAgents: agents.list },
+    ...{ questions, listQuestions: questions.list },
+  };
   const aiReviews = createAiReviewRunner({
     engine: options.reviewEngine,
     library: libraryServices,
@@ -249,6 +273,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     if (!workspace.ok) continue;
     aiReviews.settle(workspace.value);
     agents.settle(workspace.value);
+    questions.endOrphans(workspace.value);
   }
   options.stopping.addEventListener('abort', agents.close);
   addSharedLibraryRoutes(app, services);
@@ -258,7 +283,8 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   for (const add of [
     ...connectionRoutes(options.openForge, options.openIssueTracker, options.clock),
     ...auditRoutes,
-    ...mcpRoutes(options),
+    ...mcpRoutes(services),
+    ...questionRoutes(questions),
     ...exportRoutes(options),
     ...notificationRoutes({ notifications: options.notifications, notifier }),
     ...projectRoutes(options),
@@ -285,7 +311,14 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   });
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
 
-  addMcpEndpoint(app, services);
+  addMcpEndpoint(app, {
+    ...services,
+    findingsChanged(workspace, changeId) {
+      const read = readFindings(workspace, changeId);
+      if (read.ok)
+        publish(workspace.id, { type: 'remarks', changeId, remarks: read.value.findings });
+    },
+  });
   app.route('/', webApp(webRoot));
 
   app.onError((error, c) => {
@@ -295,6 +328,8 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
 
   return app;
 }
+
+const hasEnded = ({ state }: Agent) => state === 'stopped';
 
 /** Null when one of them can't be read. */
 function othersThan(

@@ -3,11 +3,14 @@ import {
   addWorldTicket,
   createFakeClock,
   createFakeIssueTracker,
+  createFakeNotifier,
   createJiraWorld,
 } from '@eng/testing';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createTestHub, type TestHub } from '../test-hub';
 import { mcpAddresses } from './addresses';
+
+const fakeNotifier = createFakeNotifier();
 
 const site = 'https://acme.atlassian.net';
 const jira = createJiraWorld({ siteUrl: site });
@@ -23,7 +26,11 @@ let workspaceId: string;
 const clock = createFakeClock('2026-01-05T09:00:00.000Z');
 
 beforeEach(async () => {
-  hub = await createTestHub({ clock, openIssueTracker: () => createFakeIssueTracker(jira) });
+  hub = await createTestHub({
+    clock,
+    openIssueTracker: () => createFakeIssueTracker(jira),
+    notifier: fakeNotifier.notifier,
+  });
   server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -48,11 +55,11 @@ async function ask(method: string, path: string, body?: unknown) {
 const inside = (path: string) => `/api/w/${workspaceId}${path}`;
 const addTerminal = (name = 'Laptop') => ask('POST', inside('/mcp-connections'), { name });
 
-async function connect(token: string): Promise<Client> {
+async function connect(token: string, userAgent = 'test'): Promise<Client> {
   const client = new Client({ name: 'test', version: '1' });
   await client.connect(
     new StreamableHTTPClientTransport(new URL('/mcp', server.url), {
-      requestInit: { headers: { authorization: `Bearer ${token}` } },
+      requestInit: { headers: { authorization: `Bearer ${token}`, 'user-agent': userAgent } },
     }),
   );
   return client;
@@ -260,4 +267,117 @@ test('knows where the hub can be reached from', () => {
   expect(at('100.101.1.2').elsewhere).toBe('http://100.101.1.2:4400/mcp');
   expect(at('0.0.0.0').here).toBe(here);
   expect(at('0.0.0.0').elsewhere ?? 'http://100.').toStartWith('http://100.');
+});
+
+/** Waits until the hub shows this many questions, and gives them. */
+async function openQuestions(count: number) {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const { questions } = await ask('GET', inside('/questions'));
+    if (questions.length === count) return questions;
+    await Bun.sleep(5);
+  }
+  throw new Error(`There are not ${count} questions`);
+}
+
+const wanted = {
+  question: 'Keep <b>the</b> \u202eold API?',
+  choices: ['Keep \u2066it', 'Drop it'],
+};
+
+test('a client asks the user, hears that it goes on, and gets the answer', async () => {
+  await ask('PUT', inside('/notifications/settings'), {
+    enabled: true,
+    quietHours: { enabled: false, start: '22:00', end: '08:00', timeZone: 'UTC' },
+  });
+  const client = await connect((await addTerminal()).token, 'claude-code/2.1.358 (cli)');
+  const signs: unknown[] = [];
+  const answer = client.callTool(
+    { name: 'ask_user', arguments: wanted },
+    { onprogress: (progress) => void signs.push(progress) },
+  );
+  const [question] = await openQuestions(1);
+  expect(question).toMatchObject({
+    askedBy: 'Laptop',
+    agentId: null,
+    text: 'Keep <b>the</b> old API?',
+    choices: ['Keep it', 'Drop it'],
+  });
+  const today = await ask('GET', inside('/today?tz=UTC'));
+  expect(today.needsYou.questions).toMatchObject([{ id: question.id }]);
+  await ask('POST', inside(`/questions/${question.id}/answer`), { answer: 'Keep it' });
+  const { content, isError } = await answer;
+  expect(isError).not.toBe(true);
+  const [first] = content;
+  if (first?.type !== 'text') throw new Error('Expected text');
+  // The user's own words are there to be followed.
+  expect(JSON.parse(first.text)).toMatchObject({ state: 'answered', answer: 'Keep it' });
+  expect(signs).toHaveLength(1);
+  await openQuestions(0);
+  expect(fakeNotifier.sent).toMatchObject([
+    {
+      kind: 'agent_needs_you',
+      title: 'Laptop asks you something',
+      url: `/w/${workspaceId}/agents`,
+    },
+  ]);
+  const { entries } = await ask('GET', inside('/audit'));
+  const subjects = entries.map(({ action, subject }: Record<string, string>) => [action, subject]);
+  expect(subjects).toContainEqual(['question_answered', 'Laptop']);
+  expect(subjects).toContainEqual(['tool_used', 'Laptop: Ask the user']);
+  expect(hub.logLines.join('')).not.toContain('old API');
+  await client.close();
+});
+
+test('revoking a terminal ends the call that waits, and its question', async () => {
+  const { token, connection } = await addTerminal();
+  const client = await connect(token);
+  const answer = call(client, 'ask_user', wanted);
+  const [question] = await openQuestions(1);
+  await ask('DELETE', inside(`/mcp-connections/${connection.id}`));
+  expect(await answer).toEqual({ isError: true, text: 'This connection was revoked.' });
+  await openQuestions(0);
+  const late = await hub.request('POST', inside(`/questions/${question.id}/answer`), {
+    ...{ session, body: { answer: 'Too late' } },
+  });
+  expect(late.status).toBe(409);
+  await client.close();
+});
+
+test('a question outlives a client that leaves and a restart, and its late answer is there', async () => {
+  const { token } = await addTerminal();
+  const client = await connect(token);
+  const leaving = new AbortController();
+  const answer = client
+    .callTool({ name: 'ask_user', arguments: wanted }, { signal: leaving.signal })
+    .catch(() => 'left');
+  const [question] = await openQuestions(1);
+  leaving.abort();
+  expect(await answer).toBe('left');
+  await client.close();
+  await Bun.sleep(20);
+  await hub.restart(async () => {});
+  expect(await openQuestions(1)).toEqual([{ ...question, isWaitedFor: false }]);
+  await ask('POST', inside(`/questions/${question.id}/answer`), { answer: 'Drop it' });
+
+  const back = await connect(token);
+  const read = await call(back, 'read_answer', { questionId: question.id });
+  expect(JSON.parse(read.text)).toMatchObject({ state: 'answered', answer: 'Drop it' });
+  expect((await call(back, 'read_answer')).text).toContain('Drop it');
+  const other = await connect((await addTerminal('Desktop')).token);
+  const refused = await call(other, 'read_answer', { questionId: question.id });
+  expect(refused).toEqual({ isError: true, text: 'There is no such question.' });
+  await other.close();
+  await back.close();
+});
+
+test('an archived workspace shows its questions, and none can be asked or answered', async () => {
+  const client = await connect((await addTerminal()).token);
+  const answer = call(client, 'ask_user', wanted);
+  const [question] = await openQuestions(1);
+  await ask('POST', inside(`/questions/${question.id}/dismiss`));
+  expect(JSON.parse((await answer).text)).toMatchObject({ state: 'dismissed', answer: null });
+  await ask('PATCH', `/api/workspaces/${workspaceId}`, { archived: true });
+  const refused = await call(client, 'ask_user', wanted);
+  expect(refused).toMatchObject({ isError: true, text: expect.stringContaining('archived') });
+  await client.close();
 });

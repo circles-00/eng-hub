@@ -21,6 +21,8 @@ export interface Review {
   setActive: (id: string | undefined) => void;
   /** Accepts or dismisses a finding, or takes that back, and goes on to the next one. */
   decide: (finding: Remark, decision: 'accepted' | 'dismissed') => void;
+  /** Says whether a finding that someone fixed really is. */
+  checkFix: (finding: Remark, fix: 'accepted' | 'rejected') => void;
   startComment: (place: Place) => void;
   openFollowUp: (target: FollowUpTarget) => void;
 }

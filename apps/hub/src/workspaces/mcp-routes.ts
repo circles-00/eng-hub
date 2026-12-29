@@ -9,6 +9,7 @@ import {
   done,
   listMcpConnections,
   removeMcpConnection,
+  type UserQuestions,
 } from '@eng/core';
 import type { McpAddresses } from '../mcp/addresses';
 import { workspaceRoute } from './workspace-route';
@@ -16,8 +17,10 @@ import { workspaceRoute } from './workspace-route';
 export const mcpRoutes = ({
   clock,
   mcpAddresses,
+  questions,
 }: {
   clock: Clock;
+  questions: UserQuestions;
   mcpAddresses: () => McpAddresses;
 }) => [
   workspaceRoute(listMcpConnectionsRoute, (workspace) => {
@@ -31,7 +34,9 @@ export const mcpRoutes = ({
   workspaceRoute(addMcpConnectionRoute, (workspace, { body }) =>
     addMcpConnection(workspace, clock, body.name),
   ),
-  workspaceRoute(removeMcpConnectionRoute, (workspace, { params }) =>
-    removeMcpConnection(workspace, params.mcpConnectionId),
-  ),
+  workspaceRoute(removeMcpConnectionRoute, (workspace, { params }) => {
+    const removed = removeMcpConnection(workspace, params.mcpConnectionId);
+    questions.endOrphans(workspace);
+    return removed;
+  }),
 ];

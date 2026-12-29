@@ -5,6 +5,7 @@ import {
   listAgentsRoute,
   listChangesRoute,
   listMachinesRoute,
+  listUserQuestionsRoute,
   liveEventSchema,
   livePath,
   type OpenChange,
@@ -29,7 +30,13 @@ export function useLive(workspaceId: string, isOn: boolean) {
     const { close } = keepSocket(() => address, {
       onOpen() {
         // Nobody tells what agents did while there was no connection.
-        if (wasOpen) refresh(queryClient, [listAgentsRoute.path, ...showingAgents]);
+        if (wasOpen) {
+          refresh(queryClient, [
+            listAgentsRoute.path,
+            listUserQuestionsRoute.path,
+            ...showingAgents,
+          ]);
+        }
         wasOpen = true;
       },
       onMessage(data) {
@@ -81,6 +88,24 @@ export function applyAgent(queryClient: QueryClient, workspaceId: string, event:
 function apply(queryClient: QueryClient, workspaceId: string, event: LiveEvent) {
   if (event.type === 'agent' || event.type === 'agent_removed') {
     applyAgent(queryClient, workspaceId, event);
+    return;
+  }
+
+  if (event.type === 'user_questions') {
+    const { queryKey } = hubQuery(listUserQuestionsRoute, { params: { workspaceId } });
+    void queryClient.cancelQueries({ queryKey }).then(() => {
+      queryClient.setQueryData(queryKey, { questions: event.questions });
+    });
+    refresh(queryClient, [readTodayRoute.path]);
+    return;
+  }
+
+  if (event.type === 'remarks') {
+    const { changeId, remarks } = event;
+    queryClient.setQueriesData<OpenChange>(
+      { queryKey: [openChangeRoute.path, { params: { workspaceId, changeId } }] },
+      (known) => known && { ...known, remarks },
+    );
     return;
   }
 

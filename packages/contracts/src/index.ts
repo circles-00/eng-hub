@@ -28,4 +28,5 @@ export type {
   RouteResponse,
 } from './route';
 export * from './tickets';
+export * from './user-questions';
 export * from './workspaces';

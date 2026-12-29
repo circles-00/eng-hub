@@ -115,6 +115,8 @@ Only `agent-runtime` knows herdr exists. The word does not appear in `core`, `co
 `/mcp` serves the hub's own tools to terminals that the user connected and to agents of the hub (decision 0020). A token opens one workspace. Each tool in `hub/src/mcp/tools.ts` calls a function of `core`, and `defineTool` marks the answer as data and writes the audit entry. A new tool goes there, and `isolation.test.ts` then asks for its input.
 
 - Nothing here writes to a forge or to Jira, or starts an agent or a review.
+- A tool that waits for the user waits for a record, never for something in memory, so a restart or a lost connection loses nothing (decision 0021). Whatever ends a connection or an agent calls `endOrphans`, which also ends the calls that wait.
+- A tool can mark a finding as fixed. Only the user closes, posts or answers one.
 - An agent with Claude Code or Codex gets this server and no other (`getsHubTools` in `agentTools`). One with Antigravity gets none, because it can't be kept from other servers. Reviews get none.
 
 ## Reviews

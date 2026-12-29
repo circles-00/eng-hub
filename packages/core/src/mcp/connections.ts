@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { McpConnection } from '@eng/contracts';
 import { newId } from '../new-id';
+import { plainLine } from '../plain-text';
 import type { Clock } from '../ports/clock';
 import type { WorkspaceRepository } from '../ports/hub-repositories';
 import type { StoredMcpConnection } from '../ports/records';
@@ -28,8 +29,10 @@ export function listMcpConnections({ mcpConnections }: WorkspaceContext): McpCon
 export function addMcpConnection(
   workspace: WorkspaceContext,
   clock: Clock,
-  name: string,
+  wanted: string,
 ): Result<{ connection: McpConnection; token: string }> {
+  const name = plainLine(wanted);
+  if (name === '') return refused('invalid', 'Enter a name.');
   const isTaken = listMcpConnections(workspace).some(
     (other) => other.name.toLowerCase() === name.toLowerCase(),
   );
@@ -89,13 +92,16 @@ function newConnection(
   return {
     token,
     connection: {
-      ...{ id: newId(), name, agentId, createdAt },
+      ...{ id: newId(), name: plainLine(name), agentId, createdAt },
       ...{ lastUsedAt: null, tokenHash: hashOf(token) },
     },
   };
 }
 
 export interface McpAccess {
+  connectionId: string;
+  /** Set when an agent of the hub uses it. */
+  agentId: string | null;
   workspace: WorkspaceContext;
   /** Then it can only be read. */
   archived: boolean;
@@ -124,7 +130,7 @@ export function openMcpAccess(
   const tokenHash = hashOf(token);
   const connection = workspace.mcpConnections.list().find((each) => each.tokenHash === tokenHash);
   if (!connection) return undefined;
-  const { agentId, name, lastUsedAt } = connection;
+  const { id: connectionId, agentId, name, lastUsedAt } = connection;
   if (agentId !== null && !isAtWork(workspace, agentId)) return undefined;
 
   const now = clock.now();
@@ -132,10 +138,13 @@ export function openMcpAccess(
   if (!lastUsedAt || now.getTime() - Date.parse(lastUsedAt) >= usedEveryMs) {
     workspace.mcpConnections.save({ ...connection, lastUsedAt: now.toISOString() });
   }
-  return { workspace, archived: stored.archived, name: agentId ? `Agent ${name}` : name };
+  return {
+    ...{ workspace, connectionId, agentId, archived: stored.archived },
+    name: agentId ? `Agent ${name}` : name,
+  };
 }
 
-function isAtWork({ agents }: WorkspaceContext, agentId: string): boolean {
+export function isAtWork({ agents }: WorkspaceContext, agentId: string): boolean {
   const agent = agents.find(agentId);
   return agent !== undefined && agent.phase !== 'stopped';
 }

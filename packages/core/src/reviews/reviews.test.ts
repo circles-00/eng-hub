@@ -15,13 +15,22 @@ import {
   worldFile,
 } from '@eng/testing';
 import type { Forge, OpenForge } from '../ports/forge';
+import type { StoredAgent } from '../ports/records';
 import type { Result } from '../result';
 import { removeConnection, saveConnection } from '../workspace/connections';
+import { claimFixed, readFindingsToFix } from './findings-to-fix';
 import { hideChanges, unhideChanges } from './hide';
 import { createReviewInbox } from './inbox';
 import { lookedAtChange, markViewed, openChange, readLines, readPatches } from './open-change';
 import { addProject, removeProject } from './projects';
-import { addFindings, addRemark, changeRemark, type NewFinding, removeRemark } from './remarks';
+import {
+  addFindings,
+  addRemark,
+  changeRemark,
+  type NewFinding,
+  removeRemark,
+  toRemark,
+} from './remarks';
 import { createReviewSubmitter, readPendingReview } from './submissions';
 
 const minute = 60_000;
@@ -722,4 +731,182 @@ test('a project is added once, with the name and branch its forge gives', async 
     problem: { code: 'not_found' },
   });
   expect(removeConnection(hub.workspace, hub.connection.id).ok).toBe(false);
+});
+
+const laptop = { agentId: null, name: 'Laptop' };
+
+test('a terminal finds what is to be fixed by its remote and branch, and is never guessed for', async () => {
+  const hub = start();
+  const { id, change } = await hub.openNew({ sourceBranch: 'fix/total' });
+  unwrap(addFindings(hub.workspace, hub.clock, id, change.headCommit, [finding()]));
+  const read = (wanted: Parameters<typeof readFindingsToFix>[2]) =>
+    readFindingsToFix(hub.workspace, laptop, wanted);
+  const host = new URL(hub.workspace.changes.list()[0]?.listed.url ?? '').hostname;
+  const branch = 'fix/total';
+  for (const repository of [
+    `git@${host}:Acme/web.git`,
+    `https://me:pw@${host}/acme/web`,
+    'acme/web',
+    'acme/web.git',
+  ]) {
+    expect(unwrap(read({ repository, branch })).findings).toHaveLength(1);
+  }
+  expect(read({ repository: 'git@elsewhere.example:acme/web.git', branch }).ok).toBe(false);
+  expect(read({ repository: 'acme/web', branch: 'other' }).ok).toBe(false);
+  expect(read({ branch })).toMatchObject({ problem: { code: 'invalid' } });
+  expect(read({})).toMatchObject({ problem: { code: 'invalid' } });
+
+  const second = await hub.openNew({ sourceBranch: branch, targetBranch: 'next' });
+  const several = read({ repository: 'acme/web', branch });
+  expect(several).toMatchObject({ problem: { code: 'conflict' } });
+  expect(JSON.stringify(several)).toContain(second.id);
+  expect(unwrap(read({ changeId: id })).change.id).toBe(id);
+});
+
+test('a fix that is claimed waits for the user, who closes the finding or sends it back', async () => {
+  const hub = start();
+  const { id, change } = await hub.openNew();
+  const saved = addFindings(hub.workspace, hub.clock, id, change.headCommit, [
+    finding(),
+    finding({ text: 'Another one.' }),
+  ]);
+  const [first, second] = unwrap(saved).added.map((each) => each.id);
+  if (!first || !second) throw new Error('Not saved');
+  const claim = (findingId: string, note = 'Checks for it now.') =>
+    claimFixed(hub.workspace, hub.clock, laptop, { findingId, note });
+  const edit = (findingId: string, wanted: Parameters<typeof changeRemark>[3]) =>
+    changeRemark(hub.workspace, id, findingId, wanted);
+  const toFix = () =>
+    unwrap(readFindingsToFix(hub.workspace, laptop, { changeId: id })).findings.map(
+      (each) => [each.id, each.fix?.state] as const,
+    );
+
+  expect(edit(first, { fix: 'accepted' })).toMatchObject({ ok: false });
+  unwrap(claim(first));
+  expect(toFix()).toEqual([
+    [second, undefined],
+    [first, 'to_check'],
+  ]);
+  expect(unwrap(edit(first, { fix: 'rejected' })).fix).toMatchObject({ state: 'rejected' });
+  unwrap(claim(first, 'Now really.'));
+
+  // Accepted for posting before it was fixed: closing it means that it isn't posted.
+  unwrap(edit(first, { decision: 'accepted' }));
+  expect(unwrap(edit(first, { fix: 'accepted' }))).toMatchObject({
+    ...{ decision: 'fixed', fix: { state: 'accepted', by: 'Laptop', note: 'Now really.' } },
+  });
+  expect(unwrap(readPendingReview(hub.workspace, id)).comments).toEqual([]);
+  expect(toFix()).toEqual([[second, undefined]]);
+  expect(claim(first)).toMatchObject({ problem: { code: 'conflict' } });
+  expect(unwrap(edit(first, { decision: 'undecided' })).fix).toMatchObject({ state: 'to_check' });
+
+  unwrap(edit(second, { decision: 'dismissed' }));
+  expect(claim(second)).toMatchObject({ problem: { code: 'conflict' } });
+  const own = { commit: change.headCommit, place: lines(2), text: 'Mine' };
+  const comment = unwrap(addRemark(hub.workspace, hub.clock, id, own));
+  expect(claim(comment.id)).toMatchObject({ problem: { code: 'not_found' } });
+});
+
+test('a claimed fix stays with its finding through new commits and another review', async () => {
+  const hub = start();
+  const { id, change, open } = await hub.openNew();
+  const review = () =>
+    unwrap(addFindings(hub.workspace, hub.clock, id, change.headCommit, [finding()]));
+  const [first] = review().added;
+  const claimed = { findingId: first?.id ?? '', note: 'Done.' };
+  unwrap(claimFixed(hub.workspace, hub.clock, laptop, claimed));
+
+  push(change, 'second', [worldFile('src/total.ts', patchWithLineAbove)]);
+  const moved = await open();
+  expect(moved.remarks).toMatchObject([{ place: lines(3), fix: { state: 'to_check' } }]);
+
+  const rewritten = samplePatch.replace(/^([+ ])(.*)$/gm, '$1$2 // new');
+  push(change, 'third', [worldFile('src/total.ts', rewritten)]);
+  const gone = await open();
+  expect(gone.remarks).toMatchObject([{ outdated: true, fix: { note: 'Done.' } }]);
+  // The same words about the new code are a new finding, which nobody has fixed.
+  expect(review().added).toMatchObject([{ fix: null }]);
+  expect((await open()).remarks.map(({ fix }) => fix?.state)).toEqual(['to_check', undefined]);
+});
+
+test('an agent of the hub gets the change it works on, and marks nothing in another', async () => {
+  const hub = start();
+  const { id, change } = await hub.openNew({ sourceBranch: 'fix/total' });
+  const other = await hub.openNew();
+  const add = (changeId: string, commit: string) =>
+    unwrap(addFindings(hub.workspace, hub.clock, changeId, commit, [finding()])).added[0]?.id ?? '';
+  const [mine, theirs] = [add(id, change.headCommit), add(other.id, other.change.headCommit)];
+  const agent = { id: 'a', repository: 'acme/web' } as StoredAgent;
+  const asker = { agentId: 'a', name: 'Agent Fix' };
+  const read = () => readFindingsToFix(hub.workspace, asker, {});
+
+  const worktree = { branch: 'fix/total' } as StoredAgent['worktree'];
+  hub.workspace.agents.save({ ...agent, source: { kind: 'project', projectId: 'web' }, worktree });
+  expect(unwrap(read()).change.id).toBe(id);
+  const source: StoredAgent['source'] = { kind: 'findings', changeId: id, remarkIds: [mine] };
+  const ownBranch = { branch: 'eng/fix' } as StoredAgent['worktree'];
+  hub.workspace.agents.save({ ...agent, source, worktree: ownBranch });
+  expect(unwrap(read()).change.id).toBe(id);
+  const claim = (findingId: string) =>
+    claimFixed(hub.workspace, hub.clock, asker, { findingId, note: 'Done.' });
+  expect(claim(theirs)).toMatchObject({ problem: { code: 'invalid' } });
+  expect(unwrap(claim(mine)).fix.by).toBe('Agent Fix');
+
+  hub.workspace.agents.save({
+    ...agent,
+    source: { kind: 'project', projectId: 'web' },
+    worktree: null,
+  });
+  expect(read()).toMatchObject({ problem: { code: 'invalid' } });
+});
+
+test('a finding opens again when a review finds it after its fix was accepted', async () => {
+  const hub = start();
+  const { id, change, open } = await hub.openNew();
+  const onChange = finding({ place: { kind: 'change' }, text: 'There are no tests.' });
+  const review = (...found: NewFinding[]) =>
+    unwrap(addFindings(hub.workspace, hub.clock, id, change.headCommit, found));
+  const edit = (each: string, wanted: Parameters<typeof changeRemark>[3]) =>
+    unwrap(changeRemark(hub.workspace, id, each, wanted));
+  const close = (findingId: string) => {
+    unwrap(claimFixed(hub.workspace, hub.clock, laptop, { findingId, note: 'Done.' }));
+    expect(edit(findingId, { fix: 'accepted' }).decision).toBe('fixed');
+  };
+  const again = { decision: 'undecided', fix: { state: 'found_again', note: 'Done.' } };
+  const read = () => hub.workspace.remarks.listFor(id).map(toRemark);
+
+  const [line, whole] = review(finding(), onChange).added.map((each) => each.id);
+  if (!line || !whole) throw new Error('Not saved');
+  edit(line, { text: 'My words' });
+  close(line);
+  close(whole);
+  // The same code, and twice in one review.
+  expect(review(finding(), finding(), onChange)).toEqual({ added: [], dismissed: 0, known: 3 });
+  expect(read()).toMatchObject([
+    { ...again, id: line, text: 'My words' },
+    { ...again, id: whole },
+  ]);
+  const toFix = readFindingsToFix(hub.workspace, laptop, { changeId: id });
+  expect(unwrap(toFix).findings).toHaveLength(2);
+
+  // The fix changed the lines, and the same problem is on other ones.
+  close(line);
+  close(whole);
+  const rewritten = samplePatch.replace(/^([+ ])(.*)$/gm, '$1$2 // new');
+  push(change, 'second', [worldFile('src/total.ts', rewritten)]);
+  expect((await open()).remarks[0]).toMatchObject({ outdated: true, decision: 'fixed' });
+  expect(review(finding({ place: lines(3), explanation: 'Still.' }), onChange).known).toBe(2);
+  expect(read()).toMatchObject([
+    { ...again, id: line, place: lines(3), outdated: false, explanation: 'Still.' },
+    { ...again, id: whole },
+  ]);
+
+  // Dismissing it still keeps it away, and another file has a problem of its own.
+  close(line);
+  edit(whole, { decision: 'dismissed' });
+  const inDocs = finding({ place: { kind: 'file', path: 'docs/a.md' } });
+  push(change, 'third', [...change.files, worldFile('docs/a.md', '@@ -0,0 +1 @@\n+Total')]);
+  await open();
+  const last = review(onChange, inDocs);
+  expect(last).toMatchObject({ dismissed: 1, known: 0, added: [{ fix: null }] });
 });

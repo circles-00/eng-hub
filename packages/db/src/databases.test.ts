@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { cp, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { StoredMcpConnection, StoredProjectItem } from '@eng/core';
+import type { StoredMcpConnection, StoredProjectItem, StoredUserQuestion } from '@eng/core';
 import {
   createFakeClock,
   testPasskeyRepository,
@@ -349,4 +349,21 @@ test('0012_mcp_connections adds a place for them, and keeps the rest', async () 
   };
   mcpConnections.save(connection);
   expect(mcpConnections.list()).toEqual([connection]);
+});
+
+test('0013_user_questions adds a place for them, and keeps the rest', async () => {
+  const oldDb = await openBefore('0013_user_questions');
+  const connection = JSON.stringify({ id: 'c', name: 'Laptop' });
+  oldDb.$client.run('INSERT INTO mcp_connections (id, item) VALUES (?, ?)', ['c', connection]);
+  oldDb.$client.close();
+
+  const { mcpConnections, userQuestions } = openWorkspaces().open('acme');
+  expect(mcpConnections.list()).toMatchObject([{ id: 'c', name: 'Laptop' }]);
+  expect(userQuestions.list()).toEqual([]);
+  const question: StoredUserQuestion = {
+    ...{ id: 'q', connectionId: 'c', agentId: null, askedBy: 'Laptop', text: 'Which?' },
+    ...{ choices: ['A'], askedAt: '2026-01-05T09:00:00.000Z', state: 'answered', answer: 'A' },
+  };
+  userQuestions.save(question);
+  expect(userQuestions.list()).toEqual([question]);
 });

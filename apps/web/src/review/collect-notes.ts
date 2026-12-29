@@ -1,4 +1,4 @@
-import type { OpenChange, Remark } from '@eng/contracts';
+import { isClosed, type OpenChange, type Remark } from '@eng/contracts';
 import type { Note } from './rows';
 import type { TypedPlace } from './use-typed';
 
@@ -50,12 +50,14 @@ export function inOrder(notes: Notes, files: OpenChange['files']): Note[] {
 export const isUndecided = ({ author, decision, posted }: Remark) =>
   author === 'ai' && decision === 'undecided' && !posted;
 
-/** Out of the code, and kept only in the list of dismissed ones. */
-export const isDismissed = (note: Note) =>
-  note.kind === 'remark' && note.remark.decision === 'dismissed' && !note.remark.posted;
+/** Out of the code, and kept only in the list of closed ones. */
+export const isClosedNote = (note: Note) =>
+  note.kind === 'remark' && isClosed(note.remark) && !note.remark.posted;
 
-export function withoutDismissed(notes: Notes): Notes {
-  return new Map([...notes].map(([path, all]) => [path, all.filter((note) => !isDismissed(note))]));
+export function withoutClosed(notes: Notes): Notes {
+  return new Map(
+    [...notes].map(([path, all]) => [path, all.filter((note) => !isClosedNote(note))]),
+  );
 }
 
 /** The next one to decide on after this one, starting again from the top. */
@@ -68,7 +70,13 @@ export interface Counts {
   accepted: number;
   dismissed: number;
   undecided: number;
+  /** Closed because someone fixed them. */
+  fixed: number;
 }
+
+/** Someone says that it is fixed, and the user has not looked yet. */
+export const isToCheck = (remark: Remark) =>
+  !isClosed(remark) && !remark.posted && remark.fix?.state === 'to_check';
 
 export function countRemarks(remarks: readonly Remark[]): Counts {
   const waiting = remarks.filter(({ posted }) => !posted);
@@ -77,6 +85,7 @@ export function countRemarks(remarks: readonly Remark[]): Counts {
   return {
     accepted: count('accepted'),
     dismissed: count('dismissed'),
+    fixed: count('fixed'),
     undecided: count('undecided'),
   };
 }
