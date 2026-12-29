@@ -1,7 +1,9 @@
+export * from './agent-settings';
 export * from './agents';
 export * from './ai-reviews';
 export { type ApiError, apiErrorSchema } from './api-error';
 export * from './audit';
+export * from './calendars';
 export * from './changes';
 export * from './conflicts';
 export * from './connections';
@@ -28,4 +30,5 @@ export type {
   RouteResponse,
 } from './route';
 export * from './tickets';
+export * from './tool-usage';
 export * from './workspaces';

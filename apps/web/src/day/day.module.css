@@ -605,3 +605,40 @@
   padding: 0;
   border: 0;
 }
+
+.prPreview {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--corner) var(--corner) 0;
+  background: var(--bg);
+  color: var(--text-body);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
+.prPreviewAuthor {
+  color: var(--text);
+  font-weight: var(--strong);
+}
+
+.prBadges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.eventTime {
+  color: var(--code);
+  font: var(--medium) var(--type-13) var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.headerMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+}

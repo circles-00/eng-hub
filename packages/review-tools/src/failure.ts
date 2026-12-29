@@ -39,7 +39,7 @@ function describe(tool: Tool, device: string, exitCode: number, text: string) {
   if (failures.signedOut.test(text)) {
     const signIn = `${name} is not signed in on ${device}. Run ${failures.signIn} there, sign in, and try again.`;
     return tool.boxed
-      ? `${signIn} One that the system's keyring keeps can't be used for reviews.`
+      ? `${signIn} One that the system's keyring keeps can't be used for reviews (use: DBUS_SESSION_BUS_ADDRESS= ${failures.signIn}).`
       : signIn;
   }
   if (failures.tooOld.test(text)) {
@@ -53,7 +53,13 @@ export const needsBox = (name: string, device: string) =>
 
 export function needsSignIn({ tool, failures, boxed }: Tool, device: string): string {
   const found = `No sign-in of ${reviewToolNames[tool]} was found on ${device}. Run ${failures.signIn} there.`;
-  return boxed ? `${found} One that the system's keyring keeps can't be used for reviews.` : found;
+  return boxed
+    ? `${found} One that the system's keyring keeps can't be used for reviews (use: DBUS_SESSION_BUS_ADDRESS= ${failures.signIn}).`
+    : found;
+}
+
+export function keyringSignInOnly({ tool, failures }: Tool, device: string): string {
+  return `${reviewToolNames[tool]} is signed in through the system keyring on ${device} (ready for agents). For sandboxed AI reviews, store a file sign-in once with: DBUS_SESSION_BUS_ADDRESS= ${failures.signIn}`;
 }
 
 export function explainOverdue(tool: Tool, device: string, limitMs: number): ReviewEngineProblem {

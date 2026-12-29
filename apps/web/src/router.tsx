@@ -20,10 +20,18 @@ const AddMachinePage = lazyRouteComponent(
 );
 const AgentPage = lazyRouteComponent(() => import('./agents/agent-page'), 'AgentPage');
 const AgentsPage = lazyRouteComponent(() => import('./agents/agents-page'), 'AgentsPage');
+const AgentSettingsPage = lazyRouteComponent(
+  () => import('./workspaces/agent-settings-page'),
+  'AgentSettingsPage',
+);
 const AuditPage = lazyRouteComponent(() => import('./audit/audit-page'), 'AuditPage');
 const ConnectionsPage = lazyRouteComponent(
   () => import('./connections/connections-page'),
   'ConnectionsPage',
+);
+const IntegrationsSettingsPage = lazyRouteComponent(
+  () => import('./workspaces/integrations-page'),
+  'IntegrationsSettingsPage',
 );
 const LibraryPage = lazyRouteComponent(() => import('./library/library-page'), 'LibraryPage');
 const LoginPage = lazyRouteComponent(() => import('./login/login-page'), 'LoginPage');
@@ -37,6 +45,10 @@ const ProjectPage = lazyRouteComponent(() => import('./library/project-page'), '
 const ProjectsPage = lazyRouteComponent(() => import('./projects/projects-page'), 'ProjectsPage');
 const ReviewPage = lazyRouteComponent(() => import('./review/review-page'), 'ReviewPage');
 const ReviewsPage = lazyRouteComponent(() => import('./reviews/reviews-page'), 'ReviewsPage');
+const ReviewSettingsPage = lazyRouteComponent(
+  () => import('./workspaces/review-settings-page'),
+  'ReviewSettingsPage',
+);
 const SettingsPage = lazyRouteComponent(() => import('./workspaces/settings-page'), 'SettingsPage');
 const SetupPage = lazyRouteComponent(() => import('./login/setup-page'), 'SetupPage');
 const SharedItemPage = lazyRouteComponent(() => import('./library/item-page'), 'SharedItemPage');
@@ -46,6 +58,10 @@ const TicketPage = lazyRouteComponent(() => import('./day/ticket-page'), 'Ticket
 const TicketsPage = lazyRouteComponent(() => import('./day/tickets-page'), 'TicketsPage');
 const TimePage = lazyRouteComponent(() => import('./day/time-page'), 'TimePage');
 const TodayPage = lazyRouteComponent(() => import('./day/today-page'), 'TodayPage');
+const ToolUsagePage = lazyRouteComponent(
+  () => import('./workspaces/tool-usage-page'),
+  'ToolUsagePage',
+);
 const WelcomePage = lazyRouteComponent(() => import('./workspaces/welcome-page'), 'WelcomePage');
 const WorkspaceItemPage = lazyRouteComponent(
   () => import('./library/item-page'),
@@ -194,6 +210,14 @@ const routeTree = rootRoute.addChildren([
       createRoute({ ...insideData, path: 'shared-library/$itemId', component: SharedItemPage }),
       createRoute({ ...insideData, path: 'audit', component: AuditPage }),
       createRoute({ ...insideData, path: 'settings', component: SettingsPage }),
+      createRoute({ ...insideData, path: 'settings/agents', component: AgentSettingsPage }),
+      createRoute({ ...insideData, path: 'settings/reviews', component: ReviewSettingsPage }),
+      createRoute({ ...insideData, path: 'settings/usage', component: ToolUsagePage }),
+      createRoute({
+        ...insideData,
+        path: 'settings/integrations',
+        component: IntegrationsSettingsPage,
+      }),
     ]),
     createRoute({ ...inside, path: 'workspaces', component: WorkspacesPage }),
     createRoute({ ...inside, path: 'sign-in', component: SignInPage }),

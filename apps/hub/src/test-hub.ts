@@ -116,6 +116,8 @@ export async function createTestHub(
       | 'live'
       | 'isOnline'
       | 'notifier'
+      | 'fetchCalendar'
+      | 'allowLocalCalendarAddresses'
     >
   > & {
     clock?: Clock;
@@ -148,6 +150,8 @@ export async function createTestHub(
       live: options.live,
       isOnline: options.isOnline ?? (() => null),
       notifier: options.notifier,
+      fetchCalendar: options.fetchCalendar,
+      allowLocalCalendarAddresses: options.allowLocalCalendarAddresses,
       hubUser: 'sam',
       setupCode,
       publicOrigin: options.publicOrigin,

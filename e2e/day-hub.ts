@@ -8,13 +8,15 @@ import { createLogger } from '../apps/hub/src/logger';
 import { openStorage } from '../apps/hub/src/open-storage';
 import { serve } from '../apps/hub/src/serve';
 import { stopServer } from '../apps/hub/src/stop-server';
-import { type Machines, newId, type ReviewTools } from '../packages/core/src/index';
+import { newId } from '../packages/core/src/index';
 import { openForge } from '../packages/forge/src/index';
 import { createJira } from '../packages/jira/src/index';
 import {
   addWorldTicket,
   createFakeAgentRuntime,
+  createFakeMachines,
   createFakeReviewEngine,
+  createFakeReviewTools,
   createJiraWorld,
   type JiraOutage,
   serveJira,
@@ -85,42 +87,18 @@ const setupCode = newId();
 const storage = await openStorage({ dataFolder, keyFile, clock, logger });
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
 
-const noMachines: Machines = {
-  setupScript: '',
-  get directory(): never {
-    throw new Error('Machines not used in day e2e');
-  },
-  get executor(): never {
-    throw new Error('Machines not used in day e2e');
-  },
-  get survey(): never {
-    throw new Error('Machines not used in day e2e');
-  },
-  get workingCopies(): never {
-    throw new Error('Machines not used in day e2e');
-  },
-  get branches(): never {
-    throw new Error('Machines not used in day e2e');
-  },
-};
-
-const noReviewTools: ReviewTools = {
-  find() {
-    throw new Error('Review tools not used in day e2e');
-  },
-  models() {
-    throw new Error('Review models not used in day e2e');
-  },
-};
+const fakeMachines = createFakeMachines(['laptop']);
+const fakeReviewTools = createFakeReviewTools();
 
 const app = createApp({
   ...storage,
-  machines: noMachines,
+  machines: fakeMachines.machines,
   agentRuntime: createFakeAgentRuntime().runtime,
   stopping: new AbortController().signal,
   reviewEngine: createFakeReviewEngine().engine,
-  reviewTools: noReviewTools,
-  isOnline: () => null,
+  reviewTools: fakeReviewTools.reviewTools,
+  isOnline: () => true,
+  allowLocalCalendarAddresses: true,
   hubUser: 'sam',
   clock,
   logger,

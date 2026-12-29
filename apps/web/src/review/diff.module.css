@@ -7,8 +7,14 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   container-type: inline-size;
   background: var(--panel);
+}
+
+.scroller[data-wrap] {
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .scroller:focus-visible {
@@ -51,7 +57,14 @@
 .wide {
   position: sticky;
   left: 0;
+  box-sizing: border-box;
   width: 100cqw;
+  max-width: 100%;
+}
+
+.scroller[data-wrap] :is(.stuck > *, .row > header, .wide) {
+  position: static;
+  width: 100%;
 }
 
 .line {

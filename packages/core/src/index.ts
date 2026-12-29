@@ -1,8 +1,26 @@
+export { readAgentDefaults, saveAgentDefaults } from './agents/agent-settings';
 export { type AgentWork, createAgentWork } from './agents/agent-work';
 export { type AgentServices, type Agents, createAgents } from './agents/agents';
 export { type ConflictFixes, createConflictFixes } from './agents/conflict-fixes';
-export { type ProposalServices, proposeAgent } from './agents/propose-agent';
+export {
+  type ProposalOptions,
+  type ProposalServices,
+  proposeAgent,
+  ticketPromptGuidelines,
+} from './agents/propose-agent';
+export {
+  addCalendar,
+  type CalendarFetcher,
+  type CalendarServices,
+  listCalendars,
+  readTodayScheduleEvents,
+  removeCalendar,
+  syncCalendars,
+  syncDueCalendars,
+  updateCalendar,
+} from './day/calendars';
 export { findTicket, findTickets } from './day/find-tickets';
+export { type ParsedIcsEvent, parseIcsEvents } from './day/ics';
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
 export { readStandup } from './day/standup';
 export { createTicketReader } from './day/ticket-reader';
@@ -82,6 +100,13 @@ export {
   trustMachine,
 } from './machines/machines';
 export { machineProblemText, noSuchMachine, refusedByMachine } from './machines/problems';
+export {
+  readToolUsage,
+  refreshDueToolUsage,
+  refreshToolUsage,
+  saveToolUsageSettings,
+  type ToolUsageServices,
+} from './machines/tool-usage';
 export {
   addMcpConnection,
   listMcpConnections,
@@ -209,7 +234,10 @@ export type {
   Records,
   ReviewStores,
   StoredAgent,
+  StoredAgentSettings,
   StoredAiReview,
+  StoredCalendar,
+  StoredCalendarEvent,
   StoredChange,
   StoredDayNote,
   StoredDetail,
@@ -226,6 +254,7 @@ export type {
   StoredReviewSettings,
   StoredSubmission,
   StoredTimeEntry,
+  StoredToolUsageRecord,
   StoredViewedFile,
 } from './ports/records';
 export type {

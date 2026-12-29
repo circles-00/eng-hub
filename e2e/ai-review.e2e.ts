@@ -492,8 +492,13 @@ test('Settings AI reviews configures per-tool models, efforts, custom model vali
   connected,
   call,
 }) => {
-  // Works even with no machines connected yet.
+  // Works even with no machines connected yet, under the dedicated AI reviews settings sub-page.
   await openSection(page, 'Settings');
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'AI reviews' })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'AI review settings' })).toBeVisible();
   const aiPanel = page.locator('section').filter({
     has: page.getByRole('heading', { level: 2, name: 'AI reviews' }),
   });
@@ -509,22 +514,22 @@ test('Settings AI reviews configures per-tool models, efforts, custom model vali
   await page.reload();
   await expect(aiPanel.getByLabel('Model')).toBeVisible();
 
-  // Choose Codex as the default tool, pick a listed model and effort.
+  // Choose Codex as the default tool, which activates the Codex tab, then pick a listed model and effort.
   await aiPanel.getByLabel('Default coding tool').selectOption('codex');
-  await expect(aiPanel.getByLabel('Tool to configure')).toHaveValue('codex');
+  await expect(aiPanel.getByRole('tab', { name: /Codex/ })).toHaveAttribute('data-state', 'active');
   await aiPanel.getByRole('combobox', { name: 'Model' }).selectOption('gpt-5.3-codex');
   await aiPanel.getByLabel('Effort').selectOption('high');
 
-  // Also configure Claude Code with a custom model name and test validation.
-  await aiPanel.getByLabel('Tool to configure').selectOption('claude');
+  // Switch to the Claude Code tab with a custom model name and test validation.
+  await aiPanel.getByRole('tab', { name: /Claude Code/ }).click();
   await aiPanel.getByRole('combobox', { name: 'Model' }).selectOption('__custom__');
   await aiPanel.getByLabel('Custom model name').fill('--bad-model');
   await expect(aiPanel.getByText('This is not the name of a model.')).toBeVisible();
   await aiPanel.getByLabel('Custom model name').fill('claude-sonnet-4-6');
   await aiPanel.getByLabel('Effort').selectOption('max');
 
-  // Antigravity models have no efforts -> Effort selector is hidden.
-  await aiPanel.getByLabel('Tool to configure').selectOption('agy');
+  // Switch to the Antigravity tab: models have no efforts -> Effort selector is hidden.
+  await aiPanel.getByRole('tab', { name: /Antigravity/ }).click();
   await aiPanel.getByRole('combobox', { name: 'Model' }).selectOption('gemini-3-pro');
   await expect(aiPanel.getByLabel('Effort')).toBeHidden();
 
@@ -532,15 +537,15 @@ test('Settings AI reviews configures per-tool models, efforts, custom model vali
   await expect(aiPanel.getByText('AI review settings saved')).toBeVisible();
   await expectAccessible(page);
 
-  // Reload and confirm everything persisted.
+  // Reload and confirm everything persisted across tabs.
   await page.reload();
   await expect(aiPanel.getByLabel('Default coding tool')).toHaveValue('codex');
   await expect(aiPanel.getByLabel('Model')).toHaveValue('gpt-5.3-codex');
   await expect(aiPanel.getByLabel('Effort')).toHaveValue('high');
-  await aiPanel.getByLabel('Tool to configure').selectOption('claude');
+  await aiPanel.getByRole('tab', { name: /Claude Code/ }).click();
   await expect(aiPanel.getByLabel('Custom model name')).toHaveValue('claude-sonnet-4-6');
   await expect(aiPanel.getByLabel('Effort')).toHaveValue('max');
-  await aiPanel.getByLabel('Tool to configure').selectOption('agy');
+  await aiPanel.getByRole('tab', { name: /Antigravity/ }).click();
   await expect(aiPanel.getByLabel('Model')).toHaveValue('gemini-3-pro');
 
   // Offline machine shows a clear notice and still lets the user type a model.

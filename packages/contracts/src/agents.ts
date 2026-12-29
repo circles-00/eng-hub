@@ -238,6 +238,8 @@ export function unknownCommand(tool: AgentTool, prompt: string): string | undefi
 /** What an agent was started for. */
 export const agentSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('project'), projectId: z.string() }),
+  z.object({ kind: z.literal('directory'), directory: z.string() }),
+  z.object({ kind: z.literal('fix'), target: z.string() }),
   z.object({
     kind: z.literal('ticket'),
     ticketKey: ticketKeySchema,
@@ -347,7 +349,11 @@ export type AgentProposal = z.infer<typeof agentProposalSchema>;
 export const proposeAgentRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/agent-proposal',
-  body: z.object({ source: agentSourceSchema }),
+  body: z.object({
+    source: agentSourceSchema,
+    workMode: z.enum(['work', 'plan']).optional(),
+    prPolicy: z.enum(['commit_only', 'pr_on_approve', 'auto_pr']).optional(),
+  }),
   response: agentProposalSchema,
   slow: true,
 } as const satisfies RouteContract;
@@ -361,7 +367,14 @@ export const startAgentRoute = {
   path: '/api/w/:workspaceId/agents',
   body: z.object({
     source: agentSourceSchema,
-    projectId: z.string(),
+    projectId: z.string().nullable(),
+    directory: z
+      .string()
+      .trim()
+      .min(1, 'Choose a directory.')
+      .max(1_000, 'This directory path is too long.')
+      .refine((value) => !value.includes('\0') && !value.includes('\n'), 'Invalid directory path.')
+      .optional(),
     machineId: z.string(),
     worktree: z.boolean(),
     tool: agentToolSchema,

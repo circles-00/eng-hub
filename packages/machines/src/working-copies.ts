@@ -12,15 +12,20 @@ const mostCommits = 200;
 
 const addWorktree = `${start}
 folder=$HOME/.local/share/eng-system/$1 branch=$2 base=$3 commit=$4 stale=no
-git fetch --quiet --no-tags origin "+refs/heads/$base:refs/remotes/origin/$base" 2>/dev/null || stale=yes
-if [ -n "$commit" ]; then
-  stale=no
-  git cat-file -e "$commit^{commit}" 2>/dev/null ||
-    git fetch --quiet --no-tags origin "$commit" || exit 1
+if [ "$base" = "HEAD" ]; then
+  commit=$(git rev-parse --verify --quiet "HEAD^{commit}") ||
+    { echo "This repository has no commits yet." >&2; exit 1; }
 else
-  commit=$(git rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}") ||
-    commit=$(git rev-parse --verify --quiet "refs/heads/$base^{commit}") ||
-    { echo "It has no branch called $base." >&2; exit 1; }
+  git fetch --quiet --no-tags origin "+refs/heads/$base:refs/remotes/origin/$base" 2>/dev/null || stale=yes
+  if [ -n "$commit" ]; then
+    stale=no
+    git cat-file -e "$commit^{commit}" 2>/dev/null ||
+      git fetch --quiet --no-tags origin "$commit" || exit 1
+  else
+    commit=$(git rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}") ||
+      commit=$(git rev-parse --verify --quiet "refs/heads/$base^{commit}") ||
+      { echo "It has no branch called $base." >&2; exit 1; }
+  fi
 fi
 (umask 077 && mkdir -p -- "$(dirname -- "$folder")") || exit 1
 git worktree add --quiet --no-track -b "$branch" -- "$folder" "$commit" >&2 || exit 1

@@ -92,6 +92,13 @@
       "when": 1798511249892,
       "tag": "0012_mcp_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798516575875,
+      "tag": "0014_settings_usage_calendars",
+      "breakpoints": true
     }
   ]
 }

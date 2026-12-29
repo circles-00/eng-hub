@@ -169,6 +169,25 @@ const reviewTools: ReviewTools = {
     if (failed) return { ok: false, problem: { kind: 'failed', message: failed } };
     return { ok: true, value: modelsByTool.get(tool) ?? [] };
   },
+  async probeUsage() {
+    return {
+      ok: true,
+      value: [
+        '===AGY===',
+        JSON.stringify({
+          plan: 'Google AI Pro',
+          quotas: [{ label: 'Gemini Pro', usedPercent: 35, resetsAt: '2026-12-29T18:00:00Z' }],
+        }),
+        '===AGY_EXIT:0===',
+        '===CODEX===',
+        'SESSIONS:12',
+        '"rate_limits":{"plan_type":"pro","primary":{"used_percent":28,"window_minutes":300,"resets_at":1798560000}}',
+        '===CLAUDE===',
+        'SESSIONS:8',
+        '===END===',
+      ].join('\n'),
+    };
+  },
 };
 
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
@@ -188,6 +207,7 @@ const app = createApp({
   isOnline: (machine) => device(machine.device).awake,
   hubUser: 'sam',
   mcpAddresses: () => ({ here: `${server.url.origin}/mcp`, elsewhere: null }),
+  allowLocalCalendarAddresses: true,
   webRoot: new URL('../apps/web/dist', import.meta.url).pathname,
   openForge: (connection) =>
     connection.service === 'github'

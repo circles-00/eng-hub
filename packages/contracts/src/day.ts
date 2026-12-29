@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { agentStateSchema } from './agents';
+import { agentStateSchema, agentToolSchema } from './agents';
+import { todayCalendarEventSchema } from './calendars';
 import { doneSchema } from './done';
 import { forgeNameSchema } from './forges';
 import type { RouteContract } from './route';
@@ -264,6 +265,70 @@ const todayAgentItemSchema = z.object({
   why: z.string(),
 });
 
+export const todayMyChangeAttentionSchema = z.enum([
+  'changes_requested',
+  'new_comments',
+  'conflicts',
+  'checks_failed',
+  'ai_findings',
+  'ready',
+]);
+
+export type TodayMyChangeAttention = z.infer<typeof todayMyChangeAttentionSchema>;
+
+const todayMyChangeCommentSchema = z.object({
+  id: z.string(),
+  author: z.string(),
+  body: z.string(),
+  createdAt: z.iso.datetime(),
+  url: z.string().nullable(),
+});
+
+export type TodayMyChangeComment = z.infer<typeof todayMyChangeCommentSchema>;
+
+const todayMyChangeItemSchema = z.object({
+  id: z.string(),
+  repository: z.string(),
+  number: z.number().int().min(1),
+  title: z.string(),
+  service: forgeNameSchema,
+  url: z.string(),
+  updatedAt: z.iso.datetime(),
+  checks: z.enum(['passed', 'failed', 'running', 'none', 'unknown']),
+  conflicts: z.boolean(),
+  changesRequested: z.boolean(),
+  commentsCount: z.number().int().nonnegative(),
+  unreadCommentsCount: z.number().int().nonnegative(),
+  latestComments: z.array(todayMyChangeCommentSchema),
+  aiFindingsCount: z.number().int().nonnegative(),
+  attention: z.array(todayMyChangeAttentionSchema),
+});
+
+export type TodayMyChangeItem = z.infer<typeof todayMyChangeItemSchema>;
+
+const todayActiveAgentSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  state: agentStateSchema,
+  tool: agentToolSchema,
+  device: z.string(),
+  repository: z.string().nullable(),
+  folder: z.string().nullable(),
+  doing: z.string().nullable(),
+  changedAt: z.iso.datetime(),
+});
+
+export type TodayActiveAgent = z.infer<typeof todayActiveAgentSchema>;
+
+const todayScheduleSchema = z.object({
+  calendarsCount: z.number().int().nonnegative(),
+  lastSyncedAt: z.iso.datetime().nullable(),
+  syncProblem: z.string().nullable(),
+  events: z.array(todayCalendarEventSchema),
+});
+
+export type TodaySchedule = z.infer<typeof todayScheduleSchema>;
+
 const todayResponseSchema = z.object({
   date: isoDateSchema,
   needsYou: z.object({
@@ -272,7 +337,12 @@ const todayResponseSchema = z.object({
     blockers: z.array(dayNoteSchema),
   }),
   runningTimer: runningTimerSchema.nullable(),
+  todayLoggedSeconds: z.number().int().nonnegative(),
   reviewsAwaiting: z.array(todayReviewItemSchema),
+  myChangesActivity: z.array(todayMyChangeItemSchema),
+  allMyChangesCount: z.number().int().nonnegative(),
+  activeAgents: z.array(todayActiveAgentSchema),
+  schedule: todayScheduleSchema,
   forgeSources: z.array(
     z.object({
       connectionId: z.string(),

@@ -19,7 +19,7 @@ import {
 } from '@eng/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
-import { ArrowRight, Bot, Plus } from 'lucide-react';
+import { ArrowRight, Bot, Compass, Plus } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { AgentStateMark } from '../agents/agent-words';
 import { StartAgentDialog } from '../agents/start-agent-dialog';
@@ -46,7 +46,7 @@ export function TicketPage() {
   const { site } = useSearch({ from });
   const workspace = useWorkspacePage(key);
   const { openQuickAdd } = useDayShell();
-  const [isStarting, setStarting] = useState(false);
+  const [startingMode, setStartingMode] = useState<'default' | 'plan' | null>(null);
   const { connections, sites, loaded, loading, failed } = useTicket(workspace.id, key, site);
   const [first, ...others] = loaded;
   // The same key on two sites is two tickets, and only the user knows which one is meant.
@@ -168,15 +168,20 @@ export function TicketPage() {
                   flush
                   action={
                     !workspace.archived && (
-                      <Button icon={Bot} onClick={() => setStarting(true)}>
-                        Start agent
-                      </Button>
+                      <div className={styles.inlineRow}>
+                        <Button icon={Compass} onClick={() => setStartingMode('plan')}>
+                          Analyse
+                        </Button>
+                        <Button icon={Bot} onClick={() => setStartingMode('default')}>
+                          Start agent
+                        </Button>
+                      </div>
                     )
                   }
                 >
                   {record.linkedAgents.length === 0 ? (
                     <EmptyState title="No agents on this ticket yet">
-                      Claude agents started for {key} will appear here.
+                      Agents started for {key} will appear here.
                     </EmptyState>
                   ) : (
                     <List label="Linked agents">
@@ -268,10 +273,11 @@ export function TicketPage() {
           </div>
         </Panel>
       </div>
-      {isStarting && (
+      {startingMode !== null && (
         <StartAgentDialog
           source={{ kind: 'ticket', ticketKey: key, connectionId: connectionId ?? null }}
-          onClose={() => setStarting(false)}
+          initialWorkMode={startingMode === 'plan' ? 'plan' : undefined}
+          onClose={() => setStartingMode(null)}
         />
       )}
     </>

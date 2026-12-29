@@ -20,7 +20,12 @@ const emptyMcp = '{"mcpServers":{}}\n';
 const script = `
 workspace_folder=$HOME/$1 mcp=$2 folder=$3 tool=$4 claude_folder=$5 conversation=$6 library=$HOME/$7
 own_folder=$workspace_folder/mcp/$8 own_file=$9
+case "$folder" in
+  "~") folder=$HOME ;;
+  "~/"*) folder=$HOME/\${folder#"~/"} ;;
+esac
 [ -d "$folder" ] || exit ${exits.noFolder}
+folder=$(cd -- "$folder" && pwd) || exit ${exits.noFolder}
 (
   umask 077
   mkdir -p "$workspace_folder"
@@ -36,7 +41,7 @@ program=$(command -v "$tool") || exit ${exits.noTool}
 
 has=no
 for file in "$HOME/$claude_folder"/projects/*/"$conversation.jsonl"; do [ -s "$file" ] && has=yes; done
-printf '%s\\n' "$HOME" "$program" "$PATH" "$has"
+printf '%s\\n' "$HOME" "$program" "$PATH" "$has" "\${XDG_RUNTIME_DIR:-}" "\${DBUS_SESSION_BUS_ADDRESS:-}" "$folder"
 cat "$library/AGENTS.md" 2>/dev/null
 exit 0
 `;
@@ -72,13 +77,23 @@ export async function prepare(
   if (exitCode === exits.noFolder) return failed({ kind: 'machine', problem: 'no_such_folder' });
   if (exitCode === exits.noTool) return failed({ kind: 'no_tool', tool });
   if (exitCode !== 0) return failed({ kind: 'machine', problem: 'failed' });
-  const [home = '', program = '', path = '', has, ...rest] = new TextDecoder()
-    .decode(output)
-    .split('\n');
+  const [
+    home = '',
+    program = '',
+    path = '',
+    has,
+    xdgRuntime = '',
+    dbusAddr = '',
+    resolvedFolder = folder,
+    ...rest
+  ] = new TextDecoder().decode(output).split('\n');
   const prepared: Prepared = {
     program,
     path,
     home,
+    resolvedFolder: resolvedFolder || folder,
+    xdgRuntimeDir: xdgRuntime || null,
+    dbusAddress: dbusAddr || null,
     hasConversation: tool === 'claude' ? has === 'yes' : launch.conversation !== null,
     library: `${home}/${library}`,
     emptyMcp: `${home}/${workspaceFolder}/empty-mcp.json`,
@@ -97,8 +112,14 @@ export async function prepare(
     const listed = await run(machine, {
       program: '/bin/sh',
       args: [
-        ...['-c', 'cd "$1" && PATH=$2 && export PATH && shift 2 && exec "$@"', 'sh', folder, path],
-        ...[program, '-c', trust(folder), ...more, 'mcp', 'list', '--json'],
+        ...[
+          '-c',
+          'cd "$1" && PATH=$2 && export PATH && shift 2 && exec "$@"',
+          'sh',
+          prepared.resolvedFolder,
+          path,
+        ],
+        ...[program, '-c', trust(prepared.resolvedFolder), ...more, 'mcp', 'list', '--json'],
       ],
       timeoutMs: listMs,
     });

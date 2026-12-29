@@ -8,10 +8,11 @@ import {
   saveReviewSettingsRoute,
   type Workspace,
 } from '@eng/contracts';
-import { Button, ButtonLink, Notice, Panel, Select } from '@eng/ui';
+import { Button, ButtonLink, Notice, Panel, Select, StatusMark, Tabs } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';
+import { FixWithAgentButton } from '../agents/fix-with-agent-button';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import { type ModelFieldState, ModelFields } from '../review/model-fields';
@@ -19,12 +20,13 @@ import {
   allReviewTools,
   choiceForTool,
   cleanReviewSettings,
+  findToolOnMachine,
   formatEffort,
   pickModelMachine,
   validateModelInput,
 } from '../review/review-tools';
 import layout from '../shared/layout.module.css';
-import styles from './ai-review-settings-panel.module.css';
+import navStyles from './settings-layout.module.css';
 
 export function AiReviewSettingsPanel({ workspace }: { workspace: Workspace }) {
   const params = { workspaceId: workspace.id };
@@ -32,18 +34,16 @@ export function AiReviewSettingsPanel({ workspace }: { workspace: Workspace }) {
   const machinesQuery = useQuery(hubQuery(listMachinesRoute, { params }));
 
   return (
-    <Panel title="AI reviews">
-      <Loaded query={settingsQuery} label="Loading AI review settings">
-        {(settings) => (
-          <AiReviewSettingsForm
-            key={workspace.id}
-            workspaceId={workspace.id}
-            initial={settings}
-            machines={machinesQuery.data?.machines ?? []}
-          />
-        )}
-      </Loaded>
-    </Panel>
+    <Loaded query={settingsQuery} label="Loading AI review settings">
+      {(settings) => (
+        <AiReviewSettingsForm
+          key={workspace.id}
+          workspaceId={workspace.id}
+          initial={settings}
+          machines={machinesQuery.data?.machines ?? []}
+        />
+      )}
+    </Loaded>
   );
 }
 
@@ -75,17 +75,6 @@ function AiReviewSettingsForm({ workspaceId, initial, machines }: AiReviewSettin
       return initialFields;
     },
   );
-
-  const currentField: ModelFieldState = fieldsByTool[editingTool] ?? {
-    model: null,
-    effort: null,
-    customMode: false,
-    customText: '',
-  };
-
-  const machine =
-    (pickedMachineId && machines.find((item) => item.id === pickedMachineId)) ||
-    pickModelMachine(machines, editingTool);
 
   function updateToolField(tool: ReviewTool, next: ModelFieldState) {
     save.reset();
@@ -130,13 +119,6 @@ function AiReviewSettingsForm({ workspaceId, initial, machines }: AiReviewSettin
     save.mutate({ params: { workspaceId }, body });
   }
 
-  const configuredTools = allReviewTools.filter((tool) => {
-    const state = fieldsByTool[tool];
-    if (!state) return false;
-    const effectiveModel = state.customMode ? state.customText.trim() || null : state.model;
-    return effectiveModel !== null || state.effort !== null;
-  });
-
   const toolOptions = allReviewTools.map((tool) => ({
     value: tool,
     label: reviewToolNames[tool],
@@ -144,96 +126,130 @@ function AiReviewSettingsForm({ workspaceId, initial, machines }: AiReviewSettin
 
   return (
     <form className={layout.form} onSubmit={onSubmit} noValidate>
-      <Select
-        label="Default coding tool"
-        hint="Pre-filled when starting an AI review. You can still pick another tool for a single run."
-        value={defaultTool}
-        onChange={onDefaultToolChange}
-        options={toolOptions}
-      />
+      <Panel title="AI reviews" flush>
+        <div className={navStyles.tabBody}>
+          <Select
+            label="Default coding tool"
+            hint="Pre-filled when starting an AI review. You can still pick another tool for a single run."
+            value={defaultTool}
+            onChange={onDefaultToolChange}
+            options={toolOptions}
+          />
+        </div>
 
-      <div className={styles.divider}>
-        <p className={styles.sectionTitle}>Default model per tool</p>
-        <Select
-          label="Tool to configure"
+        <Tabs
+          label="Coding tools for AI reviews"
           value={editingTool}
           onChange={setEditingTool}
-          options={toolOptions}
-        />
+          tabs={allReviewTools.map((tool) => {
+            const state: ModelFieldState = fieldsByTool[tool] ?? {
+              model: null,
+              effort: null,
+              customMode: false,
+              customText: '',
+            };
+            const machine =
+              (pickedMachineId && machines.find((item) => item.id === pickedMachineId)) ||
+              pickModelMachine(machines, tool);
+            const found = machine ? findToolOnMachine(machine, tool) : undefined;
+            const effectiveModel = state.customMode ? state.customText.trim() || null : state.model;
 
-        {machines.length > 1 && machine && (
-          <Select
-            label="Read models from"
-            value={machine.id}
-            onChange={setPickedMachineId}
-            options={machines.map((item) => ({
-              value: item.id,
-              label: item.online === false ? `${item.device} (offline)` : item.device,
-            }))}
-          />
-        )}
+            return {
+              value: tool,
+              label:
+                tool === defaultTool ? `${reviewToolNames[tool]} (Default)` : reviewToolNames[tool],
+              content: (
+                <div className={navStyles.tabBody}>
+                  <div className={navStyles.tabHeader}>
+                    <div className={navStyles.tabMeta}>
+                      {tool === defaultTool ? (
+                        <StatusMark kind="success">Default review tool</StatusMark>
+                      ) : (
+                        <Button
+                          variant="quiet"
+                          onClick={() => {
+                            save.reset();
+                            setDefaultTool(tool);
+                          }}
+                        >
+                          Set as default tool
+                        </Button>
+                      )}
+                      <span>
+                        Saved: <code>{effectiveModel ?? 'Tool default'}</code>
+                        {state.effort && ` · ${formatEffort(state.effort)} effort`}
+                      </span>
+                    </div>
+                  </div>
 
-        <ModelFields
-          key={`${editingTool}:${machine?.id ?? 'none'}`}
-          workspaceId={workspaceId}
-          machine={machine}
-          tool={editingTool}
-          value={currentField}
-          onChange={(next) => updateToolField(editingTool, next)}
-        />
-
-        {machines.length === 0 && (
-          <div>
-            <ButtonLink
-              variant="quiet"
-              link={<Link to="/w/$workspaceId/machines" params={{ workspaceId }} />}
-            >
-              Add a machine in Machines
-            </ButtonLink>
-          </div>
-        )}
-      </div>
-
-      {configuredTools.length > 0 && (
-        <div className={styles.summary}>
-          <p className={styles.sectionTitle}>Saved defaults by tool</p>
-          <ul className={styles.summaryList} aria-label="Configured tool defaults">
-            {configuredTools.map((tool) => {
-              const state = fieldsByTool[tool];
-              const modelName = state?.customMode
-                ? state.customText.trim() || null
-                : (state?.model ?? null);
-              const effortName = state?.effort ?? null;
-              return (
-                <li key={tool} className={styles.summaryItem}>
-                  <span className={styles.summaryLabel}>
-                    <span className={styles.toolName}>{reviewToolNames[tool]}</span>
-                    {modelName ? (
-                      <code>{modelName}</code>
-                    ) : (
-                      <span className={styles.effort}>Tool default</span>
-                    )}
-                    {effortName && (
-                      <span className={styles.effort}>· {formatEffort(effortName)} effort</span>
-                    )}
-                  </span>
-                  {tool !== editingTool && (
-                    <Button variant="quiet" onClick={() => setEditingTool(tool)}>
-                      Edit
-                    </Button>
+                  {machines.length > 1 && machine && (
+                    <Select
+                      label="Read models from"
+                      value={machine.id}
+                      onChange={setPickedMachineId}
+                      options={machines.map((item) => ({
+                        value: item.id,
+                        label: item.online === false ? `${item.device} (offline)` : item.device,
+                      }))}
+                    />
                   )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
 
-      {save.error && <Notice kind="error" title={save.error.message} />}
-      {save.isSuccess && <Notice kind="info" title="AI review settings saved" />}
-      <Button type="submit" pending={save.isPending}>
-        Save AI review settings
-      </Button>
+                  {machine && found && (!found.canReview || found.problem) && (
+                    <Notice
+                      kind="warning"
+                      title={
+                        found.path === null
+                          ? `${reviewToolNames[tool]} is not installed on ${machine.device}`
+                          : `${reviewToolNames[tool]} needs attention for AI reviews on ${machine.device}`
+                      }
+                    >
+                      {found.problem && <p>{found.problem}</p>}
+                      <div className={navStyles.fixActions}>
+                        <FixWithAgentButton
+                          machine={machine}
+                          toolName={reviewToolNames[tool]}
+                          problem={
+                            found.problem ??
+                            `${reviewToolNames[tool]} is not installed or ready for AI reviews on ${machine.device}.`
+                          }
+                        />
+                      </div>
+                    </Notice>
+                  )}
+
+                  <ModelFields
+                    key={`${tool}:${machine?.id ?? 'none'}`}
+                    workspaceId={workspaceId}
+                    machine={machine}
+                    tool={tool}
+                    value={state}
+                    onChange={(next) => updateToolField(tool, next)}
+                  />
+
+                  {machines.length === 0 && (
+                    <div>
+                      <ButtonLink
+                        variant="quiet"
+                        link={<Link to="/w/$workspaceId/machines" params={{ workspaceId }} />}
+                      >
+                        Add a machine in Machines
+                      </ButtonLink>
+                    </div>
+                  )}
+                </div>
+              ),
+            };
+          })}
+        />
+
+        <div className={navStyles.panelFooter}>
+          <Button variant="main" type="submit" pending={save.isPending}>
+            Save AI review settings
+          </Button>
+          {save.error && <Notice kind="error" title={save.error.message} />}
+          {save.isSuccess && <Notice kind="info" title="AI review settings saved" />}
+        </div>
+      </Panel>
     </form>
   );
 }

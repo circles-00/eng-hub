@@ -7,7 +7,12 @@ const readMs = 60_000;
 /** Git asks nobody, and leaves the index alone that others may be writing. */
 export const start = `
 export GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
-cd -- "$1" 2>/dev/null || { echo "The folder $1 does not exist." >&2; exit 1; }
+case "$1" in
+  "~") target_folder=$HOME ;;
+  "~/"*) target_folder=$HOME/\${1#"~/"} ;;
+  *) target_folder=$1 ;;
+esac
+cd -- "$target_folder" 2>/dev/null || { echo "The folder $1 does not exist." >&2; exit 1; }
 shift
 `;
 

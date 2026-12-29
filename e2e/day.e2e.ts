@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
+import { fakeFingerprint } from '../packages/testing/src/fakes/machines';
 import { test as appTest, createWorkspace, expectAccessible, openSection } from './app';
 import type { DayCommand } from './day-hub';
 
@@ -739,4 +740,89 @@ test('Quick add and the actions of a row cover nothing (DY-6)', async ({ app: { 
     .getByRole('button', { name: /^Delete/ })
     .boundingBox();
   expect(done?.y).toBe(remove?.y);
+});
+
+test('ticket page Analyse and Start agent open in Directory mode by default with tailored Work vs Analyse & plan prompts', async ({
+  app: { page },
+  act,
+}) => {
+  const workspaceId = workspaceOf(page);
+  const origin = new URL(page.url()).origin;
+  const machineRes = await page.request.post(`/api/w/${workspaceId}/machines`, {
+    headers: { origin },
+    data: {
+      device: 'laptop',
+      login: { user: 'sam', fingerprint: fakeFingerprint('laptop') },
+    },
+  });
+  expect(machineRes.ok()).toBe(true);
+
+  const settingsRes = await page.request.put(`/api/w/${workspaceId}/agent-settings`, {
+    headers: { origin },
+    data: {
+      locationMode: 'directory',
+      defaultDirectory: '~/CodingProjects/cogniveil',
+      defaultWorktree: true,
+      workMode: 'work',
+      prPolicy: 'commit_only',
+      tool: 'claude',
+      choices: {},
+    },
+  });
+  expect(settingsRes.ok()).toBe(true);
+
+  await act({
+    do: 'seedProject',
+    workspaceId,
+    repository: 'acme/cogniveil',
+    jiraKeys: ['COG'],
+  });
+  await act({
+    do: 'addTicket',
+    site: 'acme',
+    key: 'COG-2570',
+    summary: 'Harden role-based export guard',
+    status: 'In Progress',
+    statusCategory: 'in_progress',
+    description: 'Only workspace owners may export compliance reports.',
+  });
+  await connectJira(page, 'Acme Jira', acmeSite);
+
+  await page.goto(`/w/${workspaceId}/tickets/COG-2570`);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Harden role-based export guard' }),
+  ).toBeVisible();
+
+  // 1. Clicking Analyse opens StartAgentDialog in Directory mode + Analyse & plan + Plan only permissions
+  await page.getByRole('button', { name: 'Analyse' }).click();
+  const planDialog = page.getByRole('dialog', { name: 'Start an agent' });
+  await expect(planDialog.getByLabel('Start under')).toHaveValue('directory');
+  await expect(planDialog.getByLabel('Directory')).toHaveValue('~/CodingProjects/cogniveil');
+  await expect(planDialog.getByLabel('Working mode')).toHaveValue('plan');
+  await expect(planDialog.getByLabel('What it may do')).toHaveValue('plan');
+  await expect(planDialog.getByLabel('Prompt')).toHaveValue(
+    /Keep your answer concise and high-signal/,
+  );
+  await expect(planDialog.getByLabel('Prompt')).toHaveValue(
+    /Do not edit files or commit anything yet/,
+  );
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+  await expect(planDialog).toBeHidden();
+
+  // 2. Clicking Start agent opens StartAgentDialog in Directory mode + Work mode with AGENTS.md, comment cleanup, and commit-without-PR instructions
+  await page.getByRole('button', { name: 'Start agent' }).click();
+  const workDialog = page.getByRole('dialog', { name: 'Start an agent' });
+  await expect(workDialog.getByLabel('Start under')).toHaveValue('directory');
+  await expect(workDialog.getByLabel('Directory')).toHaveValue('~/CodingProjects/cogniveil');
+  await expect(workDialog.getByLabel('Working mode')).toHaveValue('work');
+  await expect(workDialog.getByLabel('Prompt')).toHaveValue(/AGENTS\.md/);
+  await expect(workDialog.getByLabel('Prompt')).toHaveValue(
+    /remove unnecessary or redundant code comments/,
+  );
+  await expect(workDialog.getByLabel('Prompt')).toHaveValue(
+    /Do not push and do not open a pull or merge request/,
+  );
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
 });

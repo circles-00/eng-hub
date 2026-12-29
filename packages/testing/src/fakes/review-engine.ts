@@ -204,6 +204,7 @@ export function createFakeReviewTools(initial?: {
   );
   let findProblem: MachineProblem | null = null;
   let modelsProblem: ReviewEngineProblem | null = null;
+  let usageProbeText = '';
 
   const reviewTools: ReviewTools = {
     async find() {
@@ -214,6 +215,10 @@ export function createFakeReviewTools(initial?: {
       if (modelsProblem) return { ok: false, problem: modelsProblem };
       return { ok: true, value: modelsByTool.get(tool) ?? [] };
     },
+    async probeUsage() {
+      if (findProblem) return { ok: false, problem: findProblem };
+      return { ok: true, value: usageProbeText };
+    },
   };
 
   return {
@@ -221,6 +226,9 @@ export function createFakeReviewTools(initial?: {
     setFound(next: FoundTool[]) {
       findProblem = null;
       found = next;
+    },
+    setUsageProbe(text: string) {
+      usageProbeText = text;
     },
     setModels(tool: ReviewTool, next: ReviewModel[]) {
       modelsProblem = null;

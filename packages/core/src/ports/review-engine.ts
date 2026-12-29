@@ -144,4 +144,9 @@ export interface ReviewTools {
   ): Promise<MachineResult<FoundTool[]>>;
   /** Empty when the tool has no list of its own. */
   models(machine: MachineAccess, tool: ReviewTool): Promise<ReviewEngineResult<ReviewModel[]>>;
+  /** Non-secret quota and local session usage snapshot text from the machine. */
+  probeUsage?(
+    machine: MachineAccess,
+    options: { claudeFolder: string | null },
+  ): Promise<MachineResult<string>>;
 }

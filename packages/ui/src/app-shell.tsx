@@ -1,6 +1,14 @@
-import { ChevronsUpDown, Ellipsis, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsUpDown, Ellipsis, type LucideIcon } from 'lucide-react';
 import { Slot } from 'radix-ui';
-import { cloneElement, Fragment, type ReactNode, useEffect, useEffectEvent, useId } from 'react';
+import {
+  cloneElement,
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useState,
+} from 'react';
 import styles from './app-shell.module.css';
 import { formatCount } from './format-count';
 import { Menu, MenuChoices, MenuLink, MenuSeparator } from './menu';
@@ -9,17 +17,30 @@ import { ShellStatus } from './shell-status';
 import hidden from './styles/hidden.module.css';
 import { Tooltip } from './tooltip';
 
+export interface NavSubItem {
+  label: string;
+  link: Opener;
+}
+
 export interface NavItem {
   label: string;
   icon: LucideIcon;
   link: Opener;
   /** How many need the user. Leave it out when none do. */
   count?: number | undefined;
+  /** Optional nested sub-pages (e.g. under Settings) that collapse in the sidebar. */
+  children?: readonly NavSubItem[] | undefined;
+  /** True when the current address is inside this item or one of its children. */
+  active?: boolean | undefined;
 }
 
 export interface NavGroup {
   /** Leave it out for the first group, which needs no name. */
   label?: string;
+  /** Named groups can be collapsed in the sidebar by default. */
+  collapsible?: boolean | undefined;
+  /** True when the current address is inside this group so it starts open. */
+  active?: boolean | undefined;
   items: readonly NavItem[];
 }
 
@@ -150,27 +171,88 @@ export function AppShell<Workspace extends string>({
   );
 }
 
-function Group({ group: { label, items }, iconOnly }: { group: NavGroup; iconOnly: boolean }) {
+function readExpanded(storageKey: string): boolean {
+  try {
+    return localStorage.getItem(storageKey) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeExpanded(storageKey: string, value: boolean): void {
+  try {
+    if (value) localStorage.setItem(storageKey, '1');
+    else localStorage.removeItem(storageKey);
+  } catch {}
+}
+
+function Group({ group, iconOnly }: { group: NavGroup; iconOnly: boolean }) {
+  const { label, items, collapsible = Boolean(label), active = false } = group;
   const id = useId();
+  const storageKey = `eng.nav.group.collapsed.${label ?? ''}`;
+  const [collapsed, setCollapsed] = useState(() => (label ? readExpanded(storageKey) : false));
+
+  useEffect(() => {
+    if (active && collapsed) {
+      setCollapsed(false);
+    }
+  }, [active, collapsed]);
+
+  function toggle() {
+    const next = !collapsed;
+    setCollapsed(next);
+    if (label) writeExpanded(storageKey, next);
+  }
+
+  const isHidden = Boolean(label && collapsible && !iconOnly && collapsed);
+
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset is for forms.
     <div className={styles.group} role="group" aria-labelledby={label && id}>
-      {label && (
-        <span id={id} className={iconOnly ? hidden.hidden : styles.label}>
-          {label}
-        </span>
-      )}
-      {items.map((item) => (
-        <Item key={item.label} item={item} iconOnly={iconOnly} />
-      ))}
+      {label &&
+        (collapsible && !iconOnly ? (
+          <button
+            id={id}
+            type="button"
+            className={styles.groupToggle}
+            aria-expanded={!collapsed}
+            onClick={toggle}
+          >
+            <span>{label}</span>
+            {collapsed ? (
+              <ChevronRight size={14} aria-hidden />
+            ) : (
+              <ChevronDown size={14} aria-hidden />
+            )}
+          </button>
+        ) : (
+          <span id={id} className={iconOnly ? hidden.hidden : styles.label}>
+            {label}
+          </span>
+        ))}
+      {!isHidden && items.map((item) => <Item key={item.label} item={item} iconOnly={iconOnly} />)}
     </div>
   );
 }
 
 function Item({ item, iconOnly = false }: { item: NavItem; iconOnly?: boolean }) {
-  const { label, icon: Icon, link, count } = item;
+  const { label, icon: Icon, link, count, children, active = false } = item;
+  const hasChildren = Boolean(children && children.length > 0 && !iconOnly);
+  const storageKey = `eng.nav.item.expanded.${label}`;
+  const [expanded, setExpanded] = useState(() => active || readExpanded(storageKey));
+
+  useEffect(() => {
+    if (active) setExpanded(true);
+  }, [active]);
+
+  function toggleChildren() {
+    const next = !expanded;
+    setExpanded(next);
+    writeExpanded(storageKey, next);
+  }
+
   const styled = (
-    <Slot.Root className={styles.item}>
+    <Slot.Root className={hasChildren ? `${styles.item} ${styles.parentItem}` : styles.item}>
       {cloneElement(
         link,
         undefined,
@@ -187,5 +269,39 @@ function Item({ item, iconOnly = false }: { item: NavItem; iconOnly?: boolean })
       )}
     </Slot.Root>
   );
-  return iconOnly ? <Tooltip text={label}>{styled}</Tooltip> : styled;
+
+  if (!hasChildren || !children) {
+    return iconOnly ? <Tooltip text={label}>{styled}</Tooltip> : styled;
+  }
+
+  return (
+    <div className={styles.expandable}>
+      <div className={styles.parentRow}>
+        {styled}
+        <button
+          type="button"
+          className={styles.expandButton}
+          aria-label={expanded ? `Collapse ${label}` : `Expand ${label}`}
+          aria-expanded={expanded}
+          onClick={toggleChildren}
+        >
+          {expanded ? (
+            <ChevronDown size={16} aria-hidden />
+          ) : (
+            <ChevronRight size={16} aria-hidden />
+          )}
+        </button>
+      </div>
+      {expanded && (
+        // biome-ignore lint/a11y/useSemanticElements: a fieldset is for forms.
+        <div className={styles.subList} role="group" aria-label={`${label} pages`}>
+          {children.map((sub) => (
+            <Slot.Root key={sub.label} className={styles.subItem}>
+              {cloneElement(sub.link, undefined, <span>{sub.label}</span>)}
+            </Slot.Root>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

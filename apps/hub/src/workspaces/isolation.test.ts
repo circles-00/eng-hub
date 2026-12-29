@@ -26,6 +26,7 @@ import { createTestHub } from '../test-hub';
 /** Each token has a forge of its own, so whatever one workspace shows of the other's is a leak. */
 const forges = new Map<string, ReturnType<OpenForge>>();
 const trackers = new Map<string, ReturnType<OpenIssueTracker>>();
+const calendarFeeds = new Map<string, string>();
 const { machines, device, copies } = createFakeMachines(['laptop', 'spare', 'unused']);
 const fakeAgents = createFakeAgentRuntime();
 device('laptop').files.set('skills/review/SKILL.md', new TextEncoder().encode('Review'));
@@ -51,6 +52,10 @@ const hub = await createTestHub({
     const tracker = trackers.get(token);
     if (!tracker) throw new Error('No Jira tracker for this token');
     return tracker;
+  },
+  async fetchCalendar({ url }) {
+    const text = calendarFeeds.get(url);
+    return text ? { ok: true, text } : { ok: false, message: 'No feed for this URL' };
   },
 });
 let session: string;
@@ -202,6 +207,29 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     enabled: true,
     quietHours: { enabled: true, start: '22:00', end: '08:00', timeZone: 'UTC' },
   }),
+  'PUT /api/w/:workspaceId/agent-settings': () => ({
+    locationMode: 'directory',
+    defaultDirectory: '~/projects',
+    defaultWorktree: false,
+    workMode: 'work',
+    prPolicy: 'commit_only',
+    tool: 'claude',
+    choices: { claude: { model: 'sonnet', permissions: 'manual' } },
+  }),
+  'POST /api/w/:workspaceId/tool-usage/refresh': ({ machineId }) => ({
+    machineId,
+    tool: 'claude',
+  }),
+  'PUT /api/w/:workspaceId/tool-usage/settings': () => ({ refreshMinutes: 30 }),
+  'POST /api/w/:workspaceId/calendars': (_, mark) => ({
+    provider: 'outlook',
+    label: `Calendar ${mark}`,
+    url: `https://outlook.office365.com/owa/calendar/${mark}/reachcalendar.ics`,
+  }),
+  'PATCH /api/w/:workspaceId/calendars/:calendarId': () => ({
+    label: 'Updated by the test',
+  }),
+  'POST /api/w/:workspaceId/calendars/sync': ({ calendarId }) => ({ calendarId }),
 };
 
 const queries: Record<string, string> = {
@@ -411,7 +439,38 @@ async function createFull(mark: string) {
     login: { user: mark, fingerprint: fakeFingerprint('unused') },
   });
   const terminal = await make('POST', '/mcp-connections', { name: mark });
+  const calUrl = `https://outlook.office365.com/owa/calendar/${mark}/reachcalendar.ics`;
+  calendarFeeds.set(
+    calUrl,
+    [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      `UID:uid-${mark}`,
+      `SUMMARY:Standup ${mark}`,
+      'DTSTART:20261229T090000Z',
+      'DTEND:20261229T093000Z',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n'),
+  );
+  const addedCalendar = await make('POST', '/calendars', {
+    provider: 'outlook',
+    label: `Cal ${mark}`,
+    url: calUrl,
+  });
+  await make('PUT', '/agent-settings', {
+    locationMode: 'directory',
+    defaultDirectory: `~/${mark}`,
+    defaultWorktree: false,
+    workMode: 'work',
+    prPolicy: 'commit_only',
+    tool: 'claude',
+    choices: {},
+  });
+  await make('POST', '/tool-usage/refresh', {});
   const ids: Ids = {
+    calendarId: addedCalendar.id,
     mcpConnectionId: terminal.connection.id,
     agentId,
     name,

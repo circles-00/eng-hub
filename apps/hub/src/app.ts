@@ -7,6 +7,7 @@ import {
 } from '@eng/contracts';
 import {
   type AgentRuntime,
+  type CalendarFetcher,
   createAgents,
   createAgentWork,
   createAiReviewRunner,
@@ -25,9 +26,11 @@ import {
   type ReviewEngine,
   type ReviewTools,
   type RunningTimerRepository,
+  refreshDueToolUsage,
   refused,
   type StoredItem,
   sharedLibrary,
+  syncDueCalendars,
   type TicketReader,
   type WorkspaceContext,
   type WorkspaceContexts,
@@ -52,6 +55,7 @@ import { webApp } from './web-app';
 import { agentRoutes } from './workspaces/agent-routes';
 import { aiReviewRoutes } from './workspaces/ai-review-routes';
 import { auditRoutes } from './workspaces/audit-routes';
+import { calendarRoutes } from './workspaces/calendar-routes';
 import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
 import { addHubDayRoutes, dayRoutes } from './workspaces/day-routes';
@@ -64,6 +68,7 @@ import { projectLibraryRoutes } from './workspaces/project-library-routes';
 import { projectRoutes } from './workspaces/project-routes';
 import { reviewRoutes } from './workspaces/review-routes';
 import { reviewToolRoutes } from './workspaces/review-tool-routes';
+import { toolUsageRoutes } from './workspaces/tool-usage-routes';
 import { enterWorkspace, workspacePath } from './workspaces/workspace-route';
 
 const largestBody = 256 * 1024;
@@ -93,6 +98,8 @@ export interface AppOptions extends LoginOptions {
   webRoot: string;
   /** Known once the hub is listening. */
   mcpAddresses: () => McpAddresses;
+  fetchCalendar?: CalendarFetcher | undefined;
+  allowLocalCalendarAddresses?: boolean | undefined;
 }
 
 export function createApp(options: AppOptions): Hono<HubEnv> {
@@ -250,7 +257,29 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     aiReviews.settle(workspace.value);
     agents.settle(workspace.value);
   }
-  options.stopping.addEventListener('abort', agents.close);
+  const calendarServices = {
+    clock: options.clock,
+    fetchCalendar: options.fetchCalendar,
+    allowLocalAddresses: options.allowLocalCalendarAddresses,
+  };
+  const backgroundTimer = setInterval(() => {
+    for (const ws of options.workspaces.list()) {
+      if (ws.archived) continue;
+      const opened = openWorkspace(options.contexts, ws.id);
+      if (!opened.ok) continue;
+      void syncDueCalendars(opened.value, calendarServices).catch((err) =>
+        logger.warn({ err }, 'calendar sync failed'),
+      );
+      void refreshDueToolUsage(opened.value, options).catch((err) =>
+        logger.warn({ err }, 'tool usage refresh failed'),
+      );
+    }
+  }, 60_000);
+  backgroundTimer.unref?.();
+  options.stopping.addEventListener('abort', () => {
+    clearInterval(backgroundTimer);
+    agents.close();
+  });
   addSharedLibraryRoutes(app, services);
   addHubDayRoutes(app, services);
   addHubPushRoutes(app, options);
@@ -269,6 +298,8 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...reviewRoutes(options),
     ...aiReviewRoutes(aiReviews),
     ...reviewToolRoutes(options),
+    ...toolUsageRoutes(options),
+    ...calendarRoutes(calendarServices),
     ...dayRoutes(services),
     ...agentRoutes({
       ...services,

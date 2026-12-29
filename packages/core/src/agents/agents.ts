@@ -76,7 +76,8 @@ export interface AgentServices extends LibraryServices {
 
 export interface WantedAgent {
   source: AgentSource;
-  projectId: string;
+  projectId: string | null;
+  directory?: string | undefined;
   machineId: string;
   worktree: boolean;
   tool: AgentTool;
@@ -300,8 +301,18 @@ export function createAgents(services: AgentServices) {
         change(workspace, id, { work: { folder, base: commit }, problem });
       } else {
         const head = await machines.workingCopies.head(machine, checkout);
-        if (!head.ok) return refusedByGit(head.problem, machine);
-        change(workspace, id, { work: { folder: checkout, base: head.value } });
+        if (head.ok) {
+          change(workspace, id, { work: { folder: checkout, base: head.value } });
+        } else if (
+          agent.projectId === null &&
+          head.problem.kind === 'git' &&
+          !/does not exist/i.test(head.problem.message)
+        ) {
+          // A standalone directory need not be a Git repository (e.g. `~` or a parent workspace folder).
+          change(workspace, id, { work: { folder: checkout, base: '' } });
+        } else {
+          return refusedByGit(head.problem, machine);
+        }
       }
     }
 
@@ -596,17 +607,39 @@ export function createAgents(services: AgentServices) {
       if (isShellCommand(prompt)) return noShellCommands();
       const reason = whyLeftOut(tool, prompt);
       if (reason) return refused('invalid', reason);
-      const project = workspace.projects.find(wanted.projectId);
-      if (!project) return noSuchProject();
       const machine = workspace.machines.find(machineId);
       if (!machine) return noSuchMachine();
-      const checkout = project.checkouts[machineId];
-      if (!checkout) return noCheckout(project, machine);
+
+      const project = wanted.projectId !== null ? workspace.projects.find(wanted.projectId) : null;
+      if (wanted.projectId !== null && !project) return noSuchProject();
+      if (source.kind === 'project' && (!project || source.projectId !== project.id)) {
+        return noSuchProject();
+      }
+
+      let checkout: string;
+      let repository: string | null;
+      let baseBranch = 'HEAD';
+      if (project) {
+        const knownCheckout = project.checkouts[machineId];
+        if (!knownCheckout) return noCheckout(project, machine);
+        checkout = knownCheckout;
+        repository = project.repository;
+        baseBranch = project.baseBranch;
+      } else {
+        const dir = wanted.directory?.trim();
+        if (!dir) return refused('invalid', 'Choose a directory or a project.');
+        checkout = dir;
+        const matchingProject = workspace.projects
+          .list()
+          .find((each) => each.checkouts[machineId] === dir);
+        repository = matchingProject?.repository ?? null;
+        if (matchingProject) baseBranch = matchingProject.baseBranch;
+      }
+
       let from: { branch: string; commit: string | null } = {
-        branch: project.baseBranch,
+        branch: baseBranch,
         commit: null,
       };
-      if (source.kind === 'project' && source.projectId !== project.id) return noSuchProject();
       if (source.kind === 'findings') {
         const found = findFindings(workspace, source);
         if (!found.ok) return found;
@@ -615,6 +648,7 @@ export function createAgents(services: AgentServices) {
       }
       const isForConflicts = source.kind === 'conflicts';
       if (isForConflicts) {
+        if (!project) return noSuchProject();
         const found = findConflict(workspace, source.changeId);
         if (!found.ok) return found;
         const second = refuseSecond(workspace, source.changeId);
@@ -640,8 +674,8 @@ export function createAgents(services: AgentServices) {
         source,
         machineId,
         device: machine.device,
-        repository: project.repository,
-        projectId: project.id,
+        repository,
+        projectId: project?.id ?? null,
         checkout,
         worktree: isApart ? { branch, place, from, keepsBranch: isForConflicts } : null,
         work: null,

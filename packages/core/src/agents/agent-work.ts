@@ -81,6 +81,21 @@ export function createAgentWork({ machines, clock, agents }: Services) {
       const found = await findWork(workspace, id);
       if (!found.ok) return found;
       const { machine, work } = found.value;
+      if (work.base === '') {
+        const head = await machines.workingCopies.head(machine, work.folder);
+        if (!head.ok) {
+          return done({
+            version: 'no-git',
+            files: [],
+            complete: true,
+            conflicts: null,
+            commits: [],
+            uncommitted: false,
+            readAt: clock.now().toISOString(),
+          });
+        }
+        work.base = head.value;
+      }
       const state = await machines.workingCopies.state(machine, work.folder, work.base);
       if (!state.ok) return refusedByGit(state.problem, machine);
       const { version, base, commits, uncommitted } = state.value;

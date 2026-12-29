@@ -764,6 +764,39 @@ JSON`,
       },
     });
   });
+
+  test('detects keyring-backed Antigravity sign-in and shims that require real HOME', async () => {
+    await putBin(
+      'agy',
+      `if [ "$1" = "login" ] && [ "$2" = "--status" ]; then echo "Signed in via keyring"; exit 0; fi
+echo "1.6.5"`,
+    );
+    await putBin('bwrap', 'echo "1.6.5"');
+    // Simulate a mise/volta shim that only works when HOME points at the user home.
+    await Bun.write(join(home, '.shim-ok'), '1');
+    await putBin('opencode', '[ -f "$HOME/.shim-ok" ] && echo "2.6.6" || exit 1');
+    await Bun.write(join(home, '.local/share/opencode/auth.json'), '{"ok":true}');
+
+    const survey = createReviewTools(makeExecutor());
+    const found = await survey.find(machine, { claudeFolder: null });
+    expect(found.ok).toBe(true);
+    if (!found.ok) return;
+
+    const agyFound = found.value.find((item) => item.tool === 'agy');
+    expect(agyFound).toMatchObject({
+      version: '1.6.5',
+      signedIn: true,
+      canReview: false,
+    });
+    expect(agyFound?.problem).toContain('signed in through the system keyring');
+    expect(agyFound?.problem).toContain('DBUS_SESSION_BUS_ADDRESS= agy login');
+
+    const opencodeFound = found.value.find((item) => item.tool === 'opencode');
+    expect(opencodeFound).toMatchObject({
+      version: '2.6.6',
+      signedIn: true,
+    });
+  });
 });
 
 test('boxCommand builds isolated bwrap invocation and readerCommand targets Perl reader', () => {

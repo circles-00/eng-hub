@@ -1,8 +1,10 @@
 import type {
+  AgentDefaults,
   AgentPermissions,
   AgentSource,
   AgentTool,
   AiReview,
+  CalendarConnection,
   DayNoteKind,
   FollowUpThread,
   LibraryKind,
@@ -13,6 +15,9 @@ import type {
   Remark,
   ReviewSettings,
   Submission,
+  TodayCalendarEvent,
+  ToolUsageItem,
+  UsageRefreshMinutes,
   WaitingPrompt,
 } from '@eng/contracts';
 import type { Anchor } from '@eng/diff';
@@ -171,6 +176,24 @@ export interface StoredReviewSettings extends ReviewSettings {
   id: string;
 }
 
+/** There is one, under the ID `settings`, once the user has saved it. */
+export interface StoredAgentSettings extends AgentDefaults {
+  id: string;
+}
+
+/** Cached tool usage snapshots (`id = "${machineId}:${tool}"`) plus `id = "settings"` for refresh interval. */
+export type StoredToolUsageRecord =
+  | { id: 'settings'; kind: 'settings'; refreshMinutes: UsageRefreshMinutes }
+  | (ToolUsageItem & { kind: 'snapshot' });
+
+export interface StoredCalendar extends CalendarConnection {
+  username: string | null;
+}
+
+export interface StoredCalendarEvent extends TodayCalendarEvent {
+  uid: string;
+}
+
 /** Everything about projects and reviews that a workspace keeps. */
 export interface ReviewStores {
   readonly projects: Records<Project>;
@@ -237,9 +260,9 @@ export interface StoredAgent {
   source: AgentSource;
   machineId: string;
   device: string;
-  repository: string;
-  /** Agents that were started before projects had rules and skills of their own don't have it. */
-  projectId?: string;
+  repository: string | null;
+  /** Agents that were started before projects had rules and skills of their own don't have it; null for standalone directory agents. */
+  projectId?: string | null;
   /** The copy of the rules and skills that it was started with, from the home folder. */
   library?: string;
   /** The user's own checkout, as a full path. */

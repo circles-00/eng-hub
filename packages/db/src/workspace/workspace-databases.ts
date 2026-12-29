@@ -14,9 +14,12 @@ import { asc, getTableColumns as columnsOf, desc, eq, lt } from 'drizzle-orm';
 import { closeDatabase, type OpenDatabase, openDatabase } from '../open-database';
 import { openChangeRecords, openRecords } from './records';
 import {
+  agentSettings,
   agents,
   aiReviews,
   auditEntries,
+  calendarEvents,
+  calendars,
   changeLists,
   changes,
   connections,
@@ -37,6 +40,7 @@ import {
   sharedItemsOn,
   submissions,
   timeEntries,
+  toolUsage,
   viewedFiles,
 } from './schema';
 import { keyLength, seal, unseal } from './sealed-secret';
@@ -94,6 +98,10 @@ export function openWorkspaceDatabases({
       aiReviews: openChangeRecords(db, aiReviews),
       followUps: openChangeRecords(db, followUps),
       reviewSettings: openRecords(db, reviewSettings),
+      agentSettings: openRecords(db, agentSettings),
+      toolUsage: openRecords(db, toolUsage),
+      calendars: openRecords(db, calendars),
+      calendarEvents: openRecords(db, calendarEvents),
       timeEntries: openRecords(db, timeEntries),
       removedTimeEntries: openRecords(db, removedTimeEntries),
       dayNotes: openRecords(db, dayNotes),
