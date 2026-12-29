@@ -2,20 +2,11 @@
 
 Kept by the orchestrator. Rules are in `BUILD.md`.
 
-**State:** building S21. All before it is built and merged; what is left of that needs the user's real accounts and devices.
+**State:** S21 is merged (`74fe34f`). All slices are built and merged; what is left needs the user's real accounts and devices.
 
-**Now running:** S21, the user's request of 2026-12-29. **agy continues it, from 2026-12-29 15:30.** Claude has stopped and works on nothing here until the user says so.
+**Now running:** nothing.
 
-**Start here:**
-1. Work in `.claude/worktrees/s21-fix-comments`, branch `task/S21-fix-comments`. Not in the main folder, and not in an older worktree.
-2. Read `docs/briefs/S21-fix-comments.md` **in that worktree**: the task, the user's own words, and at the end "Where this stands", with what is done, what is missing, what was tested and the next steps.
-   Parts 1 to 5 are written (`796ca86`). First of all run `apps/hub/src/agents-on-machine.test.ts` alone, with 10 minutes or more: it covers starting agents, which this changed, and it never finished. Then `apps/hub/src/workspaces/isolation.test.ts`, and look at the sidebar when narrow, pressed, dark and on a phone.
-3. Before you merge into `build`, merge `build` into the branch. The approved label (`374dfbe`) is in both already.
-4. Finish the brief, run the affected tests, have it checked by somebody other than the builder, fix once, merge into `build`, restart the app (see "The user's app"), and tell the user.
-
-Done of S21 and in the user's app: the label "Approved" / "Partly approved" on every tab of Reviews and in the header of a change. Seen with the user's real pull requests: approvals were read for all of them, without errors.
-
-Most of the rest is written on the branch, but not yet checked by anybody else and not merged: unresolved comments on the user's changes, "Mark as handled", "Fix with AI" in the branch and worktree of the change, the link to GitHub or GitLab, the hover states of the sidebar.
+Done of S21 and in the user's app (`74fe34f`): unresolved comments on the user's changes, "Mark as handled", "Fix with AI" in the branch and worktree of the change, the "Approved" / "Partly approved" label, the link to GitHub or GitLab, and the sidebar hover/pressed/dark/mobile states. Verified by independent review + fix round (`c7602f9`), `agents-on-machine.test.ts` (51/51), `isolation.test.ts` (138/138), affected unit tests (94/94), `e2e/comments.e2e.ts` (6/6), lint/typecheck/deps, and sidebar screenshots. Not run: full test suite, live GitHub/GitLab, live agents.
 
 Before that: the final audit found 3 blockers and faults in backups and on a full disk. All are fixed and merged (`c666371`). Left for the user:
 - One real agent and one real review with each of Claude, Codex and Antigravity, also planning first and then "implement it" (SK-3, AG-1, AG-3, AG-10, RV-2, RV-6, RV-19). It isn't proven that agy gets the rule about pushing after `/clear`.
@@ -26,7 +17,7 @@ Before that: the final audit found 3 blockers and faults in backups and on a ful
 
 Decided by the user on 2026-12-29: the name `herdr-core` may show in two places, the setup command for a machine and the machine's page when it is missing. Everywhere else it stays hidden.
 
-S8 part 2b (`c666371`), S8 part 2a (`6597f3a`), S20 (`f39894c`), S8 part 1 (`9d0b0b2`), S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. The next free workspace migration is `0015`. **Last pass:** 2026-12-29.
+S21 (`74fe34f`), S8 part 2b (`c666371`), S8 part 2a (`6597f3a`), S20 (`f39894c`), S8 part 1 (`9d0b0b2`), S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. The next free workspace migration is `0015`. **Last pass:** 2026-12-29.
 
 
 ## Handover
@@ -150,7 +141,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
 | S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | merged |
 | S19 | User's requests: conflicted files first in an agent's local changes, and images that stay after a reload (`docs/briefs/S19-conflict-files-and-images.md`) | new, not in SPEC yet | S10 S16 | merged |
-| S21 | User's request: unresolved comments on my changes, "Fix with AI" in the branch of the change, approved label, link to the forge, sidebar hover (`docs/briefs/S21-fix-comments.md`) | RV-7 RV-9 AG-1 (new, not in SPEC yet) | S20 | building |
+| S21 | User's request: unresolved comments on my changes, "Fix with AI" in the branch of the change, approved label, link to the forge, sidebar hover (`docs/briefs/S21-fix-comments.md`) | RV-7 RV-9 AG-1 (new, not in SPEC yet) | S20 | merged |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | done, user checks left |
 
 ## Later
