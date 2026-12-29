@@ -106,6 +106,7 @@ export async function createTestHub(
       | 'ticketReader'
       | 'live'
       | 'isOnline'
+      | 'notifier'
     >
   > & {
     clock?: Clock;
@@ -137,6 +138,7 @@ export async function createTestHub(
       ticketReader: options.ticketReader,
       live: options.live,
       isOnline: options.isOnline ?? (() => null),
+      notifier: options.notifier,
       hubUser: 'sam',
       setupCode,
       publicOrigin: options.publicOrigin,

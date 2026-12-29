@@ -13,6 +13,7 @@ import { readConfig } from './config';
 import { createLiveSockets } from './live/live-sockets';
 import { watchMachines } from './live/machine-presence';
 import { createLogger } from './logger';
+import { createWebPushNotifier } from './notifications/web-push-notifier';
 import { openStorage } from './open-storage';
 import { serve } from './serve';
 import { stopServer } from './stop-server';
@@ -66,9 +67,15 @@ const machines = await openMachines({
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
 const presence = watchMachines({ machines, contexts: storage.contexts, live, logger });
 const backups = startBackupScheduler({ dataFolder, clock, logger });
+const notifier = await createWebPushNotifier({
+  store: storage.notifications,
+  subject: publicOrigin ?? 'mailto:hub@eng-system.local',
+  logger,
+});
 const stopping = new AbortController();
 const app = createApp({
   ...storage,
+  notifier,
   machines,
   reviewEngine: createReviewEngine(machines.executor),
   reviewTools: createReviewTools(machines.executor),

@@ -3,6 +3,7 @@ import {
   createFakeForge,
   createFakeIssueTracker,
   createFakeMachines,
+  createFakeNotifier,
   createFakePasskeys,
   createFakePasswords,
   createFakeReviewEngine,
@@ -16,6 +17,7 @@ import {
   testForge,
   testIssueTracker,
   testMachines,
+  testNotifier,
   testPasskeyRepository,
   testPasswordHasher,
   testPasswordRepository,
@@ -33,6 +35,10 @@ testPasskeyRepository(createFakePasskeys);
 testRunningTimerRepository(createFakeRunningTimer);
 testWorkspaceContexts(createFakeWorkspaceContexts);
 testPasswordHasher(fakePasswordHasher);
+testNotifier('fake notifier', () => {
+  const fake = createFakeNotifier();
+  return { notifier: fake.notifier, delivered: () => fake.sent };
+});
 testForge('fake forge', createFakeForge);
 testIssueTracker('fake issue tracker', createFakeIssueTracker);
 testBranches(async () => {

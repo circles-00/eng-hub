@@ -13,6 +13,7 @@ export * from './library';
 export * from './live';
 export * from './login';
 export * from './machines';
+export * from './notifications';
 export * from './passkeys';
 export * from './places';
 export * from './projects';

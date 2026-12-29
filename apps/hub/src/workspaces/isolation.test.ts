@@ -176,6 +176,11 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
   [`POST ${agent}/files`]: () => ({ name: 'notes.txt', content: 'aGVsbG8=' }),
   [`POST ${agent}/answer`]: () => ({ questionId: 'question', key: '1' }),
   [`POST ${agent}/remove`]: ({ lossId }) => ({ lossId }),
+  [`PUT ${agent}/mute`]: () => ({ muted: true }),
+  'PUT /api/w/:workspaceId/notifications/settings': () => ({
+    enabled: true,
+    quietHours: { enabled: true, start: '22:00', end: '08:00', timeZone: 'UTC' },
+  }),
 };
 
 const queries: Record<string, string> = {

@@ -11,10 +11,13 @@ import {
   createAgentWork,
   createAiReviewRunner,
   createConflictFixes,
+  createNotificationDispatcher,
   createTicketReader,
   currentLibrary,
   type MachineServices,
   type Machines,
+  type NotificationStore,
+  type Notifier,
   type OpenForge,
   type OpenIssueTracker,
   openWorkspace,
@@ -53,6 +56,7 @@ import { addHubDayRoutes, dayRoutes } from './workspaces/day-routes';
 import { addSharedLibraryRoutes, libraryRoutes } from './workspaces/library-routes';
 import { addWorkspaceListRoutes, exportRoutes } from './workspaces/list-routes';
 import { machineRoutes } from './workspaces/machine-routes';
+import { addHubPushRoutes, notificationRoutes } from './workspaces/notification-routes';
 import { projectRoutes } from './workspaces/project-routes';
 import { reviewRoutes } from './workspaces/review-routes';
 import { reviewToolRoutes } from './workspaces/review-tool-routes';
@@ -66,6 +70,8 @@ export interface AppOptions extends LoginOptions {
   workspaces: WorkspaceRepository;
   contexts: WorkspaceContexts;
   runningTimer: RunningTimerRepository;
+  notifications: NotificationStore;
+  notifier?: Notifier | undefined;
   openForge: OpenForge;
   openIssueTracker: OpenIssueTracker;
   machines: Machines;
@@ -135,8 +141,56 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     shared,
     currentLibrary: (workspace: WorkspaceContext) => currentLibrary(workspace, shared),
   };
-  const publish: Pick<LiveSockets, 'send'>['send'] = (workspaceId, event) =>
+  const notifier: Notifier = options.notifier ?? {
+    publicKey: null,
+    async send() {},
+  };
+  const notificationDispatcher = createNotificationDispatcher({
+    store: options.notifications,
+    notifier,
+    clock: options.clock,
+    onError: (error) => logger.warn({ err: error }, 'notification failed'),
+  });
+  const publish: Pick<LiveSockets, 'send'>['send'] = (workspaceId, event) => {
     options.live?.send(workspaceId, event);
+    if (event.type === 'agent' && event.news === 'needs_you') {
+      void notificationDispatcher.dispatch({
+        workspaceId,
+        kind: 'agent_needs_you',
+        title: `${event.agent.title} needs you`,
+        body: event.agent.doing ?? 'Waiting for your approval or input.',
+        url: `/w/${workspaceId}/agents/${event.agent.id}`,
+        tag: `agent-${event.agent.id}`,
+        agentId: event.agent.id,
+      });
+    } else if (event.type === 'agent' && event.news === 'finished') {
+      const failed = event.agent.problem !== null;
+      void notificationDispatcher.dispatch({
+        workspaceId,
+        kind: failed ? 'agent_failed' : 'agent_finished',
+        title: failed ? `${event.agent.title} failed` : `${event.agent.title} finished`,
+        body: event.agent.problem ?? 'Agent finished its turn.',
+        url: `/w/${workspaceId}/agents/${event.agent.id}`,
+        tag: `agent-${event.agent.id}`,
+        agentId: event.agent.id,
+      });
+    } else if (
+      event.type === 'ai_review' &&
+      (event.review.state === 'finished' || event.review.state === 'failed')
+    ) {
+      const failed = event.review.state === 'failed';
+      void notificationDispatcher.dispatch({
+        workspaceId,
+        kind: 'review_finished',
+        title: failed ? 'AI review failed' : 'AI review finished',
+        body: failed
+          ? (event.review.problem ?? 'The review did not complete.')
+          : (event.review.summary ?? 'Review results are ready.'),
+        url: `/w/${workspaceId}/reviews/${event.changeId}`,
+        tag: `review-${event.changeId}`,
+      });
+    }
+  };
   const onAgentError = (error: unknown) =>
     logger.error({ err: error }, 'an agent could not be followed');
   const agents = createAgents({
@@ -165,11 +219,13 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   options.stopping.addEventListener('abort', agents.close);
   addSharedLibraryRoutes(app, services);
   addHubDayRoutes(app, services);
+  addHubPushRoutes(app, options);
   app.use(workspacePath, enterWorkspace(options));
   for (const add of [
     ...connectionRoutes(options.openForge, options.openIssueTracker, options.clock),
     ...auditRoutes,
     ...exportRoutes(options),
+    ...notificationRoutes({ notifications: options.notifications, notifier }),
     ...projectRoutes(options),
     ...changeRoutes(options),
     ...machineRoutes(services),
