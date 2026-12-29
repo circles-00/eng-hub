@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
-import { itemsOfUpdates } from './agy';
+import { itemsOfUpdates, readAgyUpdates } from './agy';
 import { claudeReader } from './claude';
-import { itemsOfTurn } from './codex';
+import { detailsOfTurns, itemsOfTurn } from './codex';
+import { readShellOutput, readSubagentConversation, stopBackgroundShell } from './details';
 import { followConversation } from './follow';
 
 // Records as the tools keep them, cut down to what is read. Each tells the same story.
@@ -258,4 +259,431 @@ test('a conversation that arrives in pieces is told once all of it is there', as
   await Bun.sleep(150);
   expect(seen).toEqual([3]);
   followed.stop();
+});
+
+test('claude reads background shells, subagents, task list, and session telemetry', () => {
+  const reader = claudeReader(folder);
+  const t0 = '2026-12-28T10:00:00.000Z';
+  const t1 = '2026-12-28T10:00:05.000Z';
+  const t2 = '2026-12-28T10:00:12.000Z';
+  const t3 = '2026-12-28T10:00:20.000Z';
+
+  reader.read({
+    type: 'user',
+    uuid: 'u1',
+    timestamp: t0,
+    message: { content: 'Start server and research' },
+  });
+  // Assistant message with usage (emitted twice with same message.id — deduplicated)
+  reader.read({
+    type: 'assistant',
+    uuid: 'a1a',
+    timestamp: t1,
+    message: {
+      id: 'msg-1',
+      model: 'claude-sonnet-4-6',
+      usage: { input_tokens: 1000, cache_read_input_tokens: 4000, output_tokens: 50 },
+      content: [
+        {
+          type: 'tool_use',
+          id: 'bg-use',
+          name: 'Bash',
+          input: { command: 'bun run dev', description: 'Dev server', run_in_background: true },
+        },
+      ],
+    },
+  });
+  reader.read({
+    type: 'assistant',
+    uuid: 'a1b',
+    timestamp: t1,
+    message: {
+      id: 'msg-1',
+      model: 'claude-sonnet-4-6',
+      usage: { input_tokens: 1000, cache_read_input_tokens: 4000, output_tokens: 200 },
+      content: [
+        {
+          type: 'tool_use',
+          id: 'sub-use',
+          name: 'Agent',
+          input: {
+            description: 'Inspect auth routes',
+            subagent_type: 'Explore',
+            prompt: 'Find all auth middleware',
+          },
+        },
+        {
+          type: 'tool_use',
+          id: 'task-1',
+          name: 'TaskCreate',
+          input: { subject: 'Check background shell' },
+        },
+      ],
+    },
+  });
+  reader.read({
+    type: 'user',
+    uuid: 'r1',
+    timestamp: t1,
+    message: {
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'bg-use',
+          content:
+            'Command running in background with ID: sh-42. Output is being written to: /tmp/claude/tasks/sh-42.output',
+        },
+      ],
+    },
+    toolUseResult: { backgroundTaskId: 'sh-42', outputFile: '/tmp/claude/tasks/sh-42.output' },
+  });
+  reader.read({
+    type: 'progress',
+    uuid: 'p1',
+    timestamp: t1,
+    parentToolUseID: 'sub-use',
+    data: {
+      type: 'agent_progress',
+      agentId: 'abc123',
+      message: {
+        message: {
+          content: [
+            { type: 'tool_use', id: 's1', name: 'Read', input: { file_path: `${folder}/auth.ts` } },
+          ],
+        },
+      },
+    },
+  });
+  reader.read({
+    type: 'user',
+    uuid: 'r-task',
+    timestamp: t1,
+    message: { content: [{ type: 'tool_result', tool_use_id: 'task-1', content: 'Created' }] },
+    toolUseResult: { task: { id: '7' } },
+  });
+  reader.read({
+    type: 'assistant',
+    uuid: 'a2',
+    timestamp: t2,
+    message: {
+      id: 'msg-2',
+      model: 'claude-sonnet-4-6',
+      usage: { input_tokens: 500, cache_read_input_tokens: 6000, output_tokens: 300 },
+      content: [
+        {
+          type: 'tool_use',
+          id: 'task-up',
+          name: 'TaskUpdate',
+          input: { taskId: '7', status: 'in_progress' },
+        },
+      ],
+    },
+  });
+
+  // While running
+  let details = reader.details();
+  expect(details.shells).toEqual([
+    {
+      id: 'sh-42',
+      command: 'bun run dev',
+      description: 'Dev server',
+      state: 'running',
+      exitCode: null,
+      startedAt: t1,
+      endedAt: null,
+      durationMs: null,
+      output: expect.stringContaining('sh-42'),
+      hasLiveOutput: true,
+      canStop: true,
+    },
+  ]);
+  expect(reader.shellFile('sh-42')).toBe('/tmp/claude/tasks/sh-42.output');
+  expect(details.subagents).toEqual([
+    {
+      id: 'sub-use',
+      title: 'Inspect auth routes',
+      role: 'Explore',
+      prompt: 'Find all auth middleware',
+      state: 'working',
+      startedAt: t1,
+      endedAt: null,
+      durationMs: null,
+      stepCount: 1,
+      recentSteps: ['Read auth.ts'],
+      result: null,
+      hasConversation: true,
+    },
+  ]);
+  expect(reader.subagentTranscriptId('sub-use')).toBe('abc123');
+  expect(reader.items().find((item) => item.kind === 'plan')).toEqual({
+    id: 'plan',
+    kind: 'plan',
+    steps: [{ text: 'Check background shell', state: 'now' }],
+  });
+
+  // Subagent finishes, background shell completes via task-notification, turn duration recorded
+  reader.read({
+    type: 'user',
+    uuid: 'r-sub',
+    timestamp: t2,
+    message: {
+      content: [{ type: 'tool_result', tool_use_id: 'sub-use', content: 'Found 3 routes' }],
+    },
+    toolUseResult: {
+      agentId: 'abc123',
+      totalDurationMs: 7000,
+      totalToolUseCount: 4,
+      status: 'completed',
+    },
+  });
+  reader.read({
+    type: 'attachment',
+    uuid: 'tn-1',
+    timestamp: t3,
+    attachment: {
+      type: 'queued_command',
+      commandMode: 'task-notification',
+      prompt:
+        '<task-notification><task-id>sh-42</task-id><status>completed</status><exit-code>0</exit-code><result>Listening on 3000</result></task-notification>',
+    },
+  });
+  reader.read({ type: 'system', uuid: 'td-1', subtype: 'turn_duration', durationMs: 12_340 });
+
+  details = reader.details();
+  expect(details.shells[0]).toMatchObject({
+    id: 'sh-42',
+    state: 'done',
+    exitCode: 0,
+    endedAt: t3,
+    durationMs: 15_000,
+    output: 'Listening on 3000',
+  });
+  expect(details.subagents[0]).toMatchObject({
+    id: 'sub-use',
+    state: 'done',
+    durationMs: 7000,
+    stepCount: 4,
+    result: 'Found 3 routes',
+    hasConversation: true,
+  });
+  expect(details.telemetry).toEqual({
+    turnStartedAt: t0,
+    lastTurnMs: 12_340,
+    model: 'claude-sonnet-4-6',
+    tokens: { input: 1500, output: 500, cached: 10_000 },
+    context: { used: 6500, limit: 200_000 },
+  });
+});
+
+test('codex extracts background shells, subagents, and telemetry from turns', () => {
+  const details = detailsOfTurns(
+    [
+      {
+        id: 't1',
+        status: 'completed',
+        startedAt: '2026-12-28T10:00:00.000Z',
+        completedAt: '2026-12-28T10:00:09.000Z',
+        model: 'gpt-5.3-codex',
+        tokenUsage: {
+          inputTokens: 2000,
+          outputTokens: 400,
+          cachedInputTokens: 1000,
+          contextWindow: 128_000,
+        },
+        items: [
+          {
+            type: 'commandExecution',
+            id: 'cmd-1',
+            command: 'npm run watch',
+            status: 'inProgress',
+            isBackground: true,
+            aggregatedOutput: 'Watching...',
+          },
+          {
+            type: 'collabAgentToolCall',
+            id: 'col-1',
+            status: 'completed',
+            description: 'Review diff',
+            role: 'reviewer',
+            prompt: 'Check edge cases',
+            result: 'Looks good',
+            durationMs: 3200,
+          },
+        ],
+      },
+    ],
+    false,
+  );
+  expect(details.shells).toMatchObject([
+    {
+      id: 'cmd-1',
+      command: 'npm run watch',
+      state: 'running',
+      output: 'Watching...',
+      canStop: false,
+    },
+  ]);
+  expect(details.subagents).toMatchObject([
+    {
+      id: 'col-1',
+      title: 'Review diff',
+      role: 'reviewer',
+      state: 'done',
+      result: 'Looks good',
+      durationMs: 3200,
+    },
+  ]);
+  expect(details.telemetry).toEqual({
+    turnStartedAt: '2026-12-28T10:00:00.000Z',
+    lastTurnMs: 9000,
+    model: 'gpt-5.3-codex',
+    tokens: { input: 2000, output: 400, cached: 1000 },
+    context: { used: 3000, limit: 128_000 },
+  });
+});
+
+test('agy extracts background shells, subagents, and usage updates', () => {
+  const { details } = readAgyUpdates(
+    [
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'c1',
+        title: 'Dev server',
+        status: 'in_progress',
+        rawInput: { CommandLine: 'bun run dev', IsDaemon: true, toolSummary: 'Dev server' },
+      },
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 's1',
+        title: 'invoke_subagent',
+        status: 'completed',
+        rawInput: { Role: 'Codebase Researcher', TypeName: 'research', Prompt: 'Find routes' },
+        content: [{ type: 'content', content: { type: 'text', text: 'Found 4 routes' } }],
+      },
+      {
+        sessionUpdate: 'usage_update',
+        inputTokens: 1200,
+        outputTokens: 300,
+        contextUsed: 1500,
+        contextWindow: 1_000_000,
+        model: 'gemini-2.5-pro',
+        durationMs: 4100,
+      },
+    ],
+    folder,
+    false,
+  );
+  expect(details.shells).toMatchObject([
+    { id: 'c1', command: 'bun run dev', state: 'running', description: 'Dev server' },
+  ]);
+  expect(details.subagents).toMatchObject([
+    {
+      id: 's1',
+      title: 'Codebase Researcher',
+      role: 'research',
+      state: 'done',
+      result: 'Found 4 routes',
+    },
+  ]);
+  expect(details.telemetry).toMatchObject({
+    lastTurnMs: 4100,
+    model: 'gemini-2.5-pro',
+    tokens: { input: 1200, output: 300, cached: null },
+    context: { used: 1500, limit: 1_000_000 },
+  });
+});
+
+test('details helpers reject unsafe IDs and read Claude shell output and subagent transcript', async () => {
+  const machine = { id: 'laptop', device: 'laptop', login: null };
+  const place = { tool: 'claude' as const, id: 'sess-1', folder, claudeFolder: null };
+  const mainLines = [
+    JSON.stringify({
+      type: 'assistant',
+      uuid: '1',
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            id: 'bg1',
+            name: 'Bash',
+            input: { command: 'tail -f app.log', run_in_background: true },
+          },
+          {
+            type: 'tool_use',
+            id: 'sub1',
+            name: 'Agent',
+            input: { description: 'Check tests', prompt: 'Run tests' },
+          },
+        ],
+      },
+    }),
+    JSON.stringify({
+      type: 'user',
+      uuid: '2',
+      message: { content: [{ type: 'tool_result', tool_use_id: 'bg1', content: 'running' }] },
+      toolUseResult: { backgroundTaskId: 'sh-1', outputFile: '/tmp/claude/tasks/sh-1.output' },
+    }),
+    JSON.stringify({
+      type: 'user',
+      uuid: '3',
+      message: { content: [{ type: 'tool_result', tool_use_id: 'sub1', content: 'all green' }] },
+      toolUseResult: { agentId: 'sub-abc', status: 'completed' },
+    }),
+  ].join('\n');
+  const subLines = [
+    JSON.stringify({ type: 'user', uuid: 'u1', message: { content: 'Run tests' } }),
+    JSON.stringify({
+      type: 'assistant',
+      uuid: 'a1',
+      message: { content: [{ type: 'text', text: 'All 12 tests passed.' }] },
+    }),
+  ].join('\n');
+
+  const calls: string[][] = [];
+  const machines = {
+    async run(_: unknown, { args = [] }: { args?: readonly string[] }) {
+      calls.push([...args]);
+      const script = args[1] ?? '';
+      if (script.includes('subagents')) {
+        return {
+          ok: true as const,
+          value: { exitCode: 0, output: new TextEncoder().encode(subLines), errors: '' },
+        };
+      }
+      if (script.includes('tail -c')) {
+        return {
+          ok: true as const,
+          value: { exitCode: 0, output: new TextEncoder().encode('12\nhello world\n'), errors: '' },
+        };
+      }
+      if (script.includes('kill -TERM')) {
+        return { ok: true as const, value: { exitCode: 0, output: new Uint8Array(), errors: '' } };
+      }
+      return {
+        ok: true as const,
+        value: { exitCode: 0, output: new TextEncoder().encode(mainLines), errors: '' },
+      };
+    },
+  };
+
+  expect(await readShellOutput(machines, machine, place, '../etc/passwd')).toEqual({
+    ok: false,
+    problem: { kind: 'not_found' },
+  });
+  expect(await readShellOutput(machines, machine, place, 'sh-1')).toEqual({
+    ok: true,
+    value: { output: 'hello world\n', cut: false },
+  });
+  expect(await stopBackgroundShell(machines, machine, place, 'sh-1')).toEqual({
+    ok: true,
+    value: undefined,
+  });
+  const sub = await readSubagentConversation(machines, machine, place, 'sub1');
+  expect(sub.ok).toBe(true);
+  if (sub.ok) {
+    expect(sub.value.items).toMatchObject([
+      { kind: 'prompt', text: 'Run tests' },
+      { kind: 'answer', text: 'All 12 tests passed.' },
+    ]);
+  }
 });

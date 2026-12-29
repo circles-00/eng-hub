@@ -1,4 +1,11 @@
-import type { ConversationItem } from '@eng/contracts';
+import {
+  type BackgroundShell,
+  type ConversationItem,
+  emptySessionDetails,
+  type SessionDetails,
+  type SessionTelemetry,
+  type SubagentSummary,
+} from '@eng/contracts';
 import { z } from 'zod';
 import { withoutStyle } from '../clean-text';
 import {
@@ -33,24 +40,42 @@ const blockSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('image') }),
 ]);
 
+const usageSchema = z.object({
+  input_tokens: z.number().optional(),
+  cache_creation_input_tokens: z.number().optional(),
+  cache_read_input_tokens: z.number().optional(),
+  output_tokens: z.number().optional(),
+});
+
+const messageSchema = z.object({
+  id: z.string().optional(),
+  model: z.string().optional(),
+  usage: usageSchema.optional(),
+  content: z.union([z.string(), z.array(z.unknown())]),
+});
+
 const recordSchema = z.object({
-  type: z.enum(['user', 'assistant', 'system', 'attachment']),
+  type: z.enum(['user', 'assistant', 'system', 'attachment', 'progress']),
   uuid: z.string(),
+  timestamp: z.string().optional(),
   subtype: z.string().optional(),
+  durationMs: z.number().optional(),
+  parentToolUseID: z.string().optional(),
   isMeta: z.boolean().optional(),
   isSidechain: z.boolean().optional(),
   isCompactSummary: z.boolean().optional(),
-  message: z.object({ content: z.union([z.string(), z.array(z.unknown())]) }).optional(),
+  message: messageSchema.optional(),
   toolUseResult: z.unknown().optional(),
   content: z.unknown().optional(),
   attachment: z.unknown().optional(),
+  data: z.unknown().optional(),
 });
 
 /** What the user sent while it was at work, and it read in the middle of that. */
 const queuedSchema = z.object({
   type: z.literal('queued_command'),
   prompt: z.string(),
-  commandMode: z.literal('prompt'),
+  commandMode: z.string(),
 });
 
 const hunksSchema = z.array(
@@ -86,14 +111,75 @@ const pasteMark = /<\/?pasted_content id="[^"]*">\n?/g;
 /** Stands in the file after an interrupted turn, when the conversation goes on. Nobody said it. */
 const filler = 'No response requested.';
 
+const longestOutput = 20_000;
+const longestResult = 10_000;
+const maxRecentSteps = 8;
+
+interface TrackedShell extends BackgroundShell {
+  outputFile: string | null;
+}
+
+interface TrackedSubagent extends SubagentSummary {
+  transcriptId: string | null;
+}
+
+interface UsageEntry {
+  input: number;
+  output: number;
+  cached: number;
+  contextUsed: number;
+}
+
+interface TrackedTask {
+  text: string;
+  state: 'open' | 'now' | 'done';
+}
+
 /** Reads the records that Claude Code adds to the file of a conversation, one line each. */
 export function claudeReader(folder: string) {
   const items = new Map<string, ConversationItem>();
+  const shells = new Map<string, TrackedShell>();
+  const shellByToolUse = new Map<string, string>();
+  const subagents = new Map<string, TrackedSubagent>();
+  const subagentByTranscript = new Map<string, string>();
+  const usageByMessage = new Map<string, UsageEntry>();
+  const tasks = new Map<string, TrackedTask>();
+  const taskToolUse = new Map<string, string>();
   const planId = 'plan';
 
-  function readUse(id: string, name: string, input: Fields) {
+  let nextTaskNumber = 1;
+  let model: string | null = null;
+  let turnStartedAt: string | null = null;
+  let lastTurnMs: number | null = null;
+  let hasExplicitDuration = false;
+  let lastContextUsed: number | null = null;
+
+  function syncTaskPlan() {
+    if (tasks.size === 0) return;
+    items.delete(planId);
+    items.set(planId, {
+      id: planId,
+      kind: 'plan',
+      steps: [...tasks.values()],
+    });
+  }
+
+  function recordUsage(messageId: string, usage: z.infer<typeof usageSchema>) {
+    const input = Math.max(0, Math.round(usage.input_tokens ?? 0));
+    const output = Math.max(0, Math.round(usage.output_tokens ?? 0));
+    const cached = Math.max(
+      0,
+      Math.round((usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0)),
+    );
+    const contextUsed = input + cached;
+    usageByMessage.set(messageId, { input, output, cached, contextUsed });
+    if (contextUsed > 0) lastContextUsed = contextUsed;
+  }
+
+  function readUse(id: string, name: string, input: Fields, at: string | null) {
     const todos = name === 'TodoWrite' ? todosSchema.safeParse(input.todos) : undefined;
     if (todos?.success) {
+      tasks.clear();
       // One plan, where it was last changed.
       items.delete(planId);
       items.set(planId, {
@@ -101,17 +187,332 @@ export function claudeReader(folder: string) {
         kind: 'plan',
         steps: todos.data.map(({ content, status }) => ({
           text: content,
-          state: status === 'completed' ? 'done' : status === 'in_progress' ? 'now' : 'open',
+          state: planStateOf(status),
         })),
       });
       return;
     }
+
+    if (name === 'TaskCreate') {
+      const subject = textIn(input.subject) ?? textIn(input.description);
+      if (subject) {
+        const key = String(nextTaskNumber++);
+        tasks.set(key, { text: subject, state: 'open' });
+        taskToolUse.set(id, key);
+        syncTaskPlan();
+      }
+      return;
+    }
+
+    if (name === 'TaskUpdate') {
+      const taskId =
+        textIn(input.taskId) ?? (typeof input.taskId === 'number' ? String(input.taskId) : null);
+      const status = textIn(input.status);
+      const subject = textIn(input.subject);
+      if (taskId) {
+        if (status === 'deleted') {
+          tasks.delete(taskId);
+        } else {
+          const existing = tasks.get(taskId);
+          if (existing) {
+            if (subject) existing.text = subject;
+            if (status) existing.state = planStateOf(status);
+          } else if (subject) {
+            tasks.set(taskId, { text: subject, state: status ? planStateOf(status) : 'open' });
+          }
+        }
+        syncTaskPlan();
+      }
+      return;
+    }
+
+    if (name === 'Bash' && input.run_in_background === true) {
+      const command = textIn(input.command) ?? 'Shell';
+      const shell: TrackedShell = {
+        id,
+        command,
+        description: textIn(input.description),
+        state: 'running',
+        exitCode: null,
+        startedAt: at,
+        endedAt: null,
+        durationMs: null,
+        output: null,
+        hasLiveOutput: false,
+        canStop: false,
+        outputFile: null,
+      };
+      shells.set(id, shell);
+      shellByToolUse.set(id, id);
+    }
+
+    if (name === 'Agent' || name === 'Task') {
+      const prompt = textIn(input.prompt);
+      const title =
+        textIn(input.description) ?? (prompt ? firstLineOf(prompt) : null) ?? 'Subagent';
+      const role = textIn(input.subagent_type) ?? textIn(input.name);
+      subagents.set(id, {
+        id,
+        title,
+        role,
+        prompt,
+        state: 'working',
+        startedAt: at,
+        endedAt: null,
+        durationMs: null,
+        stepCount: 0,
+        recentSteps: [],
+        result: null,
+        hasConversation: false,
+        transcriptId: null,
+      });
+    }
+
+    if (name === 'TaskStop' || name === 'KillShell') {
+      const targetId = textIn(input.task_id) ?? textIn(input.shell_id);
+      if (targetId) {
+        const shell = findShell(targetId);
+        if (shell && shell.state === 'running') {
+          shell.state = 'stopped';
+          shell.endedAt = at;
+          shell.durationMs = durationBetween(shell.startedAt, at) ?? shell.durationMs;
+        }
+        const sub = findSubagent(targetId);
+        if (sub && sub.state === 'working') {
+          sub.state = 'stopped';
+          sub.endedAt = at;
+          sub.durationMs = durationBetween(sub.startedAt, at) ?? sub.durationMs;
+        }
+      }
+    }
+
     items.set(id, stepItem({ id, state: 'running', ...describeUse(name, input, folder) }));
   }
 
-  function readResult(id: string, content: unknown, isError: boolean, result: unknown) {
+  function findShell(id: string): TrackedShell | undefined {
+    const mapped = shellByToolUse.get(id) ?? id;
+    return shells.get(mapped) ?? shells.get(id);
+  }
+
+  function findSubagent(id: string): TrackedSubagent | undefined {
+    const mapped = subagentByTranscript.get(id) ?? id;
+    return subagents.get(mapped) ?? subagents.get(id);
+  }
+
+  function bindShellId(oldId: string, newId: string): TrackedShell | undefined {
+    const shell = shells.get(oldId);
+    if (!shell || oldId === newId) return shell;
+    shells.delete(oldId);
+    shell.id = newId;
+    shells.set(newId, shell);
+    for (const [toolUseId, mapped] of shellByToolUse) {
+      if (mapped === oldId) shellByToolUse.set(toolUseId, newId);
+    }
+    return shell;
+  }
+
+  function readShellResult(
+    toolUseId: string,
+    step: Step,
+    contentText: string,
+    isError: boolean,
+    result: unknown,
+    at: string | null,
+  ) {
+    const fields = isFields(result) ? result : {};
+    const bgId =
+      textIn(fields.backgroundTaskId) ??
+      textIn(fields.task_id) ??
+      textIn(fields.shell_id) ??
+      extractBackgroundId(contentText);
+    const outputFile =
+      textIn(fields.outputFile) ?? textIn(fields.output_file) ?? extractOutputFile(contentText);
+    const existing = findShell(toolUseId);
+    if (!existing && !bgId && !outputFile) return;
+
+    const canonicalId = bgId ?? existing?.id ?? toolUseId;
+    let shell = existing ? bindShellId(existing.id, canonicalId) : undefined;
+    if (!shell) {
+      shell = {
+        id: canonicalId,
+        command: step.input ?? step.title,
+        description: null,
+        state: 'running',
+        exitCode: null,
+        startedAt: at,
+        endedAt: null,
+        durationMs: null,
+        output: null,
+        hasLiveOutput: false,
+        canStop: false,
+        outputFile: null,
+      };
+      shells.set(canonicalId, shell);
+    }
+    shellByToolUse.set(toolUseId, canonicalId);
+    if (outputFile) {
+      shell.outputFile = outputFile;
+      shell.hasLiveOutput = true;
+      shell.canStop = true;
+    }
+    const combinedOutput = [textIn(fields.stdout), textIn(fields.stderr)]
+      .filter(Boolean)
+      .join('\n');
+    if (combinedOutput) shell.output = shortenText(withoutStyle(combinedOutput), longestOutput);
+    else if (contentText && !shell.output) {
+      shell.output = shortenText(withoutStyle(contentText), longestOutput);
+    }
+    if (typeof fields.exitCode === 'number') shell.exitCode = Math.trunc(fields.exitCode);
+    if (isError && !outputFile && !bgId) {
+      shell.state = 'failed';
+      shell.endedAt = at;
+      shell.durationMs = durationBetween(shell.startedAt, at) ?? shell.durationMs;
+    }
+  }
+
+  function readSubagentResult(
+    toolUseId: string,
+    contentText: string,
+    isError: boolean,
+    result: unknown,
+    at: string | null,
+  ) {
+    const sub = subagents.get(toolUseId);
+    if (!sub) return;
+    const fields = isFields(result) ? result : {};
+    const agentId =
+      textIn(fields.agentId) ?? textIn(fields.agent_id) ?? extractAgentId(contentText);
+    if (agentId) {
+      sub.transcriptId = agentId;
+      sub.hasConversation = true;
+      subagentByTranscript.set(agentId, sub.id);
+    }
+    if (typeof fields.totalDurationMs === 'number' && fields.totalDurationMs >= 0) {
+      sub.durationMs = Math.round(fields.totalDurationMs);
+    }
+    if (typeof fields.totalToolUseCount === 'number' && fields.totalToolUseCount >= 0) {
+      sub.stepCount = Math.max(sub.stepCount, Math.trunc(fields.totalToolUseCount));
+    }
+    const status = textIn(fields.status);
+    const isAsync = status === 'async_launched' || fields.isAsync === true;
+    if (!isAsync) {
+      sub.state =
+        isError || status === 'failed' ? 'failed' : status === 'stopped' ? 'stopped' : 'done';
+      sub.endedAt = at;
+      if (sub.durationMs === null) {
+        sub.durationMs = durationBetween(sub.startedAt, at);
+      }
+      const resultText = textOf(fields.content) || contentText;
+      if (resultText.trim())
+        sub.result = shortenText(withoutStyle(resultText.trim()), longestResult);
+    }
+  }
+
+  function readTaskNotification(text: string, at: string | null) {
+    if (!text.includes('<task-notification>')) return;
+    const taskId = tagValue(text, 'task-id');
+    const status = tagValue(text, 'status');
+    const outputFile = tagValue(text, 'output-file');
+    const summary = tagValue(text, 'summary');
+    const result = tagValue(text, 'result');
+    const exitRaw = tagValue(text, 'exit-code');
+    const exitCode =
+      exitRaw !== null && /^-?\d+$/.test(exitRaw)
+        ? Number(exitRaw)
+        : extractExitCode(summary ?? result ?? '');
+
+    if (!taskId) return;
+    const shell = findShell(taskId);
+    if (shell) {
+      if (outputFile) {
+        shell.outputFile = outputFile;
+        shell.hasLiveOutput = true;
+      }
+      if (status) shell.state = shellStateOf(status);
+      if (exitCode !== null) shell.exitCode = exitCode;
+      if (shell.state !== 'running') {
+        shell.endedAt = at;
+        shell.durationMs = durationBetween(shell.startedAt, at) ?? shell.durationMs;
+      }
+      const shown = result || summary;
+      if (shown) shell.output = shortenText(withoutStyle(shown), longestOutput);
+      return;
+    }
+
+    const sub = findSubagent(taskId);
+    if (sub) {
+      if (status) sub.state = subagentStateOf(status);
+      if (sub.state !== 'working') {
+        sub.endedAt = at;
+        sub.durationMs = durationBetween(sub.startedAt, at) ?? sub.durationMs;
+      }
+      const shown = result || summary;
+      if (shown) sub.result = shortenText(withoutStyle(shown), longestResult);
+    }
+  }
+
+  function readProgress(parentToolUseId: string | undefined, data: unknown) {
+    if (!isFields(data)) return;
+    const agentId = textIn(data.agentId) ?? textIn(data.agent_id);
+    const sub =
+      (parentToolUseId ? subagents.get(parentToolUseId) : undefined) ??
+      (agentId ? findSubagent(agentId) : undefined);
+    if (!sub) return;
+    if (agentId && !sub.transcriptId) {
+      sub.transcriptId = agentId;
+      sub.hasConversation = true;
+      subagentByTranscript.set(agentId, sub.id);
+    }
+    const inner = isFields(data.message) ? data.message : undefined;
+    const nested = inner && isFields(inner.message) ? inner.message : inner;
+    const content = nested?.content;
+    if (!Array.isArray(content)) return;
+    for (const part of content) {
+      const block = blockSchema.safeParse(part).data;
+      if (block?.type === 'tool_use') {
+        sub.stepCount += 1;
+        const { title } = describeUse(block.name, block.input, folder);
+        sub.recentSteps.push(title);
+        if (sub.recentSteps.length > maxRecentSteps) {
+          sub.recentSteps.splice(0, sub.recentSteps.length - maxRecentSteps);
+        }
+      }
+    }
+  }
+
+  function readResult(
+    id: string,
+    content: unknown,
+    isError: boolean,
+    result: unknown,
+    at: string | null,
+  ) {
+    const taskKey = taskToolUse.get(id);
+    if (taskKey) {
+      const fields = isFields(result) ? result : {};
+      const taskObj = isFields(fields.task) ? fields.task : undefined;
+      const realId = textIn(taskObj?.id);
+      if (realId && realId !== taskKey) {
+        const entry = tasks.get(taskKey);
+        if (entry) {
+          tasks.delete(taskKey);
+          tasks.set(realId, entry);
+          syncTaskPlan();
+        }
+      }
+      return;
+    }
+
+    const contentText = textOf(content);
+    if (subagents.has(id)) {
+      readSubagentResult(id, contentText, isError, result, at);
+    }
+
     const step = items.get(id);
     if (step?.kind !== 'step') return;
+
+    readShellResult(id, step, contentText, isError, result, at);
+
     const shell = shellEditSchema.safeParse(result).data?.bashEditDiff;
     if (shell && shell.files.length + shell.changedFiles.length > 0) {
       const changes = changesOf(shell, folder);
@@ -123,7 +524,7 @@ export function claudeReader(folder: string) {
           : `${first?.status === 'added' ? 'Write' : 'Edit'} ${first?.path}`;
       const state = isError ? 'failed' : 'done';
       // What it did to files counts also when it failed after that.
-      items.set(id, stepItem({ ...step, title, state, output: textOf(content), changes }));
+      items.set(id, stepItem({ ...step, title, state, output: contentText, changes }));
       return;
     }
     const patched = patchSchema.safeParse(result).data;
@@ -140,7 +541,7 @@ export function claudeReader(folder: string) {
       ...step,
       state: isError ? 'failed' : 'done',
       // The change itself says more than that it was made.
-      output: changes.length > 0 && !isError ? null : textOf(content),
+      output: changes.length > 0 && !isError ? null : contentText,
       changes: isError ? [] : changes,
     });
     items.set(id, { ...done, cut: done.cut || step.cut });
@@ -153,33 +554,108 @@ export function claudeReader(folder: string) {
     if (shown && !shown.startsWith('(no content)')) items.set(id, outputItem(id, shown));
   }
 
-  function readPrompt(id: string, text: string) {
+  function readPrompt(id: string, text: string, at: string | null) {
+    if (text.includes('<task-notification>')) {
+      readTaskNotification(text, at);
+      return;
+    }
     const command = /<command-name>([^<]*)<\/command-name>/.exec(text)?.[1];
     const args = /<command-args>([^<]*)<\/command-args>/.exec(text)?.[1];
-    if (command) items.set(id, promptItem(id, [command, args].filter(Boolean).join(' ')));
-    else if (text.startsWith('[Request interrupted')) {
+    if (command) {
+      items.set(id, promptItem(id, [command, args].filter(Boolean).join(' ')));
+      return;
+    }
+    if (text.startsWith('[Request interrupted')) {
       items.set(id, { id, kind: 'note', text: 'You stopped it here.' });
-    } else if (text.startsWith('<local-command-std')) readOutput(id, text);
+      return;
+    }
+    if (text.startsWith('<local-command-std')) {
+      readOutput(id, text);
+      return;
+    }
     // What the tool tells the model about itself.
-    else if (!/^<(local-command|system-|task-|bash-)/.test(text)) {
+    if (!/^<(local-command|system-|task-|bash-)/.test(text)) {
+      if (at) {
+        turnStartedAt = at;
+        hasExplicitDuration = false;
+      }
       items.set(id, promptItem(id, text.replaceAll(pasteMark, '').trim()));
     }
+  }
+
+  function buildTelemetry(): SessionTelemetry {
+    let input = 0;
+    let output = 0;
+    let cached = 0;
+    for (const entry of usageByMessage.values()) {
+      input += entry.input;
+      output += entry.output;
+      cached += entry.cached;
+    }
+    const hasTokens = usageByMessage.size > 0;
+    const limit = model ? contextLimitOf(model) : null;
+    return {
+      turnStartedAt,
+      lastTurnMs,
+      model,
+      tokens: hasTokens ? { input, output, cached: cached > 0 ? cached : null } : null,
+      context: lastContextUsed !== null ? { used: lastContextUsed, limit } : null,
+    };
   }
 
   return {
     read(line: unknown) {
       const record = recordSchema.safeParse(line);
       if (!record.success) return;
-      const { type, uuid, subtype, message, isMeta, isSidechain, toolUseResult } = record.data;
+      const {
+        type,
+        uuid,
+        timestamp,
+        subtype,
+        durationMs,
+        parentToolUseID,
+        message,
+        isMeta,
+        isSidechain,
+        toolUseResult,
+        data,
+      } = record.data;
+      const at = isoTimestamp(timestamp);
+
+      if (type === 'progress') {
+        readProgress(parentToolUseID, data);
+        return;
+      }
+
       if (subtype === 'compact_boundary') {
         items.set(uuid, { id: uuid, kind: 'note', text: 'The conversation was shortened here.' });
       }
+      if (subtype === 'turn_duration' && typeof durationMs === 'number' && durationMs >= 0) {
+        lastTurnMs = Math.round(durationMs);
+        hasExplicitDuration = true;
+      }
       if (subtype === 'local_command' && typeof record.data.content === 'string') {
-        readPrompt(uuid, record.data.content);
+        readPrompt(uuid, record.data.content, at);
       }
       const queued = queuedSchema.safeParse(record.data.attachment).data;
-      if (queued && !isMeta && !isSidechain) readPrompt(uuid, queued.prompt);
+      if (queued && !isMeta && !isSidechain) {
+        if (queued.commandMode === 'task-notification') {
+          readTaskNotification(queued.prompt, at);
+        } else if (queued.commandMode === 'prompt') {
+          readPrompt(uuid, queued.prompt, at);
+        }
+      }
       if (!message || isMeta || isSidechain || record.data.isCompactSummary) return;
+
+      if (type === 'assistant') {
+        if (message.model) model = message.model;
+        if (message.usage) recordUsage(message.id ?? uuid, message.usage);
+        if (at && turnStartedAt && !hasExplicitDuration) {
+          const elapsed = durationBetween(turnStartedAt, at);
+          if (elapsed !== null) lastTurnMs = elapsed;
+        }
+      }
+
       const content =
         typeof message.content === 'string'
           ? [{ type: 'text', text: message.content }]
@@ -187,17 +663,34 @@ export function claudeReader(folder: string) {
       for (const [index, each] of content.entries()) {
         const block = blockSchema.safeParse(each).data;
         const id = `${uuid}/${index}`;
-        if (block?.type === 'tool_use') readUse(block.id, block.name, block.input);
+        if (block?.type === 'tool_use') readUse(block.id, block.name, block.input, at);
         else if (block?.type === 'tool_result') {
-          readResult(block.tool_use_id, block.content, block.is_error ?? false, toolUseResult);
+          readResult(block.tool_use_id, block.content, block.is_error ?? false, toolUseResult, at);
         } else if (block?.type === 'image') items.set(id, promptItem(id, 'A picture'));
         else if (block?.type === 'text' && block.text.trim()) {
-          if (type === 'user') readPrompt(id, block.text);
+          if (type === 'user') readPrompt(id, block.text, at);
           else if (block.text !== filler) items.set(id, answerItem(id, block.text));
         }
       }
     },
     items: () => [...items.values()],
+    details(): SessionDetails {
+      return {
+        ...emptySessionDetails,
+        shells: [...shells.values()].map(({ outputFile: _, ...shell }) => ({ ...shell })),
+        subagents: [...subagents.values()].map(({ transcriptId: _, ...sub }) => ({
+          ...sub,
+          recentSteps: [...sub.recentSteps],
+        })),
+        telemetry: buildTelemetry(),
+      };
+    },
+    shellFile(shellId: string): string | null {
+      return findShell(shellId)?.outputFile ?? null;
+    },
+    subagentTranscriptId(subagentId: string): string | null {
+      return findSubagent(subagentId)?.transcriptId ?? null;
+    },
   };
 }
 
@@ -269,4 +762,77 @@ function textOf(content: unknown): string {
   return content
     .flatMap((part) => (isFields(part) ? (textIn(part.text) ?? `[${textIn(part.type)}]`) : []))
     .join('\n');
+}
+
+function isoTimestamp(value: string | undefined): string | null {
+  if (!value) return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+}
+
+function durationBetween(start: string | null, end: string | null): number | null {
+  if (!start || !end) return null;
+  const ms = Date.parse(end) - Date.parse(start);
+  return Number.isFinite(ms) && ms >= 0 ? Math.round(ms) : null;
+}
+
+function planStateOf(status: string): 'open' | 'now' | 'done' {
+  if (status === 'completed' || status === 'done') return 'done';
+  if (status === 'in_progress' || status === 'now') return 'now';
+  return 'open';
+}
+
+function shellStateOf(status: string): BackgroundShell['state'] {
+  const lower = status.toLowerCase();
+  if (lower === 'completed' || lower === 'done') return 'done';
+  if (lower === 'failed' || lower === 'error') return 'failed';
+  if (lower === 'killed' || lower === 'stopped' || lower === 'cancelled') return 'stopped';
+  return 'running';
+}
+
+function subagentStateOf(status: string): SubagentSummary['state'] {
+  const lower = status.toLowerCase();
+  if (lower === 'completed' || lower === 'done') return 'done';
+  if (lower === 'failed' || lower === 'error') return 'failed';
+  if (lower === 'killed' || lower === 'stopped' || lower === 'cancelled') return 'stopped';
+  return 'working';
+}
+
+function tagValue(text: string, tag: string): string | null {
+  const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text);
+  const value = match?.[1]?.trim();
+  return value || null;
+}
+
+function extractBackgroundId(text: string): string | null {
+  return /\b(?:background with ID|task_id|task ID):\s*([A-Za-z0-9._-]+)/i.exec(text)?.[1] ?? null;
+}
+
+function extractOutputFile(text: string): string | null {
+  return /(?:output (?:is being written to|file)|Output file):\s*(\S+)/i.exec(text)?.[1] ?? null;
+}
+
+function extractAgentId(text: string): string | null {
+  return /\bagentId:\s*([A-Za-z0-9._-]+)/.exec(text)?.[1] ?? null;
+}
+
+function extractExitCode(text: string): number | null {
+  const match = /\bexit(?:ed with)? code\s+(-?\d+)/i.exec(text)?.[1];
+  return match !== undefined ? Number(match) : null;
+}
+
+function firstLineOf(text: string): string {
+  const [line = ''] = text.trim().split('\n');
+  return line.length > 100 ? `${line.slice(0, 99)}…` : line;
+}
+
+function shortenText(text: string, most: number): string {
+  return text.length > most ? `${text.slice(0, most - 1)}…` : text;
+}
+
+function contextLimitOf(model: string): number | null {
+  const lower = model.toLowerCase();
+  if (lower.includes('[1m]') || lower.endsWith('-1m')) return 1_000_000;
+  if (lower.startsWith('claude-')) return 200_000;
+  return null;
 }
