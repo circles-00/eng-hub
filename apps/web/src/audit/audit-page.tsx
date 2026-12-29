@@ -33,6 +33,8 @@ const actions: Record<AuditAction, string> = {
   item_removed: 'Removed from rules and skills',
   shared_item_on: 'Switched a shared item on',
   shared_item_off: 'Switched a shared item off',
+  project_item_on: 'Switched an item on again for a project',
+  project_item_off: 'Switched an item off for a project',
   skill_imported: 'Copied a skill from a machine',
   skill_not_imported: 'Did not copy a skill from a machine',
   library_synced: 'Sent rules and skills to a machine',

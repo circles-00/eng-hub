@@ -49,21 +49,30 @@ When you are done, write a summary
 /** The user's own habits, which each workspace can change. */
 const texts: Record<DefaultRuleName, string> = { review: reviewRules, conflicts: conflictRules };
 
-/** Those that the workspace has no rule of its own for. */
-export function defaultRules(workspace: WorkspaceContext, shared: Library) {
-  const own = itemsInUse(workspace, shared).filter(({ kind }) => kind === 'rule');
+export const defaultRuleText = (name: DefaultRuleName) => texts[name];
+
+/** Those that neither the project nor its workspace has a rule of its own for. */
+export function defaultRules(
+  workspace: WorkspaceContext,
+  shared: Library,
+  projectId: string | null,
+) {
+  const own = itemsInUse(workspace, shared, projectId).filter(({ kind }) => kind === 'rule');
   return defaultRuleNames
     .filter((wanted) => !own.some(({ name }) => name === wanted))
     .map((name) => ({ name, text: texts[name] }));
 }
 
-/** Null when the workspace uses its own, which reaches every tool with its other rules. */
+/** Null when there is another in its place, which reaches every tool with its other rules. */
 export function defaultRule(
   workspace: WorkspaceContext,
   shared: Library,
+  projectId: string | null,
   wanted: DefaultRuleName,
 ): string | null {
-  return defaultRules(workspace, shared).find(({ name }) => name === wanted)?.text ?? null;
+  return (
+    defaultRules(workspace, shared, projectId).find(({ name }) => name === wanted)?.text ?? null
+  );
 }
 
 export function changeDefaultRule(

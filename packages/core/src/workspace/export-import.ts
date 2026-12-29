@@ -38,6 +38,7 @@ export function exportWorkspace(
     })),
     library: workspace.library.list(),
     sharedItemsOn: workspace.sharedItemsOn.list().map(({ id }) => id),
+    projectLibrary: workspace.projectLibrary.list(),
     reviewSettings: settings ? { tool: settings.tool, choices: settings.choices } : null,
     timeEntries: workspace.timeEntries.list().map((entry) =>
       entry.startedAt !== undefined
@@ -115,6 +116,9 @@ export function importWorkspace(
     }
     for (const id of input.bundle.sharedItemsOn) {
       context.sharedItemsOn.save({ id });
+    }
+    for (const item of input.bundle.projectLibrary) {
+      context.projectLibrary.save(item);
     }
     if (input.bundle.reviewSettings) {
       context.reviewSettings.save({ id: 'settings', ...input.bundle.reviewSettings });

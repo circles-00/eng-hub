@@ -6,6 +6,7 @@ import type {
   StoredAgent,
   StoredItem,
   StoredMachine,
+  StoredProjectItem,
   StoredPrompt,
 } from './records';
 
@@ -49,6 +50,8 @@ export interface WorkspaceContext extends ReviewStores, DayStores {
   readonly library: Records<StoredItem>;
   /** IDs of the items of the shared library that it uses. */
   readonly sharedItemsOn: Records<{ id: string }>;
+  /** Only what projects change. All else they take from the workspace. */
+  readonly projectLibrary: Records<StoredProjectItem>;
   readonly secrets: SecretStore;
   readonly audit: AuditLog;
   /** Either everything `work` changes is kept or, when it throws, nothing. */

@@ -50,7 +50,8 @@ async function setUp() {
     isOnline: () => true,
     hubUser: 'sam',
     shared,
-    currentLibrary: () => currentLibrary(workspace, shared),
+    currentLibrary: (_: unknown, project: string | null) =>
+      currentLibrary(workspace, shared, project),
   };
   const events: AgentEvent[] = [];
   const errors: unknown[] = [];
@@ -138,7 +139,7 @@ test('an agent starts with the library, a worktree of its own and the chosen per
   expect(agent.branch).toMatch(/^agent\/fix-the-login-rm-rf-and-more-[\w-]{6}$/);
   const { launch, host } = fake.agent(id);
   expect(launch).toMatchObject({ permissions: 'manual', folder: agent.folder });
-  expect(launch?.library).toBe(`${launch?.workspaceFolder}/library`);
+  expect(launch?.library).toBe(`${launch?.workspaceFolder}/library-web`);
   expect(host.session).toContain(workspace.id);
   expect([...device('laptop').files.keys()].some((path) => path.endsWith('rules.md'))).toBe(true);
   expect(copies.has(agent.folder ?? '')).toBe(true);

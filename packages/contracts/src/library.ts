@@ -124,6 +124,8 @@ function itemRoutes<Place extends string>(place: Place) {
 }
 
 export const workspaceItemRoutes = itemRoutes('w/:workspaceId/library');
+/** Those that a project has of its own. */
+export const projectItemRoutes = itemRoutes('w/:workspaceId/projects/:projectId/library');
 export const sharedItemRoutes = itemRoutes('shared-library');
 
 export const switchSharedItemRoute = {
@@ -172,4 +174,51 @@ export const changeDefaultRuleRoute = {
   path: '/api/w/:workspaceId/default-rules',
   body: z.object({ name: z.enum(defaultRuleNames) }),
   response: itemDetailSchema,
+} as const satisfies RouteContract;
+
+const projectChangeSchema = itemSchema.extend({
+  /**
+   * - `replaced`: the project has its own version of it.
+   * - `added`: only the project has it.
+   * - `off`: the project goes without it.
+   */
+  change: z.enum(['replaced', 'added', 'off']),
+  /** What would be used without this change. Null when the workspace has nothing of this name. */
+  insteadOf: z.enum(['workspace', 'default']).nullable(),
+});
+
+export type ProjectChange = z.infer<typeof projectChangeSchema>;
+
+const inheritedItemSchema = itemSchema.extend({
+  /** From the shared library, where the workspace switched it on. */
+  shared: z.boolean(),
+});
+
+export type InheritedItem = z.infer<typeof inheritedItemSchema>;
+
+/** How a project differs from its workspace, and what it takes from there as it is. */
+export const listProjectLibraryRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/projects/:projectId/library',
+  response: z.object({
+    changes: z.array(projectChangeSchema),
+    inherited: z.array(inheritedItemSchema),
+    /** The hub's own rules that neither the project nor its workspace takes the place of. */
+    defaults: z.array(z.object({ name: z.enum(defaultRuleNames), text: z.string() })),
+  }),
+} as const satisfies RouteContract;
+
+/** Copies what the project inherits, to be changed there. */
+export const replaceInProjectRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/projects/:projectId/replaced-items',
+  body: z.object({ kind: kindSchema, name: itemNameSchema }),
+  response: itemDetailSchema,
+} as const satisfies RouteContract;
+
+export const switchInProjectRoute = {
+  method: 'PUT',
+  path: '/api/w/:workspaceId/projects/:projectId/switched-items',
+  body: z.object({ kind: kindSchema, name: itemNameSchema, on: z.boolean() }),
+  response: doneSchema,
 } as const satisfies RouteContract;
