@@ -112,7 +112,13 @@ test.each([
     await Bun.write(join(hub.folder, 'saved.sqlite'), Bun.file(file));
     await harm(file);
   });
-  const before = await readdir(folder);
+  // SQLite removes these two by itself, some time after the database was closed.
+  const isPassing = (name: string) => /-(wal|shm)$/.test(name);
+  const look = async () => ({
+    files: (await readdir(folder)).filter((name) => !isPassing(name)),
+    content: (await Bun.file(file).exists()) ? await Bun.file(file).text() : null,
+  });
+  const before = await look();
 
   const { workspaces } = await readAs(listWorkspacesRoute, await send('GET', '/api/workspaces'));
   expect(workspaces.map(({ damaged }) => damaged)).toEqual([true, false]);
@@ -121,7 +127,7 @@ test.each([
   expect(await messageFrom(audit)).toContain(`workspaces/${id}`);
   expect((await send('PATCH', `/api/workspaces/${id}`, { name: 'Other' })).status).toBe(500);
   expect((await send('GET', `/api/w/${other.id}/audit`)).status).toBe(200);
-  expect(await readdir(folder)).toEqual(before);
+  expect(await look()).toEqual(before);
 
   await rename(join(hub.folder, 'saved.sqlite'), file);
   const restored = await readAs(listAuditRoute, await send('GET', `/api/w/${id}/audit`));
