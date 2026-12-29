@@ -32,7 +32,11 @@ export function ImportWorkspaceDialog({
 
   const importMutation = useHubMutation(importWorkspaceRoute, (workspace) => {
     onOpenChange(false);
-    navigate({ to: '/w/$workspaceId', params: { workspaceId: workspace.id } });
+    navigate({
+      to: '/w/$workspaceId',
+      params: { workspaceId: workspace.id },
+      ignoreBlocker: true,
+    });
   });
 
   function reset() {
