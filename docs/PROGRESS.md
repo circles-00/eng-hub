@@ -9,6 +9,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 **Start here:**
 1. Work in `.claude/worktrees/s21-fix-comments`, branch `task/S21-fix-comments`. Not in the main folder, and not in an older worktree.
 2. Read `docs/briefs/S21-fix-comments.md` **in that worktree**: the task, the user's own words, and at the end "Where this stands", with what is done, what is missing, what was tested and the next steps.
+   Parts 1 to 5 are written (`796ca86`). First of all run `apps/hub/src/agents-on-machine.test.ts` alone, with 10 minutes or more: it covers starting agents, which this changed, and it never finished. Then `apps/hub/src/workspaces/isolation.test.ts`, and look at the sidebar when narrow, pressed, dark and on a phone.
 3. Before you merge into `build`, merge `build` into the branch. The approved label (`374dfbe`) is in both already.
 4. Finish the brief, run the affected tests, have it checked by somebody other than the builder, fix once, merge into `build`, restart the app (see "The user's app"), and tell the user.
 
