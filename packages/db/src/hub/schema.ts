@@ -1,4 +1,4 @@
-import type { WorkspaceColour } from '@eng/contracts';
+import type { NotificationSettings, WorkspaceColour } from '@eng/contracts';
 import type { OwedStop, StoredItem } from '@eng/core';
 import { blob, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { records } from '../record-columns';
@@ -52,3 +52,23 @@ export const runningTimer = sqliteTable('running_timer', {
 });
 
 export const owedStops = sqliteTable('owed_stops', records<OwedStop>());
+
+export const workspaceNotificationSettings = sqliteTable('workspace_notification_settings', {
+  workspaceId: text('workspace_id').primaryKey(),
+  settings: text({ mode: 'json' }).$type<NotificationSettings>().notNull(),
+});
+
+export const pushSubscriptions = sqliteTable('push_subscriptions', {
+  id: text().primaryKey(),
+  endpoint: text().notNull().unique(),
+  p256dh: text().notNull(),
+  auth: text().notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+/** Holds at most the row with ID 1: the hub's VAPID keypair for Web Push. */
+export const vapidKeys = sqliteTable('vapid_keys', {
+  id: integer().primaryKey(),
+  publicKey: text('public_key').notNull(),
+  privateKeyJwk: text('private_key_jwk').notNull(),
+});

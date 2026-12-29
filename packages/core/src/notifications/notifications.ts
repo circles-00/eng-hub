@@ -1,0 +1,134 @@
+import type { NotificationSettings, QuietHours } from '@eng/contracts';
+import type { Clock } from '../ports/clock';
+import type { NotificationMessage, NotificationStore, Notifier } from '../ports/notifier';
+
+export function defaultNotificationSettings(): NotificationSettings {
+  return {
+    enabled: false,
+    quietHours: {
+      enabled: false,
+      start: '22:00',
+      end: '08:00',
+      timeZone: 'UTC',
+    },
+    mutedAgentIds: [],
+  };
+}
+
+export function readWorkspaceNotificationSettings(
+  store: Pick<NotificationStore, 'readSettings'>,
+  workspaceId: string,
+): NotificationSettings {
+  return store.readSettings(workspaceId) ?? defaultNotificationSettings();
+}
+
+export function saveWorkspaceNotificationSettings(
+  store: Pick<NotificationStore, 'readSettings' | 'saveSettings'>,
+  workspaceId: string,
+  change: { enabled: boolean; quietHours: QuietHours },
+): NotificationSettings {
+  const existing = readWorkspaceNotificationSettings(store, workspaceId);
+  const next: NotificationSettings = {
+    enabled: change.enabled,
+    quietHours: change.quietHours,
+    mutedAgentIds: existing.mutedAgentIds,
+  };
+  store.saveSettings(workspaceId, next);
+  return next;
+}
+
+export function setAgentMuted(
+  store: Pick<NotificationStore, 'readSettings' | 'saveSettings'>,
+  workspaceId: string,
+  agentId: string,
+  muted: boolean,
+): boolean {
+  const existing = readWorkspaceNotificationSettings(store, workspaceId);
+  const set = new Set(existing.mutedAgentIds);
+  if (muted) set.add(agentId);
+  else set.delete(agentId);
+  store.saveSettings(workspaceId, { ...existing, mutedAgentIds: [...set] });
+  return muted;
+}
+
+/**
+ * Returns whether `now` falls inside the configured quiet hours in the configured time zone.
+ * Handles both overnight ranges (e.g. 22:00 to 08:00) and same-day ranges (e.g. 13:00 to 14:00).
+ */
+export function isInQuietHours(quietHours: QuietHours, now: Date): boolean {
+  if (!quietHours.enabled) return false;
+  const startMinutes = parseMinutes(quietHours.start);
+  const endMinutes = parseMinutes(quietHours.end);
+  if (startMinutes === endMinutes) return false;
+
+  const currentMinutes = localMinutesInTimeZone(now, quietHours.timeZone);
+  if (startMinutes < endMinutes) {
+    return currentMinutes >= startMinutes && currentMinutes < endMinutes;
+  }
+  // Overnight window, e.g. 22:00 -> 08:00.
+  return currentMinutes >= startMinutes || currentMinutes < endMinutes;
+}
+
+export function shouldNotify(
+  settings: NotificationSettings,
+  message: Pick<NotificationMessage, 'agentId'>,
+  now: Date,
+): boolean {
+  if (!settings.enabled) return false;
+  if (isInQuietHours(settings.quietHours, now)) return false;
+  if (message.agentId && settings.mutedAgentIds.includes(message.agentId)) return false;
+  return true;
+}
+
+export function createNotificationDispatcher({
+  store,
+  notifier,
+  clock,
+  onError,
+}: {
+  store: Pick<NotificationStore, 'readSettings'>;
+  notifier: Notifier;
+  clock: Clock;
+  onError: (error: unknown) => void;
+}) {
+  return {
+    async dispatch(message: NotificationMessage): Promise<boolean> {
+      const settings = readWorkspaceNotificationSettings(store, message.workspaceId);
+      if (!shouldNotify(settings, message, clock.now())) return false;
+      try {
+        await notifier.send(message);
+        return true;
+      } catch (error) {
+        onError(error);
+        return false;
+      }
+    },
+  };
+}
+
+function parseMinutes(hhmm: string): number {
+  const [hours, minutes] = hhmm.split(':').map(Number);
+  return (hours ?? 0) * 60 + (minutes ?? 0);
+}
+
+function localMinutesInTimeZone(now: Date, timeZone: string): number {
+  const safeZone = isValidTimeZone(timeZone) ? timeZone : 'UTC';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: safeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? '0');
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value ?? '0');
+  return hour * 60 + minute;
+}
+
+function isValidTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}

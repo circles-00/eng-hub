@@ -72,6 +72,15 @@ export {
 } from './machines/machines';
 export { machineProblemText, noSuchMachine, refusedByMachine } from './machines/problems';
 export { newId } from './new-id';
+export {
+  createNotificationDispatcher,
+  defaultNotificationSettings,
+  isInQuietHours,
+  readWorkspaceNotificationSettings,
+  saveWorkspaceNotificationSettings,
+  setAgentMuted,
+  shouldNotify,
+} from './notifications/notifications';
 export type {
   AgentActivity,
   AgentHost,
@@ -161,6 +170,16 @@ export type {
   RunningCommand,
   TailscaleState,
 } from './ports/machines';
+export type {
+  NotificationAction,
+  NotificationKind,
+  NotificationMessage,
+  NotificationStore,
+  Notifier,
+  StoredPushSubscription,
+  StoredVapidKeys,
+  StoredWorkspaceNotificationSettings,
+} from './ports/notifier';
 export type { PasswordHasher } from './ports/password-hasher';
 export type {
   ChangeRecords,
@@ -266,6 +285,7 @@ export {
   replaceToken,
   saveConnection,
 } from './workspace/connections';
+export { exportWorkspace, importWorkspace } from './workspace/export-import';
 export {
   changeWorkspace,
   createWorkspace,

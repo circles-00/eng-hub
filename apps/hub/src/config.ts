@@ -12,19 +12,29 @@ const folder = z
 /** What the hub asks one by one in a search. */
 const mostAddresses = 512;
 
+const optionalEnv = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
 const environmentSchema = z
   .object({
-    HUB_HOST: z.union([z.ipv4(), z.ipv6(), z.literal('localhost')]).default('127.0.0.1'),
+    HUB_HOST: z
+      .union([z.ipv4(), z.ipv6(), z.literal('localhost')])
+      .refine(
+        isLoopbackOrTailscale,
+        'Must be loopback (127.0.0.1, ::1, localhost) or a Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48)',
+      )
+      .default('127.0.0.1'),
     HUB_PORT: z
       .string()
       .regex(/^\d+$/, 'Expected a port number')
       .transform(Number)
       .pipe(z.number().max(65535))
       .default(4400),
-    HUB_ORIGIN: z
-      .string()
-      .refine(isHttpsOrigin, 'Expected an address such as https://hub.example.ts.net')
-      .optional(),
+    HUB_ORIGIN: optionalEnv(
+      z.string().refine(isHttpsOrigin, 'Expected an address such as https://hub.example.ts.net'),
+    ),
+    HUB_TLS_CERT: optionalEnv(folder),
+    HUB_TLS_KEY: optionalEnv(folder),
     HUB_DATA_DIR: folder.default(defaultDataFolder),
     HUB_KEY_FILE: folder.default(join(homedir(), '.config/eng-system/hub.key')),
     HUB_TAILSCALE: z.string().min(1, 'Expected a program').default('tailscale'),
@@ -60,13 +70,27 @@ const environmentSchema = z
   .refine(({ HUB_DATA_DIR, HUB_KEY_FILE }) => isOutside(HUB_DATA_DIR, HUB_KEY_FILE), {
     path: ['HUB_KEY_FILE'],
     message: 'Must be outside HUB_DATA_DIR, so that a copy of the data does not include the key',
-  });
+  })
+  .refine(
+    ({ HUB_TLS_CERT, HUB_TLS_KEY }) => (HUB_TLS_CERT === undefined) === (HUB_TLS_KEY === undefined),
+    {
+      path: ['HUB_TLS_CERT'],
+      message: 'Set both HUB_TLS_CERT and HUB_TLS_KEY together, or neither',
+    },
+  );
+
+export interface TlsConfig {
+  cert: string;
+  key: string;
+}
 
 export interface Config {
   host: string;
   port: number;
   /** Where browsers reach the hub, when that is not directly on this computer. */
   publicOrigin: string | undefined;
+  /** Certificate and private key paths for serving HTTPS directly. */
+  tls: TlsConfig | undefined;
   dataFolder: string;
   keyFile: string;
   /** The program that knows the user's Tailscale network. */
@@ -97,6 +121,10 @@ export function readConfig(environment: Record<string, string | undefined>): Con
       host: data.HUB_HOST,
       port: data.HUB_PORT,
       publicOrigin: data.HUB_ORIGIN,
+      tls:
+        data.HUB_TLS_CERT && data.HUB_TLS_KEY
+          ? { cert: data.HUB_TLS_CERT, key: data.HUB_TLS_KEY }
+          : undefined,
       dataFolder: data.HUB_DATA_DIR,
       keyFile: data.HUB_KEY_FILE,
       tailscale: data.HUB_TAILSCALE,
@@ -110,6 +138,20 @@ export function readConfig(environment: Record<string, string | undefined>): Con
 
 function isHttpsOrigin(text: string): boolean {
   return URL.canParse(text) && text.startsWith('https://') && new URL(text).origin === text;
+}
+
+export function isLoopbackOrTailscale(host: string): boolean {
+  const lower = host.toLowerCase();
+  if (lower === 'localhost' || lower === '::1') return true;
+  if (lower.startsWith('fd7a:115c:a1e0:')) return true;
+  const parts = lower.split('.');
+  if (parts.length === 4 && parts.every((part) => /^\d+$/.test(part))) {
+    const first = Number(parts[0]);
+    const second = Number(parts[1]);
+    if (first === 127) return true;
+    if (first === 100 && second >= 64 && second <= 127) return true;
+  }
+  return false;
 }
 
 function isOutside(parent: string, path: string): boolean {

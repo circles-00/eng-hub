@@ -1,4 +1,9 @@
-import { type Agent, continueAgentRoute } from '@eng/contracts';
+import {
+  type Agent,
+  continueAgentRoute,
+  muteAgentNotificationsRoute,
+  readNotificationSettingsRoute,
+} from '@eng/contracts';
 import {
   Button,
   ButtonLink,
@@ -15,8 +20,11 @@ import {
   PlaceholderBar,
   SidePanel,
 } from '@eng/ui';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import {
+  Bell,
+  BellOff,
   Ellipsis,
   FileDiff,
   Info,
@@ -33,7 +41,7 @@ import {
 import { type DragEvent, useEffect, useRef, useState } from 'react';
 import { ticketLink } from '../day/ticket-link';
 import { Loaded } from '../hub/loaded';
-import { useHubMutation } from '../hub/queries';
+import { hubQuery, useHubMutation } from '../hub/queries';
 import { setting, size } from '../shared/browser-memory';
 import { useMedia } from '../shared/use-media';
 import { useSetting } from '../shared/use-setting';
@@ -151,6 +159,11 @@ function OpenAgent({ agent }: { agent: Agent }) {
   const closeDialog = () => setDialog(undefined);
   const params = { workspaceId, agentId: agent.id };
   const resume = useHubMutation(continueAgentRoute);
+  const notificationSettings = useQuery(
+    hubQuery(readNotificationSettingsRoute, { params: { workspaceId } }),
+  );
+  const isMuted = notificationSettings.data?.settings.mutedAgentIds.includes(agent.id) ?? false;
+  const toggleMute = useHubMutation(muteAgentNotificationsRoute);
 
   const { state, folder, problem, device, branch, outside, doing } = agent;
   const isStopped = state === 'stopped';
@@ -354,6 +367,14 @@ function OpenAgent({ agent }: { agent: Agent }) {
             <MenuItem icon={Info} onSelect={() => setDialog('about')}>
               About this agent
             </MenuItem>
+            {canEdit && !outside && (
+              <MenuItem
+                icon={isMuted ? Bell : BellOff}
+                onSelect={() => toggleMute.mutate({ params, body: { muted: !isMuted } })}
+              >
+                {isMuted ? 'Unmute notifications' : 'Mute notifications'}
+              </MenuItem>
+            )}
             {canEdit && !isStopped && (
               <MenuItem icon={Square} danger onSelect={() => setDialog('stop')}>
                 Stop agent

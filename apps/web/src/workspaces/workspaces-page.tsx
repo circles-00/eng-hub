@@ -12,11 +12,12 @@ import {
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ArchiveRestore, Plus } from 'lucide-react';
+import { ArchiveRestore, Plus, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import { useWorkspacePage } from '../shell/workspace';
+import { ImportWorkspaceDialog } from './import-workspace-dialog';
 import { NewWorkspaceForm } from './new-workspace-form';
 
 const formId = 'new-workspace';
@@ -25,10 +26,14 @@ export function WorkspacesPage() {
   const current = useWorkspacePage('Workspaces');
   const query = useQuery(hubQuery(listWorkspacesRoute, {}));
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   return (
     <>
       <PageHeader title="Workspaces">
+        <Button icon={Upload} onClick={() => setImporting(true)}>
+          Import workspace
+        </Button>
         <Button variant="main" icon={Plus} onClick={() => setCreating(true)}>
           New workspace
         </Button>
@@ -70,6 +75,11 @@ export function WorkspacesPage() {
               >
                 <NewWorkspaceForm id={formId} existing={workspaces} />
               </Dialog>
+              <ImportWorkspaceDialog
+                open={importing}
+                onOpenChange={setImporting}
+                existing={workspaces}
+              />
             </>
           );
         }}

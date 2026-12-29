@@ -10,6 +10,7 @@ export {
 } from './contracts/hub-repositories';
 export { testIssueTracker } from './contracts/issue-tracker';
 export { type MachinesUnderTest, testMachines } from './contracts/machines';
+export { type NotifierUnderTest, testNotifier } from './contracts/notifier';
 export { testPasswordHasher } from './contracts/password-hasher';
 export { type ReviewEngineUnderTest, testReviewEngine } from './contracts/review-engine';
 export { testWorkspaceContexts } from './contracts/workspace-contexts';
@@ -59,6 +60,7 @@ export {
   type WorldJiraTransition,
 } from './fakes/jira-world';
 export { createFakeMachines, type FakeDevice, fakeFingerprint } from './fakes/machines';
+export { createFakeNotificationStore, createFakeNotifier } from './fakes/notifier';
 export { fakePasswordHasher } from './fakes/password-hasher';
 export {
   createFakeReviewEngine,
