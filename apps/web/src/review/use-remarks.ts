@@ -3,6 +3,7 @@ import {
   changeRemarkRoute,
   listChangesRoute,
   lookedAtChangeRoute,
+  markHandledRoute,
   markViewedRoute,
   type OpenChange,
   type Place,
@@ -80,17 +81,32 @@ export function useRemarks(workspaceId: string, changeId: string, edit: Edit) {
     mutationFn: (commit: string) => callHub(lookedAtChangeRoute, { params, body: { commit } }),
   });
 
+  const markHandled = useMutation({
+    scope,
+    mutationFn: (body: { threadId: string; commentId: string | null }) =>
+      callHub(markHandledRoute, { params, body }),
+    onSuccess: (waiting) =>
+      edit((open) => ({
+        ...open,
+        ...waiting,
+        change: { ...open.change, unresolvedComments: waiting.unresolved.length },
+      })),
+    onSettled,
+  });
+
   return {
     add,
+    markHandled,
     change,
     remove,
     markViewed,
     look,
-    problem: (change.error ?? markViewed.error ?? look.error)?.message,
+    problem: (change.error ?? markViewed.error ?? look.error ?? markHandled.error)?.message,
     forgetProblem() {
       change.reset();
       markViewed.reset();
       look.reset();
+      markHandled.reset();
     },
   };
 }

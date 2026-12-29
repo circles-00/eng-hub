@@ -1,14 +1,12 @@
 import { type Agent, type ConflictFix, readConflictFixRoute } from '@eng/contracts';
-import { ButtonLink, Command, Disclosure, ListPlaceholder, Notice, StatusMark } from '@eng/ui';
+import { Command, Disclosure, ListPlaceholder, Notice, StatusMark } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation } from '@tanstack/react-router';
-import { Bot, FileDiff } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { AgentStateMark } from '../agents/agent-words';
 import { useConflictAgent } from '../agents/fix-conflicts';
 import { hubQuery } from '../hub/queries';
 import { useWorkspace } from '../shell/workspace';
-import styles from './conflict-fix-section.module.css';
+import { FixSection, FolderFacts } from './fix-section';
+import styles from './fix-section.module.css';
 import { Markdown } from './markdown';
 import { useReview } from './review-context';
 
@@ -17,52 +15,18 @@ const askEveryMs = 60_000;
 
 /** What the last agent on the conflicts of this change did. Nothing when there was none. */
 export function ConflictFixSection() {
-  const { id: workspaceId } = useWorkspace();
-  const returnTo = useLocation({ select: ({ href }) => href });
   const { change } = useReview().open;
   const agent = useConflictAgent(change.id);
   if (!agent) return null;
   const isBusy = agent.state === 'starting' || agent.state === 'working';
   return (
-    <section className={styles.section} aria-label="Conflict fix">
-      <div className={styles.header}>
-        <span className={styles.heading}>Conflict fix</span>
-        <AgentStateMark state={agent.state} />
-        <div className={styles.controls}>
-          {agent.folder !== null && (
-            <ButtonLink
-              icon={FileDiff}
-              link={
-                <Link
-                  to="/w/$workspaceId/agents/$agentId"
-                  params={{ workspaceId, agentId: agent.id }}
-                  search={{ show: 'changes', from: returnTo }}
-                />
-              }
-            >
-              Local changes
-            </ButtonLink>
-          )}
-          <ButtonLink
-            icon={Bot}
-            link={
-              <Link
-                to="/w/$workspaceId/agents/$agentId"
-                params={{ workspaceId, agentId: agent.id }}
-                search={{ from: returnTo }}
-              />
-            }
-          >
-            Open its agent
-          </ButtonLink>
-        </div>
-      </div>
+    <FixSection title="Conflict fix" agent={agent}>
       {isBusy ? (
         <p className={styles.quiet}>Its summary appears here once it is done.</p>
       ) : (
         <Outcome agent={agent} changeId={change.id} />
       )}
-    </section>
+    </FixSection>
   );
 }
 
@@ -115,8 +79,7 @@ interface MergeStateProps {
 
 /** What git says, whatever the agent wrote. */
 function MergeState({ merge, agent: { device } }: MergeStateProps) {
-  const { isCommitted, isUnderWay, isPushed, pushCommand, isRewritten, isElsewhere, uncommitted } =
-    merge;
+  const { isCommitted, isUnderWay, isPushed, pushCommand, isRewritten } = merge;
   const left = [...new Set([...merge.unmerged, ...merge.withMarkers])];
   return (
     <>
@@ -142,25 +105,12 @@ function MergeState({ merge, agent: { device } }: MergeStateProps) {
             </li>
           )
         )}
-        {uncommitted > 0 && (
-          <li>
-            <StatusMark kind="attention">
-              {uncommitted === 1
-                ? '1 file with changes in no commit'
-                : `${uncommitted} files with changes in no commit`}
-            </StatusMark>
-          </li>
-        )}
         {isRewritten && (
           <li>
             <StatusMark kind="attention">Earlier commits of the branch were rewritten</StatusMark>
           </li>
         )}
-        {isElsewhere && (
-          <li>
-            <StatusMark kind="attention">The folder is not on the branch any more</StatusMark>
-          </li>
-        )}
+        <FolderFacts {...merge} />
       </ul>
       {isCommitted && isPushed && (
         <p>The merge is pushed. The label goes away once the change is read again.</p>

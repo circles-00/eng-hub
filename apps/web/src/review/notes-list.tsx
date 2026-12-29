@@ -7,7 +7,7 @@ import { agentForFinding } from '../agents/fix-finding';
 import { StartAgentDialog } from '../agents/start-agent-dialog';
 import { useAgents } from '../agents/use-agents';
 import { useWorkspace } from '../shell/workspace';
-import { describePlace, nameOf } from './describe-place';
+import { whereOf } from './describe-place';
 import {
   type FindingNote,
   fixableFindingNotes,
@@ -76,11 +76,6 @@ function ClosedNotes({ notes }: Pick<NotesListProps, 'notes'>) {
       ))}
     </ul>
   );
-}
-
-function whereOf({ place, outdated }: Pick<Note, 'place' | 'outdated'>): string {
-  const file = place.kind === 'change' ? '' : `${nameOf(place.path)}, `;
-  return `${file}${describePlace(place).toLowerCase()}${outdated ? ', outdated' : ''}`;
 }
 
 /** Each leads to its place, or lets the user select one or more findings to fix together. */
@@ -275,6 +270,7 @@ function SelectableFinding({ note, agent, checked, onToggle }: SelectableFinding
 }
 
 function Entry({ note, agent }: { note: Note; agent?: Agent | undefined }) {
+  const { open } = useReview();
   const at = whereOf(note);
   if (note.kind === 'typed') return <Text text="Being written" at={at} />;
   if (note.kind === 'thread') {
@@ -286,6 +282,9 @@ function Entry({ note, agent }: { note: Note; agent?: Agent | undefined }) {
           {first?.mine ? 'You' : first?.author}
           {note.thread.comments.length > 1 && <span>{note.thread.comments.length} messages</span>}
           {note.thread.resolved && <Badge>Resolved</Badge>}
+          {open.unresolved.includes(note.id) && (
+            <StatusMark kind="attention">Unresolved</StatusMark>
+          )}
         </span>
       </>
     );

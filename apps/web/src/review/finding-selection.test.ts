@@ -77,6 +77,7 @@ test('agentForFinding links every finding in a multi-finding agent to that agent
     problem: null,
     turn: 1,
     waiting: [],
+    comments: null,
     machineId: 'm1',
     device: 'laptop',
     repository: 'northwind/storefront',

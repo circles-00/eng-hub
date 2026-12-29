@@ -12,7 +12,7 @@ import {
   createAgents,
   createAgentWork,
   createAiReviewRunner,
-  createConflictFixes,
+  createBranchFixes,
   createReviewInbox,
   createTerminals,
   createTicketReader,
@@ -260,7 +260,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...agentRoutes({
       ...services,
       work: createAgentWork(services),
-      conflicts: createConflictFixes(services),
+      fixes: createBranchFixes(services),
     }),
   ]) {
     add(app);

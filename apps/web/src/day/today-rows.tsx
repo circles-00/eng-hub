@@ -8,6 +8,8 @@ import { Button, ExternalLink, ListRow, StatusMark } from '@eng/ui';
 import { Link } from '@tanstack/react-router';
 import { Bot, Compass, GitMerge } from 'lucide-react';
 import type { ComponentProps } from 'react';
+import { FixComments } from '../agents/fix-comments';
+import { unresolvedWords } from '../reviews/change-labels';
 import { formatAgo } from '../shared/format-time';
 import styles from './day.module.css';
 import { TimerToggleButton } from './day-shell-context';
@@ -103,14 +105,31 @@ export function MyChangeRow({ workspaceId, archived, item, onStartAgent }: MyCha
         </>
       }
       action={
-        item.conflicts &&
-        !archived && (
-          <Button
-            icon={GitMerge}
-            onClick={() => onStartAgent({ source: { kind: 'conflicts', changeId: item.id } })}
-          >
-            Fix conflicts
-          </Button>
+        !archived &&
+        (item.conflicts || item.unresolvedThreadIds.length > 0) && (
+          <div className={styles.rowActions}>
+            {item.conflicts && (
+              <Button
+                icon={GitMerge}
+                onClick={() => onStartAgent({ source: { kind: 'conflicts', changeId: item.id } })}
+              >
+                Fix conflicts
+              </Button>
+            )}
+            <FixComments
+              change={item}
+              threadIds={item.unresolvedThreadIds}
+              onStart={() =>
+                onStartAgent({
+                  source: {
+                    kind: 'comments',
+                    changeId: item.id,
+                    threadIds: item.unresolvedThreadIds,
+                  },
+                })
+              }
+            />
+          </div>
         )
       }
     >
@@ -135,13 +154,13 @@ interface Reason {
 
 /** Why it waits for the user, the most pressing first. */
 function reasonsOf(item: TodayMyChangeItem): Reason[] {
-  const { unreadCommentsCount: unread, commentsCount: open, aiFindingsCount: findings } = item;
+  const { unresolvedThreadIds, aiFindingsCount: findings } = item;
+  const unresolved = unresolvedThreadIds.length;
   const reasons: (Reason | false)[] = [
     item.changesRequested && { kind: 'failure', text: 'Changes requested' },
-    unread > 0 && { kind: 'attention', text: count(unread, 'new comment') },
+    unresolved > 0 && { kind: 'attention', text: unresolvedWords(unresolved) },
     item.conflicts && { kind: 'attention', text: 'Conflicts' },
     item.checks === 'failed' && { kind: 'failure', text: 'Checks failed' },
-    unread === 0 && open > 0 && { kind: 'note', text: count(open, 'open comment') },
     findings > 0 && { kind: 'note', text: count(findings, 'AI finding') },
   ];
   return reasons.filter((reason) => reason !== false);

@@ -5,8 +5,8 @@ export interface WantedBranch {
   /** The user's own checkout. Its remote is `origin`. */
   checkout: string;
   branch: string;
-  /** The branch that is to be merged into it. */
-  target: string;
+  /** The branch that is to be merged into it. Null when nothing is, and then own commits may wait. */
+  target: string | null;
   /** A commit that the remote's branch has to have. Without it, it is another branch. */
   headCommit: string;
   /** Full paths where somebody is at work. */
@@ -44,6 +44,8 @@ export type FoundBranch =
       folder: string | null;
       /** How many commits the remote has that are not here. */
       behind: number;
+      /** How many commits here are not on the remote. Always 0 with a target. */
+      ahead: number;
     }
   | { ok: false; problem: BranchProblem };
 
@@ -54,7 +56,8 @@ export type OpenedBranch =
       /** The worktree was made for this. */
       isNew: boolean;
       commit: string;
-      targetCommit: string;
+      /** Null without a target. */
+      targetCommit: string | null;
     }
   | { ok: false; problem: BranchProblem };
 

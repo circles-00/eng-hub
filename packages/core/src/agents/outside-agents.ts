@@ -115,6 +115,7 @@ export function createOutsideAgents(services: OutsideServices) {
       outside: true,
       repository,
       source: null,
+      comments: null,
       permissions: null,
       folder: seen.folder,
       branch: null,

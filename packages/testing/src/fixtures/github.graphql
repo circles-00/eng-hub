@@ -129,7 +129,22 @@ type Ref {
 }
 
 type Commit {
+  authoredDate: DateTime!
+  messageHeadline: String!
   oid: GitObjectID!
+  parents(after: String, before: String, first: Int, last: Int): CommitConnection!
+}
+
+type CommitConnection {
+  totalCount: Int!
+}
+
+type PullRequestCommitConnection {
+  nodes: [PullRequestCommit]
+}
+
+type PullRequestCommit {
+  commit: Commit!
 }
 
 enum PullRequestReviewDecision {
@@ -169,6 +184,7 @@ type PullRequest implements Node {
   body: String!
   changedFiles: Int!
   comments(after: String, before: String, first: Int, last: Int): IssueCommentConnection!
+  commits(after: String, before: String, first: Int, last: Int): PullRequestCommitConnection!
   createdAt: DateTime!
   deletions: Int!
   headRefName: String!

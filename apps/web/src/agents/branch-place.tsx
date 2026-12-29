@@ -1,4 +1,9 @@
-import { listProjectLibraryRoute, readConflictPlaceRoute } from '@eng/contracts';
+import {
+  type AgentPrPolicy,
+  type AgentSource,
+  listProjectLibraryRoute,
+  readBranchPlaceRoute,
+} from '@eng/contracts';
 import { Button, Notice, StatusMark, Link as TextLink } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -6,26 +11,36 @@ import { hubQuery } from '../hub/queries';
 import { useWorkspace } from '../shell/workspace';
 import styles from './agents.module.css';
 
+type BranchSource = Extract<AgentSource, { kind: 'conflicts' | 'comments' }>;
+
+const pushWords: Record<AgentPrPolicy, string> = {
+  commit_only:
+    'It commits there. It is told not to push, and the usual push commands are blocked where its tool allows that.',
+  pr_on_approve: 'It commits there, and asks you before it pushes.',
+  auto_pr: 'It commits there, and pushes to the branch without asking you.',
+};
+
 /** Where the branch of a change is on a machine. It is asked again for each dialog. */
-export function useConflictPlace(changeId: string | undefined, machineId: string | undefined) {
+export function useBranchPlace(source: BranchSource | undefined, machineId: string | undefined) {
   const { id: workspaceId } = useWorkspace();
   return useQuery({
-    ...hubQuery(readConflictPlaceRoute, {
-      params: { workspaceId, changeId: changeId ?? '' },
-      query: { machineId: machineId ?? '' },
+    ...hubQuery(readBranchPlaceRoute, {
+      params: { workspaceId, changeId: source?.changeId ?? '' },
+      query: { machineId: machineId ?? '', for: source?.kind ?? 'conflicts' },
     }),
-    enabled: changeId !== undefined && machineId !== undefined,
+    enabled: source !== undefined && machineId !== undefined,
     gcTime: 0,
   });
 }
 
-interface ConflictPlaceProps {
-  place: ReturnType<typeof useConflictPlace>;
+interface BranchPlaceProps {
+  place: ReturnType<typeof useBranchPlace>;
   device: string;
+  prPolicy: AgentPrPolicy | null;
 }
 
 /** Which folder the agent will use, or why it can't start. */
-export function ConflictPlace({ place, device }: ConflictPlaceProps) {
+export function BranchPlace({ place, device, prPolicy }: BranchPlaceProps) {
   if (place.error) {
     return (
       <Notice
@@ -43,7 +58,14 @@ export function ConflictPlace({ place, device }: ConflictPlaceProps) {
   }
   if (!place.data)
     return <StatusMark kind="progress">{`Looking for the branch on ${device}`}</StatusMark>;
-  const { folder, branch, behind } = place.data;
+  const { folder, branch, behind, ahead, agent } = place.data;
+  if (agent) {
+    return (
+      <Notice kind="info" title={`An agent works on this branch already: ${agent.title}`}>
+        It gets the comments, as two agents in one folder would undo each other’s work.
+      </Notice>
+    );
+  }
   const newer = behind === 1 ? 'the newest commit' : `the ${behind} newest commits`;
   return (
     <p className={styles.long}>
@@ -57,8 +79,16 @@ export function ConflictPlace({ place, device }: ConflictPlaceProps) {
           is.
         </>
       )}
-      {behind > 0 && ` The branch gets ${newer} from the remote first.`} It commits there. It is
-      told not to push, and the usual push commands are blocked where its tool allows that.
+      {behind > 0 && ` The branch gets ${newer} from the remote first.`}
+      {ahead > 0 &&
+        ` It has ${ahead === 1 ? '1 commit that is' : `${ahead} commits that are`} not pushed yet, which stay.`}
+      {prPolicy && (
+        <>
+          {' '}
+          {pushWords[prPolicy]}
+          {ahead > 0 && prPolicy !== 'commit_only' && ' That also pushes what is there already.'}
+        </>
+      )}
     </p>
   );
 }

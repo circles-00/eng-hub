@@ -1,5 +1,5 @@
 import type { Place, Verdict } from '@eng/contracts';
-import type { ChangeRef, ForgeChange, ForgeFile } from '@eng/core';
+import type { ChangeRef, ForgeChange, ForgeCommit, ForgeFile } from '@eng/core';
 import { findLine, parseHunks } from '@eng/diff';
 
 /** What is on a pretend forge. The fake forge and the HTTP fakes of GitHub and GitLab all use it. */
@@ -65,6 +65,8 @@ export interface WorldChange extends ChangeRef {
   reviews: { author: string; verdict: Verdict; commit: string }[];
   /** How many approvals it needs. */
   approvalsNeeded: number;
+  /** From old to new. */
+  commits: ForgeCommit[];
   notes: WorldNote[];
   /** What the user wrote but has not published. */
   drafts: { id: number; body: string; place: Place }[];
@@ -140,6 +142,7 @@ export function addWorldChange(world: ForgeWorld, values: Partial<WorldChange> =
     requests: [],
     reviews: [],
     approvalsNeeded: 0,
+    commits: [],
     notes: [],
     drafts: [],
     pendingReview: null,

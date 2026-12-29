@@ -300,6 +300,7 @@ const todayMyChangeItemSchema = z.object({
   changesRequested: z.boolean(),
   commentsCount: z.number().int().nonnegative(),
   unreadCommentsCount: z.number().int().nonnegative(),
+  unresolvedThreadIds: z.array(z.string()),
   latestComments: z.array(todayMyChangeCommentSchema),
   aiFindingsCount: z.number().int().nonnegative(),
   attention: z.array(todayMyChangeAttentionSchema),

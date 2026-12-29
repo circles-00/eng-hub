@@ -1,10 +1,10 @@
-import type { Agent, AgentState, Change } from '@eng/contracts';
-import { Button, ButtonLink } from '@eng/ui';
-import { Link, useLocation } from '@tanstack/react-router';
-import { Bot, GitMerge } from 'lucide-react';
+import type { Agent, Change } from '@eng/contracts';
+import { Button } from '@eng/ui';
+import { GitMerge } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useWorkspace } from '../shell/workspace';
+import { AgentLink } from './agent-link';
 import { StartAgentDialog } from './start-agent-dialog';
 import { useAgents } from './use-agents';
 
@@ -16,40 +16,15 @@ export function useConflictAgent(changeId: string): Agent | undefined {
   );
 }
 
-const words: Record<Exclude<AgentState, 'stopped'>, string> = {
-  starting: 'Fixing conflicts',
-  working: 'Fixing conflicts',
-  needs_you: 'Agent needs you',
-  unclear: 'Agent needs you',
-  done: 'Agent is done',
-  idle: 'Agent is done',
-  offline: 'Agent is offline',
-};
-
 interface FixConflictsProps {
   change: Pick<Change, 'id' | 'title'>;
 }
 
 /** Leads to the agent that is on the conflicts of a change, or starts one. */
 export function FixConflicts({ change }: FixConflictsProps) {
-  const { id: workspaceId } = useWorkspace();
-  const returnTo = useLocation({ select: ({ href }) => href });
   const agent = useConflictAgent(change.id);
   if (!agent || agent.state === 'stopped') return <StartConflictFix change={change} />;
-  return (
-    <ButtonLink
-      icon={Bot}
-      link={
-        <Link
-          to="/w/$workspaceId/agents/$agentId"
-          params={{ workspaceId, agentId: agent.id }}
-          search={{ from: returnTo }}
-        />
-      }
-    >
-      {words[agent.state]}
-    </ButtonLink>
-  );
+  return <AgentLink agent={agent} doing="Fixing conflicts" />;
 }
 
 /** Nothing while an agent is on them. */

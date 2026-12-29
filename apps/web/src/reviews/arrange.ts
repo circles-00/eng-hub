@@ -1,4 +1,4 @@
-import type { Change } from '@eng/contracts';
+import type { Change, ChangeListName } from '@eng/contracts';
 import { setting, words } from '../shared/browser-memory';
 import { allChanges, type ChangeGroup } from './change-lists';
 
@@ -16,6 +16,8 @@ export interface Arrangement {
   /** Empty for everyone. */
   author: string;
   drafts: 'yes' | 'no';
+  /** Only those with unresolved comments. Always `no` outside the user's own changes. */
+  onlyUnresolved: 'yes' | 'no';
 }
 
 const orderSetting = setting(
@@ -24,24 +26,28 @@ const orderSetting = setting(
   'newest',
 );
 const draftSetting = setting('show-draft-changes', ['yes', 'no'], 'yes');
+const unresolvedSetting = setting('only-unresolved-changes', ['yes', 'no'], 'no');
 const authorSetting = (workspaceId: string) => words(`review-author.${workspaceId}`);
 
 /** What the user chose last, so that a review steps through the same list it was opened from. */
-export function readArrangement(workspaceId: string): Arrangement {
+export function readArrangement(workspaceId: string, list: ChangeListName): Arrangement {
   return {
     order: orderSetting.read(),
     author: authorSetting(workspaceId).read(),
     drafts: draftSetting.read(),
+    onlyUnresolved: list === 'mine' ? unresolvedSetting.read() : 'no',
   };
 }
 
 export function rememberArrangement(
   workspaceId: string,
-  { order, author, drafts }: Arrangement,
+  list: ChangeListName,
+  { order, author, drafts, onlyUnresolved }: Arrangement,
 ): void {
   orderSetting.remember(order);
   authorSetting(workspaceId).remember(author);
   draftSetting.remember(drafts);
+  if (list === 'mine') unresolvedSetting.remember(onlyUnresolved);
 }
 
 const lines = ({ size }: Change) => (size ? size.additions + size.deletions : Infinity);
@@ -54,17 +60,22 @@ const compare: Record<Order, (a: Change, b: Change) => number> = {
   smallest: (a, b) => (lines(a) === lines(b) ? 0 : lines(a) - lines(b)),
 };
 
+export const hasUnresolved = ({ unresolvedComments }: Change) => (unresolvedComments ?? 0) > 0;
+
 /** Projects stand in the order of their first change. */
 export function arrange(
   groups: readonly ChangeGroup[],
-  { order, author, drafts }: Arrangement,
+  { order, author, drafts, onlyUnresolved }: Arrangement,
 ): ChangeGroup[] {
   return groups
     .map((group) => ({
       ...group,
       changes: group.changes
         .filter(
-          (change) => (!author || change.author === author) && (drafts === 'yes' || !change.draft),
+          (change) =>
+            (!author || change.author === author) &&
+            (drafts === 'yes' || !change.draft) &&
+            (onlyUnresolved === 'no' || hasUnresolved(change)),
         )
         .sort(compare[order]),
     }))

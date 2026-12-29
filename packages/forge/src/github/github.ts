@@ -9,6 +9,7 @@ const pageSize = 50;
 /** GitHub's search never gives more than 1,000 results, and no list here needs more. */
 const mostPages = 20;
 const mostFiles = 3_000;
+const newestCommits = 100;
 const emptyBlob = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
 
 const pageInfoSchema = z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() });
@@ -297,6 +298,43 @@ export function createGithub({
       };
     },
 
+    async readCommits(ref) {
+      const schema = z.object({
+        repository: z.object({
+          pullRequest: z.object({ commits: z.object({ nodes: z.array(commitSchema.nullable()) }) }),
+        }),
+      });
+      const answer = await askGithub(
+        http,
+        schema,
+        `query($owner: String!, $name: String!, $number: Int!) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) {
+              commits(last: ${newestCommits}) {
+                nodes { commit { messageHeadline authoredDate parents(first: 1) { totalCount } } }
+              }
+            }
+          }
+        }`,
+        { ...partsOf(ref.repository), number: ref.number },
+      );
+      if (!answer.ok) return answer;
+      return {
+        ok: true,
+        value: answer.value.data.repository.pullRequest.commits.nodes.flatMap((node) =>
+          node
+            ? [
+                {
+                  subject: node.commit.messageHeadline,
+                  authoredAt: utc(node.commit.authoredDate),
+                  isMerge: node.commit.parents.totalCount > 1,
+                },
+              ]
+            : [],
+        ),
+      };
+    },
+
     async readFile(repository, path, commit) {
       const answer = await http.send({
         path: `/repos/${repository}/contents/${path.split('/').map(encodeURIComponent).join('/')}`,
@@ -378,6 +416,14 @@ function whyOmitted(
   const isUnchanged = status === 'renamed' || status === 'copied' || file.status === 'changed';
   return isUnchanged || file.sha === emptyBlob ? null : 'binary';
 }
+
+const commitSchema = z.object({
+  commit: z.object({
+    messageHeadline: z.string(),
+    authoredDate: z.string(),
+    parents: z.object({ totalCount: z.number() }),
+  }),
+});
 
 const commentFields = 'id body createdAt url viewerDidAuthor author { login }';
 

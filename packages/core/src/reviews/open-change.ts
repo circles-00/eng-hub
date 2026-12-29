@@ -8,6 +8,7 @@ import type {
   ForgeDiff,
   ForgeFile,
   ForgeResult,
+  ForgeThread,
   OpenForge,
 } from '../ports/forge';
 import type { StoredChange, StoredDetail, StoredDiff } from '../ports/records';
@@ -23,7 +24,9 @@ import {
   toAiReview,
   toChange,
 } from './change-state';
+import { readAnsweredAt } from './feedback';
 import { moveRemarks, toRemark } from './remarks';
+import { findHandled, readUnresolved } from './unresolved';
 import { diffId, findDiff, findLookedDiff, fingerprintOf, forgetOldDiffs } from './versions';
 
 const mostReadings = 3;
@@ -75,11 +78,20 @@ async function readFromForge(
 
   const { detail, diff } = current.value;
   const commit = detail.headCommit;
+  const answered = detail.mine
+    ? await readAnsweredAt(account.value, change.listed, threads.value)
+    : undefined;
   const stored: StoredDetail = {
     id,
     changeId: id,
     detail,
     threads: threads.value,
+    // Without them, a comment is rather shown once too often.
+    ...(answered && {
+      answeredAt: answered.ok
+        ? answered.value
+        : (workspace.details.find(id)?.answeredAt ?? change.feedback?.answeredAt ?? null),
+    }),
     readAt: clock.now().toISOString(),
   };
   const latest = findChange(workspace, id);
@@ -146,6 +158,7 @@ function show(
     files: showFiles(workspace, diff, earlier),
     complete: diff.complete,
     threads,
+    ...waitingThreads(workspace, change, threads),
     remarks: workspace.remarks.listFor(id).map(toRemark),
     aiReview: ai ? toAiReview(ai) : null,
     followUps: workspace.followUps.listFor(id),
@@ -305,3 +318,34 @@ export function markViewed(
   else workspace.viewedFiles.remove(id);
   return done({ done: true });
 }
+
+/** Private to the hub. A newer comment in the thread opens it again. */
+export function markHandled(
+  workspace: WorkspaceContext,
+  changeId: string,
+  { threadId, commentId }: { threadId: string; commentId: string | null },
+): Result<ReturnType<typeof waitingThreads>> {
+  const change = findChange(workspace, changeId);
+  if (!change.ok) return change;
+  const threads = workspace.details.find(changeId)?.threads ?? [];
+  const { [threadId]: _, ...handled } = change.value.handled ?? {};
+  if (commentId !== null) {
+    const comment = threads
+      .find(({ id }) => id === threadId)
+      ?.comments.find(({ id }) => id === commentId);
+    if (!comment) return refused('not_found', 'This comment is not there any more.');
+    handled[threadId] = comment.at;
+  }
+  const saved = { ...change.value, handled };
+  workspace.changes.save(saved);
+  return done(waitingThreads(workspace, saved, threads));
+}
+
+const waitingThreads = (
+  workspace: WorkspaceContext,
+  change: StoredChange,
+  threads: readonly ForgeThread[],
+) => ({
+  unresolved: (readUnresolved(workspace, change) ?? []).map(({ threadId }) => threadId),
+  handled: findHandled({ threads, handled: change.handled }),
+});

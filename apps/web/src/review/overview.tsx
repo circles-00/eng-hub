@@ -1,13 +1,15 @@
 import type { Severity } from '@eng/contracts';
-import { Button, Disclosure, ExternalLink, StatusMark } from '@eng/ui';
+import { Button, Disclosure, StatusMark } from '@eng/ui';
 import { MessageSquarePlus } from 'lucide-react';
 import { AiReviewSection } from './ai-review-section';
 import { isToCheck, isUndecided } from './collect-notes';
+import { CommentFixSection } from './comment-fix-section';
 import { ConflictFixSection } from './conflict-fix-section';
 import { Markdown } from './markdown';
 import { SeverityMark } from './notes';
 import styles from './overview.module.css';
 import { useReview } from './review-context';
+import { UnresolvedComments } from './unresolved-comments';
 
 const severities: Severity[] = ['critical', 'not_blocking', 'nit'];
 
@@ -23,10 +25,9 @@ export function Overview() {
     <div className={styles.overview}>
       <p className={styles.branches}>
         <code>{change.sourceBranch}</code> into <code>{change.targetBranch}</code>
-        <ExternalLink href={change.url}>
-          Open on {change.service === 'github' ? 'GitHub' : 'GitLab'}
-        </ExternalLink>
       </p>
+      <CommentFixSection />
+      <UnresolvedComments />
       {findings.length > 0 && (
         <div className={styles.findings}>
           {severities.map((severity) => {

@@ -52,3 +52,60 @@ Every item, also those under Settings, answers the pointer as `DESIGN.md` says: 
 - Tests for the function in 1, contract tests for both forges, the source of the agent with real git repositories (worktree exists, checkout has the branch, no worktree yet, not pushed, in use), and browser tests of the whole way from the Mine tab to a started agent, at three sizes.
 - Lint, types, deps, and the affected tests pass. Screenshots looked at in 390, 820 and 1440 px, light and dark.
 - The guide `daily-use.md` says how it works in a few lines.
+
+## Where this stands
+
+Written on 2026-12-29 for whoever goes on with it. Branch `task/S21-fix-comments`, worktree `.claude/worktrees/s21-fix-comments`. Everything is committed. The code is complete as far as its builder knows; what is left is checking.
+
+| Part | State | Main files |
+| --- | --- | --- |
+| 1 Unresolved comments | Done | `packages/core/src/reviews/unresolved.ts`, `feedback.ts`, `open-change.ts`; `packages/forge/src/{github,gitlab}/`; `docs/decisions/0025-unresolved-comments.md` |
+| 2 Lists | Done | `apps/web/src/reviews/{change-labels,change-list,arrange,reviews-page}`; `ExternalIconLink` in `packages/ui/src/icon-button.tsx` |
+| 3 Review page | Done | `apps/web/src/review/{unresolved-comments,thread-actions,use-remarks,notes}` |
+| 4 Fix with AI in the branch | Done, but see "Not checked" | `packages/core/src/agents/{branch-fixes,change-branch,propose-comment-fix,agents}.ts`; `packages/machines/src/branches.ts`; `apps/web/src/agents/{start-agent-dialog,fix-comments,branch-place}.tsx`; `apps/web/src/review/{fix-section,comment-fix-section}.tsx`; `apps/web/src/day/today-rows.tsx` |
+| 5 Sidebar | Partly: built, not all of it looked at | `packages/ui/src/{app-shell,menu}.module.css` |
+| Done when | Partly: see below | `docs/guide/daily-use.md` is written |
+
+**Missing in part 5.** Looked at on a screenshot in all six colours, wide sidebar, light: rest, selected and hovered, another item hovered, the Settings arrow hovered; focus in graphite only. Not looked at: pressed, the narrow sidebar's hover, the phone's More menu, dark. `e2e/workspaces.e2e.ts` tests the hover colours of the wide sidebar and that the menu's current item reacts.
+
+Nothing is known to be broken.
+
+### Tests
+
+Seen to pass:
+
+- `374dfbe` (the approved label alone, in `build` already): lint, types, deps, 750 unit and contract tests, browser tests `approved` and `reviews`.
+- `c8d8cb7`: `apps/hub/src/workspaces/isolation.test.ts` (138).
+- The tree of `6abf4bc`: lint, types, deps; 827 of 828 unit and contract tests (core reviews, agents, day and settings-and-calendars; forge, testing, ui, web, and machines `branches` with real git). The one failure was a fixture in `settings-and-calendars.test.ts` without `answeredAt`. It is fixed in `796ca86`, where that file passes.
+- `6abf4bc`: 168 browser tests at three sizes: `reviews`, `review`, `conflict-files`, `settings-agents-today`, `comments`, `approved`, `workspaces`, `gallery`.
+- `796ca86` (differs from `6abf4bc` by that fixture and one comment): 135 browser tests: `agents`, `day`, `ai-review`; the hub's other tests in `workspaces/`, and `app`, `main`, `outside-session`, `mcp-endpoint`, `agent-sockets`.
+
+Not checked:
+
+- **`apps/hub/src/agents-on-machine.test.ts` never finished.** It was stopped after 80 s, 165 s and about 3.5 min, while the machine was busy with other work. It printed no failure and no pass. It covers starting agents, which part 4 changed.
+- The isolation test after `c8d8cb7`; `ai-review-on-machine`, `project-library-on-machine` and the rest of the hub's tests; the rest of core, db, diff, machines, agent-runtime; the other browser tests; `bun run check` as one command.
+- Real GitHub or GitLab, and a real agent. Everything ran against stand-ins.
+
+### Decisions
+
+- **The author's date of a commit** decides whether it is newer than a comment, as a rebase keeps it. `amend` keeps it too, so a fix put into an older commit does not answer a comment; "Mark as handled" does. More in decision 0025.
+- The unit is the thread, not the comment: one count for a thread, waiting as long as the last word of somebody else in it is not answered.
+- GitHub has no resolved state for comments on the whole change, only for threads on lines.
+- An agent that is on the branch already gets the comments instead of a second one being started.
+- "Approved" has a soft green background, though `DESIGN.md` keeps soft backgrounds for what the user must act on, because the user asked to see it at a glance. "Partly approved" means that more approvals are needed.
+- The text link "Open on GitHub" moved from the overview to an icon in the header of the change.
+- The list says "4 unresolved" and not "4 unresolved comments", as titles had no room at 820 px. From there up, labels go below each other.
+
+### Traps
+
+- `StoredDetail` has `answeredAt`: a fixture without it silently means "nothing is unresolved".
+- `markHandled` must also change `change.unresolvedComments` in the cache, or the header keeps the old count (`use-remarks.ts`).
+- `agents-on-machine.test.ts` leaves its engine, sshd and stand-in tools running when it is cut off. Give it 10 minutes or more. When cleaning up, stop only processes whose home is the `/tmp/eng-net-*` folder of that same run, never a `default` session.
+- After changing the web app, run `bun run build` before browser tests, and `bun run --filter @eng/ui build:gallery` before `gallery`.
+- `afb2a97` is a half-finished commit in the middle of the history.
+
+### Next steps
+
+1. Run `agents-on-machine.test.ts` to its end, then `isolation.test.ts` and the other hub tests that were not run.
+2. Look at the rest of part 5: pressed, narrow sidebar, the phone's menu, dark.
+3. Run `bun run check`, merge into `build`, then try it on one real change on each forge, reading first and with "Commit locally" for the agent.

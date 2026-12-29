@@ -8,7 +8,8 @@ export const savedLists = (workspaceId: string, list: ChangeListName) =>
   hubQuery(listChangesRoute, { params: { workspaceId }, query: { list, saved: 'yes' } });
 
 /**
- * Asks GitHub and GitLab only for what was never read, like a new connection or project. After that
+ * Asks GitHub and GitLab only for what was never read, like a new connection or project, or the
+ * comments on a change that the user just opened there. After that
  * the user asks for news with the Refresh button.
  */
 export function useChangeLists(workspaceId: string, list: ChangeListName) {
@@ -16,7 +17,11 @@ export function useChangeLists(workspaceId: string, list: ChangeListName) {
   const options = savedLists(workspaceId, list);
   const saved = useQuery(options);
   const sources = saved.data?.sources ?? [];
-  const isUnread = sources.some(({ updatedAt, problem }) => !updatedAt && !problem);
+  const isUnread =
+    sources.some(({ updatedAt, problem }) => !updatedAt && !problem) ||
+    (list === 'mine' &&
+      sources.every(({ problem }) => !problem) &&
+      allChanges(saved.data?.groups ?? []).some((change) => change.unresolvedComments === null));
   const first = useQuery({
     ...hubQuery(listChangesRoute, { params: { workspaceId }, query: { list } }),
     queryFn: async ({ signal }) => {

@@ -53,6 +53,10 @@
   background: var(--accent-soft);
 }
 
+.item[data-highlighted]:is([aria-current="page"], [data-state="checked"]) {
+  background: color-mix(in srgb, var(--accent-soft), var(--accent) 12%);
+}
+
 .item[data-disabled] {
   background: none;
   color: var(--text-muted);

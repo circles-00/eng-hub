@@ -344,3 +344,34 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('the page that is open answers the pointer in the navigation, and still stands out', async ({
+  app: { page },
+}) => {
+  if ((page.viewportSize()?.width ?? 0) < 1024) {
+    await openSection(page, 'Connections');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    const current = page.getByRole('menuitem', { name: 'Connections' });
+    await page.getByRole('menuitem', { name: 'Projects' }).hover();
+    const fill = () => current.evaluate((item) => getComputedStyle(item).backgroundColor);
+    const atRest = await fill();
+    await current.hover();
+    expect(await fill()).not.toBe(atRest);
+    return;
+  }
+  await page.getByRole('button', { name: 'Expand Settings' }).click();
+  const pages = page.getByRole('group', { name: 'Settings pages' });
+  const open = pages.getByRole('link', { name: 'Agent defaults' });
+  const other = pages.getByRole('link', { name: 'AI reviews' });
+  await open.click();
+  await expect(open).toHaveAttribute('aria-current', 'page');
+  await page.mouse.move(800, 600);
+  await expect(open).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.36)');
+  await open.hover();
+  await expect(open).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.24)');
+  await other.hover();
+  await expect(other).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.12)');
+  const arrow = page.getByRole('button', { name: 'Collapse Settings' });
+  await arrow.hover();
+  await expect(arrow).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.12)');
+});

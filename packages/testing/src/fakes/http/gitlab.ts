@@ -282,6 +282,14 @@ export function serveGitlab(world: ForgeWorld, token: string, { isPaid = true } 
       return Response.json([{ id: 1, state: 'collected', head_commit_sha: change.headCommit }]);
     }
     if (rest === '/diffs') return pageJson(change.files.map(diffJson), url);
+    if (rest === '/commits') {
+      const commits = change.commits.map(({ subject, authoredAt, isMerge }) => ({
+        title: subject,
+        authored_date: authoredAt.replace('Z', '+00:00'),
+        parent_ids: isMerge ? ['a', 'b'] : ['a'],
+      }));
+      return pageJson(commits.reverse(), url);
+    }
     if (rest === '/notes') {
       return Response.json(change.notes.map(({ id }) => ({ id })).reverse());
     }

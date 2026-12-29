@@ -236,6 +236,9 @@ export function unknownCommand(tool: AgentTool, prompt: string): string | undefi
 }
 
 /** What an agent was started for. */
+/** Threads on a change. */
+export const threadIdsSchema = z.array(z.string()).min(1).max(100);
+
 export const agentSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('project'), projectId: z.string() }),
   z.object({ kind: z.literal('directory'), directory: z.string() }),
@@ -251,6 +254,11 @@ export const agentSourceSchema = z.discriminatedUnion('kind', [
     remarkIds: z.array(z.string()).min(1).max(100),
   }),
   z.object({ kind: z.literal('conflicts'), changeId: z.string() }),
+  z.object({
+    kind: z.literal('comments'),
+    changeId: z.string(),
+    threadIds: threadIdsSchema,
+  }),
 ]);
 
 export type AgentSource = z.infer<typeof agentSourceSchema>;
@@ -291,6 +299,8 @@ const agentSchema = z.object({
   repository: z.string().nullable(),
   /** Null when it was started elsewhere, as is `permissions`. */
   source: agentSourceSchema.nullable(),
+  /** The comments it was started for or got later. */
+  comments: z.object({ changeId: z.string(), threadIds: z.array(z.string()) }).nullable(),
   permissions: agentPermissionsSchema.nullable(),
   /** Its full path. Null until it is known. */
   folder: z.string().nullable(),
@@ -371,7 +381,7 @@ export const proposeAgentRoute = {
 } as const satisfies RouteContract;
 
 /**
- * Answers at once, except for conflicts, whose branch is looked at first. The agent then goes
+ * Answers at once, except for conflicts and comments, whose branch is looked at first. The agent then goes
  * through its steps of starting.
  */
 export const startAgentRoute = {

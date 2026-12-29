@@ -27,7 +27,6 @@ import type { AgentActivity } from './agent-runtime';
 import type {
   ForgeChange,
   ForgeChangeDetail,
-  ForgeComment,
   ForgeDiff,
   ForgeProblem,
   ForgeThread,
@@ -65,15 +64,22 @@ export interface StoredChange {
   reviewedCommit: string | null;
   /** For the user's own changes, read without opening them. */
   feedback?: StoredFeedback;
+  /** By thread: when the newest comment was written that the user has dealt with. */
+  handled?: Record<string, string>;
 }
 
-/** What others said on a change and is not settled, cut short. */
+/** What others said on a change and is not settled. */
 export interface StoredFeedback {
   readAt: string;
   /** Which update of the change it is from. Null when it could not be read. */
   updatedAt: string | null;
-  /** Newest first. */
-  comments: Pick<ForgeComment, 'id' | 'author' | 'body' | 'at' | 'url'>[];
+  /**
+   * Only the last comment of others in each, cut short. What was saved before the hub knew which
+   * ones are unresolved doesn't have it, and is read again.
+   */
+  threads?: ForgeThread[];
+  /** When the newest commit that can answer a comment was written. Null when there is none. */
+  answeredAt?: string | null;
 }
 
 /** Which changes a connection listed when it was last asked. The ID is that of the connection. */
@@ -96,6 +102,8 @@ export interface StoredDetail {
   changeId: string;
   detail: ForgeChangeDetail;
   threads: ForgeThread[];
+  /** As in `StoredFeedback`. Only for the user's own changes. */
+  answeredAt?: string | null;
   readAt: string;
 }
 
@@ -280,6 +288,8 @@ export interface StoredAgent {
   projectId?: string | null;
   /** What it may do with its commits. Agents that were started before this was kept don't have it. */
   prPolicy?: AgentPrPolicy;
+  /** Set once it got comments later. It has them all then. */
+  comments?: StoredComments;
   /** The copy of the rules and skills that it was started with, from the home folder. */
   library?: string;
   /** The user's own checkout, as a full path. */
@@ -318,6 +328,12 @@ export interface StoredAgent {
   changedAt: string;
   /** It finished something, and the user has not looked at it since. */
   unread: boolean;
+}
+
+/** Threads on the change whose branch an agent is on. */
+export interface StoredComments {
+  changeId: string;
+  threadIds: string[];
 }
 
 /** What the user sent to an agent, until it is there. */

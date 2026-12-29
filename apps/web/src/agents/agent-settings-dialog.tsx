@@ -69,7 +69,7 @@ export function AgentSettingsDialog(props: AgentSettingsDialogProps) {
       <div className={styles.start}>
         <PermissionsField
           tool={tool}
-          mustCommit={agent.source?.kind === 'conflicts'}
+          mustCommit={agent.source?.kind === 'conflicts' || agent.source?.kind === 'comments'}
           value={permissions}
           onChange={setPermissions}
         />

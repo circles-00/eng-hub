@@ -101,6 +101,7 @@ export function createFakeForge(world: ForgeWorld): Forge {
         const change = findWorldChange(world, ref);
         return change && toThreads(world, change);
       }),
+    readCommits: (ref) => answer(() => findWorldChange(world, ref)?.commits.slice(-100)),
     readFile: (repository, path, commit) =>
       answer(() => world.repositories.get(repository)?.files.get(`${commit}:${path}`)),
 

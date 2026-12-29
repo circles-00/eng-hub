@@ -117,6 +117,14 @@ export interface ForgeComment {
   mine: boolean;
 }
 
+export interface ForgeCommit {
+  /** The first line of its message. */
+  subject: string;
+  /** When it was written, by its author's clock. A rebase keeps this and changes the other date. */
+  authoredAt: string;
+  isMerge: boolean;
+}
+
 /** A line in the diff, with the running line number of both sides. */
 export interface PostedLine {
   kind: 'same' | 'added' | 'removed';
@@ -200,6 +208,8 @@ export interface Forge {
   readChange(ref: ChangeRef): Promise<ForgeResult<ForgeChangeDetail>>;
   readDiff(ref: ChangeRef): Promise<ForgeResult<ForgeDiff>>;
   readThreads(ref: ChangeRef): Promise<ForgeResult<ForgeThread[]>>;
+  /** The commits of a change, the newest hundred at most, in no certain order. */
+  readCommits(ref: ChangeRef): Promise<ForgeResult<ForgeCommit[]>>;
   readFile(repository: string, path: string, commit: string): Promise<ForgeResult<string>>;
   /**
    * Posts a review as one. Safe to call again with the last saved progress after any failure,

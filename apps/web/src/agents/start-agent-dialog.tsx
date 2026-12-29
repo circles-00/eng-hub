@@ -14,6 +14,7 @@ import {
   listProjectsRoute,
   proposeAgentRoute,
   readAgentDefaultsRoute,
+  sendCommentsRoute,
   startAgentRoute,
 } from '@eng/contracts';
 import {
@@ -39,7 +40,7 @@ import { useDraft } from '../shared/use-draft';
 import { useWorkspace } from '../shell/workspace';
 import { modelChoice, PermissionsField, permissionsFor } from './agent-settings-dialog';
 import styles from './agents.module.css';
-import { ConflictPlace, ConflictRules, useConflictPlace } from './conflict-place';
+import { BranchPlace, ConflictRules, useBranchPlace } from './branch-place';
 
 interface StartAgentDialogProps {
   /** What it is for. Without it, the user starts in a directory (by default) or project. */
@@ -139,9 +140,23 @@ const isFinal = (error: Error) => error instanceof HubError && error.code === 'c
 const titleFor = (source: AgentSource | undefined) =>
   source?.kind === 'conflicts'
     ? 'Fix conflicts with an agent'
-    : source?.kind === 'fix'
-      ? `Fix ${source.target}`
-      : 'Start an agent';
+    : source?.kind === 'comments'
+      ? 'Fix comments with an agent'
+      : source?.kind === 'fix'
+        ? `Fix ${source.target}`
+        : 'Start an agent';
+
+const prChoices = [
+  { value: 'commit_only', label: 'Commit locally (no PR)' },
+  { value: 'pr_on_approve', label: 'Ask before opening PR' },
+  { value: 'auto_pr', label: 'Auto-open PR when done' },
+] as const;
+
+const pushChoices = [
+  { value: 'commit_only', label: 'Commit locally (no push)' },
+  { value: 'pr_on_approve', label: 'Ask before pushing' },
+  { value: 'auto_pr', label: 'Push when done' },
+] as const;
 
 interface StartFormProps {
   source: AgentSource | undefined;
@@ -168,9 +183,10 @@ function StartForm({
   const projects = useQuery(hubQuery(listProjectsRoute, { params }));
   const machines = useQuery(hubQuery(listMachinesRoute, { params }));
 
-  const isForConflicts = source?.kind === 'conflicts';
+  // Its change has a branch already, and it works in there.
+  const onBranch = source?.kind === 'conflicts' || source?.kind === 'comments' ? source : undefined;
   const isLockedToProject =
-    isForConflicts || source?.kind === 'project' || source?.kind === 'findings';
+    onBranch !== undefined || source?.kind === 'project' || source?.kind === 'findings';
   const isForFix = source?.kind === 'fix';
 
   const [locationMode, setLocationMode] = useState<AgentLocationMode>(() =>
@@ -211,7 +227,8 @@ function StartForm({
     return defaults.choices[defaults.tool]?.permissions ?? 'manual';
   });
 
-  const allowedPermissions = permissionsFor(tool, isForConflicts);
+  const mustCommit = onBranch !== undefined && (!proposal.guidelines || workMode === 'work');
+  const allowedPermissions = permissionsFor(tool, mustCommit);
   const permissions = allowedPermissions.includes(wanted) ? wanted : 'manual';
 
   // Only the user's own words are kept, and those for analysing apart from those for working.
@@ -222,21 +239,25 @@ function StartForm({
   );
 
   const returnTo = useLocation({ select: ({ href }) => href });
-  const start = useHubMutation(startAgentRoute, (agent) => {
+  function openAgent(agentId: string) {
     draft.discard();
     onClose();
     void navigate({
       to: '/w/$workspaceId/agents/$agentId',
-      params: { workspaceId, agentId: agent.id },
+      params: { workspaceId, agentId },
       search: { from: returnTo },
     });
-  });
+  }
+  const start = useHubMutation(startAgentRoute, ({ id }) => openAgent(id));
+  // The same one for each try, so that the hub takes it only once.
+  const [sentId] = useState(() => crypto.randomUUID());
+  const send = useHubMutation(sendCommentsRoute);
 
   const allProjects = projects.data?.projects ?? [];
   const allKnownMachines = machines.data?.machines ?? [];
   const matchedProject =
     allProjects.find(({ id }) => id === chosenProject) ??
-    (allProjects.length === 1 && !isForConflicts ? allProjects[0] : undefined);
+    (allProjects.length === 1 && !onBranch ? allProjects[0] : undefined);
 
   const eligibleMachines =
     locationMode === 'project'
@@ -270,13 +291,14 @@ function StartForm({
       ]
     : [];
 
-  const conflicts = source?.kind === 'conflicts' ? source : undefined;
-  const place = useConflictPlace(conflicts?.changeId, machine?.id);
+  const place = useBranchPlace(onBranch, machine?.id);
+  /** One that is on the branch already, and gets the comments instead of a second one. */
+  const present = source?.kind === 'comments' ? place.data?.agent : undefined;
   const effectiveDirectory = directoryInput.trim();
   const isBareHome = locationMode === 'directory' && effectiveDirectory === '~';
   const worktree = proposal.needsWorktree || (wantsWorktree && !isBareHome);
   const isLoaded = projects.data !== undefined && machines.data !== undefined;
-  const problem = start.error ?? projects.error ?? machines.error;
+  const problem = start.error ?? send.error ?? projects.error ?? machines.error;
 
   function handleWorkModeChange(nextMode: AgentWorkMode) {
     setWorkMode(nextMode);
@@ -300,6 +322,17 @@ function StartForm({
 
   function submit() {
     if (!machine) return;
+    if (present && source?.kind === 'comments') {
+      const { changeId, threadIds } = source;
+      send.mutate(
+        {
+          params: { workspaceId, changeId },
+          body: { agentId: present.id, threadIds, text: draft.text, promptId: sentId },
+        },
+        { onSuccess: () => openAgent(present.id) },
+      );
+      return;
+    }
     const resolvedModel = model.customMode
       ? validateModelInput(model.customText).value
       : model.model;
@@ -354,7 +387,7 @@ function StartForm({
     (locationMode === 'project' ? matchedProject !== undefined : effectiveDirectory !== '') &&
     draft.text.trim() !== '' &&
     model.modelError === undefined &&
-    (!conflicts || Boolean(place.data));
+    (!onBranch || Boolean(place.data));
 
   const prompt = (
     <TextArea
@@ -364,9 +397,11 @@ function StartForm({
       }
       value={draft.text}
       onChange={(event) => draft.change(event.target.value)}
-      {...(!conflicts && { 'data-focus-first': true })}
+      {...(!onBranch && { 'data-focus-first': true })}
     />
   );
+
+  const rules = guidelines && !present && <p className={styles.guidelines}>{guidelines}</p>;
 
   return (
     <Dialog
@@ -380,10 +415,10 @@ function StartForm({
             variant="main"
             icon={Bot}
             disabled={!canSubmit}
-            pending={start.isPending}
+            pending={start.isPending || send.isPending}
             onClick={submit}
           >
-            Start agent
+            {present ? 'Send to the agent' : 'Start agent'}
           </Button>
         </>
       }
@@ -391,7 +426,7 @@ function StartForm({
       <div className={styles.start}>
         {proposal.note && <Notice kind="warning" title={proposal.note} />}
 
-        {guidelines && (
+        {guidelines && !present && (
           <div className={styles.row}>
             <Select
               label="Working mode"
@@ -404,26 +439,24 @@ function StartForm({
             />
             {workMode === 'work' && (
               <Select
-                label="Commit & PR"
+                label={onBranch ? 'Commit & push' : 'Commit & PR'}
                 hint={
                   prPolicy === 'auto_pr'
-                    ? 'The agent will push and open a pull request without asking you.'
+                    ? onBranch
+                      ? 'The agent will push to the branch of this change without asking you.'
+                      : 'The agent will push and open a pull request without asking you.'
                     : undefined
                 }
                 value={prPolicy}
                 onChange={setPrPolicy}
-                options={[
-                  { value: 'commit_only', label: 'Commit locally (no PR)' },
-                  { value: 'pr_on_approve', label: 'Ask before opening PR' },
-                  { value: 'auto_pr', label: 'Auto-open PR when done' },
-                ]}
+                options={onBranch ? pushChoices : prChoices}
               />
             )}
           </div>
         )}
 
-        {!conflicts && prompt}
-        {guidelines && <p className={styles.guidelines}>{guidelines}</p>}
+        {!onBranch && prompt}
+        {!onBranch && rules}
 
         {!isLockedToProject && !isForFix && (
           <Select
@@ -506,7 +539,7 @@ function StartForm({
                 </TextLink>
               </p>
             )}
-            {conflicts && allProjects.length > 0 && !matchedProject && (
+            {onBranch && allProjects.length > 0 && !matchedProject && (
               <p>
                 Its repository is not one of your projects yet.{' '}
                 <TextLink>
@@ -516,7 +549,7 @@ function StartForm({
                 </TextLink>
               </p>
             )}
-            {allProjects.length > 0 && !conflicts && source?.kind !== 'project' && (
+            {allProjects.length > 0 && !onBranch && source?.kind !== 'project' && (
               <Select
                 label="Project"
                 options={[
@@ -559,12 +592,23 @@ function StartForm({
           </>
         )}
 
-        {conflicts ? (
+        {onBranch ? (
           <>
-            {machine && <ConflictPlace place={place} device={machine.device} />}
+            {machine && (
+              <BranchPlace
+                place={place}
+                device={machine.device}
+                prPolicy={
+                  workMode === 'plan' ? null : proposal.guidelines ? prPolicy : 'commit_only'
+                }
+              />
+            )}
             {problem && <Notice kind="error" title={problem.message} />}
-            {matchedProject && <ConflictRules projectId={matchedProject.id} />}
+            {matchedProject && source?.kind === 'conflicts' && (
+              <ConflictRules projectId={matchedProject.id} />
+            )}
             {prompt}
+            {rules}
           </>
         ) : (
           !isBareHome && (
@@ -582,33 +626,37 @@ function StartForm({
           )
         )}
 
-        <Select
-          label="Tool"
-          options={agentToolSchema.options.map((value) => {
-            const { name } = agentTools[value];
-            const isMissing = machine && findToolOnMachine(machine, value)?.path === null;
-            return { value, label: isMissing ? `${name} (not on ${machine.device})` : name };
-          })}
-          value={tool}
-          onChange={handleToolChange}
-        />
-        <ModelFields
-          key={`${tool}:${machine?.id ?? 'none'}`}
-          workspaceId={workspaceId}
-          machine={machine}
-          tool={tool}
-          value={model}
-          onChange={setModel}
-          hasEffort={false}
-          showMachineHints={false}
-        />
-        <PermissionsField
-          tool={tool}
-          mustCommit={isForConflicts}
-          value={permissions}
-          onChange={setPermissions}
-        />
-        {!conflicts && problem && <Notice kind="error" title={problem.message} />}
+        {!present && (
+          <>
+            <Select
+              label="Tool"
+              options={agentToolSchema.options.map((value) => {
+                const { name } = agentTools[value];
+                const isMissing = machine && findToolOnMachine(machine, value)?.path === null;
+                return { value, label: isMissing ? `${name} (not on ${machine.device})` : name };
+              })}
+              value={tool}
+              onChange={handleToolChange}
+            />
+            <ModelFields
+              key={`${tool}:${machine?.id ?? 'none'}`}
+              workspaceId={workspaceId}
+              machine={machine}
+              tool={tool}
+              value={model}
+              onChange={setModel}
+              hasEffort={false}
+              showMachineHints={false}
+            />
+            <PermissionsField
+              tool={tool}
+              mustCommit={mustCommit}
+              value={permissions}
+              onChange={setPermissions}
+            />
+          </>
+        )}
+        {!onBranch && problem && <Notice kind="error" title={problem.message} />}
       </div>
     </Dialog>
   );

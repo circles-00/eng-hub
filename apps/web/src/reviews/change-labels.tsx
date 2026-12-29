@@ -1,11 +1,11 @@
 import type { Change } from '@eng/contracts';
 import { StatusMark } from '@eng/ui';
 
-type Labelled = Pick<Change, 'conflicts' | 'changesRequested' | 'approvals'>;
+type Labelled = Pick<Change, 'conflicts' | 'changesRequested' | 'approvals' | 'unresolvedComments'>;
 
-/** What keeps a change from being merged, and then whether it is approved. */
+/** What keeps a change from being merged, or lets it. What needs someone to act comes first. */
 export function ChangeLabels({ change }: { change: Labelled }) {
-  const { conflicts, changesRequested, approvals } = change;
+  const { conflicts, changesRequested, approvals, unresolvedComments } = change;
   const isAnswered = changesRequested.every(({ askedAgain }) => askedAgain);
   return (
     <>
@@ -22,12 +22,24 @@ export function ChangeLabels({ change }: { change: Labelled }) {
         ) : (
           <StatusMark kind="idle">Partly approved</StatusMark>
         ))}
+      {unresolvedComments !== null && unresolvedComments > 0 && (
+        <StatusMark kind="attention">{`${unresolvedComments} unresolved`}</StatusMark>
+      )}
     </>
   );
 }
 
-export function hasLabels({ conflicts, changesRequested, approvals }: Labelled): boolean {
-  return conflicts === true || changesRequested.length > 0 || approvals.by.length > 0;
+export const unresolvedWords = (count: number) =>
+  count === 1 ? '1 unresolved comment' : `${count} unresolved comments`;
+
+export function hasLabels(change: Labelled): boolean {
+  const { conflicts, changesRequested, approvals, unresolvedComments } = change;
+  return (
+    conflicts === true ||
+    changesRequested.length > 0 ||
+    approvals.by.length > 0 ||
+    (unresolvedComments ?? 0) > 0
+  );
 }
 
 /** The same in words, with who said it. Shown where there is room for it. */

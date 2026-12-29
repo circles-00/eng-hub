@@ -265,6 +265,15 @@ export function serveGithub(world: ForgeWorld, token: string) {
           : approvalsOf(change).enough
             ? 'APPROVED'
             : 'REVIEW_REQUIRED',
+      commits: ({ last }: { last: number }) => ({
+        nodes: change.commits.slice(-last).map(({ subject, authoredAt, isMerge }) => ({
+          commit: {
+            messageHeadline: subject,
+            authoredDate: authoredAt,
+            parents: { totalCount: isMerge ? 2 : 1 },
+          },
+        })),
+      }),
       reviewRequests: () => ({
         nodes: change.requests
           .filter((request) => request.open)

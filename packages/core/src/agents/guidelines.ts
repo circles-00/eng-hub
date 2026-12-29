@@ -46,6 +46,44 @@ const guidelines: AgentGuidelines = {
   },
 };
 
+const branchSteps = (
+  commit: string,
+) => `- Read \`AGENTS.md\` (and \`CLAUDE.md\` if present) before changing code, and follow its rules strictly.
+- Read the code around each comment first. If a comment is wrong, or you can't tell what it wants, say so instead of changing code for it.
+- Change only what the comments need, and run the checks and tests for it.
+- Stay on this branch. Add new commits, and never rebase, amend or rewrite those that are there.
+- Before you finish, review your diff and remove unnecessary or redundant code comments.
+- ${commit}
+- Do not answer the comments on GitHub or GitLab. End with one line for each: what you did, or why nothing.`;
+
+const branchCommitOnly = branchSteps(
+  'Commit locally with clear messages once the checks pass. Do not push.',
+);
+
+/** For the branch of a change that is open already. */
+const branchGuidelines: AgentGuidelines = {
+  plan: `How to work, analysing only:
+- Read \`AGENTS.md\` (and \`CLAUDE.md\` if present) and the code that the comments are about.
+- Do not edit files or commit anything yet.
+- For each comment, say whether it is right, what you would change and what that could break. Be concise.
+
+If I ask you to do the work after that:
+${branchCommitOnly}`,
+  work: {
+    commit_only: work(branchCommitOnly),
+    pr_on_approve: work(
+      branchSteps(
+        'Commit locally once the checks pass, and ask for my approval before you push this branch. It has its pull or merge request already, so never open another.',
+      ),
+    ),
+    auto_pr: work(
+      branchSteps(
+        'Commit once the checks pass, and push this branch, never with force. It has its pull or merge request already, so never open another.',
+      ),
+    ),
+  },
+};
+
 /** These stay in force when the conversation with the longer ones is cleared. */
 const standingRules: Record<AgentPrPolicy, string> = {
   commit_only: 'only commit locally. Do not push, and do not open a pull or merge request.',
@@ -55,20 +93,30 @@ const standingRules: Record<AgentPrPolicy, string> = {
     'once the work is done and its checks pass, commit, push the branch, and open a pull or merge request. The user chose this.',
 };
 
+const standingBranchRules: Record<AgentPrPolicy, string> = {
+  commit_only: 'only commit locally, on this branch. Do not push.',
+  pr_on_approve:
+    'commit locally, on this branch, and ask the user for approval before you push it. Never open a pull or merge request.',
+  auto_pr:
+    'once the work is done and its checks pass, commit and push this branch, never with force. The user chose this. Never open a pull or merge request.',
+};
+
 /** What an agent is told every time it starts, outside of its conversation. */
 export function standingRuleFor({ source, prPolicy, prompt }: StoredAgent): string | null {
-  // It works on the branch of a change, with rules and limits of its own.
+  // These have rules and limits of their own.
   if (source.kind === 'conflicts') return null;
   // Those that were started before this was kept have the choice only in their prompt.
   const chosen =
     prPolicy ??
     agentPrPolicySchema.options.find((each) => prompt.endsWith(guidelines.work[each])) ??
     'commit_only';
-  return `When you change code: ${standingRules[chosen]}`;
+  const rules = source.kind === 'comments' ? standingBranchRules : standingRules;
+  return `When you change code: ${rules[chosen]}`;
 }
 
 /** Fixing findings, conflicts and machines comes with rules of its own. */
 export function guidelinesFor({ kind }: AgentSource): AgentGuidelines | null {
+  if (kind === 'comments') return branchGuidelines;
   return kind === 'ticket' || kind === 'project' || kind === 'directory' ? guidelines : null;
 }
 
@@ -84,5 +132,7 @@ export function chosenGuidelines(
 }
 
 export const longestGuidelines = Math.max(
-  ...[analyse, ...Object.values(guidelines.work)].map(({ length }) => length),
+  ...[guidelines, branchGuidelines]
+    .flatMap(({ plan, work: each }) => [plan, ...Object.values(each)])
+    .map(({ length }) => length),
 );

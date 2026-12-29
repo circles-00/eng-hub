@@ -1,7 +1,8 @@
 export { readAgentDefaults, saveAgentDefaults } from './agents/agent-settings';
 export { type AgentWork, createAgentWork } from './agents/agent-work';
 export { type AgentServices, type Agents, createAgents } from './agents/agents';
-export { type ConflictFixes, createConflictFixes } from './agents/conflict-fixes';
+export { type BranchFixes, createBranchFixes } from './agents/branch-fixes';
+export { isOnBranch } from './agents/change-branch';
 export {
   type ProposalServices,
   proposeAgent,
@@ -166,6 +167,7 @@ export type {
   ForgeChange,
   ForgeChangeDetail,
   ForgeComment,
+  ForgeCommit,
   ForgeDiff,
   ForgeFile,
   ForgeProblem,
@@ -316,6 +318,7 @@ export { hideChanges, unhideChanges } from './reviews/hide';
 export { createReviewInbox, type ReviewInbox } from './reviews/inbox';
 export {
   lookedAtChange,
+  markHandled,
   markViewed,
   openChange,
   readLines,

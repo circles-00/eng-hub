@@ -5,6 +5,7 @@ import type { MachineAccess } from '../ports/machine-access';
 import type { StoredAgent } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { type Result, refused } from '../result';
+import { commentsOf } from './change-branch';
 
 /** `reachable` is false once its machine did not answer. */
 export function describeAgent(
@@ -28,6 +29,7 @@ export function describeAgent(
     outside: false,
     repository,
     source,
+    comments: commentsOf(agent),
     permissions,
     folder: work?.folder ?? null,
     branch: worktree?.branch ?? null,

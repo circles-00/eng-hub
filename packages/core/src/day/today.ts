@@ -12,8 +12,9 @@ import type {
 } from '@eng/contracts';
 import { type WorkspaceContext, WorkspaceDamaged } from '../ports/workspace-context';
 import { isHidden } from '../reviews/change-state';
-import { readFeedback } from '../reviews/feedback';
+import { toPreview } from '../reviews/feedback';
 import type { ReviewInbox } from '../reviews/inbox';
+import { readUnresolved } from '../reviews/unresolved';
 import { type CalendarServices, readTodaySchedule, syncCalendars } from './calendars';
 import { listDayNotes } from './notes';
 import {
@@ -228,7 +229,7 @@ function readMyChangesActivity(workspace: WorkspaceContext): {
 
     const { listed } = change;
     const lookedAt = change.looked?.at ?? '';
-    const { comments } = readFeedback(workspace, change);
+    const comments = readUnresolved(workspace, change) ?? [];
     const unreadCommentsCount = comments.filter(({ at }) => at > lookedAt).length;
 
     const aiFindingsCount = workspace.remarks
@@ -260,8 +261,9 @@ function readMyChangesActivity(workspace: WorkspaceContext): {
       changesRequested,
       commentsCount: comments.length,
       unreadCommentsCount,
+      unresolvedThreadIds: comments.map(({ threadId }) => threadId),
       latestComments: comments.slice(0, 2).map(({ id, author, body, at, url }) => ({
-        ...{ id, author, body },
+        ...{ id, author, body: toPreview(body) },
         createdAt: at,
         url: url || null,
       })),

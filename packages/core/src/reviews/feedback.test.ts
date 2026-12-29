@@ -8,10 +8,10 @@ import {
   createForgeWorld,
 } from '@eng/testing';
 import { saveConnection } from '../workspace/connections';
-import { readFeedback } from './feedback';
 import { hideChanges } from './hide';
 import { createReviewInbox } from './inbox';
-import { openChange } from './open-change';
+import { markHandled, openChange } from './open-change';
+import { readUnresolved } from './unresolved';
 
 const minute = 60_000;
 
@@ -40,7 +40,7 @@ function start() {
   const comments = () =>
     workspace.changes
       .list()
-      .map((change) => readFeedback(workspace, change).comments.map(({ body }) => body));
+      .map((change) => readUnresolved(workspace, change)?.map(({ body }) => body));
   /** The numbers of the changes whose comments were asked for. */
   const refresh = async (isUrgent = false) => {
     read.length = 0;
@@ -50,7 +50,7 @@ function start() {
   const refuse = (kind: typeof refusal) => {
     refusal = kind;
   };
-  return { clock, workspace, world, services, comments, refresh, refuse };
+  return { clock, workspace, world, services, inbox, comments, refresh, refuse };
 }
 
 test('comments on the user’s own changes are known without opening them', async () => {
@@ -108,13 +108,17 @@ test('each round asks about a few, and stops when the forge asks to slow down', 
     addWorldChange(hub.world, { number, author: 'sam' });
   }
   expect(await hub.refresh()).toHaveLength(10);
-  expect(await hub.refresh()).toHaveLength(4);
+  // The user looks at the list of them, so none is left out.
+  const { groups } = await hub.inbox.read(hub.workspace, { list: 'mine', isUrgent: false });
+  expect(groups.flatMap(({ changes }) => changes).map((each) => each.unresolvedComments)).toEqual(
+    Array.from({ length: 14 }, () => 0),
+  );
   expect(await hub.refresh()).toEqual([]);
 
   for (const change of hub.world.changes) change.updatedAt = '2026-01-06T09:00:00.000Z';
   hub.refuse('rate_limited');
   hub.clock.advance(6 * minute);
-  expect((await hub.refresh()).length).toBeLessThanOrEqual(2);
+  expect((await hub.refresh()).length).toBeLessThanOrEqual(4);
   expect(hub.workspace.changeLists.list()[0]?.problem?.message).toBe('Not now.');
 });
 
@@ -132,4 +136,45 @@ test('a change that can’t be read keeps what was known, and waits before the n
   expect(await hub.refresh()).toEqual([]);
   hub.clock.advance(30 * minute);
   expect(await hub.refresh()).toEqual([1]);
+});
+
+test('a commit answers comments, a merge does not, and what is handled opens with a new comment', async () => {
+  const hub = start();
+  const change = addWorldChange(hub.world, { number: 1, author: 'sam' });
+  const { id: first } = addNote(change, { body: 'Empty lists?' });
+  const list = async () => {
+    const { groups } = await hub.inbox.read(hub.workspace, { list: 'mine', isUrgent: true });
+    return groups[0]?.changes[0]?.unresolvedComments;
+  };
+  expect(await list()).toBe(1);
+  change.commits.push({ subject: 'Up', authoredAt: '2026-01-02T11:00:00.000Z', isMerge: true });
+  expect(await list()).toBe(1);
+
+  const [stored] = hub.workspace.changes.list();
+  if (!stored) throw new Error('It is gone');
+  const { id } = stored;
+  const open = async () => {
+    const opened = await openChange(hub.workspace, hub.services, id, { saved: false });
+    if (!opened.ok) throw new Error(opened.problem.message);
+    const { unresolved, handled, change: shown } = opened.value;
+    return { unresolved, handled, count: shown.unresolvedComments };
+  };
+  const threadId = `thread-${first}`;
+  expect(await open()).toEqual({ unresolved: [threadId], handled: [], count: 1 });
+  const mark = (commentId: string | null) =>
+    markHandled(hub.workspace, id, { threadId, commentId });
+  expect(mark('gone')).toMatchObject({ ok: false });
+  expect(mark(String(first))).toMatchObject({ ok: true });
+  expect(await open()).toEqual({ unresolved: [], handled: [threadId], count: 0 });
+  expect(await list()).toBe(0);
+  mark(null);
+  expect(await open()).toEqual({ unresolved: [threadId], handled: [], count: 1 });
+  mark(String(first));
+  addNote(change, { body: 'And nulls?', answers: first, at: '2026-01-02T12:00:00.000Z' });
+  expect(await open()).toEqual({ unresolved: [threadId], handled: [], count: 1 });
+
+  change.commits.push({ subject: 'Nulls', authoredAt: '2026-01-02T13:00:00.000Z', isMerge: false });
+  hub.clock.advance(minute);
+  expect(await list()).toBe(0);
+  expect(await open()).toEqual({ unresolved: [], handled: [], count: 0 });
 });

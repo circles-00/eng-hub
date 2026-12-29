@@ -4,6 +4,7 @@ import type { StoredAiReview, StoredChange, StoredSubmission } from '../ports/re
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { isForge } from './account';
+import { readUnresolved } from './unresolved';
 
 export function findChange({ changes }: WorkspaceContext, id: string): Result<StoredChange> {
   const change = changes.find(id);
@@ -34,6 +35,7 @@ export function toChange(
     conflicts: listed.conflicts ?? null,
     changesRequested: listed.changesRequested ?? [],
     approvals: listed.approvals ?? { by: [], enough: false },
+    unresolvedComments: readUnresolved(workspace, change)?.length ?? null,
     id: change.id,
     service,
     review: reviewStateOf(change),

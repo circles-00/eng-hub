@@ -31,15 +31,17 @@ export function testBranches(create: () => Promise<BranchesUnderTest>) {
     async function opened() {
       const result = await open();
       if (!result.ok) throw new Error(result.problem.kind);
-      return result;
+      const { targetCommit } = result;
+      if (!targetCommit) throw new Error('It has a target');
+      return { ...result, targetCommit };
     }
 
     test('a branch gets a worktree once, and is found there afterwards', async () => {
-      expect(await find()).toEqual({ ok: true, folder: null, behind: 0 });
+      expect(await find()).toEqual({ ok: true, folder: null, behind: 0, ahead: 0 });
       const first = await opened();
       expect(first).toMatchObject({ isNew: true, commit: all.wanted.headCommit });
       expect(first.folder).toEndWith(`/${all.place}`);
-      expect(await find()).toEqual({ ok: true, folder: first.folder, behind: 0 });
+      expect(await find()).toEqual({ ok: true, folder: first.folder, behind: 0, ahead: 0 });
       expect(await opened()).toMatchObject({ folder: first.folder, commit: first.commit });
     });
 
@@ -58,6 +60,16 @@ export function testBranches(create: () => Promise<BranchesUnderTest>) {
       expect(await find()).toEqual({ ok: false, problem });
       expect(await open()).toEqual({ ok: false, problem });
       expect(await check()).toBeNull();
+    });
+
+    test('without a target nothing is there to merge, and own commits may wait', async () => {
+      const { folder } = await opened();
+      await all.merge(folder);
+      const wanted = { ...all.wanted, target: null, inUse: [] };
+      const found = value(await all.branches.find(all.machine, wanted));
+      expect(found).toMatchObject({ ok: true, folder, behind: 0 });
+      const again = value(await all.branches.open(all.machine, { ...wanted, place: all.place }));
+      expect(again).toMatchObject({ ok: true, folder, targetCommit: null });
     });
 
     test('nobody goes on in a folder that has another branch by now', async () => {

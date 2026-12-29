@@ -10,6 +10,7 @@ const change = (id: string, author: string, created: number, updated: number, li
     createdAt: `2026-01-0${created}T09:00:00.000Z`,
     updatedAt: `2026-01-0${updated}T09:00:00.000Z`,
     draft: id === 'draft',
+    unresolvedComments: { old: 2, mid: 0 }[id] ?? null,
     size: lines === undefined ? null : { files: 1, additions: lines, deletions: 0 },
   }) as Change;
 
@@ -19,9 +20,13 @@ const groups = [
 ] as ChangeGroup[];
 
 const shown = (wanted: Partial<Arrangement> = {}) =>
-  arrange(groups, { order: 'newest', author: '', drafts: 'yes', ...wanted }).map(
-    ({ repository, changes }) => `${repository}: ${changes.map(({ id }) => id).join(' ')}`,
-  );
+  arrange(groups, {
+    order: 'newest',
+    author: '',
+    drafts: 'yes',
+    onlyUnresolved: 'no',
+    ...wanted,
+  }).map(({ repository, changes }) => `${repository}: ${changes.map(({ id }) => id).join(' ')}`);
 
 test('changes and their projects follow the chosen order', () => {
   expect(shown()).toEqual(['api: new mid', 'web: draft old']);
@@ -40,4 +45,8 @@ test('authors are listed with how many changes they have', () => {
   const labels = (chosen: string) => authorOptions(groups, chosen).map(({ label }) => label);
   expect(labels('')).toEqual(['All authors', 'ana (2)', 'ben (2)']);
   expect(labels('gone')).toEqual(['All authors', 'ana (2)', 'ben (2)', 'gone (0)']);
+});
+
+test('only those with unresolved comments, and none that were not read yet', () => {
+  expect(shown({ onlyUnresolved: 'yes' })).toEqual(['web: old']);
 });

@@ -204,6 +204,7 @@ describe('tool usage caching and Today PR activity', () => {
       id: 'gh-1:acme/web#1',
       changeId: 'gh-1:acme/web#1',
       readAt: '2026-12-29T11:55:00.000Z',
+      answeredAt: null,
       detail: { ...pr, description: '', open: true, baseCommit: 'a', startCommit: 'a' },
       threads: [
         {
