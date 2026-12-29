@@ -490,7 +490,9 @@ test('findings become one prompt that names no files to Claude by accident', asy
   expect(proposal.value.prompt).toContain('\u2060@~/.ssh/id');
 
   const id = await start({ source, worktree: false });
-  expect(workspace.agents.find(id)?.worktree?.from).toMatchObject({ commit: listed.headCommit });
+  expect(workspace.agents.find(id)?.worktree?.from).toMatchObject({
+    ...{ commit: listed.headCommit, number: listed.number },
+  });
 
   const second: StoredRemark = {
     ...remark,

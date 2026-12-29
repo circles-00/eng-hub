@@ -290,6 +290,7 @@ export type {
   WorkState,
   Worktree,
   WorktreeLoss,
+  WorktreeStart,
 } from './ports/working-copies';
 export type {
   AuditLog,

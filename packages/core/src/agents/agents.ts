@@ -43,7 +43,7 @@ import type {
 } from '../ports/agent-runtime';
 import type { MachineAccess } from '../ports/machine-access';
 import type { StoredAgent, StoredMachine } from '../ports/records';
-import type { GitProblem } from '../ports/working-copies';
+import type { GitProblem, WorktreeStart } from '../ports/working-copies';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { findChange } from '../reviews/change-state';
@@ -687,15 +687,15 @@ export function createAgents(services: AgentServices) {
         repository = null;
       }
 
-      let from: { branch: string; commit: string | null } = {
+      let from: WorktreeStart = {
         branch: baseBranch,
         commit: null,
       };
       if (source.kind === 'findings') {
         const found = findFindings(workspace, source);
         if (!found.ok) return found;
-        const { sourceBranch, headCommit } = found.value.change.listed;
-        from = { branch: sourceBranch, commit: headCommit };
+        const { sourceBranch, headCommit, number } = found.value.change.listed;
+        from = { branch: sourceBranch, commit: headCommit, number };
       }
       const isForConflicts = source.kind === 'conflicts';
       if (isForConflicts) {
