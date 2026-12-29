@@ -1,4 +1,4 @@
-import { changeListSchema, deviceNameSchema } from '@eng/contracts';
+import { changeListSchema, defaultRuleNames, deviceNameSchema } from '@eng/contracts';
 import {
   createRootRoute,
   createRoute,
@@ -58,7 +58,11 @@ const outside = { getParentRoute: () => rootRoute };
 /** Only an address inside the app, so that a link can't lead elsewhere after signing in. */
 const loginSearch = z.object({ back: z.string().startsWith('/w/').optional().catch(undefined) });
 
-const librarySearch = z.object({ shared: z.literal(true).optional().catch(undefined) });
+const librarySearch = z.object({
+  shared: z.literal(true).optional().catch(undefined),
+  /** One of the hub's own rules, to read. */
+  rule: z.enum(defaultRuleNames).optional().catch(undefined),
+});
 
 /** The device to add. */
 const addMachineSearch = z.object({ device: deviceNameSchema.optional().catch(undefined) });

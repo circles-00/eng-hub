@@ -1,5 +1,5 @@
 import {
-  changeReviewRulesRoute,
+  changeDefaultRuleRoute,
   findSkillsRoute,
   importSkillRoute,
   listLibraryRoute,
@@ -9,8 +9,9 @@ import {
   workspaceItemRoutes,
 } from '@eng/contracts';
 import {
-  changeReviewRules,
+  changeDefaultRule,
   createItem,
+  defaultRules,
   done,
   importSkill,
   type LibraryServices,
@@ -34,7 +35,12 @@ export function libraryRoutes(services: LibraryServices) {
   const { clock, machines, shared } = services;
   const own = workspaceItemRoutes;
   return [
-    workspaceRoute(listLibraryRoute, (workspace) => done(listLibrary(workspace, shared))),
+    workspaceRoute(listLibraryRoute, (workspace) =>
+      done({
+        ...listLibrary(workspace, shared),
+        defaults: defaultRules(workspace, shared),
+      }),
+    ),
     workspaceRoute(own.create, (workspace, { body }) =>
       createItem(workspaceLibrary(workspace), clock, body),
     ),
@@ -53,7 +59,9 @@ export function libraryRoutes(services: LibraryServices) {
     workspaceRoute(switchSharedItemRoute, (workspace, { body }) =>
       switchSharedItem(workspace, shared, body),
     ),
-    workspaceRoute(changeReviewRulesRoute, (workspace) => changeReviewRules(workspace, clock)),
+    workspaceRoute(changeDefaultRuleRoute, (workspace, { body }) =>
+      changeDefaultRule(workspace, clock, body.name),
+    ),
     workspaceRoute(findSkillsRoute, async (workspace, { params, query }) => {
       const machine = workspace.machines.find(params.machineId);
       if (!machine) return noSuchMachine();

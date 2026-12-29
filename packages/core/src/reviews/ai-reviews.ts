@@ -8,6 +8,7 @@ import type {
   StartAiReview,
 } from '@eng/contracts';
 import { parseHunks } from '@eng/diff';
+import { defaultRule } from '../library/default-rules';
 import { type LibraryServices, reviewLibrary, syncLibrary } from '../library/sync';
 import { placeOnMachine } from '../machines/machines';
 import { machineProblemText, noSuchMachine } from '../machines/problems';
@@ -32,7 +33,6 @@ import { done, type Result, refused } from '../result';
 import { findChange, findProjectForChange, latestAiReview, toAiReview } from './change-state';
 import { openChange } from './open-change';
 import { addFindings, toRemark } from './remarks';
-import { defaultReviewRulesFor } from './review-rules';
 import { whyNotHere } from './review-tools';
 import { findTicketKey } from './ticket-key';
 import { findDiff } from './versions';
@@ -357,7 +357,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
     let latest = running;
     const result = await engine.review({
       ...runOf(workspace, running, machine),
-      reviewRules: defaultReviewRulesFor(workspace, library.shared),
+      reviewRules: defaultRule(workspace, library.shared, 'review'),
       baseBranch: project.baseBranch,
       change: {
         title: detail.detail.title,

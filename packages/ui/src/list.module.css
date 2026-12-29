@@ -203,6 +203,49 @@
     grid-template-areas: "mark text meta action";
   }
 
+  .flows.flows.flows.flows {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px var(--space-2);
+    padding-block: 10px;
+  }
+
+  .flows > .text {
+    flex: 1 0 100%;
+    order: -1;
+  }
+
+  /* Begins the last line. */
+  .flows::before {
+    flex-basis: 100%;
+    order: 1;
+    content: "";
+  }
+
+  .flows.flows.flows.flows:has(.select) {
+    padding-left: calc(var(--space-4) + 44px + var(--space-3));
+  }
+
+  .flows > .select {
+    position: absolute;
+    left: var(--space-4);
+    padding: 0;
+  }
+
+  .flows > .mark {
+    padding: 0;
+  }
+
+  .flows > .meta {
+    display: contents;
+  }
+
+  .flows > .action {
+    order: 2;
+    margin-left: auto;
+    padding: 0;
+  }
+
   .title,
   .title > :is(a, button, label),
   .detail {

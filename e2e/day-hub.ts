@@ -99,6 +99,9 @@ const noMachines: Machines = {
   get workingCopies(): never {
     throw new Error('Machines not used in day e2e');
   },
+  get branches(): never {
+    throw new Error('Machines not used in day e2e');
+  },
 };
 
 const noReviewTools: ReviewTools = {

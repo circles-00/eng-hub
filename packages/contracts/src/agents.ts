@@ -44,6 +44,8 @@ interface ToolOffer {
   name: string;
   /** What it may do. Not every tool has all of them. */
   permissions: readonly AgentPermissions[];
+  /** Those in which its sandbox keeps it from committing. */
+  cannotCommit: readonly AgentPermissions[];
   /** Its own commands that are worth a button. Any other can be typed. */
   commands: readonly { command: string; does: string; needsTerminal: boolean }[];
 }
@@ -53,6 +55,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
   claude: {
     name: reviewToolNames.claude,
     permissions: ['plan', 'manual', 'acceptEdits', 'auto'],
+    cannotCommit: [],
     commands: [
       { command: '/compact', does: 'Shorten the conversation', needsTerminal: false },
       { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
@@ -64,6 +67,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
   codex: {
     name: reviewToolNames.codex,
     permissions: ['manual', 'acceptEdits', 'auto'],
+    cannotCommit: ['auto'],
     commands: [
       { command: '/compact', does: 'Shorten the conversation', needsTerminal: false },
       { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
@@ -75,6 +79,7 @@ export const agentTools: Readonly<Record<AgentTool, ToolOffer>> = {
   agy: {
     name: reviewToolNames.agy,
     permissions: ['plan', 'manual', 'acceptEdits', 'auto'],
+    cannotCommit: [],
     commands: [
       { command: '/clear', does: 'Begin a new conversation', needsTerminal: false },
       { command: '/rewind', does: 'Go back to an earlier point', needsTerminal: true },
@@ -96,6 +101,7 @@ export const agentSourceSchema = z.discriminatedUnion('kind', [
     changeId: z.string(),
     remarkIds: z.array(z.string()).min(1).max(100),
   }),
+  z.object({ kind: z.literal('conflicts'), changeId: z.string() }),
 ]);
 
 export type AgentSource = z.infer<typeof agentSourceSchema>;
@@ -170,7 +176,10 @@ export const proposeAgentRoute = {
   slow: true,
 } as const satisfies RouteContract;
 
-/** Answers at once. The agent then goes through its steps of starting. */
+/**
+ * Answers at once, except for conflicts, whose branch is looked at first. The agent then goes
+ * through its steps of starting.
+ */
 export const startAgentRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/agents',
@@ -185,6 +194,7 @@ export const startAgentRoute = {
     prompt: promptSchema,
   }),
   response: agentSchema,
+  slow: true,
 } as const satisfies RouteContract;
 
 export const readAgentRoute = {
@@ -282,6 +292,8 @@ const agentLossSchema = z.object({
     .object({
       folder: z.string(),
       branch: z.string(),
+      /** The branch is that of a change, and stays. */
+      keepsBranch: z.boolean(),
       /** Files with changes that are in no commit. */
       uncommitted: z.array(z.string()),
       /** Files that git ignores, such as builds and local settings. */
@@ -305,7 +317,7 @@ export const readAgentLossRoute = {
   slow: true,
 } as const satisfies RouteContract;
 
-/** Stops it, and removes the worktree and branch that were made for it. */
+/** Stops it, and removes the worktree and the branch, if they were made for it. */
 export const removeAgentRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/agents/:agentId/remove',

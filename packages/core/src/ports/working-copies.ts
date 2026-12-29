@@ -12,6 +12,8 @@ export interface Worktree {
   /** Its full path. */
   folder: string;
   branch: string;
+  /** The branch was not made for this worktree, so it stays when the worktree goes. */
+  keepsBranch: boolean;
 }
 
 export interface CommitLine {
@@ -59,7 +61,7 @@ export interface WorkingCopies {
   /** The commit that a folder is at. */
   head(machine: MachineAccess, folder: string): Promise<GitResult<string>>;
   loss(machine: MachineAccess, worktree: Worktree): Promise<GitResult<WorktreeLoss>>;
-  /** Removes the folder, and the branch if it is still at `branchCommit`. */
+  /** Removes the folder, and the branch if it is still at `branchCommit` and not to be kept. */
   remove(
     machine: MachineAccess,
     worktree: Worktree,

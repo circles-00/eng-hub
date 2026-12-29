@@ -13,6 +13,7 @@ import {
   fakeFingerprint,
   requestReview,
 } from '@eng/testing';
+import { changeDefaultRule, defaultRule } from '../library/default-rules';
 import { createItem, sharedLibrary, workspaceLibrary } from '../library/items';
 import { currentLibrary } from '../library/sync';
 import { addMachine } from '../machines/machines';
@@ -22,7 +23,6 @@ import { toChange } from './change-state';
 import { openChange } from './open-change';
 import { addProject } from './projects';
 import { changeRemark } from './remarks';
-import { changeReviewRules, defaultReviewRulesFor } from './review-rules';
 import {
   findReviewTools,
   listReviewModels,
@@ -60,13 +60,13 @@ test('the default review rules hold until the workspace has its own copy of them
     name: 'style',
     description: 'Prefer plain functions.',
   });
-  const rules = defaultReviewRulesFor(workspace, shared);
+  const rules = defaultRule(workspace, shared, 'review');
   expect(rules).toContain('Never repeat, rephrase or build on existing comments.');
 
-  const own = changeReviewRules(workspace, clock);
+  const own = changeDefaultRule(workspace, clock, 'review');
   expect(own.ok && own.value.files[0]?.text).toBe(rules);
-  expect(defaultReviewRulesFor(workspace, shared)).toBeNull();
-  expect(changeReviewRules(workspace, clock).ok).toBe(false);
+  expect(defaultRule(workspace, shared, 'review')).toBeNull();
+  expect(changeDefaultRule(workspace, clock, 'review').ok).toBe(false);
 });
 
 async function setupWorkspace({ others = 0 } = {}) {
@@ -139,6 +139,7 @@ async function setupWorkspace({ others = 0 } = {}) {
       sourceBranch: 'fix/WEB-42',
       targetBranch: 'main',
       headCommit: listed.headCommit,
+      fromFork: false,
       size: { files: 1, additions: 2, deletions: 1 },
       checks: 'passed',
       conflicts: false,

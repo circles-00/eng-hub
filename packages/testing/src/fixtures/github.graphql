@@ -168,6 +168,7 @@ type PullRequest implements Node {
   headRefName: String!
   headRefOid: GitObjectID!
   id: ID!
+  isCrossRepository: Boolean!
   isDraft: Boolean!
   latestOpinionatedReviews(
     after: String

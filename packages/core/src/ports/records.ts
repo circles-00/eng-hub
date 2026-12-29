@@ -227,9 +227,14 @@ export interface StoredAgent {
     branch: string;
     place: string;
     from: { branch: string; commit: string | null };
+    /** It is on the branch of a change, which stays when the agent is removed. */
+    keepsBranch?: boolean;
   } | null;
-  /** Where it works, as a full path, and the commit that was there when it started. */
-  work: { folder: string; base: string } | null;
+  /**
+   * Where it works, as a full path, and the commit that was there when it started. For conflicts
+   * also the commit that it is to merge.
+   */
+  work: { folder: string; base: string; targetCommit?: string } | null;
   tool: AgentTool;
   /** Null leaves it to the tool. */
   model: string | null;

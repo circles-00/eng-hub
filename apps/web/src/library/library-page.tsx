@@ -1,9 +1,7 @@
 import {
-  changeReviewRulesRoute,
   type LibraryItem,
   libraryKinds,
   listLibraryRoute,
-  reviewRulesName,
   type SharedLibraryItem,
   switchSharedItemRoute,
 } from '@eng/contracts';
@@ -20,13 +18,14 @@ import {
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { Import, Pencil, Plus } from 'lucide-react';
+import { Import, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
 import { useWorkspace, useWorkspacePage } from '../shell/workspace';
 import { CopySkillDialog } from './copy-skill-dialog';
+import { DefaultRules } from './default-rules';
 import { kinds } from './kinds';
 import styles from './library.module.css';
 import { NewItemDialog } from './new-item-dialog';
@@ -75,11 +74,9 @@ export function LibraryPage() {
             label: 'This workspace',
             content: (
               <Loaded query={query} label="Loading rules and skills">
-                {({ items, shared }) => (
+                {({ items, defaults }) => (
                   <div className={styles.groups}>
-                    {!hasReviewRules([...items, ...shared.filter(({ on }) => on)]) && (
-                      <DefaultReviewRules />
-                    )}
+                    {defaults.length > 0 && <DefaultRules rules={defaults} />}
                     <Groups
                       items={items}
                       empty={
@@ -130,41 +127,6 @@ export function LibraryPage() {
       {open === 'new' && <NewItemDialog {...dialog} />}
       {open === 'copy' && <CopySkillDialog {...dialog} />}
     </>
-  );
-}
-
-const hasReviewRules = (items: LibraryItem[]) =>
-  items.some(({ kind, name }) => kind === 'rule' && name === reviewRulesName);
-
-/** The hub's own, which become a rule of this workspace once they are changed. */
-function DefaultReviewRules() {
-  const { id: workspaceId, archived } = useWorkspace();
-  const navigate = useNavigate();
-  const change = useHubMutation(changeReviewRulesRoute, ({ id }) =>
-    navigate({ to: '/w/$workspaceId/library/$itemId', params: { workspaceId, itemId: id } }),
-  );
-  return (
-    <Panel title="AI reviews" flush>
-      <List label="AI reviews">
-        <ListRow
-          title="Default review rules"
-          detail="What the AI looks for and how it words findings. Change them for this workspace."
-          action={
-            !archived && (
-              <Button
-                icon={Pencil}
-                pending={change.isPending}
-                onClick={() => change.mutate({ params: { workspaceId } })}
-              >
-                Change
-              </Button>
-            )
-          }
-        >
-          {change.error && <Notice kind="error" title={change.error.message} />}
-        </ListRow>
-      </List>
-    </Panel>
   );
 }
 

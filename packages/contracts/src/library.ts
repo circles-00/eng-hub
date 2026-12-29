@@ -20,8 +20,10 @@ export const itemNameSchema = z
     'Use small letters, digits and single dashes, as in code-style.',
   );
 
-/** A rule with this name takes the place of the hub's own rules for AI reviews. */
-export const reviewRulesName = 'review';
+/** What the hub has rules of its own for. A rule with the same name takes their place. */
+export const defaultRuleNames = ['review', 'conflicts'] as const;
+
+export type DefaultRuleName = (typeof defaultRuleNames)[number];
 
 /** Inside an item, so it can lead nowhere else. */
 export const itemPathSchema = z
@@ -74,7 +76,12 @@ export type SharedLibraryItem = z.infer<typeof sharedItemSchema>;
 export const listLibraryRoute = {
   method: 'GET',
   path: '/api/w/:workspaceId/library',
-  response: z.object({ items: z.array(itemSchema), shared: z.array(sharedItemSchema) }),
+  response: z.object({
+    items: z.array(itemSchema),
+    shared: z.array(sharedItemSchema),
+    /** The hub's own rules that nothing here takes the place of. */
+    defaults: z.array(z.object({ name: z.enum(defaultRuleNames), text: z.string() })),
+  }),
 } as const satisfies RouteContract;
 
 /** The same for a workspace's own library and for the shared one. */
@@ -159,9 +166,10 @@ export const syncLibraryRoute = {
   slow: true,
 } as const satisfies RouteContract;
 
-/** Adds the hub's own rules for AI reviews to the workspace, to be changed there. */
-export const changeReviewRulesRoute = {
+/** Adds one of the hub's own rules to the workspace, to be changed there. */
+export const changeDefaultRuleRoute = {
   method: 'POST',
-  path: '/api/w/:workspaceId/review-rules',
+  path: '/api/w/:workspaceId/default-rules',
+  body: z.object({ name: z.enum(defaultRuleNames) }),
   response: itemDetailSchema,
 } as const satisfies RouteContract;

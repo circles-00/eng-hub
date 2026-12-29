@@ -1,5 +1,6 @@
 export { type AgentWork, createAgentWork } from './agents/agent-work';
 export { type AgentServices, type Agents, createAgents } from './agents/agents';
+export { type ConflictFixes, createConflictFixes } from './agents/conflict-fixes';
 export { type ProposalServices, proposeAgent } from './agents/propose-agent';
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
 export { createTicketReader } from './day/ticket-reader';
@@ -34,6 +35,7 @@ export {
 } from './day/timer';
 export { readAllWorkspacesToday, readToday, type TodayServices } from './day/today';
 export { createWorkflows, type Workflows } from './day/workflows';
+export { changeDefaultRule, defaultRules } from './library/default-rules';
 export {
   createItem,
   type Library,
@@ -86,6 +88,14 @@ export type {
   TerminalScreen,
   TerminalSize,
 } from './ports/agent-runtime';
+export type {
+  Branches,
+  BranchProblem,
+  FoundBranch,
+  MergeState,
+  OpenedBranch,
+  WantedBranch,
+} from './ports/branches';
 export type { Clock } from './ports/clock';
 export type {
   ChangeRef,
@@ -235,7 +245,6 @@ export {
   type NewFinding,
   removeRemark,
 } from './reviews/remarks';
-export { changeReviewRules } from './reviews/review-rules';
 export {
   findReviewTools,
   listReviewModels,

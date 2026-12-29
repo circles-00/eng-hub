@@ -47,6 +47,9 @@ const noMachines: Machines = {
   get workingCopies(): never {
     throw new Error('This test did not expect the hub to use Git on a machine');
   },
+  get branches(): never {
+    throw new Error('This test did not expect the hub to use Git on a machine');
+  },
 };
 
 const noAgents = () => {

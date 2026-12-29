@@ -15,7 +15,7 @@ export const changeFields = `fragment ChangeFields on PullRequest {
   number title url createdAt updatedAt isDraft viewerDidAuthor
   author { login }
   repository { nameWithOwner }
-  headRefName baseRefName headRefOid
+  headRefName baseRefName headRefOid isCrossRepository
   additions deletions changedFiles
   statusCheckRollup { state }
   mergeable
@@ -55,6 +55,7 @@ export const changeSchema = z.object({
   headRefName: z.string(),
   baseRefName: z.string(),
   headRefOid: z.string(),
+  isCrossRepository: z.boolean(),
   additions: z.number(),
   deletions: z.number(),
   changedFiles: z.number(),
@@ -119,6 +120,7 @@ export function toForgeChange(change: GithubChange, context: Context): ForgeChan
     sourceBranch: change.headRefName,
     targetBranch: change.baseRefName,
     headCommit: change.headRefOid,
+    fromFork: change.isCrossRepository,
     size: {
       files: change.changedFiles,
       additions: change.additions,

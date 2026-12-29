@@ -3,6 +3,7 @@ import { Badge, Button, Checkbox, List, ListGroup, ListRow, StatusMark } from '@
 import { Link } from '@tanstack/react-router';
 import { FolderPlus } from 'lucide-react';
 import { type PointerEvent, useId, useRef } from 'react';
+import { FixConflicts } from '../agents/fix-conflicts';
 import { formatAgo } from '../shared/format-time';
 import { useWorkspace } from '../shell/workspace';
 import { ChangeLabels } from './change-labels';
@@ -131,6 +132,8 @@ function ChangeRow({ change, list, selection }: ChangeRowProps) {
       mark={checks[change.checks]}
       title={title}
       detail={describe(change)}
+      flows
+      action={change.conflicts && !selection && <FixConflicts change={change} />}
       meta={
         <span className={styles.facts}>
           <span className={styles.state}>

@@ -11,21 +11,31 @@ import {
   readAgentLossRoute,
   readAgentPatchesRoute,
   readAgentRoute,
+  readConflictFixRoute,
+  readConflictPlaceRoute,
   readQuestionRoute,
   removeAgentRoute,
   sendPromptRoute,
   startAgentRoute,
   stopAgentRoute,
 } from '@eng/contracts';
-import { type Agents, type AgentWork, done, type ProposalServices, proposeAgent } from '@eng/core';
+import {
+  type Agents,
+  type AgentWork,
+  type ConflictFixes,
+  done,
+  type ProposalServices,
+  proposeAgent,
+} from '@eng/core';
 import { workspaceRoute } from './workspace-route';
 
 interface Options extends ProposalServices {
   agents: Agents;
   work: AgentWork;
+  conflicts: ConflictFixes;
 }
 
-export function agentRoutes({ agents, work, ...services }: Options) {
+export function agentRoutes({ agents, work, conflicts, ...services }: Options) {
   return [
     workspaceRoute(listAgentsRoute, async (workspace) =>
       done({ agents: await agents.listAll(workspace) }),
@@ -33,7 +43,21 @@ export function agentRoutes({ agents, work, ...services }: Options) {
     workspaceRoute(proposeAgentRoute, (workspace, { body }) =>
       proposeAgent(workspace, services, body.source),
     ),
-    workspaceRoute(startAgentRoute, (workspace, { body }) => agents.start(workspace, body)),
+    workspaceRoute(startAgentRoute, (workspace, { body }) =>
+      body.source.kind === 'conflicts'
+        ? conflicts.start(workspace, body.source.changeId, body)
+        : agents.start(workspace, body),
+    ),
+    workspaceRoute(readConflictPlaceRoute, async (workspace, { params, query }) => {
+      const place = await conflicts.findPlace(workspace, params.changeId, query.machineId);
+      if (!place.ok) return place;
+      const { folder, branch, behind } = place.value;
+      return done({ folder, branch, behind });
+    }),
+    workspaceRoute(readConflictFixRoute, async (workspace, { params }) => {
+      const fix = await conflicts.read(workspace, params.changeId);
+      return fix.ok ? done({ fix: fix.value }) : fix;
+    }),
     workspaceRoute(readAgentRoute, (workspace, { params }) =>
       agents.read(workspace, params.agentId),
     ),

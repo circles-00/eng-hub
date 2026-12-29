@@ -215,6 +215,13 @@ export function createOutsideAgents(services: OutsideServices) {
       });
     },
 
+    /** Where they work on a machine, whichever workspace they belong to. Nobody is shown this. */
+    async foldersOn(workspace: WorkspaceContext, machine: StoredMachine): Promise<string[]> {
+      const entry = watch(workspace, machine);
+      await entry.isKnown;
+      return entry.last?.ok ? [...entry.last.agents.values()].map(({ folder }) => folder) : [];
+    },
+
     read(workspace: WorkspaceContext, id: string): Result<Agent> {
       const found = find(workspace, id);
       return found.ok ? done(found.value.agent) : found;

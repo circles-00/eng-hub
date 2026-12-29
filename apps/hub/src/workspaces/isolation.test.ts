@@ -101,6 +101,7 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     text: 'Changed by the test',
     basedOn: changedAt,
   }),
+  'POST /api/w/:workspaceId/default-rules': () => ({ name: 'conflicts' }),
   // The same item for both, because the shared library belongs to no workspace.
   'PUT /api/w/:workspaceId/shared-library': () => ({ itemId: sharedItemId, on: true }),
   'POST /api/w/:workspaceId/library-import': ({ machineId }) => ({
@@ -185,6 +186,7 @@ const queries: Record<string, string> = {
   'GET /api/w/:workspaceId/machines/:machineId/skills': 'folder=~/skills',
   'GET /api/w/:workspaceId/machines/:machineId/repositories': 'folder=~/',
   [`GET ${change}/patches`]: `commit=${commit}`,
+  [`GET ${change}/conflict-place`]: 'machineId=MACHINE',
   [`GET ${agent}/patches`]: 'commit=VERSION',
   [`GET ${agent}/lines`]: 'commit=VERSION&path=a.txt&start=1&end=1',
   [`GET ${change}/lines`]: `commit=${commit}&path=src/total.ts&start=1&end=2`,
@@ -206,7 +208,7 @@ async function createFull(mark: string) {
     (await send('POST', '/api/workspaces', { name: mark, colour: 'teal' })).text,
   );
   const world = createForgeWorld();
-  const listed = addWorldChange(world, { title: mark, headCommit: commit });
+  const listed = addWorldChange(world, { title: mark, headCommit: commit, conflicts: true });
   requestReview(listed, 'sam', '2026-01-03T09:00:00.000Z');
   world.repositories.get('acme/web')?.files.set(`${commit}:src/total.ts`, `${mark}\n${mark}\n`);
   forges.set(`token-${mark}`, createFakeForge(world));
@@ -411,7 +413,7 @@ test.each(routes.filter((route) => !isSocket(route)))(
     const bodyFor = (ids: Ids) => bodies[name]?.(ids, mine.mark);
     const body = bodyFor(mine.ids);
     const search = queries[name]
-      ? `?${queries[name].replace('VERSION', mine.ids.version ?? '')}`
+      ? `?${queries[name].replace('VERSION', mine.ids.version ?? '').replace('MACHINE', mine.ids.machineId ?? '')}`
       : '';
     const { workspaceId, ...theirThings } = theirs.ids;
     const namesOneThing = path.slice(inWorkspace.length).includes(':');
