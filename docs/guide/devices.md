@@ -48,6 +48,4 @@ Sign-in also lists every device that is signed in. Sign out the ones you lost or
 
 ## Notifications
 
-<!-- After the new settings pages are merged: check these names and where they are. -->
-
-Under Settings, Notifications, switch them on for the workspace. Then select Enable push on this device, on each device that should get them. On an iPhone or iPad this needs iOS 16.4 or later, and works only in the app on the Home Screen. They come when an agent needs you, finishes or fails, and when an AI review is ready.
+Open Settings, on the page General. Under Notifications, switch on Enable notifications for this workspace, and select Save notification settings. Then select Enable push on this device, on each device that should get them. On an iPhone or iPad this needs iOS 16.4 or later, and works only in the app on the Home Screen. They come when an agent needs you, finishes or fails, and when an AI review is ready.

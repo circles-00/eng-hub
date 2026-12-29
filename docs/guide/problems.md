@@ -13,6 +13,7 @@ Each part of the hub says itself what is wrong with it, and offers to try again.
 | The setup code is wrong | Use the one from the last start |
 | A passkey is not offered | It works only at the address where you made it. Sign in with the password, and add one for this address |
 | A connection fails | Under Connections, select Check. If the token ran out, select Replace token |
+| A calendar shows "Sync failed" | Under Settings, Integrations, the reason is below it. If the address changed or the workspace was imported, select Edit and enter the address again |
 | A machine is offline | Is it on, and is its SSH server running? Try again on its page. After `tailscaled` was restarted, a hub in Docker has to be restarted too: `docker compose restart` |
 | The fingerprint of a machine changed | Expected only if you installed its system anew. Otherwise don't go on, as something else may answer in its place |
 | A coding tool is missing or signed out | The page of the machine shows it. Install it or sign in there, as the same user, then look again |

@@ -18,7 +18,7 @@ Workspaces on one machine have separate folders, but run as the same user. An ag
 
 ## Each day
 
-- **Today** shows what needs you: agents that wait, follow-ups that are due, and blockers.
+- **Today** shows what needs you: agents that wait, follow-ups that are due, blockers, and your own changes with new comments, conflicts or failed checks. Under it are the meetings of the day, your tickets in progress, and the changes that wait for your review.
 - **Reviews** lists the changes that wait for you, and those of your projects. Open one to read it, comment on lines, and run an AI review. Its findings are suggestions until you accept them. Nothing is posted before you have seen all of it and confirmed.
 - **Agents**: start one for a ticket, for a change, or with a prompt. It works in a folder of its own on the machine you choose. Answer its questions, read what it changed, and comment on it as on any other change. It goes on when you close the browser.
 - **Tickets** lists your Jira tickets. From a ticket you can start a timer, log time, note a blocker, and start an agent.
@@ -27,10 +27,46 @@ Workspaces on one machine have separate folders, but run as the same user. An ag
 
 Press ⌘K, or Ctrl+K, to add a blocker, a risk, or something you wait on, from any page.
 
-Nothing is written to GitHub, GitLab or Jira, deleted or stopped without asking you first.
+The hub writes nothing to GitHub, GitLab or Jira, and deletes or stops nothing, without asking you first. An agent works with the Git access that its machine has. What it is told about pushing is [your choice](#agent-defaults).
 
 ## Settings
 
-<!-- After the new settings pages are merged: describe the pages for reviews, agents and integrations here. -->
+Settings of one workspace don't change another. On a computer the pages are under Settings in the sidebar, and on a phone or tablet in the strip at the top.
 
-Under Settings you choose the tool and model for AI reviews, notifications, which terminals are connected, and export or archive the workspace. Settings of one workspace don't change another.
+| Page | What you choose there |
+| --- | --- |
+| General | Name and colour, [notifications](devices.md#notifications), [connected terminals](terminals.md), export and archive |
+| Agent defaults | How agents start |
+| AI reviews | The tool that reviews, and the model and effort of each tool |
+| Tool usage | How often the limits of your coding tools are read |
+| Integrations | Calendars. GitHub, GitLab and Jira are under Connections |
+
+What you choose under Agent defaults and AI reviews is filled in when you start one. You can still change it there, for that one only.
+
+### Agent defaults
+
+An agent starts in a directory, or in a project with a worktree of its own. In the mode Work it implements, and in Analyse & plan it only explains and plans. The model, and what the agent may do without asking, are set for each tool.
+
+For agents that you start from a ticket, you also choose what happens with the code in Work mode:
+
+| Choice | What the agent is told |
+| --- | --- |
+| Commit locally without opening a PR | Commit, and don't push. This is the default |
+| Commit locally, ask before opening a PR | Commit, and ask you before it pushes or opens a pull or merge request |
+| Commit, push and open a PR automatically | Commit, push and open a pull or merge request without asking you |
+
+**These are instructions to the agent, and not a block.** The hub adds them to the prompt, and the start dialog shows them. A tool that may run commands can still push if it doesn't follow them. If it must not be able to, give the machine no write access to the repository, or let the tool ask before each command.
+
+Other agents only commit, unless you choose otherwise when you start one. A workspace that you import starts with commit only, whatever it was before.
+
+### Calendars
+
+Under Integrations, select Connect calendar and paste its iCalendar (`.ics`) address. The dialog says where to find it in Outlook, Google and Apple. Meetings and their join links then show on Today, and the hub reads the address again every 15, 30 or 60 minutes. It never changes the calendar.
+
+- Whoever has the address can read the calendar, so it is saved encrypted and never shown again. To use another one, select Edit.
+- The address has to be on the internet and use HTTPS. The hub refuses one on your own network.
+- After you import a workspace, select Edit at each calendar and enter its address again.
+
+### Tool usage
+
+Shows for each machine which coding tools it has, and how much of their limits is used, as far as the tools say so. Claude Code doesn't: enter `/usage` in a session. Select Refresh usage to look now.
