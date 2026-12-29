@@ -19,6 +19,7 @@ import {
   Panel,
   PlaceholderBar,
   SidePanel,
+  StatusMark,
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
@@ -492,6 +493,9 @@ function OpenAgent({ agent }: { agent: Agent }) {
                 )}
                 {toUser && (
                   <div className={styles.asks}>
+                    <p>
+                      <StatusMark kind="attention">The agent asks you</StatusMark>
+                    </p>
                     <UserQuestionBox
                       key={toUser.id}
                       workspaceId={workspaceId}

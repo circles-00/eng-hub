@@ -133,7 +133,7 @@ export function UserQuestionBox({ workspaceId, question, canAnswer }: UserQuesti
             </Button>
           ) : (
             <Button variant="quiet" icon={Pencil} onClick={() => setWrites(true)}>
-              Answer in your own words
+              Other answer
             </Button>
           )}
           <Button
