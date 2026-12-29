@@ -1,21 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  addWorldTicket,
   createFakeAgentRuntime,
   createFakeClock,
-  createFakeIssueTracker,
   createFakeMachines,
   createFakeReviewTools,
   createFakeRunningTimer,
   createFakeWorkspaceContexts,
   createFakeWorkspaces,
-  createJiraWorld,
 } from '@eng/testing';
 import type { ForgeChange } from './index';
 import {
   createAgents,
   currentLibrary,
-  proposeAgent,
   readAgentDefaults,
   readToday,
   readToolUsage,
@@ -26,7 +22,7 @@ import {
 } from './index';
 
 describe('agent defaults, modes, prompts, and standalone directory start', () => {
-  test('defaults to directory mode and commit_only, builds Work vs Plan prompts, and starts directory agents', async () => {
+  test('defaults to directory mode and commit_only, and starts directory agents', async () => {
     const clock = createFakeClock('2026-12-29T09:00:00.000Z');
     const contexts = createFakeWorkspaceContexts(clock);
     const workspace = contexts.create('acme');
@@ -50,64 +46,6 @@ describe('agent defaults, modes, prompts, and standalone directory start', () =>
       },
     });
     expect(saved.ok).toBe(true);
-
-    const jiraWorld = createJiraWorld({ siteUrl: 'https://cog.atlassian.net' });
-    addWorldTicket(jiraWorld, {
-      key: 'COG-2570',
-      summary: 'Add role-based export guard',
-      description: 'Ensure non-admins cannot export audit trails.',
-    });
-    const tracker = createFakeIssueTracker(jiraWorld);
-    workspace.connections.add({
-      id: 'jira-1',
-      service: 'jira',
-      label: 'Cogniveil Jira',
-      address: 'https://cog.atlassian.net',
-      email: 'dev@cog.io',
-      lastCheck: null,
-    });
-    workspace.secrets.save('jira-1', 'jira-tok');
-
-    const proposalServices = {
-      clock,
-      contexts,
-      workspaces: createFakeWorkspaces(),
-      runningTimer: createFakeRunningTimer(),
-      listAgents: () => [],
-      listQuestions: () => [],
-      openForge: () => {
-        throw new Error('unused');
-      },
-      openIssueTracker: () => tracker,
-    };
-
-    const workProposal = await proposeAgent(
-      workspace,
-      proposalServices,
-      { kind: 'ticket', ticketKey: 'COG-2570', connectionId: 'jira-1' },
-      { workMode: 'work', prPolicy: 'commit_only' },
-    );
-    expect(workProposal.ok).toBe(true);
-    if (workProposal.ok) {
-      expect(workProposal.value.prompt).toContain('AGENTS.md');
-      expect(workProposal.value.prompt).toContain('remove unnecessary or redundant code comments');
-      expect(workProposal.value.prompt).toContain(
-        'Do not push and do not open a pull or merge request',
-      );
-    }
-
-    const planProposal = await proposeAgent(
-      workspace,
-      proposalServices,
-      { kind: 'ticket', ticketKey: 'COG-2570', connectionId: 'jira-1' },
-      { workMode: 'plan' },
-    );
-    expect(planProposal.ok).toBe(true);
-    if (planProposal.ok) {
-      expect(planProposal.value.prompt).toContain('Analyse and plan COG-2570');
-      expect(planProposal.value.prompt).toContain('Do not edit files or commit anything yet');
-      expect(planProposal.value.prompt).toContain('concise and high-signal');
-    }
 
     // Start an agent in a standalone directory without any projectId!
     const { machines } = createFakeMachines();

@@ -76,3 +76,13 @@
   color: var(--text-muted);
   font: var(--regular) var(--type-13) var(--sans);
 }
+
+/* What the hub adds to the prompt. The user reads it and changes it with the choices above. */
+.guidelines {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) / 1.5 var(--sans);
+  white-space: pre-line;
+}

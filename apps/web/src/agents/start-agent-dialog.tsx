@@ -31,7 +31,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { Bot } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { callHub, HubError } from '../hub/call-hub';
+import { HubError } from '../hub/call-hub';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import { ModelFields } from '../review/model-fields';
 import { findToolOnMachine, validateModelInput } from '../review/review-tools';
@@ -51,8 +51,6 @@ interface StartAgentDialogProps {
   onClose: () => void;
 }
 
-const blank: AgentProposal = { prompt: '', projectId: null, needsWorktree: false, note: null };
-
 export function StartAgentDialog({
   source,
   initialMachineId,
@@ -66,36 +64,27 @@ export function StartAgentDialog({
   const defaultsQuery = useQuery(hubQuery(readAgentDefaultsRoute, { params }));
   const defaults = defaultsQuery.data;
 
-  const needsServerProposal =
-    source !== undefined &&
-    source.kind !== 'directory' &&
-    source.kind !== 'fix' &&
-    initialPrompt === undefined;
-
-  const effectiveInitialMode = initialWorkMode ?? defaults?.workMode ?? 'work';
-  const effectiveInitialPr = defaults?.prPolicy ?? 'commit_only';
-
   const proposal = useQuery({
     ...hubQuery(proposeAgentRoute, {
       params,
-      body: {
-        source: source ?? { kind: 'directory', directory: '~' },
-        workMode: effectiveInitialMode,
-        prPolicy: effectiveInitialPr,
-      },
+      body: { source: source ?? { kind: 'directory', directory: '~' } },
     }),
-    enabled: needsServerProposal && defaultsQuery.isFetched,
+    enabled: initialPrompt === undefined,
     gcTime: 0,
     staleTime: 'static',
   });
 
   const readyDefaults = defaults ?? (defaultsQuery.isError ? defaultAgentDefaults : undefined);
   const knownProposal: AgentProposal | undefined =
-    initialPrompt !== undefined
-      ? { prompt: initialPrompt, projectId: null, needsWorktree: false, note: null }
-      : needsServerProposal
-        ? proposal.data
-        : blank;
+    initialPrompt === undefined
+      ? proposal.data
+      : {
+          prompt: initialPrompt,
+          guidelines: null,
+          projectId: null,
+          needsWorktree: false,
+          note: null,
+        };
 
   if (readyDefaults && knownProposal) {
     return (
@@ -106,7 +95,6 @@ export function StartAgentDialog({
         initialMachineId={initialMachineId}
         initialDirectory={initialDirectory}
         initialWorkMode={initialWorkMode}
-        hasCustomInitialPrompt={initialPrompt !== undefined}
         onClose={onClose}
       />
     );
@@ -127,7 +115,7 @@ export function StartAgentDialog({
               pending={proposal.isFetching || defaultsQuery.isFetching}
               onClick={() => {
                 void defaultsQuery.refetch();
-                if (needsServerProposal) void proposal.refetch();
+                if (initialPrompt === undefined) void proposal.refetch();
               }}
             >
               Try again
@@ -162,7 +150,6 @@ interface StartFormProps {
   initialMachineId?: string | undefined;
   initialDirectory?: string | undefined;
   initialWorkMode?: AgentWorkMode | undefined;
-  hasCustomInitialPrompt: boolean;
   onClose: () => void;
 }
 
@@ -173,7 +160,6 @@ function StartForm({
   initialMachineId,
   initialDirectory,
   initialWorkMode,
-  hasCustomInitialPrompt,
   onClose,
 }: StartFormProps) {
   const { id: workspaceId } = useWorkspace();
@@ -186,7 +172,6 @@ function StartForm({
   const isLockedToProject =
     isForConflicts || source?.kind === 'project' || source?.kind === 'findings';
   const isForFix = source?.kind === 'fix';
-  const isForTicket = source?.kind === 'ticket';
 
   const [locationMode, setLocationMode] = useState<AgentLocationMode>(() =>
     isLockedToProject ? 'project' : isForFix ? 'directory' : defaults.locationMode,
@@ -222,14 +207,16 @@ function StartForm({
     }
     return defaults.choices[defaults.tool]?.permissions ?? 'manual';
   });
-  const [updatingPrompt, setUpdatingPrompt] = useState(false);
 
   const allowedPermissions = permissionsFor(tool, isForConflicts);
   const permissions = allowedPermissions.includes(wanted) ? wanted : 'manual';
 
-  const draftKey = `new-agent.${workspaceId}.${source ? JSON.stringify(source) : 'any'}${hasCustomInitialPrompt ? `.fix` : ''}`;
-  const draft = useDraft(draftKey, proposal.prompt);
-  const [lastAutoPrompt, setLastAutoPrompt] = useState(proposal.prompt);
+  // Only the user's own words are kept, and those for analysing apart from those for working.
+  const purpose = initialWorkMode === 'plan' ? '.plan' : '';
+  const draft = useDraft(
+    `new-agent.${workspaceId}.${source ? JSON.stringify(source) : 'any'}${purpose}`,
+    proposal.prompt,
+  );
 
   const returnTo = useLocation({ select: ({ href }) => href });
   const start = useHubMutation(startAgentRoute, (agent) => {
@@ -283,31 +270,10 @@ function StartForm({
   const conflicts = source?.kind === 'conflicts' ? source : undefined;
   const place = useConflictPlace(conflicts?.changeId, machine?.id);
   const effectiveDirectory = directoryInput.trim();
-  const isBareHome = effectiveDirectory === '~';
-  const worktree =
-    proposal.needsWorktree || (wantsWorktree && !(locationMode === 'directory' && isBareHome));
+  const isBareHome = locationMode === 'directory' && effectiveDirectory === '~';
+  const worktree = proposal.needsWorktree || (wantsWorktree && !isBareHome);
   const isLoaded = projects.data !== undefined && machines.data !== undefined;
   const problem = start.error ?? projects.error ?? machines.error;
-
-  async function refreshTicketPrompt(nextMode: AgentWorkMode, nextPrPolicy: AgentPrPolicy) {
-    if (source?.kind !== 'ticket') return;
-    const canReplaceAutomatically =
-      draft.text.trim() === '' || draft.text.trim() === lastAutoPrompt.trim();
-    if (!canReplaceAutomatically) return;
-    setUpdatingPrompt(true);
-    try {
-      const updated = await callHub(proposeAgentRoute, {
-        params,
-        body: { source, workMode: nextMode, prPolicy: nextPrPolicy },
-      });
-      setLastAutoPrompt(updated.prompt);
-      draft.change(updated.prompt);
-    } catch {
-      // Keep the current draft text if Jira is temporarily unreachable.
-    } finally {
-      setUpdatingPrompt(false);
-    }
-  }
 
   function handleWorkModeChange(nextMode: AgentWorkMode) {
     setWorkMode(nextMode);
@@ -316,12 +282,6 @@ function StartForm({
     } else if (nextMode === 'work' && wanted === 'plan') {
       setPermissions(defaults.choices[tool]?.permissions ?? 'manual');
     }
-    void refreshTicketPrompt(nextMode, prPolicy);
-  }
-
-  function handlePrPolicyChange(nextPr: AgentPrPolicy) {
-    setPrPolicy(nextPr);
-    void refreshTicketPrompt(workMode, nextPr);
   }
 
   function handleToolChange(nextTool: AgentTool) {
@@ -340,6 +300,7 @@ function StartForm({
     const resolvedModel = model.customMode
       ? validateModelInput(model.customText).value
       : model.model;
+    const told = proposal.guidelines ? { workMode, prPolicy } : {};
 
     if (locationMode === 'project') {
       if (!matchedProject) return;
@@ -354,6 +315,7 @@ function StartForm({
           model: resolvedModel,
           permissions,
           prompt: draft.text,
+          ...told,
         },
       });
       return;
@@ -375,9 +337,14 @@ function StartForm({
         model: resolvedModel,
         permissions,
         prompt: draft.text,
+        ...told,
       },
     });
   }
+
+  const guidelines =
+    proposal.guidelines &&
+    (workMode === 'plan' ? proposal.guidelines.plan : proposal.guidelines.work[prPolicy]);
 
   const canSubmit =
     machine !== undefined &&
@@ -409,7 +376,7 @@ function StartForm({
           <Button
             variant="main"
             icon={Bot}
-            disabled={!canSubmit || updatingPrompt}
+            disabled={!canSubmit}
             pending={start.isPending}
             onClick={submit}
           >
@@ -421,7 +388,7 @@ function StartForm({
       <div className={styles.start}>
         {proposal.note && <Notice kind="warning" title={proposal.note} />}
 
-        {!conflicts && source?.kind !== 'findings' && !isForFix && (
+        {guidelines && (
           <div className={styles.row}>
             <Select
               label="Working mode"
@@ -432,11 +399,11 @@ function StartForm({
                 { value: 'plan', label: 'Analyse & plan — concise overview' },
               ]}
             />
-            {workMode === 'work' && isForTicket && (
+            {workMode === 'work' && (
               <Select
                 label="Commit & PR"
                 value={prPolicy}
-                onChange={handlePrPolicyChange}
+                onChange={setPrPolicy}
                 options={[
                   { value: 'commit_only', label: 'Commit locally (no PR)' },
                   { value: 'pr_on_approve', label: 'Ask before opening PR' },
@@ -448,6 +415,7 @@ function StartForm({
         )}
 
         {!conflicts && prompt}
+        {guidelines && <p className={styles.guidelines}>{guidelines}</p>}
 
         {!isLockedToProject && !isForFix && (
           <Select
@@ -597,7 +565,7 @@ function StartForm({
               hint={
                 proposal.needsWorktree
                   ? "It starts from the change's own branch, so your checkout stays as it is."
-                  : 'Its own folder and branch inside Git, apart from yours. Uncheck for non-Git folders or to work directly in your checkout.'
+                  : 'Its own folder and branch inside Git, apart from yours. In a folder without Git it works in the folder itself.'
               }
               checked={worktree}
               disabled={proposal.needsWorktree}

@@ -19,6 +19,7 @@ const allowedImports: Record<string, string[]> = {
   'review-tools': ['contracts', 'core'],
   forge: ['contracts', 'core'],
   jira: ['contracts', 'core'],
+  calendar: ['contracts', 'core'],
   testing: ['contracts', 'core', 'diff'],
   hub: [
     'contracts',
@@ -30,6 +31,7 @@ const allowedImports: Record<string, string[]> = {
     'review-tools',
     'forge',
     'jira',
+    'calendar',
   ],
   web: ['contracts', 'diff', 'ui'],
 };

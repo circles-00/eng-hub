@@ -71,6 +71,21 @@ base=$(git merge-base HEAD "$1" 2>/dev/null) || base=$1
 git rev-parse "$version" "$base" HEAD 'HEAD^{tree}'
 `;
 
+/** Prints whether the folder is in a repository, and which of the checkouts that is. */
+const locateFolder = `${start}
+top=$(git rev-parse --show-toplevel 2>/dev/null)
+printf '%s\\0' "\${top:+yes}"
+for checkout; do
+  case "$checkout" in
+    "~") path=$HOME ;;
+    "~/"*) path=$HOME/\${checkout#"~/"} ;;
+    *) path=$checkout ;;
+  esac
+  [ -n "$top" ] && [ "$top" -ef "$path" ] && { printf '%s' "$checkout"; exit 0; }
+done
+exit 0
+`;
+
 export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): WorkingCopies {
   const { read, git } = createGit({ run });
 
@@ -119,6 +134,16 @@ export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): Work
       if (!added.ok) return added;
       const [stale, commit = '', folder = ''] = added.value.split('\n');
       return { ok: true, value: { folder, commit, stale: stale === 'yes' } };
+    },
+
+    async locate(machine, folder, checkouts) {
+      const located = await read(machine, locateFolder, [folder, ...checkouts]);
+      if (!located.ok) return located;
+      const [isRepository, checkout] = located.value.split('\0');
+      return {
+        ok: true,
+        value: { isRepository: isRepository === 'yes', checkout: checkout || null },
+      };
     },
 
     async head(machine, folder) {

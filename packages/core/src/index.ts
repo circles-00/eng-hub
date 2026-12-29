@@ -3,10 +3,8 @@ export { type AgentWork, createAgentWork } from './agents/agent-work';
 export { type AgentServices, type Agents, createAgents } from './agents/agents';
 export { type ConflictFixes, createConflictFixes } from './agents/conflict-fixes';
 export {
-  type ProposalOptions,
   type ProposalServices,
   proposeAgent,
-  ticketPromptGuidelines,
 } from './agents/propose-agent';
 export { createTerminals, type Terminals } from './agents/terminals';
 export {

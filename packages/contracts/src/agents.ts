@@ -333,8 +333,24 @@ const promptSchema = z
   .min(1, 'Write what it should do.')
   .max(longestPrompt, 'This prompt is too long.');
 
+export const agentWorkModeSchema = z.enum(['work', 'plan']);
+export type AgentWorkMode = z.infer<typeof agentWorkModeSchema>;
+
+export const agentPrPolicySchema = z.enum(['commit_only', 'pr_on_approve', 'auto_pr']);
+export type AgentPrPolicy = z.infer<typeof agentPrPolicySchema>;
+
+/** The hub adds the chosen one to the prompt, so it can't disagree with what was chosen. */
+const agentGuidelinesSchema = z.object({
+  plan: z.string(),
+  work: z.record(agentPrPolicySchema, z.string()),
+});
+
+export type AgentGuidelines = z.infer<typeof agentGuidelinesSchema>;
+
 const agentProposalSchema = z.object({
   prompt: z.string(),
+  /** Null when what it is for has rules of its own. */
+  guidelines: agentGuidelinesSchema.nullable(),
   /** Null when no project is known for it, so that the user has to choose. */
   projectId: z.string().nullable(),
   /** It can only be done in a worktree of its own. */
@@ -349,11 +365,7 @@ export type AgentProposal = z.infer<typeof agentProposalSchema>;
 export const proposeAgentRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/agent-proposal',
-  body: z.object({
-    source: agentSourceSchema,
-    workMode: z.enum(['work', 'plan']).optional(),
-    prPolicy: z.enum(['commit_only', 'pr_on_approve', 'auto_pr']).optional(),
-  }),
+  body: z.object({ source: agentSourceSchema }),
   response: agentProposalSchema,
   slow: true,
 } as const satisfies RouteContract;
@@ -381,6 +393,9 @@ export const startAgentRoute = {
     model: modelSchema.nullable(),
     permissions: agentPermissionsSchema,
     prompt: promptSchema,
+    /** Without it, the agent is told nothing but the prompt. */
+    workMode: agentWorkModeSchema.optional(),
+    prPolicy: agentPrPolicySchema.optional(),
   }),
   response: agentSchema,
   slow: true,

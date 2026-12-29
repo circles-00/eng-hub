@@ -58,10 +58,7 @@ export function agentRoutes({ agents, work, conflicts, ...services }: Options) {
       saveAgentDefaults(workspace, body),
     ),
     workspaceRoute(proposeAgentRoute, (workspace, { body }) =>
-      proposeAgent(workspace, services, body.source, {
-        workMode: body.workMode,
-        prPolicy: body.prPolicy,
-      }),
+      proposeAgent(workspace, services, body.source),
     ),
     workspaceRoute(startAgentRoute, (workspace, { body }) =>
       body.source.kind === 'conflicts'

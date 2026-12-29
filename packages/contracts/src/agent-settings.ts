@@ -1,16 +1,15 @@
 import { z } from 'zod';
-import { agentPermissionsSchema, agentToolSchema } from './agents';
+import {
+  agentPermissionsSchema,
+  agentPrPolicySchema,
+  agentToolSchema,
+  agentWorkModeSchema,
+} from './agents';
 import { modelSchema } from './review-tools';
 import type { RouteContract } from './route';
 
 export const agentLocationModeSchema = z.enum(['directory', 'project']);
 export type AgentLocationMode = z.infer<typeof agentLocationModeSchema>;
-
-export const agentWorkModeSchema = z.enum(['work', 'plan']);
-export type AgentWorkMode = z.infer<typeof agentWorkModeSchema>;
-
-export const agentPrPolicySchema = z.enum(['commit_only', 'pr_on_approve', 'auto_pr']);
-export type AgentPrPolicy = z.infer<typeof agentPrPolicySchema>;
 
 export const directoryPathSchema = z
   .string()

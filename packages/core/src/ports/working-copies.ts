@@ -58,6 +58,15 @@ export interface WorkingCopies {
       from: { branch: string; commit: string | null };
     },
   ): Promise<GitResult<{ folder: string; commit: string; stale: boolean }>>;
+  /**
+   * What a folder is, however its path is written. `checkout` is the one of those given that it is
+   * or is inside of, as it was given.
+   */
+  locate(
+    machine: MachineAccess,
+    folder: string,
+    checkouts: string[],
+  ): Promise<GitResult<{ isRepository: boolean; checkout: string | null }>>;
   /** The commit that a folder is at. */
   head(machine: MachineAccess, folder: string): Promise<GitResult<string>>;
   loss(machine: MachineAccess, worktree: Worktree): Promise<GitResult<WorktreeLoss>>;

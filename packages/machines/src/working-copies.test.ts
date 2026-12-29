@@ -86,6 +86,23 @@ beforeEach(async () => {
   git(checkout, 'push', '--quiet', 'origin', 'main');
 });
 
+test('a folder is found in a checkout however its path is written', async () => {
+  const inside = join(checkout, 'packages', 'a');
+  await mkdir(inside, { recursive: true });
+  const other = join(home, 'other');
+  await mkdir(other, { recursive: true });
+  const short = checkout.replace(home, '~');
+  const locate = async (folder: string, checkouts: string[]) =>
+    unwrap(await copies.locate(machine, folder, checkouts));
+  expect(await locate(short, [other, checkout])).toEqual({ isRepository: true, checkout });
+  expect(await locate(inside, [short])).toEqual({ isRepository: true, checkout: short });
+  expect(await locate(checkout, [other])).toEqual({ isRepository: true, checkout: null });
+  expect(await locate(other, [checkout])).toEqual({ isRepository: false, checkout: null });
+  expect(await copies.locate(machine, '~/nowhere', [])).toMatchObject({
+    problem: { kind: 'git', message: 'The folder ~/nowhere does not exist.' },
+  });
+});
+
 test('a worktree starts from the newest state of the base branch, not from the checkout', async () => {
   const colleague = join(home, `colleague-${count}`);
   git(home, 'clone', '--quiet', origin, colleague);

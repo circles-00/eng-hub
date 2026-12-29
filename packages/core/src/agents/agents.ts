@@ -3,15 +3,19 @@ import {
   type AgentCommand,
   type AgentEvent,
   type AgentPermissions,
+  type AgentPrPolicy,
   type AgentQuestion,
   type AgentSettings,
   type AgentSource,
   type AgentTool,
+  type AgentWorkMode,
   type AuditAction,
   agentTools,
   type ConversationItem,
+  defaultAgentDefaults,
   detailIdPattern,
   largestAttachment,
+  longestPrompt,
   type Project,
   type SessionTelemetry,
   typedText,
@@ -52,6 +56,7 @@ import {
   wantedBranch,
 } from './conflict-branch';
 import { agentProblemText, describeAgent, findAgent, noSuchAgent } from './describe-agent';
+import { chosenGuidelines } from './guidelines';
 import {
   createOutsideAgents,
   isOutsideId,
@@ -84,6 +89,8 @@ export interface WantedAgent {
   model: string | null;
   permissions: AgentPermissions;
   prompt: string;
+  workMode?: AgentWorkMode | undefined;
+  prPolicy?: AgentPrPolicy | undefined;
 }
 
 interface Watched {
@@ -271,6 +278,11 @@ export function createAgents(services: AgentServices) {
     if (!agent) return stopped;
     const machine = workspace.machines.find(agent.machineId);
     if (!machine) return noSuchMachine();
+    if (agent.projectId === null && !agent.work) {
+      const located = await locate(workspace, machine, agent);
+      if (!located.ok) return located;
+      agent = change(workspace, id, located.value) ?? agent;
+    }
     const projectId = findProjectOfAgent(workspace, agent)?.id ?? null;
     const brought = await bringLibrary(workspace, services, machine.id, projectId);
     if (!brought.ok) return brought;
@@ -357,6 +369,38 @@ export function createAgents(services: AgentServices) {
     const problem = [agent.problem, missing].filter(Boolean).join(' ') || null;
     change(workspace, id, { phase: 'running', step: null, seen: null, problem });
     return done(undefined);
+  }
+
+  /** Whose folder it is. A worktree needs a repository, and the user's folder need not be one. */
+  async function locate(
+    workspace: WorkspaceContext,
+    machine: StoredMachine,
+    { checkout, worktree, source, problem }: StoredAgent,
+  ): Promise<Result<Pick<StoredAgent, 'projectId' | 'repository' | 'worktree' | 'problem'>>> {
+    const candidates = workspace.projects.list().flatMap((project) => {
+      const folder = project.checkouts[machine.id];
+      return folder ? [{ project, folder }] : [];
+    });
+    const folders = candidates.map(({ folder }) => folder);
+    const located = await machines.workingCopies.locate(machine, checkout, folders);
+    if (!located.ok) return refusedByGit(located.problem, machine);
+    const { isRepository, checkout: known } = located.value;
+    const project = candidates.find(({ folder }) => folder === known)?.project;
+    if (!isRepository && worktree && source.kind !== 'findings') {
+      return done({
+        ...{ projectId: null, repository: null, worktree: null },
+        problem: `${checkout} is no Git repository, so it works in that folder itself and not in a worktree.`,
+      });
+    }
+    return done({
+      projectId: project?.id ?? null,
+      repository: project?.repository ?? null,
+      worktree:
+        project && worktree && source.kind !== 'findings'
+          ? { ...worktree, from: { branch: project.baseBranch, commit: null } }
+          : worktree,
+      problem,
+    });
   }
 
   /** The branch of a change, where it is or in a worktree. It may be different by now. */
@@ -605,6 +649,16 @@ export function createAgents(services: AgentServices) {
       const { source, machineId, permissions, prompt, tool, model } = wanted;
       if (!agentTools[tool].permissions.includes(permissions)) return notOffered(tool);
       if (isShellCommand(prompt)) return noShellCommands();
+      const guidelines = chosenGuidelines(
+        source,
+        wanted.workMode,
+        wanted.prPolicy ?? defaultAgentDefaults.prPolicy,
+      );
+      const told = [prompt, guidelines].filter(Boolean).join('\n\n');
+      if (told.length > longestPrompt) {
+        const extra = told.length - longestPrompt;
+        return refused('invalid', `This prompt is ${extra} characters too long. Shorten it.`);
+      }
       const reason = whyLeftOut(tool, prompt);
       if (reason) return refused('invalid', reason);
       const machine = workspace.machines.find(machineId);
@@ -629,11 +683,8 @@ export function createAgents(services: AgentServices) {
         const dir = wanted.directory?.trim();
         if (!dir) return refused('invalid', 'Choose a directory or a project.');
         checkout = dir;
-        const matchingProject = workspace.projects
-          .list()
-          .find((each) => each.checkouts[machineId] === dir);
-        repository = matchingProject?.repository ?? null;
-        if (matchingProject) baseBranch = matchingProject.baseBranch;
+        // Looked up on the machine while it starts, because the path can be written in many ways.
+        repository = null;
       }
 
       let from: { branch: string; commit: string | null } = {
@@ -667,7 +718,7 @@ export function createAgents(services: AgentServices) {
       const agent: StoredAgent = {
         id,
         title,
-        prompt,
+        prompt: told,
         tool,
         model,
         permissions,

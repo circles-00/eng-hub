@@ -1,10 +1,4 @@
-import type {
-  AgentProposal,
-  AgentPrPolicy,
-  AgentSource,
-  AgentWorkMode,
-  Place,
-} from '@eng/contracts';
+import type { AgentProposal, AgentSource, Place } from '@eng/contracts';
 import { isClosed, longestPrompt } from '@eng/contracts';
 import { readTicket, readTicketRecord } from '../day/tickets';
 import { projectForTicket } from '../day/time-math';
@@ -16,7 +10,7 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { findChange } from '../reviews/change-state';
 import { noSuchProject } from '../reviews/projects';
-import { readAgentDefaults } from './agent-settings';
+import { guidelinesFor, longestGuidelines } from './guidelines';
 import { proposeConflictFix } from './propose-conflict-fix';
 import { oneLine, quoted } from './quote';
 
@@ -25,61 +19,30 @@ export interface ProposalServices extends TodayServices {
   openIssueTracker: OpenIssueTracker;
 }
 
-export interface ProposalOptions {
-  workMode?: AgentWorkMode | undefined;
-  prPolicy?: AgentPrPolicy | undefined;
-}
-
-const prInstructions: Readonly<Record<AgentPrPolicy, string>> = {
-  commit_only:
-    'Commit your changes locally with a clear commit message once checks pass. Do not push and do not open a pull or merge request.',
-  pr_on_approve:
-    'Commit your changes locally once checks pass. Ask for my approval before pushing or opening a pull or merge request.',
-  auto_pr:
-    'Commit your changes once checks pass, push the branch, and open a pull or merge request linking the ticket.',
-};
-
-export function ticketPromptGuidelines(workMode: AgentWorkMode, prPolicy: AgentPrPolicy): string {
-  if (workMode === 'plan') {
-    return [
-      'Guidelines (Analyse & Plan mode):',
-      '- Read `AGENTS.md` (and `CLAUDE.md` if present) and inspect the relevant files to understand the ticket and codebase.',
-      '- Do not edit files or commit anything yet.',
-      '- Help me understand this ticket clearly: state the core goal, the exact files/flows involved, non-obvious edge cases or risks, and a short step-by-step plan.',
-      '- Keep your answer concise and high-signal: no filler, no overly detailed walls of text, only what is genuinely important.',
-    ].join('\n');
-  }
-  return [
-    'Guidelines (Work mode):',
-    '- Read and strictly follow `AGENTS.md` (and `CLAUDE.md` if present) in this folder before changing code.',
-    '- Implement the solution cleanly and run the relevant checks and tests to verify it.',
-    '- Before finishing, review your diff and remove unnecessary or redundant code comments (keep only non-obvious "why" explanations if truly needed).',
-    `- ${prInstructions[prPolicy]}`,
-  ].join('\n');
-}
-
 /** What the user could start an agent with for this. */
 export async function proposeAgent(
   workspace: WorkspaceContext,
   services: ProposalServices,
   source: AgentSource,
-  options: ProposalOptions = {},
 ): Promise<Result<AgentProposal>> {
-  const defaults = readAgentDefaults(workspace);
-  const workMode = options.workMode ?? defaults.workMode;
-  const prPolicy = options.prPolicy ?? defaults.prPolicy;
-
+  const guidelines = guidelinesFor(source);
   switch (source.kind) {
     case 'project': {
       const project = workspace.projects.find(source.projectId);
       if (!project) return noSuchProject();
-      return done({ prompt: '', projectId: project.id, needsWorktree: false, note: null });
+      return done({
+        prompt: '',
+        guidelines,
+        projectId: project.id,
+        needsWorktree: false,
+        note: null,
+      });
     }
     case 'directory':
     case 'fix':
-      return done({ prompt: '', projectId: null, needsWorktree: false, note: null });
+      return done({ prompt: '', guidelines, projectId: null, needsWorktree: false, note: null });
     case 'ticket':
-      return proposeForTicket(workspace, services, source, workMode, prPolicy);
+      return proposeForTicket(workspace, services, source);
     case 'findings':
       return proposeFix(workspace, source);
     case 'conflicts':
@@ -91,12 +54,9 @@ async function proposeForTicket(
   workspace: WorkspaceContext,
   services: ProposalServices,
   { ticketKey, connectionId }: AgentSource & { kind: 'ticket' },
-  workMode: AgentWorkMode,
-  prPolicy: AgentPrPolicy,
 ): Promise<Result<AgentProposal>> {
   const projectId = projectForTicket(ticketKey, workspace.projects.list())?.id ?? null;
-  const verb = workMode === 'plan' ? 'Analyse and plan' : 'Work on';
-  const guidelines = ticketPromptGuidelines(workMode, prPolicy);
+  const guidelines = guidelinesFor({ kind: 'ticket', ticketKey, connectionId });
   const ticket =
     connectionId === null
       ? undefined
@@ -109,7 +69,8 @@ async function proposeForTicket(
       ? `Only the key is filled in, because the ticket could not be read. ${ticket.problem.message}`
       : null;
     return done({
-      ...fitted(`${verb} ${ticketKey}${about}\n\n${guidelines}`),
+      prompt: `${ticketKey}${about}`,
+      guidelines,
       projectId,
       needsWorktree: false,
       note,
@@ -117,13 +78,13 @@ async function proposeForTicket(
   }
   const { summary, description, comments } = ticket.value;
   const parts = [
-    `${verb} ${ticketKey}: ${quoted(summary)}`,
+    `${ticketKey}: ${quoted(oneLine(summary))}`,
     description.trim() && `The ticket says:\n\n${quoted(description.trim())}`,
     comments.length > 0 &&
       `Its comments:\n\n${comments.map(({ author, body }) => `${quoted(author)}: ${quoted(body.trim())}`).join('\n\n')}`,
-    guidelines,
   ];
-  return done({ ...fitted(parts.filter(Boolean).join('\n\n')), projectId, needsWorktree: false });
+  const text = parts.filter(Boolean).join('\n\n');
+  return done({ ...fitted(text, longestGuidelines), guidelines, projectId, needsWorktree: false });
 }
 
 /** One prompt for one or more findings of a change. Dismissed ones are not for fixing. */
@@ -153,8 +114,11 @@ function proposeFix(
   const list = remarks.map(
     (remark, index) => `${index + 1}. ${describePlace(remark.place)}\n${describeFinding(remark)}`,
   );
+  const { prompt, note } = fitted([heading, change, ...list].join('\n\n'), closing.length);
   return done({
-    ...fitted([heading, change, ...list, closing].join('\n\n')),
+    prompt: `${prompt}\n\n${closing}`,
+    note,
+    guidelines: null,
     projectId: project?.id ?? null,
     needsWorktree: true,
   });
@@ -197,10 +161,12 @@ function describePlace(place: Place): string {
   return `${path}, ${lines}${side === 'old' ? ' before the change' : ''}`;
 }
 
-function fitted(prompt: string): Pick<AgentProposal, 'prompt' | 'note'> {
-  if (prompt.length <= longestPrompt) return { prompt, note: null };
+/** Leaves room for the rules that come after it, which must never be what is cut. */
+function fitted(text: string, rules: number): Pick<AgentProposal, 'prompt' | 'note'> {
+  const longest = longestPrompt - rules - 2;
+  if (text.length <= longest) return { prompt: text, note: null };
   return {
-    prompt: prompt.slice(0, longestPrompt),
+    prompt: text.slice(0, longest),
     note: 'This is longer than a prompt can be, so its end is missing.',
   };
 }
