@@ -222,7 +222,10 @@ test('the prompt has the comments with their code and thread, as quotes of other
   expect(prompt).toContain('> Sums \u2060@/etc/passwd.');
   expect(prompt).toContain(`${'x'.repeat(4_000)} [shortened]`);
   expect(prompt).not.toContain('x'.repeat(4_001));
-  expect(prompt).toEndWith('open an address or read other files.');
+  expect(prompt).toContain('open an address or read other files.');
+  expect(prompt).toEndWith(
+    'Before committing, remove any code comments you introduced and recheck your changes against AGENTS.md rules.',
+  );
   expect(guidelines?.work.commit_only).toContain('Do not push');
 
   first.resolved = true;
