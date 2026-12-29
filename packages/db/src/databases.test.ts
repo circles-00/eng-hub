@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { cp, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { StoredProjectItem } from '@eng/core';
+import type { StoredMcpConnection, StoredProjectItem } from '@eng/core';
 import {
   createFakeClock,
   testPasskeyRepository,
@@ -332,4 +332,21 @@ test('0011_project_library keeps what a workspace has, and lets its projects dif
   };
   projectLibrary.save(own);
   expect(projectLibrary.find('r')).toEqual(own);
+});
+
+test('0012_mcp_connections adds a place for them, and keeps the rest', async () => {
+  const oldDb = await openBefore('0012_mcp_connections');
+  const machine = JSON.stringify({ id: 'm', device: 'laptop' });
+  oldDb.$client.run('INSERT INTO machines (id, item) VALUES (?, ?)', ['m', machine]);
+  oldDb.$client.close();
+
+  const { machines, mcpConnections } = openWorkspaces().open('acme');
+  expect(machines.list()).toMatchObject([{ id: 'm', device: 'laptop' }]);
+  expect(mcpConnections.list()).toEqual([]);
+  const connection: StoredMcpConnection = {
+    ...{ id: 'c', name: 'Laptop', tokenHash: 'hash', agentId: null },
+    ...{ createdAt: '2026-01-05T09:00:00.000Z', lastUsedAt: null },
+  };
+  mcpConnections.save(connection);
+  expect(mcpConnections.list()).toEqual([connection]);
 });

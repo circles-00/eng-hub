@@ -100,6 +100,7 @@ function createFakeWorkspaceContext(id: string, clock: Clock): WorkspaceContext 
     library: records(),
     sharedItemsOn: records(),
     projectLibrary: records(),
+    mcpConnections: records(),
     projects: records(),
     changes: records(),
     changeLists: records(),
