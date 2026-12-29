@@ -10,7 +10,7 @@ import { FrontPage } from './shared/front-page';
 /** Leads to where the user left off. */
 export function StartPage() {
   return (
-    <FrontPage title="Opening">
+    <FrontPage title="Opening" delayed>
       <SessionState expected="signed_in">{() => <ToWorkspace />}</SessionState>
     </FrontPage>
   );

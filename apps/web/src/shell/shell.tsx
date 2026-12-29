@@ -41,7 +41,7 @@ export function WorkspaceShell() {
   const query = useQuery(hubQuery(listWorkspacesRoute, {}));
   if (!query.data) {
     return (
-      <FrontPage title="Opening">
+      <FrontPage title="Opening" delayed={!query.error}>
         <Loaded query={query} label="Loading the workspace">
           {() => null}
         </Loaded>
