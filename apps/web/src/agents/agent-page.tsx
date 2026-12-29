@@ -38,7 +38,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type DragEvent, useEffect, useRef, useState } from 'react';
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ticketLink } from '../day/ticket-link';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
@@ -55,6 +55,7 @@ import { Composer, ComposerPlaceholder } from './composer';
 import { ConversationPlaceholder, ConversationView } from './conversation-view';
 import { RemoveAgentDialog, StopAgentDialog } from './end-dialogs';
 import { KeyBar } from './key-bar';
+import { SessionDetails } from './session-details';
 import { useTerminalLink } from './terminal-link';
 import { UnsentPrompts } from './unsent-prompts';
 import { useAgents } from './use-agents';
@@ -69,7 +70,7 @@ const changesShown = setting('agent.changes', ['yes', 'no'], 'yes');
 const changesWidth = size('agent.changes-width', 560);
 
 const backTo = (workspaceId: string, returnTo?: string) =>
-  returnTo
+  returnTo && returnTo !== `/w/${workspaceId}/agents`
     ? { label: 'Back', link: <Link to={returnTo} /> }
     : {
         label: 'Back to agents',
@@ -186,15 +187,16 @@ function OpenAgent({ agent }: { agent: Agent }) {
       search={{ show: 'changes', from: returnTo }}
     />
   );
-  const about = (
+  const describe = (link: ReactNode) => (
     <span className={styles.facts}>
       <AgentStateMark state={state} />
       <span>{placeOf(agent)}</span>
       {outside && <span>Started elsewhere</span>}
       {branch && <code>{branch}</code>}
-      <SourceLink workspaceId={workspaceId} agent={agent} />
+      {link}
     </span>
   );
+  const source = <SourceLink workspaceId={workspaceId} agent={agent} />;
   const terminalButton = (
     <Button icon={SquareTerminal} onClick={showTerminal}>
       Show terminal
@@ -330,7 +332,7 @@ function OpenAgent({ agent }: { agent: Agent }) {
       <div className={styles.top}>
         <PageHeader
           title={agent.title}
-          detail={!isPhone && about}
+          detail={!isPhone && describe(agent.source?.kind !== 'conflicts' && source)}
           back={backTo(workspaceId, returnTo)}
         >
           {isPhone && <AgentStateMark state={state} />}
@@ -416,12 +418,20 @@ function OpenAgent({ agent }: { agent: Agent }) {
               <EmptyState title="Starting">{doing}</EmptyState>
             </div>
           ) : (
-            <ConversationView
-              agent={agent}
-              conversation={conversation}
-              sending={sending}
-              onShowTerminal={showTerminal}
-            />
+            <>
+              <SessionDetails
+                workspaceId={workspaceId}
+                agent={agent}
+                details={conversation.details}
+                canEdit={canEdit}
+              />
+              <ConversationView
+                agent={agent}
+                conversation={conversation}
+                sending={sending}
+                onShowTerminal={showTerminal}
+              />
+            </>
           )}
           {isStopped && (
             <div className={styles.controls}>
@@ -514,12 +524,12 @@ function OpenAgent({ agent }: { agent: Agent }) {
       {dialog === 'about' && (
         <Dialog title="About this agent" description={agent.title} open onOpenChange={closeDialog}>
           <div className={styles.aboutDialog}>
-            {about}
+            {describe(source)}
             {folder && (
               <div className={styles.aboutCommand}>
                 <p>Open its folder on {device}:</p>
                 <Command label="the folder command">
-                  {openCommand(folder, agent.tool, agent.conversation ?? null)}
+                  {openCommand(folder, agent.tool, agent.conversation)}
                 </Command>
               </div>
             )}

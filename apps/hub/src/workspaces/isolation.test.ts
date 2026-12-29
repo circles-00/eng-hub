@@ -337,6 +337,53 @@ async function createFull(mark: string) {
     return started.id;
   };
   const agentId = await startAgent();
+  const shellId = `shell-${mark}`;
+  const subagentId = `sub-${mark}`;
+  fakeAgents.setDetails(agentId, {
+    shells: [
+      {
+        id: shellId,
+        command: `echo ${mark}`,
+        description: mark,
+        state: 'running',
+        exitCode: null,
+        startedAt: '2026-12-28T10:00:00.000Z',
+        endedAt: null,
+        durationMs: null,
+        output: mark,
+        hasLiveOutput: true,
+        canStop: true,
+      },
+    ],
+    subagents: [
+      {
+        id: subagentId,
+        title: mark,
+        role: 'Explore',
+        prompt: mark,
+        state: 'done',
+        startedAt: '2026-12-28T10:00:00.000Z',
+        endedAt: '2026-12-28T10:00:04.000Z',
+        durationMs: 4000,
+        stepCount: 1,
+        recentSteps: [mark],
+        result: mark,
+        hasConversation: true,
+      },
+    ],
+    telemetry: {
+      turnStartedAt: '2026-12-28T10:00:00.000Z',
+      lastTurnMs: 4000,
+      model: 'claude-sonnet-4-6',
+      tokens: { input: 100, output: 50, cached: null },
+      context: { used: 100, limit: 200_000 },
+    },
+  });
+  fakeAgents.setShellOutput(agentId, shellId, `output-${mark}`);
+  fakeAgents.setSubagentConversation(agentId, subagentId, [
+    { id: '1', kind: 'prompt', text: mark },
+    { id: '2', kind: 'answer', text: `answer-${mark}` },
+  ]);
   fakeAgents.set(agentId, { activity: 'asking' }, question(mark));
   // One that asks nothing, for telling it something.
   const talkingId = await startAgent();
@@ -360,6 +407,8 @@ async function createFull(mark: string) {
   });
   const ids: Ids = {
     agentId,
+    shellId,
+    subagentId,
     talkingId,
     busyId,
     promptId,

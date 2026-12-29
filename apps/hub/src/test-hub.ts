@@ -72,6 +72,9 @@ const noAgentRuntime: AgentRuntime = {
   attach: noAgents,
   endEarlier: noAgents,
   follow: noAgents,
+  readShellOutput: noAgents,
+  stopShell: noAgents,
+  readSubagent: noAgents,
 };
 
 const noReviewEngine: ReviewEngine = {

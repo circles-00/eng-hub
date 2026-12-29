@@ -118,6 +118,7 @@ export function createOutsideAgents(services: OutsideServices) {
       permissions: null,
       folder: seen.folder,
       branch: null,
+      conversation: seen.conversation?.id ?? null,
       waiting: waitingFor(workspace, id),
       startedAt: seen.startedAt,
       changedAt: told?.state === state ? told.changedAt : new Date().toISOString(),

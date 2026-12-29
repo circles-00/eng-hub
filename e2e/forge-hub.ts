@@ -12,6 +12,8 @@ import type {
   Place,
   ReviewModel,
   ReviewTool,
+  SessionDetails,
+  SessionTelemetry,
 } from '../packages/contracts/src/index';
 import {
   addFindings,
@@ -236,6 +238,15 @@ export type Command = { service: Service } & (
     }
   | { do: 'agent_told'; id: string }
   | { do: 'agent_says'; id: string; items: ConversationItem[] }
+  | { do: 'agent_details'; id: string; details: SessionDetails }
+  | { do: 'agent_shell_output'; id: string; shellId: string; output: string; cut?: boolean }
+  | {
+      do: 'agent_subagent';
+      id: string;
+      subagentId: string;
+      items: ConversationItem[];
+      telemetry?: SessionTelemetry | null;
+    }
   | { do: 'agent_unreadable'; id: string }
   | { do: 'agent_reading'; ms: number; parts?: number }
   | {
@@ -344,6 +355,22 @@ function run(command: Command): unknown {
     }
     case 'agent_says':
       return void fakeAgents.say(command.id, ...command.items);
+    case 'agent_details':
+      return void fakeAgents.setDetails(command.id, command.details);
+    case 'agent_shell_output':
+      return void fakeAgents.setShellOutput(
+        command.id,
+        command.shellId,
+        command.output,
+        command.cut,
+      );
+    case 'agent_subagent':
+      return void fakeAgents.setSubagentConversation(
+        command.id,
+        command.subagentId,
+        command.items,
+        command.telemetry ?? null,
+      );
     case 'agent_reading':
       return void fakeAgents.setReadTime(command.ms, command.parts);
     case 'agent_unreadable':

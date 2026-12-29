@@ -83,6 +83,7 @@ test('agentForFinding links every finding in a multi-finding agent to that agent
     ...{ tool: 'claude' as const, model: null, outside: false, permissions: 'manual' as const },
     folder: '/tmp/worktree',
     branch: 'agent/fix-2',
+    conversation: null,
     startedAt: '2026-12-28T10:00:00Z',
     changedAt: '2026-12-28T10:00:00Z',
   };

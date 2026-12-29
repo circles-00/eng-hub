@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S16 fix round (`task/S16-live-session-details`) and S10 (`task/S10-project-library`). S17 (`134a04f`), S15 (`5b5784e`), and S7 (`b6052ab`) are merged on `build`. **Last pass:** 2026-12-29.
+**Now running:** S10 (`task/S10-project-library`). S16 (`25ead47`), S17, S15 and S7 are merged on `build`. **Last pass:** 2026-12-29.
 
 ## Handover
 
@@ -15,7 +15,7 @@ For whoever continues, with any tool. Read `CLAUDE.md`, `docs/BUILD.md`, `docs/A
 - **Never stop, restart, type into or touch the user's own herdr sessions**, on this computer (session `default`) or on their laptop. Tests use sessions of their own and stop only those.
 - Never `git push`, and never use `gh` or `glab`. No contact with the user's real GitHub, GitLab or Jira, and no use of their tokens.
 - Only the user edits `docs/SPEC.md`. S17 isn't in it yet.
-- Run only the affected browser tests, at three sizes. All of them only when a change reaches every page, and in S8.
+- Run only the tests that cover the change, also for unit tests, with lint, types and package rules. The user finds full runs too slow. Say what was not run. All of them only in S8.
 - Large steps, one check by somebody other than the builder, one round of fixes, then merge. Tell the user each time something new is in their app.
 - The user has real data in `data/`. Before merging a migration: stop the app, copy `data/`, try the migration on the copy with a throwaway key, and only then merge and restart.
 
@@ -39,9 +39,11 @@ Not tried yet: live runs with Claude (haiku), Codex (`gpt-6-luna`), and agy in o
 
 ### 3. After that, in the order the user approved
 
-1. **S16:** background shells, subagents and other live details of a session, with everything the terminal shows. Currently in its one fix round (`task/S16-live-session-details`).
+1. **S16:** merged (`25ead47`). Relevant tests passed on the merged code: 21 browser runs at three sizes and 358 unit tests. The full suite was not run, as the user asked.
+   - Not tried: Stop and live output in the page with a real Claude session, and Stop on a Mac (`lsof`).
+   - Fixed with it: review lists ignored Hide and "Add as project" since `e67976e`; an agent's live update could be undone by an older answer, so it stayed "Idle"; "Back to agents" was lost; the browser tests that `09f1da6` broke.
 2. **S7:** merged (`b6052ab`).
-3. **S10:** rules, skills and profiles per project. Currently building (`task/S10-project-library`).
+3. **S10:** rules, skills and profiles per project. Currently building (`task/S10-project-library`), brief in `docs/briefs/S10-project-library.md`. Its migration is `0011`.
 4. **S13:** full terminal controls, notifications in the app with sound and mute.
 5. **S8:** the "Later" list, failure drills, guides, final audit with all browser tests.
 
@@ -57,11 +59,22 @@ Done on `build`:
 - Keep `cwd` in the worktree for safety (never run worktree agents from project root), and put a copyable `cd <folder> && <tool> --resume <id>` command inside the `...` → **About this agent** dialog (keeping the header uncluttered; user wants clean, intuitive UX without clogged headers) (`a79a4d7`, `1eee71d`).
 - Fix Send on plain HTTP LAN origins (`randomId()` fallback for `crypto.randomUUID`, `e616684`), update built-in conflict rules to forbid running tests against local dev databases (`d3a48ab`), and cache GitHub/GitLab lists and changes by default with manual Refresh buttons instead of 60 s background polling (`e67976e`).
 
+- Copying a command works on plain HTTP (`61bdd6f`), the resume command names sessions started elsewhere (`606b957`), and the "Its change" link moved from the agent header to **About this agent**.
+
+For the user to decide: RV-15 in SPEC says the review list refreshes by itself. Since `e67976e` it doesn't, as the user asked. Only the user edits SPEC.
+
 Still to build (next slice / follow-up):
 - **Conflict local changes grouping:** On a conflict-fix agent's local Changes view, group files into **Conflicted / resolved conflict files** (expanded by default so the user can focus on them) vs **Staged / non-conflicted merge files** (collapsed by default), so 200+ clean-merged files don't drown out the actual conflict resolutions.
 - **Persistent image previews across reloads:** Currently pasted/dropped image previews are kept in browser memory for the session; serving attached images from a workspace-scoped hub route (with strict path check to the agent's attachments folder) would keep clickable thumbnails working even after a full page reload.
 
-The next free workspace migration is 0011.
+- **MCP server for eng-system (S18):** agents get the product's own functions as tools, and the user can connect the same server to Claude Code, Codex or agy in an ordinary terminal. What the user chose to add is in `docs/briefs/S18-mcp-server.md`. Proposed shape, to settle in a decision before building:
+  - The hub serves it, over the same `packages/core` functions as the web app, so rules, checks and the audit log are not written twice.
+  - First tools: log time, find and read tickets, start and stop the timer, blockers and waiting on, list changes and findings. Later: start an AI review or an agent.
+  - Each connection has its own token, tied to one workspace, which can be revoked. Every call is in the audit log with who made it.
+  - Logging time stays local until the user sends it (S9). Whatever reaches Jira, GitHub or GitLab, or starts an agent, needs the user's approval.
+  - Agents started here run with no MCP servers (decisions 0015 and 0018). That changes to "only ours". AI reviews keep having none (0014, 0017).
+
+The next free workspace migration is 0011, taken by S10.
 
 ### Left behind by tests
 
@@ -109,8 +122,9 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
 | S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | merged |
 | S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | merged |
-| S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | building |
+| S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | merged |
 | S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
+| S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | waiting |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later

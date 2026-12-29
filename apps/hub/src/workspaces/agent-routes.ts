@@ -17,12 +17,15 @@ import {
   readConflictFixRoute,
   readConflictPlaceRoute,
   readQuestionRoute,
+  readShellOutputRoute,
+  readSubagentRoute,
   removeAgentRoute,
   removeWaitingRoute,
   sendPromptRoute,
   sendWaitingRoute,
   startAgentRoute,
   stopAgentRoute,
+  stopShellRoute,
 } from '@eng/contracts';
 import {
   type Agents,
@@ -120,6 +123,15 @@ export function agentRoutes({ agents, work, conflicts, ...services }: Options) {
     ),
     workspaceRoute(readAgentLinesRoute, (workspace, { params, query: { commit, ...query } }) =>
       work.lines(workspace, params.agentId, { ...query, version: commit }),
+    ),
+    workspaceRoute(readShellOutputRoute, (workspace, { params }) =>
+      agents.readShellOutput(workspace, params.agentId, params.shellId),
+    ),
+    workspaceRoute(stopShellRoute, (workspace, { params }) =>
+      agents.stopShell(workspace, params.agentId, params.shellId),
+    ),
+    workspaceRoute(readSubagentRoute, (workspace, { params }) =>
+      agents.readSubagent(workspace, params.agentId, params.subagentId),
     ),
   ];
 }

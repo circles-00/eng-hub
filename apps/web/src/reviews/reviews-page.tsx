@@ -327,7 +327,7 @@ function Changes({ list }: { list: ChangeListName }) {
   );
 }
 
-/** Asks GitHub and GitLab now, instead of waiting for the next minute. */
+/** Asks GitHub and GitLab for what is new. */
 function useRefresh(workspaceId: string, list: ChangeListName) {
   const queryClient = useQueryClient();
   const [isPending, setPending] = useState(false);

@@ -65,6 +65,7 @@ const actions: Record<AuditAction, string> = {
   agent_permitted: 'Changed what an agent may do',
   agent_interrupted: 'Interrupted an agent',
   agent_got_file: 'Gave a file to an agent',
+  agent_shell_stopped: 'Stopped a background shell',
   agent_stopped: 'Stopped an agent',
   agent_removed: 'Removed an agent',
   agent_forgotten: 'Forgot an agent on a machine that is gone',

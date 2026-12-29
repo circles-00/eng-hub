@@ -289,8 +289,8 @@ const agentSchema = z.object({
   folder: z.string().nullable(),
   /** The branch of the worktree that was made for it. Null when it works in the user's checkout. */
   branch: z.string().nullable(),
-  /** The tool's own conversation ID, when known (for resuming directly in a terminal). */
-  conversation: z.string().nullable().optional(),
+  /** The tool's own ID of its conversation, to resume it in a terminal. Null until it is known. */
+  conversation: z.string().nullable(),
   /** What the user sent while it was at work, in the order it goes there. */
   waiting: z.array(waitingPromptSchema),
   startedAt: z.iso.datetime(),
@@ -697,6 +697,125 @@ export const conversationItemSchema = z.discriminatedUnion('kind', [
 
 export type ConversationItem = z.infer<typeof conversationItemSchema>;
 
+/** A background shell started by the agent, still running or already ended. */
+export const backgroundShellSchema = z.object({
+  id: z.string(),
+  command: z.string(),
+  description: z.string().nullable(),
+  state: z.enum(['running', 'done', 'failed', 'stopped']),
+  exitCode: z.int().nullable(),
+  startedAt: z.iso.datetime().nullable(),
+  endedAt: z.iso.datetime().nullable(),
+  durationMs: z.number().nonnegative().nullable(),
+  /** Recent output already known from the conversation. */
+  output: z.string().nullable(),
+  /** True when live output can be read on demand from the machine. */
+  hasLiveOutput: z.boolean(),
+  /** True when the hub can stop this shell while it runs. */
+  canStop: z.boolean(),
+});
+
+export type BackgroundShell = z.infer<typeof backgroundShellSchema>;
+
+/** A subagent started by the agent, still working or already finished. */
+export const subagentSummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  role: z.string().nullable(),
+  prompt: z.string().nullable(),
+  state: z.enum(['working', 'done', 'failed', 'stopped']),
+  startedAt: z.iso.datetime().nullable(),
+  endedAt: z.iso.datetime().nullable(),
+  durationMs: z.number().nonnegative().nullable(),
+  stepCount: z.int().nonnegative(),
+  recentSteps: z.array(z.string()),
+  result: z.string().nullable(),
+  /** True when its own conversation can be opened. */
+  hasConversation: z.boolean(),
+});
+
+export type SubagentSummary = z.infer<typeof subagentSummarySchema>;
+
+/** Turn timing, token usage and context window fill where the tool reports them. */
+export const sessionTelemetrySchema = z.object({
+  /** When the current or last turn began. */
+  turnStartedAt: z.iso.datetime().nullable(),
+  /** How long the last finished turn took, in milliseconds. */
+  lastTurnMs: z.number().nonnegative().nullable(),
+  model: z.string().nullable(),
+  tokens: z
+    .object({
+      input: z.int().nonnegative(),
+      output: z.int().nonnegative(),
+      cached: z.int().nonnegative().nullable(),
+    })
+    .nullable(),
+  context: z
+    .object({
+      used: z.int().nonnegative(),
+      limit: z.int().positive().nullable(),
+    })
+    .nullable(),
+});
+
+export type SessionTelemetry = z.infer<typeof sessionTelemetrySchema>;
+
+/** Live details of an agent session, staying visible after the turn has ended. */
+export const sessionDetailsSchema = z.object({
+  shells: z.array(backgroundShellSchema),
+  subagents: z.array(subagentSummarySchema),
+  telemetry: sessionTelemetrySchema,
+});
+
+export type SessionDetails = z.infer<typeof sessionDetailsSchema>;
+
+export const emptySessionTelemetry: SessionTelemetry = {
+  turnStartedAt: null,
+  lastTurnMs: null,
+  model: null,
+  tokens: null,
+  context: null,
+};
+
+export const emptySessionDetails: SessionDetails = {
+  shells: [],
+  subagents: [],
+  telemetry: emptySessionTelemetry,
+};
+
+/** Safe identifier for a background shell or subagent in URL paths. */
+export const detailIdPattern = /^[A-Za-z0-9._-]{1,128}$/;
+
+/** Reads live or recent output of one background shell. */
+export const readShellOutputRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/agents/:agentId/shells/:shellId/output',
+  response: z.object({
+    output: z.string(),
+    cut: z.boolean(),
+  }),
+  slow: true,
+} as const satisfies RouteContract;
+
+/** Stops a running background shell. */
+export const stopShellRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/agents/:agentId/shells/:shellId/stop',
+  response: doneSchema,
+  slow: true,
+} as const satisfies RouteContract;
+
+/** Reads a subagent's own conversation and telemetry. */
+export const readSubagentRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/agents/:agentId/subagents/:subagentId',
+  response: z.object({
+    items: z.array(conversationItemSchema),
+    telemetry: sessionTelemetrySchema.nullable(),
+  }),
+  slow: true,
+} as const satisfies RouteContract;
+
 /**
  * The conversation of an agent, over a WebSocket of its own. A page that comes back names the first
  * item it has with `?from=`, and gets all from there on.
@@ -718,6 +837,11 @@ export const conversationOutputSchema = z.discriminatedUnion('type', [
      * - `older`: these come before what is there.
      */
     replaces: z.enum(['all', 'end', 'older']),
+  }),
+  /** Live session details: background shells, subagents, turn time, tokens and context. */
+  z.object({
+    type: z.literal('details'),
+    details: sessionDetailsSchema,
   }),
   /** Its machine does not answer when `isAway`. Otherwise there is none yet. */
   z.object({ type: z.literal('waiting'), isAway: z.boolean() }),

@@ -191,6 +191,29 @@ test('the workspace and the theme colour the whole page', async ({ gallery, view
   await expect(gallery.locator('body')).toHaveCSS('background-color', 'rgb(19, 20, 19)');
 });
 
+test('copies a command at an address without https', async ({ gallery, galleryUrl }) => {
+  // Browsers trust 127.0.0.1, so the page is given a name that they do not trust.
+  await gallery.route('http://hub.test/**', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const response = await route.fetch({ url: `${galleryUrl}${pathname}` });
+    const headers = response.headers();
+    // Chromium warns that it ignores these at such an address.
+    delete headers['cross-origin-opener-policy'];
+    delete headers['origin-agent-cluster'];
+    await route.fulfill({ response, headers });
+  });
+  await gallery.goto('http://hub.test/northwind/components/messages');
+  expect(await gallery.evaluate(() => isSecureContext)).toBe(false);
+  await gallery.getByRole('button', { name: 'Copy the sign-in command' }).click();
+  await expect(gallery.getByText('Copied', { exact: true })).toBeVisible();
+
+  await gallery.goto('http://hub.test/northwind/components/fields');
+  const prompt = gallery.getByRole('textbox', { name: 'Prompt' });
+  await prompt.focus();
+  await gallery.keyboard.press('ControlOrMeta+V');
+  await expect(prompt).toHaveValue('claude auth login');
+});
+
 function measure(page: Page) {
   return page.evaluate(() => {
     const targets = document.querySelectorAll('button, select, textarea, label:has(input), a');

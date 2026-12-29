@@ -1,4 +1,12 @@
-import type { AgentCommand, AgentQuestion, AgentSettings, ConversationItem } from '@eng/contracts';
+import {
+  type AgentCommand,
+  type AgentQuestion,
+  type AgentSettings,
+  type ConversationItem,
+  emptySessionDetails,
+  type SessionDetails,
+  type SessionTelemetry,
+} from '@eng/contracts';
 import type {
   AgentHost,
   AgentLaunch,
@@ -40,6 +48,9 @@ interface Watcher {
 
 interface Conversation {
   items: ConversationItem[];
+  details: SessionDetails;
+  shellOutputs: Map<string, { output: string; cut: boolean }>;
+  subagents: Map<string, { items: ConversationItem[]; telemetry: SessionTelemetry | null }>;
   /** The tool keeps it in a way that is not known. */
   isUnreadable: boolean;
 }
@@ -83,10 +94,14 @@ export function createFakeAgentRuntime() {
 
   function read({ id, device, tell }: Reader) {
     const problem = unreachable.get(device);
-    const { items, isUnreadable } = conversations.get(id) ?? { items: [], isUnreadable: false };
+    const { items, details, isUnreadable } = conversations.get(id) ?? {
+      items: [],
+      details: emptySessionDetails,
+      isUnreadable: false,
+    };
     if (problem) tell({ ok: false, problem: { kind: 'machine', problem } });
     else if (isUnreadable) tell({ ok: false, problem: { kind: 'unreadable' } });
-    else tell({ ok: true, items: [...items] });
+    else tell({ ok: true, items: [...items], details: structuredClone(details) });
   }
 
   function tellAll() {
@@ -176,7 +191,15 @@ export function createFakeAgentRuntime() {
       const { tool, folder, prompt, agentId, claudeFolder } = launch;
       const id = launch.conversation ?? crypto.randomUUID();
       const isKnown = conversations.has(id);
-      if (!isKnown) conversations.set(id, { items: [promptOf(prompt)], isUnreadable: false });
+      if (!isKnown) {
+        conversations.set(id, {
+          items: [promptOf(prompt)],
+          details: structuredClone(emptySessionDetails),
+          shellOutputs: new Map(),
+          subagents: new Map(),
+          isUnreadable: false,
+        });
+      }
       agents.set(agentId, {
         host,
         launch,
@@ -365,6 +388,38 @@ export function createFakeAgentRuntime() {
         },
       };
     },
+    async readShellOutput({ device }, { id }, shellId) {
+      const problem = unreachable.get(device);
+      if (problem) return failed({ kind: 'machine', problem });
+      const conversation = conversations.get(id);
+      const live = conversation?.shellOutputs.get(shellId);
+      if (live) return { ok: true, value: { ...live } };
+      const shell = conversation?.details.shells.find((each) => each.id === shellId);
+      if (!shell) return failed({ kind: 'not_found' });
+      return { ok: true, value: { output: shell.output ?? '', cut: false } };
+    },
+    async stopShell({ device }, { id }, shellId) {
+      const problem = unreachable.get(device);
+      if (problem) return failed({ kind: 'machine', problem });
+      const conversation = conversations.get(id);
+      const shell = conversation?.details.shells.find((each) => each.id === shellId);
+      if (!shell) return failed({ kind: 'not_found' });
+      if (!shell.canStop) return failed({ kind: 'cannot_stop' });
+      shell.state = 'stopped';
+      shell.endedAt = new Date().toISOString();
+      tellAll();
+      return done;
+    },
+    async readSubagent({ device }, { id }, subagentId) {
+      const problem = unreachable.get(device);
+      if (problem) return failed({ kind: 'machine', problem });
+      const sub = conversations.get(id)?.subagents.get(subagentId);
+      if (!sub) return failed({ kind: 'not_found' });
+      return {
+        ok: true,
+        value: { items: [...sub.items], telemetry: sub.telemetry ? { ...sub.telemetry } : null },
+      };
+    },
   };
 
   return {
@@ -396,8 +451,36 @@ export function createFakeAgentRuntime() {
     /** Its tool starts to keep conversations in another way. */
     hideConversation(agentId: string) {
       const id = find(agentId).seen.conversation?.id ?? '';
-      conversations.set(id, { items: [], isUnreadable: true });
+      conversations.set(id, {
+        items: [],
+        details: structuredClone(emptySessionDetails),
+        shellOutputs: new Map(),
+        subagents: new Map(),
+        isUnreadable: true,
+      });
       tellAll();
+    },
+    /** Sets live session details (background shells, subagents, telemetry) for an agent. */
+    setDetails(agentId: string, details: SessionDetails) {
+      const id = find(agentId).seen.conversation?.id ?? '';
+      const existing = conversations.get(id);
+      if (existing) existing.details = structuredClone(details);
+      tellAll();
+    },
+    /** Sets live output returned when reading a background shell's output. */
+    setShellOutput(agentId: string, shellId: string, output: string, cut = false) {
+      const id = find(agentId).seen.conversation?.id ?? '';
+      conversations.get(id)?.shellOutputs.set(shellId, { output, cut });
+    },
+    /** Sets a subagent's own conversation and optional telemetry. */
+    setSubagentConversation(
+      agentId: string,
+      subagentId: string,
+      items: ConversationItem[],
+      telemetry: SessionTelemetry | null = null,
+    ) {
+      const id = find(agentId).seen.conversation?.id ?? '';
+      conversations.get(id)?.subagents.set(subagentId, { items, telemetry });
     },
     /** One that somebody started on the machine without the hub. */
     addOutside(
@@ -405,9 +488,16 @@ export function createFakeAgentRuntime() {
       terminal: string,
       seen: Partial<SeenAgent>,
       items: ConversationItem[] = [],
+      details: SessionDetails = emptySessionDetails,
     ) {
       const id = crypto.randomUUID();
-      conversations.set(id, { items, isUnreadable: false });
+      conversations.set(id, {
+        items,
+        details: structuredClone(details),
+        shellOutputs: new Map(),
+        subagents: new Map(),
+        isUnreadable: false,
+      });
       turn += 1;
       agents.set(terminal, {
         host: { machine, session: null },

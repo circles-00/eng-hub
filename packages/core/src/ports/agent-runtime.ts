@@ -5,6 +5,8 @@ import type {
   AgentSettings,
   AgentTool,
   ConversationItem,
+  SessionDetails,
+  SessionTelemetry,
 } from '@eng/contracts';
 import type { MachineAccess, MachineProblem } from './machine-access';
 
@@ -111,7 +113,11 @@ export type AgentProblem =
   /** It did not take the prompt, and nothing of it was left there. */
   | { kind: 'not_taken' }
   /** It asks something else by now, or nothing. */
-  | { kind: 'other_question' };
+  | { kind: 'other_question' }
+  /** That background shell or subagent is not in this conversation. */
+  | { kind: 'not_found' }
+  /** This tool does not let the hub stop a background shell directly. */
+  | { kind: 'cannot_stop' };
 
 export type AgentResult<Value> = { ok: true; value: Value } | { ok: false; problem: AgentProblem };
 
@@ -141,7 +147,7 @@ export interface AgentTerminal {
 
 /** What is known of a conversation: all of it, or why it can't be read now. */
 export type ConversationSighting =
-  | { ok: true; items: readonly ConversationItem[] }
+  | { ok: true; items: readonly ConversationItem[]; details?: SessionDetails }
   | { ok: false; problem: { kind: 'machine'; problem: MachineProblem } | { kind: 'unreadable' } };
 
 export interface FollowedConversation {
@@ -226,4 +232,22 @@ export interface AgentRuntime {
     place: ConversationPlace,
     onSighting: (sighting: ConversationSighting) => void,
   ): FollowedConversation;
+  /** Reads live or recent output of one background shell in this conversation. */
+  readShellOutput(
+    machine: MachineAccess,
+    place: ConversationPlace,
+    shellId: string,
+  ): Promise<AgentResult<{ output: string; cut: boolean }>>;
+  /** Stops a running background shell in this conversation. */
+  stopShell(
+    machine: MachineAccess,
+    place: ConversationPlace,
+    shellId: string,
+  ): Promise<AgentResult<void>>;
+  /** Reads a subagent's own conversation from beside this conversation. */
+  readSubagent(
+    machine: MachineAccess,
+    place: ConversationPlace,
+    subagentId: string,
+  ): Promise<AgentResult<{ items: ConversationItem[]; telemetry: SessionTelemetry | null }>>;
 }
