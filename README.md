@@ -5,7 +5,7 @@
 [![Runtime: Bun](https://img.shields.io/badge/runtime-Bun%201.3.14+-black?logo=bun)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Self-hosted](https://img.shields.io/badge/deploy-Docker%20Compose%20%7C%20Bun-2496ED?logo=docker&logoColor=white)](#quick-start)
+[![Self-hosted](https://img.shields.io/badge/deploy-Docker%20Compose-2496ED?logo=docker&logoColor=white)](#quick-start)
 
 Designed for daily use on both desktop and phone (390 px+), `eng-system` brings your daily engineering workflow into one fast, local-first web app running on your own machine or home server.
 
@@ -24,37 +24,31 @@ Designed for daily use on both desktop and phone (390 px+), `eng-system` brings 
 
 ## Requirements
 
-| Setup method | Platforms | Prerequisites |
-| --- | --- | --- |
-| **Docker Compose** | Linux | [Docker Engine](https://docs.docker.com/engine/install/) with Compose plugin, Git |
-| **Without Docker (Bun)** | Linux | [Bun](https://bun.sh) 1.3.14+, [Node.js](https://nodejs.org/) 24+, Git, OpenSSH |
-
-- ~2 GB free disk space.
-- Optional: [Tailscale](https://tailscale.com/download) if you want HTTPS access from your phone or remote machines.
-- Optional (for E2E tests): Chromium at `/usr/bin/chromium`.
+- [Docker](https://docs.docker.com/engine/install/) with Docker Compose
+- Git
+- ~2 GB free disk space
+- Optional: [Tailscale](https://tailscale.com/download) if you want HTTPS access from your phone or remote machines
 
 ---
 
 ## Quick Start
 
-Pick **AI Agent Setup**, **Docker Compose**, or **Bun directly** on a machine that stays on.
-
 ### Option A: Quick Setup with an AI Coding Agent
 
-Paste this prompt into Claude Code, Codex, Antigravity, or Cursor to install, build, and start the hub automatically:
+Paste this prompt into Claude Code, Codex, Antigravity, or Cursor to install, build, and start the hub automatically with Docker Compose:
 
 ```text
-Clone https://github.com/circles-00/eng-hub.git into ./eng-hub and set it up for me.
-1. Check whether Docker Compose or Bun (1.3.14+) + Node (24+) is installed on this machine, and pick the best available method (prefer Docker Compose on Linux if available, otherwise install Bun 1.3.14+ and run without Docker).
-2. If using Docker Compose and Tailscale is not installed, remove the tailscaled.sock volume mount from docker-compose.yml before running `docker compose up -d --build`.
-3. If running without Docker, run `bun install --frozen-lockfile`, `bun run build`, and start the hub with `bun run start` (or offer to set up a systemd service on Linux).
-4. Extract and print the one-time `setupCode` from the hub logs along with the local URL (http://localhost:4400) so I can finish first-time sign-in in my browser.
+Clone https://github.com/circles-00/eng-hub.git into ./eng-hub and set it up with Docker Compose.
+1. Check that Docker and Docker Compose are installed and running.
+2. If Tailscale is not installed on this host, remove the tailscaled.sock volume mount from docker-compose.yml before building.
+3. Run `docker compose up -d --build`.
+4. Extract and print the one-time `setupCode` from `docker compose logs hub` along with the local URL (http://localhost:4400) so I can finish first-time sign-in in my browser.
 5. Do not invent credentials or connect external services automatically; stop once the hub is healthy and ready for first sign-in.
 ```
 
 ---
 
-### Option B: Docker Compose (Recommended on Linux)
+### Option B: Docker Compose
 
 1. **Clone the repository:**
 
@@ -84,40 +78,6 @@ Data is persisted beside `docker-compose.yml` in `./data` (SQLite databases & da
 
 ---
 
-### Option C: Without Docker (Linux)
-
-1. **Install Bun 1.3.14+ and Node 24+:**
-
-   ```sh
-   curl -fsSL https://bun.com/install | bash -s "bun-v1.3.14"
-   ```
-
-   Open a new terminal so `bun` is on your `PATH`.
-
-2. **Clone, install, and build the web app:**
-
-   ```sh
-   git clone https://github.com/circles-00/eng-hub.git eng-hub
-   cd eng-hub
-   bun install --frozen-lockfile
-   bun run build
-   ```
-
-3. **Start the hub:**
-
-   ```sh
-   bun run start
-   ```
-
-   Watch the startup log for `setupCode`.
-
-4. Continue to [First-Time Setup](#first-time-setup).
-
-Databases and backups are stored in `./data`, and encryption/SSH keys are generated in `~/.config/eng-system/`.  
-For running automatically on boot with `systemd`, see [docs/guide/setup.md](docs/guide/setup.md).
-
----
-
 ## First-Time Setup
 
 1. **Open the dashboard** at <http://localhost:4400>  
@@ -128,7 +88,7 @@ For running automatically on boot with `systemd`, see [docs/guide/setup.md](docs
 4. **Connect your tools** (all optional, enable only what you use):
    - **GitHub / GitLab / Jira / Redmine** → **Setup → Connections**
    - **Calendars (Outlook, Google, Apple, ICS/CalDAV)** → **Workspace → Settings → Integrations** *(enables the Schedule panel on Today and unlocks the Calendar page)*
-   - **Machines** → **Setup → Machines → Add machine** *(copy and run the printed setup command on any Linux machine you want to run reviews or agents on, then verify its SSH fingerprint)*
+   - **Machines** → **Setup → Machines → Add machine** *(copy and run the printed setup command on any machine you want to run reviews or agents on, then verify its SSH fingerprint)*
    - **Projects** → **Setup → Projects** *(link repositories, base branches, Jira keys, and local checkout paths)*
 5. **Phone & remote access (optional):**  
    Follow [docs/guide/devices.md](docs/guide/devices.md) to expose the hub over Tailscale HTTPS and install it as a PWA on your phone.
@@ -217,6 +177,6 @@ docs/
 
 ## Platform Support, Maintenance & License
 
-- **macOS:** Not supported and will never be supported. If anyone wants to add or maintain macOS support in their own fork, they are welcome to.
+- **macOS:** Probably works on macOS, but has never been tested and will not be officially supported. Anyone who wants to support or maintain it is welcome to.
 - **Maintenance:** This is a personal project built for personal use and will not be actively maintained.
 - **License:** Released under the [MIT License](LICENSE).
