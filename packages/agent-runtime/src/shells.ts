@@ -6,7 +6,7 @@ const isShell = (program: string) =>
   /^-?((ba|z|da|fi|k|mk|tc|c|xon|pw)?sh|nu|elvish)$/.test(program);
 
 interface Shell {
-  pid: number;
+  pid: number | null;
   foreground?:
     | { name?: string | null | undefined; pid?: number | null | undefined }
     | null

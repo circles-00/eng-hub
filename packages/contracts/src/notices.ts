@@ -26,9 +26,10 @@ export const noticeSchema = z.object({
 export type Notice = z.infer<typeof noticeSchema>;
 
 export const noticeEventSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('notice'), notice: noticeSchema }),
-  /** What this is about needs no answer any more. */
-  z.object({ type: z.literal('settled'), tag: z.string() }),
+  /** `isNews` is false for what waited already when the page connected. */
+  z.object({ type: z.literal('notice'), notice: noticeSchema, isNews: z.boolean() }),
+  /** All that waits for an answer now, by tag. Any other notice that asked for one is over. */
+  z.object({ type: z.literal('waiting'), tags: z.array(z.string()) }),
 ]);
 
 export type NoticeEvent = z.infer<typeof noticeEventSchema>;

@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { createFakeAgentRuntime, setUpDay } from '@eng/testing';
 import type { AgentLaunch } from '../ports/agent-runtime';
 import type { StoredAgent, StoredMachine } from '../ports/records';
@@ -49,12 +49,14 @@ test('an agent has a space, and a shell beside it opens in its folder', async ()
   expect(unwrap(await terminals.read(workspace, 'm'))).toEqual(now);
 });
 
-test('asking twice opens one, and what is gone is not acted on', async () => {
-  const { workspace, fake, terminals, open } = await setUp();
-  const { id } = await open('tab');
-  const again = { do: 'open', id, from: 'agent', place: 'tab' } as const;
-  await Promise.all([1, 2].map(() => terminals.change(workspace, 'm', again)));
-  expect(fake.shells.size).toBe(1);
+test('asking several times opens one, and what is gone is not acted on', async () => {
+  const { workspace, fake, terminals } = await setUp();
+  const opened = spyOn(fake.runtime, 'openShell');
+  const id = crypto.randomUUID();
+  const same = { do: 'open', id, from: 'agent', place: 'tab' } as const;
+  await Promise.all([1, 2, 3].map(() => terminals.change(workspace, 'm', same)));
+  await terminals.change(workspace, 'm', same);
+  expect(opened).toHaveBeenCalledTimes(1);
   const now = unwrap(await terminals.read(workspace, 'm'));
   expect(now.spaces[0]?.tabs.flatMap(({ columns }) => columns.flat())).toEqual(['agent', id]);
 

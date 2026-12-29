@@ -16,7 +16,7 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FindBar } from './find-bar';
 import { spaceName, tabName } from './places';
 import styles from './terminals.module.css';
@@ -28,6 +28,11 @@ export function TerminalBar({ board, isPhone }: { board: Board; isPhone: boolean
   const isZoomed = shown?.tab.zoomed != null;
   const isAlone = shown?.tab.columns.flat().length === 1;
   const spaces = all?.spaces ?? [];
+  const current = useRef<HTMLButtonElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: moves when another tab is in front
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [shown?.tab.id, shown?.space.tabs.length]);
   const position = shown ? shown.space.tabs.indexOf(shown.tab) + 1 : 0;
 
   if (isFinding) {
@@ -80,6 +85,7 @@ export function TerminalBar({ board, isPhone }: { board: Board; isPhone: boolean
           {shown?.space.tabs.map((tab) => (
             <button
               key={tab.id}
+              ref={tab === shown.tab ? current : undefined}
               type="button"
               className={styles.tab}
               aria-current={tab === shown.tab || undefined}

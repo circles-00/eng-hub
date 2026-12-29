@@ -14,8 +14,9 @@ import { Bot, Columns2, Pencil, Rows2, SquareTerminal, X } from 'lucide-react';
 import { type SubmitEvent, useId } from 'react';
 import { StopAgentDialog } from '../agents/end-dialogs';
 import { useAgents } from '../agents/use-agents';
+import { useMeantPresses } from '../agents/use-meant-presses';
 import { KeysDialog } from './keys-dialog';
-import { spaceName, tabName, titleOf } from './places';
+import { findPlace, placeText, spaceName, tabName, titleOf } from './places';
 import { terminalKeys } from './terminal-keys';
 import styles from './terminals.module.css';
 import type { Board, BoardDialog } from './use-board';
@@ -188,6 +189,7 @@ function MoveTerminalDialog({ board, id }: { board: Board; id: string }) {
               <ListRow
                 key={each.id}
                 title={each.id === space.id ? 'In this space' : `In ${spaceName(all, each)}`}
+                detail={placeText(all, { space: each })}
                 opener={<button type="button" onClick={move({ space: each.id })} />}
               />
             ))}
@@ -201,20 +203,23 @@ function MoveTerminalDialog({ board, id }: { board: Board; id: string }) {
           <ListGroup title="Beside another one" count={others.length}>
             {others.map((other) => {
               const title = titleOf(all, other.id);
+              const at = findPlace(all.spaces, { terminal: other.id });
+              const place = at ? placeText(all, { ...at, terminal: other.id }) : '';
               return (
                 <ListRow
                   key={other.id}
                   title={title}
+                  detail={place}
                   icon={other.kind === 'agent' ? <Bot size={16} /> : <SquareTerminal size={16} />}
                   action={
                     <span className={styles.beside}>
                       <IconButton
-                        label={`Right of ${title}`}
+                        label={`Right of ${title}, ${place}`}
                         icon={Columns2}
                         onClick={move({ side: 'right', of: other.id })}
                       />
                       <IconButton
-                        label={`Below ${title}`}
+                        label={`Below ${title}, ${place}`}
                         icon={Rows2}
                         onClick={move({ side: 'below', of: other.id })}
                       />
@@ -260,6 +265,7 @@ function MoveTabDialog({ board, id }: { board: Board; id: string }) {
                 <ListRow
                   key={other.id}
                   title={`Before ${tabName(all, other)}`}
+                  detail={placeText(all, { space, tab: other })}
                   opener={<button type="button" onClick={move({ before: other.id })} />}
                 />
               ))}
@@ -277,6 +283,7 @@ function MoveTabDialog({ board, id }: { board: Board; id: string }) {
               <ListRow
                 key={each.id}
                 title={spaceName(all, each)}
+                detail={placeText(all, { space: each })}
                 opener={<button type="button" onClick={move({ space: each.id })} />}
               />
             ))}
@@ -296,26 +303,30 @@ function MoveTabDialog({ board, id }: { board: Board; id: string }) {
 function CloseDialog({ board, dialog }: { board: Board; dialog: Of<'close'> }) {
   const { all, closeById, closeDialog, device, isBusy } = board;
   const { what, id, running, isNew } = dialog;
+  // It changes under the pointer when something else runs there by now.
+  const { watch, isMeant } = useMeantPresses(JSON.stringify(running));
   return (
-    <ConfirmDialog
-      title={`Close this ${what}?`}
-      open
-      onOpenChange={closeDialog}
-      confirm={{ label: `Close ${what}`, icon: X, danger: true }}
-      pending={isBusy}
-      onConfirm={() => closeById({ what, id, accepted: running })}
-    >
-      {isNew && <Notice kind="warning" title="Something else runs there by now. Look again." />}
-      <p>This ends what runs there on {device}. It can’t be undone.</p>
-      <ul className={styles.programs}>
-        {running.map((each) => (
-          <li key={each.id}>
-            <code>{each.programs.join(', ')}</code>
-            {all && running.length > 1 && ` in ${titleOf(all, each.id)}`}
-          </li>
-        ))}
-      </ul>
-    </ConfirmDialog>
+    <div {...watch}>
+      <ConfirmDialog
+        title={`Close this ${what}?`}
+        open
+        onOpenChange={closeDialog}
+        confirm={{ label: `Close ${what}`, icon: X, danger: true }}
+        pending={isBusy}
+        onConfirm={() => isMeant() && closeById({ what, id, accepted: running })}
+      >
+        {isNew && <Notice kind="warning" title="Something else runs there by now. Look again." />}
+        <p>This ends what runs there on {device}. It can’t be undone.</p>
+        <ul className={styles.programs}>
+          {running.map((each) => (
+            <li key={each.id}>
+              <code>{each.programs.join(', ')}</code>
+              {all && running.length > 1 && ` in ${titleOf(all, each.id)}`}
+            </li>
+          ))}
+        </ul>
+      </ConfirmDialog>
+    </div>
   );
 }
 

@@ -12,7 +12,6 @@ import {
   createAgentWork,
   createAiReviewRunner,
   createConflictFixes,
-  createNotificationDispatcher,
   createTerminals,
   createTicketReader,
   createUserQuestions,
@@ -51,7 +50,7 @@ import type { LiveSockets } from './live/live-sockets';
 import { createLoginRoutes, type LoginOptions } from './login/routes';
 import type { McpAddresses } from './mcp/addresses';
 import { addMcpEndpoint } from './mcp/mcp-endpoint';
-import { createOpenPages } from './notifications/open-pages';
+import { createNews } from './notifications/news';
 import { securityHeaders } from './security-headers';
 import { webApp } from './web-app';
 import { agentRoutes } from './workspaces/agent-routes';
@@ -160,95 +159,13 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     async send() {},
   };
   const terminals = createTerminals({ runtime: options.agentRuntime });
-  const openPages = createOpenPages();
-  const notificationDispatcher = createNotificationDispatcher({
-    store: options.notifications,
-    notifier,
-    pages: openPages,
-    clock: options.clock,
-    onError: (error) => logger.warn({ err: error }, 'notification failed'),
-  });
   const publish: Pick<LiveSockets, 'send'>['send'] = (workspaceId, event) => {
-    if (event.type === 'agent_removed') openPages.settle(`agent-${event.agentId}`);
-    if (event.type === 'agent' && event.agent.state !== 'needs_you') {
-      openPages.settle(`agent-${event.agent.id}`);
-    }
     options.live?.send(workspaceId, event);
     if (event.type === 'agent_removed' || (event.type === 'agent' && hasEnded(event.agent))) {
       const opened = openWorkspace(options.contexts, workspaceId);
       if (opened.ok) questions.endOrphans(opened.value);
     }
-    if (event.type === 'agent' && event.news === 'needs_you') {
-      void (async () => {
-        let questionId: string | undefined;
-        let actions: { action: string; title: string }[] | undefined;
-        let body = event.agent.doing ?? 'Waiting for your approval or input.';
-        const opened = openWorkspace(options.contexts, workspaceId);
-        if (opened.ok) {
-          const asked = await agents.question(opened.value, event.agent.id);
-          if (asked.ok && asked.value) {
-            questionId = asked.value.id;
-            body = asked.value.text || body;
-            // Browsers display at most 2 action buttons reliably on a notification.
-            const choices = asked.value.options.slice(0, 2);
-            if (choices.length > 0) {
-              actions = choices.map(({ key, label }) => ({
-                action: `answer:${key}`,
-                title: label,
-              }));
-            }
-          }
-        }
-        await notificationDispatcher.dispatch({
-          workspaceId,
-          kind: 'agent_needs_you',
-          title: `${event.agent.title} needs you`,
-          body,
-          url: `/w/${workspaceId}/agents/${event.agent.id}`,
-          tag: `agent-${event.agent.id}`,
-          agentId: event.agent.id,
-          questionId,
-          actions,
-        });
-      })();
-    } else if (event.type === 'agent' && event.news === 'finished') {
-      const failed = event.agent.problem !== null;
-      void notificationDispatcher.dispatch({
-        workspaceId,
-        kind: failed ? 'agent_failed' : 'agent_finished',
-        title: failed ? `${event.agent.title} failed` : `${event.agent.title} finished`,
-        body: event.agent.problem ?? 'Agent finished its turn.',
-        url: `/w/${workspaceId}/agents/${event.agent.id}`,
-        tag: `agent-${event.agent.id}`,
-        agentId: event.agent.id,
-      });
-    } else if (
-      event.type === 'ai_review' &&
-      (event.review.state === 'finished' || event.review.state === 'failed')
-    ) {
-      const failed = event.review.state === 'failed';
-      void notificationDispatcher.dispatch({
-        workspaceId,
-        kind: 'review_finished',
-        title: failed ? 'AI review failed' : 'AI review finished',
-        body: failed
-          ? (event.review.problem ?? 'The review did not complete.')
-          : (event.review.summary ?? 'Review results are ready.'),
-        url: `/w/${workspaceId}/reviews/${event.changeId}`,
-        tag: `review-${event.changeId}`,
-      });
-    } else if (event.type === 'user_questions' && event.asked) {
-      const { id, askedBy, agentId, text } = event.asked;
-      void notificationDispatcher.dispatch({
-        workspaceId,
-        kind: 'agent_needs_you',
-        title: `${askedBy} asks you something`,
-        body: text,
-        url: `/w/${workspaceId}/agents${agentId ? `/${agentId}` : ''}`,
-        tag: `question-${id}`,
-        agentId: agentId ?? undefined,
-      });
-    }
+    tellUser(workspaceId, event);
   };
   const questions = createUserQuestions({ clock: options.clock, publish });
   const onAgentError = (error: unknown) =>
@@ -264,6 +181,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
       return login === null ? here : elsewhere;
     },
   });
+  const { openPages, tellUser } = createNews({ ...options, notifier, agents, questions });
   const services = {
     ...libraryServices,
     ...{ agents, listAgents: agents.list },

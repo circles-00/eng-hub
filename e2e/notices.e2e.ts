@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { worldFile } from '../packages/testing/src/fakes/forge-world';
 import { expectAccessible, openSection } from './app';
@@ -11,7 +11,7 @@ interface Fixtures {
     changeId: string;
     machineId: string;
     start: (prompt: string) => Promise<string>;
-    asks: (id: string, text?: string) => Promise<unknown>;
+    asks: (id: string, text?: string, answers?: string[]) => Promise<unknown>;
   };
 }
 
@@ -56,16 +56,19 @@ const test = forgeTest.extend<Fixtures>({
           .toBe('working');
         return id;
       },
-      asks(id, text = 'Bash command\n\n  bun test src/refunds\n\nDo you want to proceed?') {
+      asks(
+        id,
+        text = 'Bash command\n\n  bun test src/refunds\n\nDo you want to proceed?',
+        answers = ['Yes', 'No'],
+      ) {
         asked += 1;
         return github({
           ...{ do: 'agent', id, seen: { activity: 'asking' } },
           question: {
             ...{ id: `question-${asked}`, kind: 'question', text, actions: [], leftOut: [] },
-            options: [
-              { key: '1', label: 'Yes', detail: null, isCurrent: false },
-              { key: '2', label: 'No', detail: null, isCurrent: false },
-            ],
+            options: answers.map((label, index) => ({
+              ...{ key: `${index + 1}`, label, detail: null, isCurrent: false },
+            })),
           },
         });
       },
@@ -74,6 +77,11 @@ const test = forgeTest.extend<Fixtures>({
 });
 
 const cards = (page: Page) => page.getByRole('region', { name: 'Notices' }).getByRole('article');
+const centre = async (button: Locator): Promise<[number, number]> => {
+  const box = await button.boundingBox();
+  if (!box) throw new Error('It is on the page');
+  return [box.x + box.width / 2, box.y + box.height / 2];
+};
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 640;
 
 /** Counts the tones that the page plays, as nobody listens. */
@@ -160,6 +168,103 @@ test('an agent that asks is answered from any page, and what is over goes by its
       box.y < card.y + card.height;
     expect(overlaps).toBe(false);
   }
+});
+
+test('a press meant for one notice answers no other one', async ({
+  app: { page },
+  github,
+  call,
+  told,
+}) => {
+  const [lower, upper] = [await told.start('Retry refunds'), await told.start('Sort the list')];
+  const stateOf = async (wanted: string) => {
+    const { agents } = await call('GET', `${told.inside}/agents`);
+    return agents.find(({ id }: { id: string }) => id === wanted).state;
+  };
+  const yes = cards(page).first().getByRole('button', { name: 'Yes', exact: true });
+  const aim = async () => page.mouse.move(...(await centre(yes)));
+  const isOnTop = (name: string) => expect(cards(page).first()).toContainText(name);
+  await told.asks(lower);
+  await isOnTop('Retry refunds');
+  await told.asks(upper);
+  await isOnTop('Sort the list');
+
+  // It is answered elsewhere, and the other one is under the pointer as it is pressed.
+  await page.waitForTimeout(700);
+  await aim();
+  await github({ do: 'agent', id: upper, seen: { activity: 'working' } });
+  await isOnTop('Retry refunds');
+  await page.mouse.down();
+  await page.mouse.up();
+  // Also when the button went down before that, and when it is held until it is still.
+  await told.asks(upper);
+  await isOnTop('Sort the list');
+  await page.waitForTimeout(700);
+  await aim();
+  await page.mouse.down();
+  await github({ do: 'agent', id: upper, seen: { activity: 'working' } });
+  await isOnTop('Retry refunds');
+  await page.waitForTimeout(900);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  expect(await stateOf(lower)).toBe('needs_you');
+  await isOnTop('Retry refunds');
+
+  // A double click is for the one that it began on.
+  await told.asks(upper);
+  await isOnTop('Sort the list');
+  await page.waitForTimeout(700);
+  await page.mouse.dblclick(...(await centre(yes)));
+  await isOnTop('Retry refunds');
+  await page.mouse.dblclick(...(await centre(yes)));
+  await page.waitForTimeout(300);
+  expect([await stateOf(upper), await stateOf(lower)]).toEqual(['working', 'needs_you']);
+
+  await page.waitForTimeout(700);
+  await yes.click();
+  await expect.poll(() => stateOf(lower)).toBe('working');
+});
+
+test('a page that lost the hub gets what waits now, and loses what does not', async ({
+  app: { page },
+  github,
+  told,
+}) => {
+  const ids = [await told.start('One'), await told.start('Two'), await told.start('Three')];
+  const [one = '', two = '', three = ''] = ids;
+  let cut = () => {};
+  await page.routeWebSocket(/\/api\/notices$/, (socket) => {
+    socket.connectToServer();
+    cut = () => void socket.close({ code: 1001 });
+  });
+  const notices = page.getByRole('region', { name: 'Notices' });
+  await told.asks(one, 'Which way?', ['Left', 'Right', 'Neither']);
+  await page.reload();
+  // It waited before the page was there. All of the answers are, or none.
+  await expect(cards(page)).toContainText('One needs you');
+  for (const name of ['Left', 'Right', 'Neither']) {
+    await expect(cards(page).getByRole('button', { name })).toBeVisible();
+  }
+  await expectAccessible(page);
+  await page.screenshot({ path: test.info().outputPath('three.png') });
+  await told.asks(two);
+  await expect(cards(page).first()).toContainText('Two needs you');
+  await cards(page).first().getByRole('button', { name: 'Dismiss' }).click();
+  await expect(notices).not.toContainText('Two needs you');
+
+  cut();
+  await github({ do: 'agent', id: one, seen: { activity: 'working' } });
+  await told.asks(
+    three,
+    'Which one?',
+    ['1', '2', '3', '4', 'None'].map((each) => `Way ${each}`),
+  );
+  await expect(cards(page)).toContainText('Three needs you');
+  await expect(cards(page).getByRole('button')).toHaveText(['', 'Open']);
+  // What the user put away stays so.
+  await page.waitForTimeout(500);
+  await expect(cards(page)).toHaveCount(1);
+  await expect(notices).not.toContainText('Two needs you');
 });
 
 test('the rules of each workspace count, and a notice opens in its own', async ({

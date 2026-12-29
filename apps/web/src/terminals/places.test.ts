@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { TerminalSpace } from '@eng/contracts';
-import { findPlace, spaceName, tabName, titleOf } from './places';
+import { findPlace, placeText, spaceName, tabName, titleOf } from './places';
 
 const tab = (id: string, columns: string[][], zoomed: string | null = null) => ({
   ...{ id, name: null, columns, zoomed },
@@ -44,4 +44,19 @@ test('names say what is there until somebody gives one', () => {
   expect(tabName(all, first.tabs[1])).toBe('web');
   expect(titleOf(all, 'e')).toBe('vim in /');
   expect(titleOf(all, 'gone')).toBe('Terminal');
+});
+
+test('what has the same name is told apart by where it is', () => {
+  const [one, two] = spaces;
+  const [, tab] = one?.tabs ?? [];
+  if (!one || !two || !tab) throw new Error('It has them');
+  expect(placeText({ spaces }, { space: two })).toBe('Space 2');
+  expect(placeText({ spaces }, { space: one, tab })).toBe('Space 1, Tab 2');
+  const [first] = one.tabs;
+  if (!first) throw new Error('It has one');
+  const last = first.columns.flat().at(-1) ?? '';
+  const count = first.columns.flat().length;
+  expect(placeText({ spaces: [one] }, { space: one, tab: first, terminal: last })).toBe(
+    `Tab 1, ${count} of ${count}`,
+  );
 });

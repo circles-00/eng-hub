@@ -11,6 +11,8 @@ import styles from './notices.module.css';
 import { useNotices } from './use-notices';
 
 const shownMs = 8_000;
+/** With more of them there is only the way to the question. */
+const mostAnswers = 4;
 const icons = {
   agent_needs_you: CircleHelp,
   agent_finished: CircleCheck,
@@ -21,21 +23,48 @@ const icons = {
 /** The newest notices, on top of the page. Older ones wait until there is room for them. */
 export function Notices({ workspaces }: { workspaces: readonly Workspace[] }) {
   const router = useRouter();
-  const { notices, remove } = useNotices();
+  const { notices: all, remove } = useNotices();
+  const workspaceOf = ({ workspaceId }: Notice) => workspaces.find(({ id }) => id === workspaceId);
+  const notices = all.filter((notice) => !workspaceOf(notice)?.archived);
   const shown = notices.slice(0, usePhone() ? 1 : 3);
   const waiting = notices.length - shown.length;
   const stack = useRef<HTMLElement>(null);
+  const [layout, setLayout] = useState('');
+  // One slides under the pointer when another one goes, so all of them have to be still.
+  const { watch, isMeant } = useMeantPresses(`${shown.map(({ id }) => id)} ${layout}`);
 
-  useLayoutEffect(() => placeBelowHeader(stack.current));
-  useEffect(() => router.subscribe('onRendered', () => placeBelowHeader(stack.current)), [router]);
+  const look = useEffectEvent(() => {
+    placeBelowHeader(stack.current);
+    setLayout(layoutOf(stack.current));
+  });
+  useLayoutEffect(() => look());
+  useEffect(() => {
+    const onChange = () => look();
+    const resized = new ResizeObserver(onChange);
+    if (stack.current) resized.observe(stack.current);
+    window.addEventListener('resize', onChange);
+    const stop = router.subscribe('onRendered', onChange);
+    return () => {
+      resized.disconnect();
+      window.removeEventListener('resize', onChange);
+      stop();
+    };
+  }, [router]);
 
   return (
-    <section ref={stack} className={styles.stack} aria-label="Notices" aria-live="polite">
+    <section
+      ref={stack}
+      className={styles.stack}
+      aria-label="Notices"
+      aria-live="polite"
+      {...watch}
+    >
       {shown.map((notice) => (
         <NoticeCard
           key={notice.id}
           notice={notice}
-          place={workspaces.find(({ id }) => id === notice.workspaceId)?.name}
+          place={workspaceOf(notice)?.name}
+          isMeant={() => isMeant() && layoutOf(stack.current) === layout}
           onGone={() => remove(notice.id)}
         />
       ))}
@@ -51,22 +80,34 @@ function placeBelowHeader(stack: HTMLElement | null) {
   if (stack) stack.style.top = `${Math.max(bottom, 60) + 8}px`;
 }
 
+/** Where each button is. */
+const layoutOf = (stack: HTMLElement | null) =>
+  [...(stack?.querySelectorAll('button') ?? [])]
+    .map((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return [button.textContent, ...[x, y, width, height].map(Math.round)].join();
+    })
+    .join(' ');
+
 interface NoticeCardProps {
   notice: Notice;
   /** Its workspace. */
   place: string | undefined;
+  /** Whether the press was meant for what is there now. */
+  isMeant: () => boolean;
   onGone: () => void;
 }
 
-function NoticeCard({ notice, place, onGone }: NoticeCardProps) {
+function NoticeCard({ notice, place, isMeant, onGone }: NoticeCardProps) {
   const { history } = useRouter();
   const { workspaceId, agentId, questionId, kind, title, url } = notice;
   const { text, isWhole } = textOf(notice);
   const answer = useHubMutation(answerQuestionRoute);
-  const { watch, isMeant } = useMeantPresses(notice.id);
   const leaving = useLeaving(!needsAnswer(notice), onGone);
   const Icon = icons[kind];
-  const answers = isWhole && !answer.isError && agentId && questionId ? notice.actions : undefined;
+  const actions = notice.actions ?? [];
+  const canAnswer = isWhole && actions.length <= mostAnswers && agentId && questionId;
+  const answers = canAnswer && !answer.isError ? actions : [];
 
   function press(key: string) {
     if (!isMeant() || answer.isPending || !agentId || !questionId) return;
@@ -77,7 +118,7 @@ function NoticeCard({ notice, place, onGone }: NoticeCardProps) {
   }
 
   return (
-    <article className={styles.card} data-kind={kind} {...watch} {...leaving}>
+    <article className={styles.card} data-kind={kind} {...leaving}>
       <Icon size={16} aria-hidden />
       <div className={styles.text}>
         <h2>{title}</h2>
@@ -91,7 +132,7 @@ function NoticeCard({ notice, place, onGone }: NoticeCardProps) {
       </div>
       <IconButton label="Dismiss" icon={X} onClick={onGone} />
       <div className={styles.actions}>
-        {answers?.map(({ action, title }) => {
+        {answers.map(({ action, title }) => {
           const key = action.replace(/^answer:/, '');
           return (
             <Button

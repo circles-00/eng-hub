@@ -55,3 +55,17 @@ export const spaceName = (
   all: Pick<MachineTerminals, 'terminals'>,
   { name, tabs }: TerminalSpace,
 ) => name ?? titleOf(all, tabs[0]?.columns[0]?.[0]);
+
+/** Tells apart what has the same name, by its position. */
+export function placeText(
+  { spaces }: Pick<MachineTerminals, 'spaces'>,
+  { space, tab, terminal }: { space: TerminalSpace; tab?: TerminalTab; terminal?: string },
+): string {
+  const inTab = tab?.columns.flat() ?? [];
+  const parts = [
+    (!tab || spaces.length > 1) && `Space ${spaces.indexOf(space) + 1}`,
+    tab && `Tab ${space.tabs.indexOf(tab) + 1}`,
+    terminal && inTab.length > 1 && `${inTab.indexOf(terminal) + 1} of ${inTab.length}`,
+  ];
+  return parts.filter(Boolean).join(', ');
+}

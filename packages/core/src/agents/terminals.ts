@@ -9,6 +9,7 @@ import {
 import { placeOnMachine } from '../machines/machines';
 import { noSuchMachine } from '../machines/problems';
 import { newId } from '../new-id';
+import { plainLine } from '../plain-text';
 import type {
   AgentHost,
   AgentRuntime,
@@ -32,6 +33,9 @@ const mostTries = 5;
 
 /** The terminals that the hub started for a workspace on a machine, and how they are arranged. */
 export function createTerminals({ runtime }: { runtime: AgentRuntime }) {
+  /** Shells that are being opened, so that asking several times at once opens one. */
+  const opening = new Map<string, Promise<Result<void>>>();
+
   function reach(workspace: WorkspaceContext, machineId: string) {
     const machine = workspace.machines.find(machineId);
     if (!machine) return noSuchMachine();
@@ -68,7 +72,7 @@ export function createTerminals({ runtime }: { runtime: AgentRuntime }) {
       spaces,
       terminals: terminals.map(({ id, kind, folder, running }) => ({
         ...{ id, kind, running },
-        title: kind === 'agent' ? (workspace.agents.find(id)?.title ?? folder) : folder,
+        title: plainLine((kind === 'agent' && workspace.agents.find(id)?.title) || folder),
       })),
     };
   }
@@ -109,7 +113,10 @@ export function createTerminals({ runtime }: { runtime: AgentRuntime }) {
         if (change.from === null && change.place !== 'space') {
           return refused('invalid', 'This needs a terminal that it opens beside.');
         }
-        const opened = await open(workspace, reached.value, change);
+        const key = `${workspace.id}/${machineId}/${change.id}`;
+        const opens = opening.get(key) ?? open(workspace, reached.value, change);
+        opening.set(key, opens);
+        const opened = await opens.finally(() => opening.delete(key));
         if (!opened.ok) return opened;
       }
       const made = newId();

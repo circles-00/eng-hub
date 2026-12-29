@@ -13,6 +13,7 @@ import {
 import { copyText } from '@eng/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { useMeantPresses } from '../agents/use-meant-presses';
 import { addressOf } from '../hub/call-hub';
 import { hubQuery, useHubRequest } from '../hub/queries';
 import { randomId } from '../shared/random-id';
@@ -70,6 +71,8 @@ export function useBoard(options: BoardOptions) {
   const all = isKnown(query.data, agent, place) ? query.data : agent && onlyOf(agent);
   const shown = all && findPlace(all.spaces, place);
   const current = all?.terminals.find(({ id }) => id === shown?.terminal);
+  // Once one is closed, another one is in front, and the next press may still be for the first.
+  const { isMeant } = useMeantPresses(shown?.terminal);
   const isBusy = change.isPending || close.isPending;
   const canArrange = options.canType && !isOutside;
 
@@ -92,6 +95,11 @@ export function useBoard(options: BoardOptions) {
         },
       },
     );
+  }
+
+  /** With where it is, so that another one there is next once it is gone. */
+  function stayAt(terminal: string | undefined) {
+    if (shown && terminal) setPlace({ space: shown.space.id, tab: shown.tab.id, terminal });
   }
 
   function goInto(id: string) {
@@ -122,7 +130,7 @@ export function useBoard(options: BoardOptions) {
     /** The user is in it. Being drawn again, as by zoom, must not take the focus once more. */
     enter(id: string) {
       setFocused(undefined);
-      if (shown?.terminal !== id) setPlace({ terminal: id });
+      stayAt(id);
     },
 
     open(where: 'right' | 'below' | 'tab' | 'space') {
@@ -139,16 +147,16 @@ export function useBoard(options: BoardOptions) {
       act({ do: 'zoom', id: terminal, on: tab.zoomed === null });
     },
     /** Asks first when something runs in it. The hub looks again when that is confirmed. */
-    close(what: Closing, accepted?: RunningInTerminal[]) {
+    close(what: Closing) {
       const id = shown && (what === 'terminal' ? shown.terminal : shown[what].id);
-      if (!all || !shown || !id || isBusy || !canArrange) return;
+      if (!all || !shown || !id || isBusy || !canArrange || !isMeant()) return;
       const inside = what === 'space' ? shown.space.tabs : what === 'tab' ? [shown.tab] : [];
       const ids = what === 'terminal' ? [id] : inside.flatMap(({ columns }) => columns.flat());
       const [only] = all.terminals.filter((each) => ids.includes(each.id));
       if (ids.length === 1 && only?.kind === 'agent') {
         return setDialog({ is: 'stop', agentId: only.id });
       }
-      closeById({ what, id, accepted });
+      closeById({ what, id });
     },
     closeById,
 
@@ -196,6 +204,7 @@ export function useBoard(options: BoardOptions) {
               isNew: accepted !== undefined,
             });
           }
+          stayAt(shown?.terminal);
           await keep(answer.now);
           setDialog(undefined);
         },

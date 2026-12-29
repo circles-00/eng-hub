@@ -82,7 +82,8 @@ const terminalSchema = z.object({
   cwd: z.string(),
   state: z.string(),
   created_ms: z.number(),
-  pid: z.number(),
+  /** Null for a moment, while it is being created. */
+  pid: z.number().nullable(),
   title: z.string().nullish(),
   turn: z.number().default(0),
   status: statusSchema.nullish(),
@@ -133,9 +134,14 @@ export function createAgentRuntime(
     return guard;
   }
 
-  function open(host: AgentHost, mayStart = false): Promise<AgentResult<Connection>> {
+  async function open(host: AgentHost, mayStart = false): Promise<AgentResult<Connection>> {
     const session = sessionOf(host);
-    if (session.connection) return session.connection;
+    if (session.connection) {
+      const opened = await session.connection;
+      const isFinal = opened.ok || opened.problem.kind !== 'not_running' || !mayStart;
+      // That attempt was one that may not start it.
+      return isFinal ? opened : open(host, mayStart);
+    }
     const opening = connect(machines, host, mayStart);
     session.connection = opening;
     const forget = () => {
@@ -909,7 +915,7 @@ export function createAgentRuntime(
       if (!listed.ok) return listed;
       const shells = listed.value.flatMap(({ labels, pid }) => {
         const id = labels[ownLabels.shell];
-        return id && ids.includes(id) ? [{ id, pid }] : [];
+        return id && ids.includes(id) && pid !== null ? [{ id, pid }] : [];
       });
       return runningIn(machines, host.machine, shells);
     },

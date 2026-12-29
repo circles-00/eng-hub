@@ -92,6 +92,9 @@ async function type(page: Page, line: string) {
   }
 }
 
+/** Until a press counts for the terminal that is in front now. */
+const settle = (page: Page) => page.waitForTimeout(700);
+
 /** Each tab with its terminals, as the session keeps them. */
 const arranged =
   (
@@ -348,7 +351,9 @@ test('every control has a key where there is a keyboard, once the terminal is le
   await keys('/');
   await expect(page.getByRole('textbox', { name: 'Search the terminal' })).toBeFocused();
   await page.keyboard.press('Escape');
-  await keys('F6', 'x');
+  await keys('F6');
+  await settle(page);
+  await keys('x');
   await expect.poll(async () => (await now()).spaces.length).toBe(1);
   // What is typed in a terminal is for that alone.
   if (!isTouch(page)) {
@@ -359,8 +364,113 @@ test('every control has a key where there is a keyboard, once the terminal is le
   expect((await now()).running).toBe(4);
   await keys(']');
   await expect(panes(page)).toHaveCount(1);
+  await settle(page);
   await keys('X');
   await expect.poll(now).toEqual({ running: 3, spaces: [[[['agent'], ['shell', 'shell']]]] });
+});
+
+test('a press meant for one terminal closes no other one', async ({
+  app: { page },
+  runner,
+  agent,
+}) => {
+  const now = arranged(runner, page, agent);
+  const { machineId, workspaceId } = agent;
+  const terminals = `/api/w/${workspaceId}/machines/${machineId}/terminals`;
+  await page.goto(`/w/${workspaceId}/machines/${machineId}/terminals`);
+  await expect(panes(page)).toHaveCount(1);
+
+  // One that is asked for several times at once is one.
+  const open = (id: string, from: string, place: string) =>
+    call(page, 'POST', terminals, { do: 'open', id, from, place });
+  const first = crypto.randomUUID();
+  await Promise.all([1, 2, 3].map(() => open(first, agent.agentId, 'space')));
+  expect(await now()).toEqual({ running: 2, spaces: [[[['agent']]], [[['shell']]]] });
+  for (const _ of [1, 2, 3]) await open(crypto.randomUUID(), first, 'right');
+  await page.reload();
+  await expect(panes(page)).toHaveCount(1);
+  await page.keyboard.press('}');
+  await expect(panes(page)).toHaveCount(4);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await panes(page).last().getByRole('button').first().click();
+  if (!isTouch(page)) await page.keyboard.press('F6');
+  const bar = page.getByRole('toolbar', { name: 'Terminals' });
+  await bar.getByRole('button', { name: 'Search' }).focus();
+  await settle(page);
+
+  // Held down, and then pressed again as soon as the next one is in front.
+  for (const _ of [1, 2, 3, 4]) {
+    await page.keyboard.down('x');
+    await page.waitForTimeout(250);
+  }
+  await page.keyboard.up('x');
+  await expect(panes(page)).toHaveCount(3);
+  await settle(page);
+  await page.keyboard.press('x');
+  await expect(panes(page)).toHaveCount(2);
+  await expect(bar).toHaveAttribute('aria-busy', 'false');
+  await page.keyboard.press('x');
+  await page.keyboard.press('X');
+  await page.keyboard.press('Q');
+  await page.waitForTimeout(1_000);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect((await now()).running).toBe(3);
+
+  // The dialog changes under the pointer, so the second press confirms nothing.
+  await control(page, 'New tab');
+  await expect(panes(page)).toHaveCount(1);
+  await expect(page.locator('.xterm-rows')).toContainText('$');
+  await type(page, 'sleep 300 & (sleep 5; tail -f /dev/null) &');
+  await settle(page);
+  await more(page, 'Close terminal');
+  const closing = page.getByRole('dialog', { name: 'Close this terminal?' });
+  await expect(closing).toContainText('sleep');
+  await expect(closing).not.toContainText('tail');
+  await page.waitForTimeout(6_000);
+  const confirm = closing.getByRole('button', { name: 'Close terminal' });
+  await confirm.click();
+  await expect(closing).toContainText('Something else runs there by now');
+  await confirm.click();
+  await page.waitForTimeout(400);
+  await expect(closing).toContainText('tail');
+  expect((await now()).running).toBe(4);
+  await settle(page);
+  await confirm.click();
+  await expect(closing).toBeHidden();
+  expect((await now()).running).toBe(3);
+});
+
+test('many tabs show the current one, and rows with one name are told apart', async ({
+  app: { page },
+  agent,
+}) => {
+  const { machineId, workspaceId } = agent;
+  const terminals = `/api/w/${workspaceId}/machines/${machineId}/terminals`;
+  await page.goto(`/w/${workspaceId}/machines/${machineId}/terminals`);
+  await expect(panes(page)).toHaveCount(1);
+  for (const _ of Array(12)) {
+    const id = crypto.randomUUID();
+    await call(page, 'POST', terminals, { do: 'open', id, from: agent.agentId, place: 'tab' });
+  }
+  await page.reload();
+  await expect(panes(page)).toHaveCount(1);
+  if (!isPhone(page)) {
+    await page.getByRole('toolbar').getByRole('button', { name: 'Search' }).focus();
+    await page.keyboard.press('[');
+    const current = tabs(page).locator('[aria-current]');
+    await expect(current).toHaveText('storefront');
+    await expect(current).toBeInViewport({ ratio: 0.95 });
+  }
+  await more(page, 'Move terminal');
+  const moving = page.getByRole('dialog', { name: 'Move this terminal' });
+  const rows = moving.getByRole('list', { name: 'Beside another one' }).getByRole('listitem');
+  const texts = await rows.allTextContents();
+  expect(texts).toHaveLength(12);
+  expect(new Set(texts).size).toBe(12);
+  await expect(moving.getByRole('button', { name: 'Below storefront, Tab 5' })).toBeVisible();
+  await expectAccessible(page);
+  await page.screenshot({ path: test.info().outputPath('move.png') });
 });
 
 test('what was started elsewhere is looked at, and stays as it was', async ({

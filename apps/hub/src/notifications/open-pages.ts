@@ -2,11 +2,12 @@ import { type NoticeEvent, showingSchema } from '@eng/contracts';
 import type { OpenPages, SentNotification } from '@eng/core';
 import type { SocketConnection, SocketUse } from '../live/live-sockets';
 
-/** The pages of the app that are open, of whichever workspace, and what the user sees of each. */
-export function createOpenPages() {
+/**
+ * The pages of the app that are open, of whichever workspace, and what the user sees of each.
+ * `onOpened` gets a way to tell one page alone, once it has said what it shows.
+ */
+export function createOpenPages(onOpened: (tellPage: (event: NoticeEvent) => void) => void) {
   const pages = new Map<SocketConnection, string | null>();
-  /** What needed an answer when the pages were told. */
-  const waiting = new Set<string>();
 
   function send(event: NoticeEvent) {
     const message = JSON.stringify(event);
@@ -15,28 +16,30 @@ export function createOpenPages() {
 
   return {
     isShown: (url: string) => [...pages.values()].includes(url),
-    tell(message: SentNotification) {
-      if (message.kind === 'agent_needs_you') waiting.add(message.tag);
-      else waiting.delete(message.tag);
-      send({ type: 'notice', notice: message });
-    },
-    settle(tag: string) {
-      if (waiting.delete(tag)) send({ type: 'settled', tag });
-    },
+    tell: (notice: SentNotification) => send({ type: 'notice', notice, isNews: true }),
+    send,
+    hasAny: () => pages.size > 0,
     use(): SocketUse {
       let page: SocketConnection | undefined;
       return {
         open(connection) {
           page = connection;
-          pages.set(page, null);
         },
         message(text) {
           const showing = showingSchema.safeParse(parse(text));
-          if (page && showing.success) pages.set(page, showing.data.path);
+          if (!page || !showing.success) return;
+          const connection = page;
+          const isFirst = !pages.has(connection);
+          pages.set(connection, showing.data.path);
+          if (!isFirst) return;
+          onOpened((event) => {
+            if (pages.has(connection)) connection.send(JSON.stringify(event));
+          });
         },
         drained() {},
         close() {
           if (page) pages.delete(page);
+          page = undefined;
         },
       };
     },

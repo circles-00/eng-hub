@@ -2,14 +2,39 @@ import type { Notice, NoticeEvent } from '@eng/contracts';
 
 export const needsAnswer = ({ kind }: Pick<Notice, 'kind'>) => kind === 'agent_needs_you';
 
-/** The notices that wait, the newest first. */
-export function withEvent(notices: readonly Notice[], event: NoticeEvent): readonly Notice[] {
-  if (event.type === 'settled') {
-    return notices.filter((each) => each.tag !== event.tag || !needsAnswer(each));
-  }
-  const { notice } = event;
-  return [notice, ...notices.filter(({ tag }) => tag !== notice.tag)];
+/**
+ * One that the page has. What still waits for an answer stays known after the user put it away, so
+ * that the hub does not bring it back with the next connection.
+ */
+export interface HeldNotice extends Notice {
+  isAway?: true;
 }
+
+/** The notices of the page, the newest first. */
+export function withEvent(held: readonly HeldNotice[], event: NoticeEvent): readonly HeldNotice[] {
+  if (event.type === 'waiting') {
+    const left = held.filter((each) => !needsAnswer(each) || event.tags.includes(each.tag));
+    return left.length === held.length ? held : left;
+  }
+  const { notice, isNews } = event;
+  const before = held.find(({ tag }) => tag === notice.tag);
+  const isSame =
+    before?.id === notice.id ||
+    (!isNews && before?.questionId === notice.questionId && before?.body === notice.body);
+  if (!before || !isSame) return [notice, ...held.filter((each) => each !== before)];
+  // The push of it may have come first, which can lack the answers.
+  if (before.actions || !notice.actions) return held;
+  return held.map((each) => (each === before ? { ...before, actions: notice.actions } : each));
+}
+
+export const putAway = (
+  held: readonly HeldNotice[],
+  isPut: (notice: Notice) => boolean,
+): readonly HeldNotice[] =>
+  held.flatMap((each) => {
+    if (!isPut(each)) return [each];
+    return needsAnswer(each) ? [{ ...each, isAway: true as const }] : [];
+  });
 
 const longestText = 200;
 /** Of one that does not fit, enough to know what it is about. */
