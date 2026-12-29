@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** the verifier of S13 (built at `453cb58`, `task/S13-terminals`). When both merge: in `agent-page.tsx` keep the question box of S18, use `TerminalControls` in place of `KeyBar` and combine both `hidden` conditions; settle the notice `question-<id>` in `app.ts` when a question is answered. S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
+**Now running:** the fix round of S13 (`task/S13-terminals`, failed at `453cb58`: a press could approve another agent's command when notices moved, closing twice closed the wrong terminal, and notices were wrong after a reconnect and in an archived workspace). It also merges `build` with S18 part 2. S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
 
 **Two orchestrators at once (2026-12-29).** An `agy` session of the user works in this project too. Neither touches the other's area, worktrees, branches or uncommitted files.
 - **agy:** settings (tabs for each tool, more pages, the collapsible navigation on the left), finding out which tools are installed and signed in, the start agent dialog (directory, defaults, work or planning mode, its prompt), and the horizontal scroll on the review page. A workspace migration there is `0014`.
@@ -138,6 +138,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 
 Small things that didn't block a merge.
 
+- S13: on the review page a notice can cover "Start AI review", fully at 820 px; not tested: quiet hours in the browser, two tabs sounding at once, shells left running in an archived workspace, macOS, a real phone.
 - S18 part 2, not run for real: a real model using the tools, agy waiting for an answer, stopping a real agent while it waits, a notification of a question on a phone, and an import of a workspace.
 - **Rule for every agent:** never delete with a wildcard in a shared folder (`/run/user/1000`, `/tmp`), only exact names of your own. On 2026-12-29 the S13 builder removed the sockets of other test sessions that way. The user's `default` session was not hit.
 - Test sessions left behind, whose owner is gone: `eng-test-work-4e685a15`, `-92e19a3c`, `-f3db3d6b`, `-8ac0ec50` and `-7de04a84`. Nobody has stopped them; ask the user first.
