@@ -98,7 +98,8 @@ function Changes({ changes }: { changes: ProjectChange[] }) {
 const lostNote = 'The workspace no longer has it.';
 
 /** Whether the workspace deleted what this was a change of. */
-const isLost = ({ change, insteadOf }: ProjectChange) => change !== 'added' && !insteadOf;
+const isLost = ({ change, insteadOf }: ProjectChange) =>
+  change === 'off' ? insteadOf !== 'workspace' : change === 'replaced' && !insteadOf;
 
 function ChangeRow({ item }: { item: ProjectChange }) {
   const params = useParams({ from });

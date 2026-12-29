@@ -134,7 +134,7 @@ test('what the workspace deletes stays with the project that changed it, and say
   await expect(page.getByText('Nothing is changed')).toBeVisible();
 });
 
-test('a default rule is changed for one project only', async ({
+test('a default rule is changed for one project only, and goes when the project is removed', async ({
   app: { page },
   call,
   github,
@@ -150,4 +150,14 @@ test('a default rule is changed for one project only', async ({
   await page.getByRole('dialog').getByRole('button', { name: 'Use the default' }).click();
   await expect(page.getByRole('link', { name: 'Default review rules' })).toBeVisible();
   await expect(page.getByText('Nothing is changed')).toBeVisible();
+
+  await page.getByRole('switch', { name: 'Use release' }).click();
+  await expect(page.getByText('Switched off')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to projects' }).click();
+  await page.getByRole('button', { name: `Remove ${repository}` }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('that only this project has are deleted for good');
+  await expectAccessible(page);
+  await dialog.getByRole('button', { name: 'Remove project' }).click();
+  await expect(page.getByText('No projects yet')).toBeVisible();
 });
