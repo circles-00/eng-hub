@@ -91,10 +91,12 @@ export function createBranchFixes({ machines, shared, agents }: Services) {
     if (!head.ok) return refusedByGit(head.problem, machine);
     const { isPushed, uncommitted, hasUpstream } = read.value;
     const isElsewhere = read.value.branch !== branch;
+    const hasCommits = head.value !== base;
     return done({
-      hasCommits: head.value !== base,
+      hasCommits,
       isPushed,
-      pushCommand: isPushed || isElsewhere ? null : pushCommand(folder, branch, hasUpstream),
+      pushCommand:
+        !hasCommits || isPushed || isElsewhere ? null : pushCommand(folder, branch, hasUpstream),
       isElsewhere,
       uncommitted,
     });
@@ -210,7 +212,7 @@ export function createBranchFixes({ machines, shared, agents }: Services) {
 }
 
 const pushCommand = (folder: string, branch: string, hasUpstream: boolean) =>
-  `git -C ${forShell(folder)} push ${hasUpstream ? '' : '-u '}origin ${branch}`;
+  `git -C ${forShell(folder)} push ${hasUpstream ? '' : '-u '}origin ${forShell(branch)}`;
 
 /** The branch needs none of this, as others are refused. */
 const forShell = (text: string) =>

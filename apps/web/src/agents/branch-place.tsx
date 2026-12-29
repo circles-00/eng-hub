@@ -36,7 +36,7 @@ export function useBranchPlace(source: BranchSource | undefined, machineId: stri
 interface BranchPlaceProps {
   place: ReturnType<typeof useBranchPlace>;
   device: string;
-  prPolicy: AgentPrPolicy;
+  prPolicy: AgentPrPolicy | null;
 }
 
 /** Which folder the agent will use, or why it can't start. */
@@ -81,9 +81,14 @@ export function BranchPlace({ place, device, prPolicy }: BranchPlaceProps) {
       )}
       {behind > 0 && ` The branch gets ${newer} from the remote first.`}
       {ahead > 0 &&
-        ` It has ${ahead === 1 ? '1 commit that is' : `${ahead} commits that are`} not pushed yet, which stay.`}{' '}
-      {pushWords[prPolicy]}
-      {ahead > 0 && prPolicy !== 'commit_only' && ' That also pushes what is there already.'}
+        ` It has ${ahead === 1 ? '1 commit that is' : `${ahead} commits that are`} not pushed yet, which stay.`}
+      {prPolicy && (
+        <>
+          {' '}
+          {pushWords[prPolicy]}
+          {ahead > 0 && prPolicy !== 'commit_only' && ' That also pushes what is there already.'}
+        </>
+      )}
     </p>
   );
 }

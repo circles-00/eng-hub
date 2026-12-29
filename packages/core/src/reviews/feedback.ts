@@ -50,7 +50,7 @@ export async function refreshFeedback(
     const known = readFeedback(workspace, change);
     if (!known) return true;
     const { readAt, updatedAt, threads } = known;
-    if (updatedAt !== change.listed.updatedAt) return !isWaiting(change, now);
+    if (updatedAt !== change.listed.updatedAt) return isUrgent || !isWaiting(change, now);
     return (
       waitingComments(threads).length > 0 && (isUrgent || now - Date.parse(readAt) >= lookAgainMs)
     );

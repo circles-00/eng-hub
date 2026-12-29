@@ -598,7 +598,9 @@ function StartForm({
               <BranchPlace
                 place={place}
                 device={machine.device}
-                prPolicy={proposal.guidelines ? prPolicy : 'commit_only'}
+                prPolicy={
+                  workMode === 'plan' ? null : proposal.guidelines ? prPolicy : 'commit_only'
+                }
               />
             )}
             {problem && <Notice kind="error" title={problem.message} />}

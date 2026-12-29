@@ -16,7 +16,9 @@ const mostAtOnce = 5;
 
 /** The last word of somebody else in it. */
 const waitingIn = ({ comments }: Thread) =>
-  comments.findLast(({ mine }) => !mine) ?? comments.at(-1);
+  comments.findLast(
+    ({ mine, body }) => !mine && body.replace(/<!--[\s\S]*?-->/g, '').trim() !== '',
+  ) ?? comments.at(-1);
 
 /** What others wrote on the user's own change that nothing answered since. */
 export function UnresolvedComments() {
@@ -141,6 +143,7 @@ function HandledRow({ thread }: { thread: Thread }) {
         <div className={styles.actions}>
           <Button
             icon={Undo2}
+            disabled={remarks.markHandled.isPending}
             onClick={() => remarks.markHandled.mutate({ threadId: thread.id, commentId: null })}
           >
             Undo

@@ -114,7 +114,8 @@ if [ -n "$folder" ]; then
   lost=$(
     [ -z "$goal" ] ||
       git -c core.quotePath=false diff --name-only --no-renames --diff-filter=A "$here" "$goal"
-    git -c core.quotePath=false diff --name-only --no-renames --diff-filter=A "$here" "$remote"
+    [ "$behind" = 0 ] ||
+      git -c core.quotePath=false diff --name-only --no-renames --diff-filter=A "$here" "$remote"
   ) || exit 1
   lost=$(printf '%s\\n' "$lost" | sort -u | while IFS= read -r path; do
     [ -n "$path" ] || continue

@@ -871,6 +871,7 @@ export function createAgents(services: AgentServices) {
       if (!found.ok) return found;
       const own = findAgent(workspace, id);
       if (!own.ok) return own;
+      if (own.value.phase === 'stopped') return refused('conflict', 'This agent has stopped.');
       const sent = await agents.prompt(workspace, id, { text, promptId, when: 'in_turn' });
       if (!sent.ok) return sent;
       const now = workspace.agents.find(id);

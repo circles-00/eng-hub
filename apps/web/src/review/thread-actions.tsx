@@ -39,6 +39,7 @@ export function ThreadState({ thread }: { thread: Thread }) {
         {canEdit && (
           <Button
             icon={Undo2}
+            disabled={remarks.markHandled.isPending}
             onClick={() => remarks.markHandled.mutate({ threadId: thread.id, commentId: null })}
           >
             Undo
