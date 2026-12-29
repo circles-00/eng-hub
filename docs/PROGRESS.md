@@ -4,11 +4,11 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** nothing here. Next: S8. S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
+**Now running:** S8 part 1, leftovers and guides (`task/S8-leftovers`, `docs/briefs/S8-final-round.md`). Part 2, the final audit, waits until agy's work is merged. S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
 
 **Two orchestrators at once (2026-12-29).** An `agy` session of the user works in this project too. Neither touches the other's area, worktrees, branches or uncommitted files.
 - **agy:** settings (tabs for each tool, more pages, the collapsible navigation on the left), finding out which tools are installed and signed in, the start agent dialog (directory, defaults, work or planning mode, its prompt), and the horizontal scroll on the review page. A workspace migration there is `0014`.
-- **Claude:** S18 part 2 (MCP tools, questions, marks on findings; workspace migration `0013`) and S13 (terminal controls, notifications in the app; hub migration `0004`).
+- **Claude:** S8 part 1 (leftovers and guides, no migration). S18 and S13 are merged.
 - **Both:** work in a worktree of your own, not in the main checkout. Merge into `build` only when it is clean, after merging `build` into your branch, and one at a time. Migrations are merged in the order of their numbers.
 
 ## Handover
@@ -132,7 +132,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
 | S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | merged |
 | S19 | User's requests: conflicted files first in an agent's local changes, and images that stay after a reload (`docs/briefs/S19-conflict-files-and-images.md`) | new, not in SPEC yet | S10 S16 | merged |
-| S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
+| S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | building |
 
 ## Later
 
