@@ -1,7 +1,13 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { type AgentQuestion, conversationPath, livePath, terminalPath } from '@eng/contracts';
+import {
+  type AgentQuestion,
+  conversationPath,
+  livePath,
+  shellPath,
+  terminalPath,
+} from '@eng/contracts';
 import { newId, type OpenForge, type OpenIssueTracker } from '@eng/core';
 import {
   addWorldChange,
@@ -184,6 +190,12 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     worktree: false,
     ...{ tool: 'claude', model: null, permissions: 'manual' },
     prompt: mark,
+  }),
+  'POST /api/w/:workspaceId/machines/:machineId/terminals': () => ({
+    ...{ do: 'open', id: crypto.randomUUID(), from: null, place: 'space' },
+  }),
+  'POST /api/w/:workspaceId/machines/:machineId/terminals/close': () => ({
+    ...{ what: 'terminal', id: 'none', accepted: [] },
   }),
   [`POST ${agent}/prompt`]: () => ({
     text: 'Sent by the test',
@@ -511,7 +523,7 @@ test('there are routes to try', () => {
   expect(outside.map(({ path }) => path)).toEqual(['/api/workspaces/:workspaceId']);
 });
 
-const sockets: string[] = [livePath, terminalPath, conversationPath];
+const sockets: string[] = [livePath, terminalPath, shellPath, conversationPath];
 const isSocket = ({ path }: { path: string }) => sockets.includes(path);
 
 test('the sockets are the only routes that this file does not try', () => {

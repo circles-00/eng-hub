@@ -44,7 +44,9 @@ export LANG
 exec ${agentProgram.program} connect \${session:+--session "$session"}
 `;
 
-type Listener = (part: { data: Uint8Array } | { ended: true }) => void;
+type Listener = (
+  part: { data: Uint8Array } | { columns: number; rows: number } | { ended: true },
+) => void;
 
 export type Refusal = { refusal: string };
 export type Asked = AgentResult<unknown> | ({ ok: false; problem: AgentProblem } & Refusal);
@@ -143,6 +145,10 @@ function talk(running: RunningCommand): Connection {
         const data = rest.slice(headerBytes, end);
         rest = rest.subarray(end);
         if (kind === kinds.close) tell(channel, { ended: true });
+        if (kind === kinds.resize) {
+          const size = new DataView(data.buffer);
+          tell(channel, { columns: size.getUint16(0, true), rows: size.getUint16(2, true) });
+        }
         if (kind !== kinds.data) continue;
         if (channel === 0) receive(new TextDecoder().decode(data));
         else {

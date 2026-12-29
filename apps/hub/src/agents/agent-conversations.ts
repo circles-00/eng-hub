@@ -5,7 +5,7 @@ import {
 } from '@eng/contracts';
 import type { Agents, ConversationSighting, WorkspaceContext } from '@eng/core';
 import type { SocketConnection, SocketUse } from '../live/live-sockets';
-import { parseJson } from './agent-terminals';
+import { parseJson } from './shown-terminals';
 
 /** A long conversation comes in parts, the latest first. */
 const partSize = 60;

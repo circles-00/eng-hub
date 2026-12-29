@@ -27,5 +27,6 @@ export type {
   RouteQuery,
   RouteResponse,
 } from './route';
+export * from './terminals';
 export * from './tickets';
 export * from './workspaces';

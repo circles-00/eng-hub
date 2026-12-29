@@ -2,6 +2,7 @@ import {
   type AgentCommand,
   type AgentQuestion,
   type AgentSettings,
+  type Arrangement,
   type ConversationItem,
   emptySessionDetails,
   type SessionDetails,
@@ -41,6 +42,12 @@ interface FakeAgent {
   size: TerminalSize | undefined;
 }
 
+interface FakeShell extends Pick<FakeAgent, 'host' | 'lines' | 'typed' | 'terminals' | 'size'> {
+  folder: string;
+  /** What runs in it, the program in front first. */
+  running: string[];
+}
+
 interface Watcher {
   host: AgentHost;
   tell: (sighting: AgentSighting) => void;
@@ -61,12 +68,18 @@ interface Reader {
   tell: (sighting: ConversationSighting) => void;
 }
 
+/** Of a terminal that was started elsewhere, which nothing here changes. */
+const outsideSize = { columns: 100, rows: 30 };
+
 /** What a command does: open something, or only write a line. */
 type Opened = Pick<AgentQuestion, 'text'> & Partial<AgentQuestion>;
 
 /** Agents in memory. A new one waits, works when it is told something, and stops when a test says. */
 export function createFakeAgentRuntime() {
   const agents = new Map<string, FakeAgent>();
+  const shells = new Map<string, FakeShell>();
+  /** By session and machine. */
+  const arrangements = new Map<string, { arrangement: Arrangement; version: number }>();
   /** They outlive the agent. */
   const conversations = new Map<string, Conversation>();
   const readers = new Set<Reader>();
@@ -86,6 +99,8 @@ export function createFakeAgentRuntime() {
 
   const isAt = (host: AgentHost, other: AgentHost) =>
     host.session === other.session && host.machine.id === other.machine.id;
+
+  const placeOf = ({ machine, session }: AgentHost) => `${session} ${machine.id}`;
 
   function sight(host: AgentHost): AgentSighting {
     const problem = unreachable.get(host.machine.device);
@@ -126,10 +141,10 @@ export function createFakeAgentRuntime() {
     kind: 'prompt',
     text,
   });
-  const draw = ({ terminals }: FakeAgent) => {
+  const draw = ({ terminals }: Pick<FakeAgent, 'terminals'>) => {
     for (const terminal of terminals) terminal.draw();
   };
-  const hangUp = ({ terminals }: FakeAgent) => {
+  const hangUp = ({ terminals }: Pick<FakeAgent, 'terminals'>) => {
     for (const terminal of terminals) terminal.close();
   };
 
@@ -140,6 +155,13 @@ export function createFakeAgentRuntime() {
     return agent && isAt(agent.host, host)
       ? { ok: true, value: agent }
       : failed({ kind: 'not_running' });
+  }
+
+  function reachTerminal(host: AgentHost, id: string): AgentResult<FakeAgent | FakeShell> {
+    const agent = reach(host, id);
+    const shell = shells.get(id);
+    if (agent.ok || agent.problem.kind !== 'not_running') return agent;
+    return shell && isAt(shell.host, host) ? { ok: true, value: shell } : agent;
   }
 
   function find(agentId: string): FakeAgent {
@@ -346,10 +368,10 @@ export function createFakeAgentRuntime() {
       queueMicrotask(() => watchers.has(watcher) && tell(sight(host)));
       return { stop: () => void watchers.delete(watcher) };
     },
-    async openTerminal(host, agentId, wanted, onScreen) {
-      const agent = reach(host, agentId);
-      if (!agent.ok) return agent;
-      const found = agent.value;
+    async openTerminal(host, id, wanted, onScreen) {
+      const reached = reachTerminal(host, id);
+      if (!reached.ok) return reached;
+      const found = reached.value;
       const closed = Promise.withResolvers<void>();
       const drawHere = () => onScreen(screenOf(found, found.size ?? wanted));
       const terminal = {
@@ -361,7 +383,7 @@ export function createFakeAgentRuntime() {
       };
       found.terminals.add(terminal);
       const resize = (size: TerminalSize) => {
-        found.size = size;
+        found.size = host.session === null ? outsideSize : size;
         draw(found);
       };
       resize(wanted);
@@ -382,6 +404,63 @@ export function createFakeAgentRuntime() {
           close: terminal.close,
         },
       };
+    },
+    async terminals(host) {
+      const problem = unreachable.get(host.machine.device);
+      if (problem) return failed({ kind: 'machine', problem });
+      const kept = arrangements.get(placeOf(host));
+      const agentsHere = [...agents].filter(([, agent]) => isAt(agent.host, host));
+      const shellsHere = [...shells].filter(([, shell]) => isAt(shell.host, host));
+      return {
+        ok: true,
+        value: {
+          terminals: [
+            ...agentsHere.map(([id, { seen }]) => ({
+              ...{ id, kind: 'agent' as const, folder: seen.folder, running: null },
+            })),
+            ...shellsHere.map(([id, { folder, running }]) => ({
+              ...{ id, kind: 'shell' as const, folder, running: running[0] ?? null },
+            })),
+          ],
+          arrangement: structuredClone(kept?.arrangement ?? null),
+          version: kept?.version ?? 0,
+        },
+      };
+    },
+    async arrange(host, arrangement, version) {
+      const problem = unreachable.get(host.machine.device);
+      if (problem) return failed({ kind: 'machine', problem });
+      const now = arrangements.get(placeOf(host))?.version ?? 0;
+      if (now !== version) return { ok: true, value: false };
+      arrangements.set(placeOf(host), { arrangement, version: version + 1 });
+      return { ok: true, value: true };
+    },
+    async openShell(host, id, folder) {
+      const problem = unreachable.get(host.machine.device);
+      if (problem) return failed({ kind: 'machine', problem });
+      if (shells.has(id)) return done;
+      shells.set(id, {
+        ...{ host, folder: folder ?? '/home/sam', running: [], typed: '', lines: ['$ '] },
+        ...{ terminals: new Set(), size: undefined },
+      });
+      return done;
+    },
+    async runningIn({ machine }, ids) {
+      const problem = unreachable.get(machine.device);
+      if (problem) return failed({ kind: 'machine', problem });
+      const running = ids.flatMap((id) => {
+        const programs = shells.get(id)?.running ?? [];
+        return programs.length > 0 ? [[id, [...programs]] satisfies [string, string[]]] : [];
+      });
+      return { ok: true, value: new Map(running) };
+    },
+    async closeShell(host, id) {
+      const found = reachTerminal(host, id);
+      if (!found.ok) return found.problem.kind === 'not_running' ? done : found;
+      if (agents.has(id)) return failed({ kind: 'not_found' });
+      hangUp(found.value);
+      shells.delete(id);
+      return done;
     },
     async endEarlier({ device }, conversation) {
       const problem = unreachable.get(device);
@@ -506,6 +585,7 @@ export function createFakeAgentRuntime() {
       const id = find(agentId).seen.conversation?.id ?? '';
       conversations.get(id)?.subagents.set(subagentId, { items, telemetry });
     },
+    shells,
     /** One that somebody started on the machine without the hub. */
     addOutside(
       machine: MachineAccess,
@@ -556,8 +636,8 @@ export function createFakeAgentRuntime() {
       if (problem) unreachable.set(device, problem);
       else unreachable.delete(device);
       if (problem)
-        for (const agent of agents.values()) {
-          if (agent.host.machine.device === device) hangUp(agent);
+        for (const each of [...agents.values(), ...shells.values()]) {
+          if (each.host.machine.device === device) hangUp(each);
         }
       tellAll();
     },
@@ -569,7 +649,10 @@ export function createFakeAgentRuntime() {
 
 export type FakeAgentRuntime = ReturnType<typeof createFakeAgentRuntime>;
 
-function screenOf({ lines }: FakeAgent, { columns, rows }: TerminalSize): TerminalScreen {
+function screenOf(
+  { lines }: Pick<FakeAgent, 'lines'>,
+  { columns, rows }: TerminalSize,
+): TerminalScreen {
   const text = `\u001b[2J\u001b[H${lines.map((line) => line.slice(0, columns)).join('\r\n')}`;
   return { full: true, columns, rows, text };
 }

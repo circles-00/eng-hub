@@ -2,6 +2,7 @@ export { type AgentWork, createAgentWork } from './agents/agent-work';
 export { type AgentServices, type Agents, createAgents } from './agents/agents';
 export { type ConflictFixes, createConflictFixes } from './agents/conflict-fixes';
 export { type ProposalServices, proposeAgent } from './agents/propose-agent';
+export { createTerminals, type Terminals } from './agents/terminals';
 export { findTicket, findTickets } from './day/find-tickets';
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
 export { readStandup } from './day/standup';
@@ -113,6 +114,7 @@ export type {
   ConversationSighting,
   FollowedConversation,
   SeenAgent,
+  SeenTerminal,
   TerminalScreen,
   TerminalSize,
 } from './ports/agent-runtime';

@@ -81,11 +81,14 @@ async function startAgent(name: string) {
   });
   const agentId = (await readAs(startAgentRoute, started)).id;
   await until(() => fake.isRunning(agentId));
-  return { id, agentId };
+  return { id, agentId, machineId };
 }
 
-function open(id: string, agentId: string, { token = session, origin = server.url.origin } = {}) {
-  const address = new URL(`/api/w/${id}/agents/${agentId}/terminal`, server.url);
+const open = (id: string, agentId: string, options = {}) =>
+  openAt(`/api/w/${id}/agents/${agentId}/terminal`, options);
+
+function openAt(path: string, { token = session, origin = server.url.origin } = {}) {
+  const address = new URL(path, server.url);
   address.protocol = 'ws:';
   const socket = new WebSocket(address, {
     headers: { origin, cookie: `__Host-eng-session=${token}` },
@@ -163,6 +166,36 @@ test('a machine that was away brings a whole screen back, and an agent that stop
   await until(() => page.outputs.at(-1)?.type === 'screen');
   expect(page.last()).toMatchObject({ full: true, text: expect.stringContaining('meanwhile') });
   fake.end(agentId);
+  await until(() => page.outputs.at(-1)?.type === 'ended');
+});
+
+test('a shell is shown and typed in until it is closed, and only in its own workspace', async () => {
+  const [work, side] = [await startAgent('Work'), await startAgent('Side')];
+  const shellId = crypto.randomUUID();
+  const terminals = `/api/w/${work.id}/machines/${work.machineId}/terminals`;
+  const send = (path: string, body: unknown) => hub.request('POST', path, { session, body });
+  const opening = { do: 'open', id: shellId, from: work.agentId, place: 'right' };
+  expect((await send(terminals, opening)).status).toBe(200);
+  const shellIn = ({ id, machineId }: typeof work, shell = shellId) =>
+    openAt(`/api/w/${id}/machines/${machineId}/shells/${shell}/terminal`);
+
+  const page = shellIn(work);
+  await page.opened;
+  page.send(size(80));
+  await until(() => page.last()?.columns === 80);
+  page.send({ type: 'keys', text: 'ls' });
+  await until(() => fake.shells.get(shellId)?.typed === 'ls');
+
+  // Neither the shell of another workspace nor an agent is a shell of this one.
+  for (const other of [shellIn(side), shellIn(work, work.agentId)]) {
+    await other.opened;
+    other.send(size(80));
+    await until(() => other.outputs.length > 0);
+    expect(other.outputs).toEqual([{ type: 'ended' }]);
+  }
+  expect(await shellIn({ ...side, machineId: work.machineId }).opened).toBe(false);
+
+  await send(`${terminals}/close`, { what: 'terminal', id: shellId, accepted: [] });
   await until(() => page.outputs.at(-1)?.type === 'ended');
 });
 

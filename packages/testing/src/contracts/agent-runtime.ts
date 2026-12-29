@@ -22,6 +22,8 @@ export interface AgentRuntimeUnderTest {
   ask(agentId: string): Promise<unknown>;
   /** The same, and the same question once more right after its answer. */
   askTwice(agentId: string): Promise<unknown>;
+  /** Runs `sleep` in a shell. */
+  runInShell(id: string): Promise<unknown>;
   sleep(): Promise<unknown>;
   wake(): Promise<unknown>;
   stop(): Promise<unknown>;
@@ -61,7 +63,7 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
     };
     async function until(isTrue: () => unknown) {
       const giveUpAt = performance.now() + waitMs;
-      while (!isTrue()) {
+      while (!(await isTrue())) {
         if (performance.now() > giveUpAt) {
           throw new Error(`It did not happen. Last seen: ${Bun.inspect(sightings.at(-1))}`);
         }
@@ -166,6 +168,57 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
       second.press('\u007f');
       second.close();
       await second.closed;
+    }, 60_000);
+
+    test('a shell opens in a folder, runs something, and is closed with it', async () => {
+      const { runtime, host, otherHost, folder } = under;
+      const id = crypto.randomUUID();
+      unwrap(await runtime.openShell(host, id, folder));
+      unwrap(await runtime.openShell(host, id, folder));
+      const shells = async (on = host) =>
+        unwrap(await runtime.terminals(on)).terminals.filter(({ kind }) => kind === 'shell');
+      expect(await shells()).toMatchObject([{ id, kind: 'shell', folder }]);
+      expect(await shells(otherHost)).toEqual([]);
+      const all = unwrap(await runtime.terminals(host)).terminals;
+      expect(all[0]).toEqual({ id: 'one', kind: 'agent', folder, running: null });
+      const running = async () => unwrap(await runtime.runningIn(host, [id, 'one'])).get(id);
+      await until(async () => (await running()) === undefined);
+      await under.runInShell(id);
+      await until(async () => (await shells())[0]?.running === 'sleep');
+      expect(await running()).toEqual(['sleep']);
+      // An agent is not closed as a shell, and a shell is not seen as an agent.
+      expect(await runtime.closeShell(host, 'one')).toEqual(problem('not_found'));
+      expect(seen(id)).toBeUndefined();
+      const terminal = unwrap(
+        await runtime.openTerminal(host, id, { columns: 90, rows: 30 }, () => {}),
+      );
+      unwrap(await runtime.closeShell(otherHost, id));
+      expect(await shells()).toHaveLength(1);
+      unwrap(await runtime.closeShell(host, id));
+      await terminal.closed;
+      expect(await shells()).toEqual([]);
+      unwrap(await runtime.closeShell(host, id));
+    }, 60_000);
+
+    test('an arrangement is kept there, and never over one that came after it was read', async () => {
+      const { runtime, host, otherHost } = under;
+      const now = async (on = host) => {
+        const { arrangement, version } = unwrap(await runtime.terminals(on));
+        return { arrangement, version };
+      };
+      expect(await now()).toEqual({ arrangement: null, version: 0 });
+      const spaceWith = (name: string) => ({
+        spaces: [
+          { id: 's', name, tabs: [{ id: 't', name: null, columns: [['one']], zoomed: null }] },
+        ],
+      });
+      expect(unwrap(await runtime.arrange(host, spaceWith('first'), 0))).toBe(true);
+      expect(unwrap(await runtime.arrange(host, spaceWith('late'), 0))).toBe(false);
+      const { arrangement, version } = await now();
+      expect(arrangement).toEqual(spaceWith('first'));
+      expect(unwrap(await runtime.arrange(host, spaceWith('second'), version))).toBe(true);
+      expect((await now()).arrangement).toEqual(spaceWith('second'));
+      expect((await now(otherHost)).arrangement).toBeNull();
     }, 60_000);
 
     test('its conversation is told, and again when something is added', async () => {

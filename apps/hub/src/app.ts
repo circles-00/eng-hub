@@ -12,6 +12,7 @@ import {
   createAiReviewRunner,
   createConflictFixes,
   createNotificationDispatcher,
+  createTerminals,
   createTicketReader,
   currentLibrary,
   type MachineServices,
@@ -36,7 +37,7 @@ import {
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { createAgentConversations } from './agents/agent-conversations';
-import { createAgentTerminals } from './agents/agent-terminals';
+import { createShownTerminals } from './agents/shown-terminals';
 import { refuse } from './http/add-route';
 import { checkOrigin } from './http/check-origin';
 import type { HubEnv } from './http/hub-env';
@@ -64,6 +65,7 @@ import { projectLibraryRoutes } from './workspaces/project-library-routes';
 import { projectRoutes } from './workspaces/project-routes';
 import { reviewRoutes } from './workspaces/review-routes';
 import { reviewToolRoutes } from './workspaces/review-tool-routes';
+import { terminalRoutes } from './workspaces/terminal-routes';
 import { enterWorkspace, workspacePath } from './workspaces/workspace-route';
 
 const largestBody = 256 * 1024;
@@ -234,6 +236,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
       return login === null ? here : elsewhere;
     },
   });
+  const terminals = createTerminals({ runtime: options.agentRuntime });
   const services = { ...libraryServices, agents, listAgents: agents.list };
   const aiReviews = createAiReviewRunner({
     engine: options.reviewEngine,
@@ -270,6 +273,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...aiReviewRoutes(aiReviews),
     ...reviewToolRoutes(options),
     ...dayRoutes(services),
+    ...terminalRoutes(terminals),
     ...agentRoutes({
       ...services,
       work: createAgentWork(services),
@@ -280,7 +284,8 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   }
   addSocketRoutes(app, {
     agents,
-    terminals: createAgentTerminals(agents, onAgentError),
+    terminals,
+    showTerminal: createShownTerminals(onAgentError),
     conversations: createAgentConversations(agents),
   });
   app.all('/api/*', (c) => refuse(c, refused('not_found', 'No such API route.').problem));
