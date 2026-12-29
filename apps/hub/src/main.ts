@@ -8,6 +8,7 @@ import { openIssueTracker } from '@eng/jira';
 import { openMachines } from '@eng/machines';
 import { createReviewEngine, createReviewTools } from '@eng/review-tools';
 import { createApp } from './app';
+import { startBackupScheduler } from './backup-scheduler';
 import { readConfig } from './config';
 import { createLiveSockets } from './live/live-sockets';
 import { watchMachines } from './live/machine-presence';
@@ -64,6 +65,7 @@ const machines = await openMachines({
 });
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
 const presence = watchMachines({ machines, contexts: storage.contexts, live, logger });
+const backups = startBackupScheduler({ dataFolder, clock, logger });
 const stopping = new AbortController();
 const app = createApp({
   ...storage,
@@ -104,6 +106,7 @@ function listen() {
 async function shutDown(signal: NodeJS.Signals) {
   logger.info({ signal }, 'hub stopping');
   stopping.abort();
+  backups.stop();
   presence.stop();
   live.close();
   if (!(await stopServer(server, shutdownGraceMs))) {
