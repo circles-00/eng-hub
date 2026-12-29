@@ -1,6 +1,6 @@
 import { PageHeader } from '@eng/ui';
 import { Link } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { useWorkspacePage } from '../shell/workspace';
 import styles from './settings-layout.module.css';
 
@@ -16,11 +16,19 @@ interface SettingsLayoutProps {
 export function SettingsLayout({ title, section, action, children }: SettingsLayoutProps) {
   const workspace = useWorkspacePage(title);
   const params = { workspaceId: workspace.id };
+  const nav = useRef<HTMLElement>(null);
+
+  // On a phone the sections don't all fit, and the current one may be out of sight.
+  useEffect(() => {
+    if (!nav.current) return;
+    const current = nav.current.querySelector<HTMLElement>('[aria-current="page"]');
+    if (current) nav.current.scrollLeft = current.offsetLeft - nav.current.offsetLeft;
+  }, []);
 
   return (
     <>
       <PageHeader title={title}>{action}</PageHeader>
-      <nav className={styles.nav} aria-label="Settings sections">
+      <nav ref={nav} className={styles.nav} aria-label="Settings sections">
         <Link
           to="/w/$workspaceId/settings"
           params={params}

@@ -110,13 +110,14 @@ export function IntegrationsSettingsPage() {
                 {list.map((cal) => (
                   <ListRow
                     key={cal.id}
+                    flows
                     title={cal.label}
                     mark={<CalendarStatus cal={cal} />}
                     detail={
                       <>
                         {calendarProviderNames[cal.provider]} · <code>{cal.host}</code>
                         {cal.lastSync
-                          ? ` · ${cal.lastSync.eventCount} upcoming event${cal.lastSync.eventCount === 1 ? '' : 's'} · Synced ${formatAgo(cal.lastSync.at)}`
+                          ? ` · ${cal.lastSync.eventCount} upcoming event${cal.lastSync.eventCount === 1 ? '' : 's'} · ${cal.lastSync.problem ? 'Tried' : 'Synced'} ${formatAgo(cal.lastSync.at)}`
                           : ' · Not synced yet'}
                       </>
                     }

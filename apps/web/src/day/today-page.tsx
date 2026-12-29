@@ -15,7 +15,7 @@ import {
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { RefreshCw, Square } from 'lucide-react';
+import { ChevronRight, RefreshCw, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AgentStateMark } from '../agents/agent-words';
 import { StartAgentDialog } from '../agents/start-agent-dialog';
@@ -29,6 +29,7 @@ import { useDayShell } from './day-shell-context';
 import { browserTimeZone, formatElapsed, formatTracked } from './format-duration';
 import { JiraFailure } from './jira-failure';
 import { sortTickets, useJiraTickets } from './jira-queries';
+import { whatNeedsYou } from './needs-you';
 import { NoteRow } from './note-row';
 import { ticketLink } from './ticket-link';
 import { type AgentToStart, EventRow, hasEnded, MyChangeRow, TodayTicketRow } from './today-rows';
@@ -125,16 +126,7 @@ function Sections({ today, timeZone, onStartAgent }: SectionsProps) {
   const { inProgress, next } = sortTickets(jira);
   const { needsYou, schedule, runningTimer, activeAgents, reviewsAwaiting } = today;
 
-  // Ready changes wait for someone else.
-  const myChanges = today.myChangesActivity.filter(({ attention }) =>
-    attention.some((reason) => reason !== 'ready'),
-  );
-  const needsYouCount =
-    needsYou.agents.length +
-    needsYou.questions.length +
-    needsYou.followUpsDue.length +
-    needsYou.blockers.length +
-    myChanges.length;
+  const { changes: myChanges, count: needsYouCount } = whatNeedsYou(today);
   const dueIds = new Set([...needsYou.followUpsDue, ...needsYou.blockers].map(({ id }) => id));
   const laterNotes = today.openNotes.filter(({ id }) => !dueIds.has(id));
 
@@ -411,6 +403,7 @@ function SchedulePanel({
       {ended.length > 0 && (
         <details className={styles.ended}>
           <summary>
+            <ChevronRight size={16} aria-hidden />
             {ahead.length === 0 && 'No more meetings today. '}
             {ended.length} ended
           </summary>

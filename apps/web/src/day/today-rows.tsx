@@ -6,13 +6,12 @@ import type {
 } from '@eng/contracts';
 import { Button, ExternalLink, ListRow, StatusMark } from '@eng/ui';
 import { Link } from '@tanstack/react-router';
-import { Bot, Compass, GitMerge, Video } from 'lucide-react';
+import { Bot, Compass, GitMerge } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { formatAgo } from '../shared/format-time';
 import styles from './day.module.css';
 import { TimerToggleButton } from './day-shell-context';
 import { formatTracked } from './format-duration';
-import { LogTimeButton } from './log-time-button';
 import { ticketLink } from './ticket-link';
 
 export interface AgentToStart {
@@ -59,7 +58,6 @@ export function TodayTicketRow({
               iconOnly
             />
             <div className={styles.rowActions}>
-              <LogTimeButton ticket={ticket} />
               <Button icon={Compass} onClick={() => onStartAgent({ source, workMode: 'plan' })}>
                 Analyse
               </Button>
@@ -104,7 +102,6 @@ export function MyChangeRow({ workspaceId, archived, item, onStartAgent }: MyCha
           {others.map(({ text }) => ` · ${text}`)}
         </>
       }
-      meta={<span>{formatAgo(item.updatedAt)}</span>}
       action={
         item.conflicts &&
         !archived && (
@@ -180,7 +177,7 @@ export function EventRow({ event, nowMs, timeZone }: EventRowProps) {
         meetingUrl &&
         !hasEnded(event, nowMs) && (
           <ExternalLink href={meetingUrl} standalone>
-            <Video size={16} aria-hidden /> Join meeting
+            Join meeting
           </ExternalLink>
         )
       }

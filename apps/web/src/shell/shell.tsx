@@ -32,6 +32,7 @@ import { useAgents } from '../agents/use-agents';
 import { useUserQuestions } from '../agents/user-questions';
 import { DayNotice, DayShellProvider, DayShellStatus } from '../day/day-shell-context';
 import { browserTimeZone } from '../day/format-duration';
+import { whatNeedsYou } from '../day/needs-you';
 import { HubNotice } from '../hub/hub-notice';
 import { Loaded } from '../hub/loaded';
 import { hubQuery } from '../hub/queries';
@@ -103,12 +104,7 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
     }),
     enabled: !workspace.damaged,
   });
-  const needsYouCount = todayQuery.data
-    ? todayQuery.data.needsYou.agents.length +
-      todayQuery.data.needsYou.questions.length +
-      todayQuery.data.needsYou.followUpsDue.length +
-      todayQuery.data.needsYou.blockers.length
-    : 0;
+  const needsYouCount = todayQuery.data ? whatNeedsYou(todayQuery.data).count : 0;
 
   useEffect(() => applyWorkspaceColour(workspace.colour), [workspace.colour]);
   useLive(workspace.id, !workspace.damaged);
