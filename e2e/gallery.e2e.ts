@@ -226,8 +226,9 @@ test('main content fills the width beside the sidebar on wide screens', async ({
   expect(sidebar).not.toBeNull();
   expect(main).not.toBeNull();
   if (!sidebar || !main) return;
+  const bodyWidth = await gallery.evaluate(() => document.body.clientWidth);
   expect(Math.round(main.x)).toBe(Math.round(sidebar.width));
-  expect(Math.round(main.x + main.width)).toBe(1920);
+  expect(Math.round(main.x + main.width)).toBe(bodyWidth);
   await expect(gallery.locator('main')).toHaveCSS('padding-left', '32px');
   await expect(gallery.locator('main')).toHaveCSS('padding-right', '32px');
 });
