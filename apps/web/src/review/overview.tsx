@@ -3,6 +3,7 @@ import { Button, Disclosure, ExternalLink } from '@eng/ui';
 import { MessageSquarePlus } from 'lucide-react';
 import { AiReviewSection } from './ai-review-section';
 import { isUndecided } from './collect-notes';
+import { ConflictFixSection } from './conflict-fix-section';
 import { Markdown } from './markdown';
 import { SeverityMark } from './notes';
 import styles from './overview.module.css';
@@ -40,6 +41,7 @@ export function Overview() {
           <span>{undecided === 0 ? 'All decided' : `${undecided} to decide`}</span>
         </div>
       )}
+      <ConflictFixSection />
       {description.trim() === '' ? (
         <p className={styles.none}>The author wrote no description.</p>
       ) : (

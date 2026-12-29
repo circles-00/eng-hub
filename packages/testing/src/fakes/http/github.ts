@@ -237,6 +237,7 @@ export function serveGithub(world: ForgeWorld, token: string) {
       headRefName: change.sourceBranch,
       baseRefName: change.targetBranch,
       headRefOid: change.headCommit,
+      isCrossRepository: change.fromFork,
       baseRefOid: change.baseCommit,
       additions: change.files.reduce((sum, file) => sum + file.additions, 0),
       deletions: change.files.reduce((sum, file) => sum + file.deletions, 0),

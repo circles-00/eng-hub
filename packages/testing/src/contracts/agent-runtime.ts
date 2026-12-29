@@ -52,6 +52,7 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
       workspaceFolder: 'work',
       library: 'work/library',
       claudeFolder: null,
+      staysLocal: false,
     });
     const seen = (agentId: string): SeenAgent | undefined => {
       const last = sightings.at(-1);

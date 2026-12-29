@@ -59,10 +59,11 @@ export function createAgentWork({ machines, clock, agents }: Services) {
     const { worktree, work, checkout } = agent;
     if (!worktree || !work) return done(undefined);
     const { folder } = work;
-    const { branch } = worktree;
-    const loss = await machines.workingCopies.loss(machine, { checkout, folder, branch });
+    const { branch, keepsBranch = false } = worktree;
+    const made = { checkout, folder, branch, keepsBranch };
+    const loss = await machines.workingCopies.loss(machine, made);
     if (!loss.ok) return refusedByGit(loss.problem, machine);
-    return done({ ...loss.value, folder, branch, checkout });
+    return done({ ...loss.value, ...made });
   }
 
   return {
@@ -147,6 +148,7 @@ export function createAgentWork({ machines, clock, agents }: Services) {
           ? {
               folder: loss.value.folder,
               branch: loss.value.branch,
+              keepsBranch: loss.value.keepsBranch,
               uncommitted: loss.value.uncommitted,
               ignored: loss.value.ignored,
               commits: loss.value.commits,
@@ -184,6 +186,18 @@ export function createAgentWork({ machines, clock, agents }: Services) {
           'Its files changed since you looked. Nothing was removed. Look at them again.',
         );
       if (lossId(before.value) !== agreed) return changed();
+      const place = agent.value.worktree?.place;
+      if (before.value && place) {
+        // One that fixes conflicts works where the branch is, and that can be here.
+        const others = await agents.foldersInUse(workspace, machine, id);
+        const other = others.find(({ folder }) => `${folder}/`.includes(`/${place}/`));
+        if (other) {
+          return refused(
+            'conflict',
+            `${other.title ? `“${other.title}”` : 'Another agent'} is open in this folder too. Stop it first. Nothing was removed.`,
+          );
+        }
+      }
 
       const stopped = await agents.stop(workspace, id);
       if (!stopped.ok) return stopped;

@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { expectAccessible, openSection } from './app';
-import { daysAgo, type Forge, openReviews, test } from './forges';
+import { daysAgo, type Forge, openReviews, setupProjectAndMachine, test } from './forges';
 
 async function addSamples(github: Forge, gitlab: Forge) {
   await github({ do: 'set', values: { teams: { 'northwind/payments-platform': ['sam', 'ana'] } } });
@@ -323,4 +323,132 @@ test('conflicts and requested changes stand out in the list and in the change', 
     page.getByText('Conflicts with main. marta requested changes and has not been asked'),
   ).toBeVisible();
   await expectAccessible(page);
+});
+
+test('conflicts are fixed from the list, by one agent, and the change tells how', async ({
+  app: { page },
+  github,
+  call,
+  connected,
+  hasTouch,
+}) => {
+  const name = 'feature/retry-refunds';
+  const change = {
+    number: 1284,
+    repository: 'northwind/storefront',
+    title: 'Retry failed refunds instead of dropping them',
+    sourceBranch: name,
+    conflicts: true,
+  };
+  await github({ do: 'add', change, request: { at: daysAgo(2) } });
+  await openReviews(page);
+  const row = page.getByRole('listitem').filter({ hasText: change.title }).last();
+  const fix = page.getByRole('button', { name: `Fix conflicts: ${change.title}` });
+  if (hasTouch) expect((await fix.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+
+  // It says what is missing, and leads there.
+  await fix.click();
+  const dialog = page.getByRole('dialog', { name: 'Fix conflicts with an agent' });
+  await expect(dialog.getByRole('link', { name: 'Add a project first' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toMatch(/\/reviews$/);
+  await page.keyboard.press('Escape');
+  await expect(fix).toBeFocused();
+  await setupProjectAndMachine({ github, call, connected });
+  await page.reload();
+
+  const folder = '/home/sam/storefront-retry';
+  await github({
+    do: 'branch',
+    name,
+    folder,
+    blocked: { kind: 'uncommitted', folder, count: 1, files: ['src/refunds.ts'] },
+  });
+  await fix.focus();
+  await page.keyboard.press('Enter');
+  const refusal = dialog.getByText(`${folder} on laptop has the branch ${name}`);
+  await expect(refusal).toBeInViewport({ ratio: 1 });
+  const start = dialog.getByRole('button', { name: 'Start agent' });
+  await expect(start).toBeDisabled();
+  await expectAccessible(page);
+  await github({ do: 'branch', name });
+  await dialog.getByRole('button', { name: 'Look again' }).click();
+  await expect(dialog).toContainText(`It works in ${folder}`);
+  await expect(dialog.getByRole('link', { name: 'default conflict rules' })).toBeVisible();
+  await expect(dialog).toContainText('It is told not to push');
+  await dialog.getByLabel('Tool').selectOption('codex');
+  await expect(dialog.getByRole('option', { name: 'Decide by itself' })).toHaveCount(0);
+  await dialog.getByLabel('Tool').selectOption('claude');
+  await expect(dialog.getByRole('option', { name: 'Decide by itself' })).toHaveCount(1);
+  await expect(dialog.getByLabel('Prompt')).toHaveValue(/Merge “origin\/main” into it/);
+  await expectAccessible(page);
+  await start.click();
+  await expect(page).toHaveURL(/\/agents\/[^/?]+$/);
+  const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+  await expect
+    .poll(() => github({ do: 'agent_told', id }))
+    .toMatchObject({ launch: { folder }, prompts: [expect.stringContaining('Rules for fixing')] });
+
+  // On a phone, an agent has the screen for itself.
+  const reviews = `/w/${connected.workspaceId}/reviews`;
+  await page.goto(reviews);
+  await expect(row.getByRole('link', { name: 'Fixing conflicts' })).toBeVisible();
+  await expect(fix).toBeHidden();
+  await page.getByRole('link', { name: change.title }).click();
+  const result = page.getByRole('region', { name: 'Conflict fix' });
+  await expect(result).toContainText('Its summary appears here once it is done');
+
+  const text = '## Conflict summary\n\n- `src/refunds.ts`: kept the retry **and** the new limit.';
+  await github({ do: 'agent_says', id, items: [{ id: 'end', kind: 'answer', text }] });
+  await github({ do: 'agent', id, seen: { activity: 'waiting' } });
+  await expect(result).toContainText('kept the retry and the new limit');
+  await expect(result).toContainText('Merge committed');
+  await expect(result).toContainText('The merge is only on laptop');
+  await expect(result).toContainText(`git -C ${folder} push origin ${name}`);
+  await expectAccessible(page);
+
+  // What git says counts, whatever the agent wrote.
+  await github({
+    do: 'branch',
+    name,
+    merge: { isMerged: false, unmerged: ['src/a.ts'], isUnfinished: true },
+  });
+  await page.reload();
+  await expect(result).toContainText('Merge not committed');
+  await expect(result).toContainText('Conflicts left in the files src/a.ts');
+
+  // One that never began has no good news, and long warnings fit on the screen.
+  await github({ do: 'branch', name, merge: { isMerged: false, keepsCommits: false } });
+  await page.reload();
+  await expect(result).toContainText('Not merged');
+  await expect(result).not.toContainText('No conflict left');
+  const warning = result.getByText('Earlier commits of the branch were rewritten');
+  const width = await warning.evaluate((mark) => mark.scrollWidth - mark.clientWidth);
+  expect(width).toBeLessThanOrEqual(0);
+  await expectAccessible(page);
+
+  // Once it is pushed, the forge says so and the button goes.
+  await github({ do: 'change', number: 1284, values: { conflicts: false } });
+  await page.goto(reviews);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(row.getByText('Conflicts', { exact: true })).toBeHidden();
+  await expect(row.getByRole('link', { name: /Agent/ })).toBeHidden();
+});
+
+test('a change from a fork says why no agent can fix it, and offers nothing in vain', async ({
+  app: { page },
+  github,
+  connected,
+}) => {
+  expect(connected.github).not.toBe('');
+  const change = { number: 9, repository: 'northwind/storefront', title: 'From afar' };
+  await github({
+    do: 'add',
+    change: { ...change, conflicts: true, fromFork: true },
+    request: { at: daysAgo(2) },
+  });
+  await openReviews(page);
+  await page.getByRole('button', { name: 'Fix conflicts: From afar' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Fix conflicts with an agent' });
+  await expect(dialog).toContainText('is in a fork');
+  await expect(dialog.getByRole('button', { name: 'Try again' })).toBeHidden();
 });

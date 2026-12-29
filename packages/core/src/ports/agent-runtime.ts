@@ -36,6 +36,8 @@ export interface AgentLaunch {
   library: string;
   /** Null for the machine's own Claude settings. */
   claudeFolder: string | null;
+  /** The tool is told to refuse pushing and the programs of GitHub and GitLab, as far as it can. */
+  staysLocal: boolean;
 }
 
 /** Says where to read a conversation. */

@@ -27,6 +27,8 @@ const environment = () => ({
   HOME: home,
   PATH: process.env.PATH ?? '',
   GIT_CONFIG_NOSYSTEM: '1',
+  // For submodules from a folder.
+  GIT_ALLOW_PROTOCOL: 'file',
   GIT_AUTHOR_NAME: 'Sam',
   GIT_AUTHOR_EMAIL: 'sam@example.com',
   GIT_COMMITTER_NAME: 'Sam',
@@ -62,7 +64,7 @@ async function addWorktree(more: { commit?: string; branch?: string } = {}) {
       from: { branch: more.branch ?? 'main', commit: more.commit ?? null },
     }),
   );
-  const worktree: Worktree = { checkout, folder: added.folder, branch };
+  const worktree: Worktree = { checkout, folder: added.folder, branch, keepsBranch: false };
   return { ...added, worktree };
 }
 
@@ -154,6 +156,38 @@ test('finds commits on no branch, and leaves out those that another branch keeps
   expect(commits.map(({ title }) => title)).toEqual(['Loose']);
 });
 
+test('names commits of its submodules that are nowhere else', async () => {
+  const library = join(home, `library-${count}.git`);
+  git(home, 'clone', '--quiet', '--bare', origin, library);
+  git(checkout, 'submodule', '--quiet', 'add', library, 'a lib');
+  git(checkout, 'commit', '--quiet', '-m', 'Add a library');
+  const commitWithIt = git(checkout, 'rev-parse', 'HEAD');
+  const { folder, worktree } = await addWorktree({ commit: commitWithIt });
+  git(folder, 'submodule', '--quiet', 'update', '--init');
+  const kept = { ...worktree, keepsBranch: true };
+  expect(unwrap(await copies.loss(machine, kept))).toMatchObject({ commits: [], uncommitted: [] });
+  await commit(join(folder, 'a lib'), 'b.txt', 'x\n', 'Only here');
+  git(folder, 'commit', '--quiet', '--all', '-m', 'Use it');
+  const loss = unwrap(await copies.loss(machine, kept));
+  expect(loss.commits.map(({ title }) => title)).toEqual(['a lib: Only here']);
+  expect(loss.uncommitted).toEqual([]);
+});
+
+test('a folder that is no worktree any more is neither looked at nor removed', async () => {
+  const { folder, worktree } = await addWorktree();
+  // As with a home folder that is a repository itself.
+  git(home, 'init', '--quiet');
+  await rm(join(folder, '.git'));
+  await writeFile(join(folder, 'mine.txt'), 'mine\n');
+  const refused = { problem: { message: expect.stringContaining('is no worktree any more') } };
+  expect(await copies.loss(machine, worktree)).toMatchObject(refused);
+  expect(await copies.remove(machine, worktree, null)).toMatchObject(refused);
+  expect(existsSync(join(folder, 'mine.txt'))).toBe(true);
+  git(checkout, 'worktree', 'repair');
+  expect(unwrap(await copies.loss(machine, worktree)).uncommitted).toEqual(['mine.txt']);
+  await rm(join(home, '.git'), { recursive: true });
+});
+
 test('removes the worktree and its branch, and nothing of the user', async () => {
   const { folder, worktree } = await addWorktree();
   await commit(folder, 'b.txt', 'x\n');
@@ -163,8 +197,9 @@ test('removes the worktree and its branch, and nothing of the user', async () =>
   expect(existsSync(folder)).toBe(false);
   expect(git(checkout, 'branch', '--list')).toBe('* main');
   expect(existsSync(join(checkout, 'mine.txt'))).toBe(true);
-  const own = await copies.remove(machine, { checkout, folder: checkout, branch: 'main' }, null);
-  expect(own).toMatchObject({ ok: false, problem: { message: 'Not a worktree of the hub.' } });
+  const own = { checkout, folder: checkout, branch: 'main', keepsBranch: false };
+  const refused = await copies.remove(machine, own, null);
+  expect(refused).toMatchObject({ ok: false, problem: { message: 'Not a worktree of the hub.' } });
 });
 
 test('keeps a branch that moved on since it was looked at', async () => {
@@ -173,6 +208,21 @@ test('keeps a branch that moved on since it was looked at', async () => {
   await commit(folder, 'b.txt', 'x\n');
   unwrap(await copies.remove(machine, worktree, branchCommit));
   expect(git(checkout, 'branch', '--list', worktree.branch)).not.toBe('');
+});
+
+test('a branch that was there before stays, and only what it does not have is lost', async () => {
+  const { folder, worktree } = await addWorktree();
+  const kept = { ...worktree, keepsBranch: true };
+  const tip = await commit(folder, 'b.txt', 'x\n', 'On the branch');
+  expect(unwrap(await copies.loss(machine, worktree)).commits).toHaveLength(1);
+  expect(unwrap(await copies.loss(machine, kept)).commits).toEqual([]);
+  git(folder, 'checkout', '--quiet', '--detach');
+  await commit(folder, 'c.txt', 'x\n', 'Loose');
+  const loss = unwrap(await copies.loss(machine, kept));
+  expect(loss.commits.map(({ title }) => title)).toEqual(['Loose']);
+  unwrap(await copies.remove(machine, kept, loss.branchCommit));
+  expect(existsSync(folder)).toBe(false);
+  expect(git(checkout, 'rev-parse', worktree.branch)).toBe(tip);
 });
 
 test('a folder that the user deleted can still be removed', async () => {

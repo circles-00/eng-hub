@@ -4,6 +4,7 @@ import {
   createAgents,
   createAgentWork,
   createAiReviewRunner,
+  createConflictFixes,
   createTicketReader,
   currentLibrary,
   type MachineServices,
@@ -165,7 +166,11 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...aiReviewRoutes(aiReviews),
     ...reviewToolRoutes(options),
     ...dayRoutes(services),
-    ...agentRoutes({ ...services, work: createAgentWork(services) }),
+    ...agentRoutes({
+      ...services,
+      work: createAgentWork(services),
+      conflicts: createConflictFixes(services),
+    }),
   ]) {
     add(app);
   }

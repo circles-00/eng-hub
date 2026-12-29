@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Machines } from '@eng/core';
+import { createBranches } from './branches';
 import { createDirectory } from './directory';
 import { createExecutor } from './executor';
 import { createHostKeys } from './host-keys';
@@ -78,6 +79,7 @@ export async function openMachines(options: Options): Promise<Machines & { close
     executor,
     survey: createSurvey(executor, options.agents),
     workingCopies: createWorkingCopies(executor),
+    branches: createBranches(executor),
     setupScript: setupScript(publicKey, [
       [options.agents.program, options.agents.install],
       ['claude', 'curl -fsSL https://claude.ai/install.sh | bash'],

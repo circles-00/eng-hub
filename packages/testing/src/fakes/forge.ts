@@ -184,6 +184,7 @@ function toForgeChange(world: ForgeWorld, change: WorldChange): ForgeChange {
     sourceBranch: change.sourceBranch,
     targetBranch: change.targetBranch,
     headCommit: change.headCommit,
+    fromFork: change.fromFork,
     size: {
       files: change.files.length,
       additions: change.files.reduce((sum, { additions }) => sum + additions, 0),

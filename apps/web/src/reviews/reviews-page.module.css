@@ -58,6 +58,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+  align-items: center;
+}
+
+/* Badges and marks beside each other are equally high. */
+.state > * {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
 }
 
 .size {
@@ -82,17 +90,16 @@
 }
 
 @container (max-width: 640px) {
+  /* The row lays out what is in them. */
+  .facts,
   .state {
-    justify-content: start;
+    display: contents;
   }
 
-  .facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-3);
-  }
-
+  /* Beside the button. */
   .size {
+    align-self: center;
+    order: 1;
     text-align: left;
   }
 }

@@ -12,6 +12,7 @@ import {
   createFakeWorkspaces,
   fakePasswordHasher,
   testAgentRuntime,
+  testBranches,
   testForge,
   testIssueTracker,
   testMachines,
@@ -34,6 +35,20 @@ testWorkspaceContexts(createFakeWorkspaceContexts);
 testPasswordHasher(fakePasswordHasher);
 testForge('fake forge', createFakeForge);
 testIssueTracker('fake issue tracker', createFakeIssueTracker);
+testBranches(async () => {
+  const { copies } = createFakeMachines(['laptop']);
+  const branch = 'feature';
+  return {
+    branches: copies.branches,
+    machine: { id: 'laptop', device: 'laptop', login: null },
+    wanted: { checkout: '/home/sam/web', branch, target: 'main', headCommit: 'a'.repeat(40) },
+    place: 'acme/worktrees/fix',
+    change: async (folder) => copies.work(folder).uncommitted.push('a.txt'),
+    merge: async () => copies.setMerge({}),
+    leave: async () => copies.folders.delete(branch),
+  };
+});
+
 testMachines(async () => {
   const { machines, device } = createFakeMachines();
   const laptop = device('laptop');
@@ -87,6 +102,7 @@ testReviewEngine('fake review engine', async () => {
       machine: { id: 'm1', device: 'hub', login: null },
       checkoutFolder: '/home/sam/web',
       claudeFolder: null,
+      staysLocal: false,
       ...{ tool: 'claude', model: null, effort: null },
       library: { folder: '.local/share/eng-system/acme/library', rules: '', skills: [] },
       reviewRules: 'Review carefully.',

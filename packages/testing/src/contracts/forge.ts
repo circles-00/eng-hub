@@ -57,6 +57,7 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
           sourceBranch: 'feature-1',
           targetBranch: 'main',
           headCommit: change.headCommit,
+          fromFork: false,
           size: { files: 1, additions: 2, deletions: 1 },
           checks: 'passed',
           conflicts: false,
@@ -105,13 +106,14 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
     test('conflicts and standing requests for changes are told', async () => {
       const { world, forge } = start();
       const commit = 'abc';
-      const change = addWorldChange(world, { author: 'sam', conflicts: true });
+      const change = addWorldChange(world, { author: 'sam', conflicts: true, fromFork: true });
       requestReview(change, 'ana', '2026-01-03T09:00:00.000Z');
       for (const request of change.requests) request.open = false;
       change.reviews.push({ author: 'ana', verdict: 'request_changes', commit });
       const listed = async () => (await read(forge.listMine()))[0];
       expect(await listed()).toMatchObject({
         conflicts: true,
+        fromFork: true,
         changesRequested: [{ by: 'ana', askedAgain: false }],
       });
 

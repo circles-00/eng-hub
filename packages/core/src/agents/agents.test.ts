@@ -3,6 +3,7 @@ import type { AgentEvent, AgentQuestion } from '@eng/contracts';
 import {
   addWorldChange,
   createFakeAgentRuntime,
+  createFakeForge,
   createFakeMachines,
   createForgeWorld,
   fakeFingerprint,
@@ -109,7 +110,8 @@ async function setUp() {
   }
   const news = () => events.flatMap((event) => (event.type === 'agent' ? (event.news ?? []) : []));
   const work = createAgentWork({ machines, clock, agents });
-  const { services, workspaces } = day;
+  const { workspaces } = day;
+  const services = { ...day.services, openForge: () => createFakeForge(createForgeWorld()) };
   return {
     ...{ agents, workspace, workspaces, contexts, clock, fake, device, copies, library, machineId },
     ...{ events, errors, open, wanted, read, start, news, work, services, jira: made, side },

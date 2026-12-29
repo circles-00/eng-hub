@@ -4,17 +4,75 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S15 (builder, `task/S15-commands-modes`) and S17 (builder, `task/S17-fix-conflicts`). S14 is merged (`c60aa93`). Then S16. S7 and S10 are ready. **Last pass:** 2026-12-28.
+**Now running:** S15 fix round (`task/S15-commands-modes`) and S7 (`task/S7-app-deploy`). S17 is merged on `build` (`134a04f`). **Last pass:** 2026-12-29.
 
-## Next steps
+## Handover
 
-Kept current for whoever continues.
+For whoever continues, with any tool. Read `CLAUDE.md`, `docs/BUILD.md`, `docs/ARCHITECTURE.md` and `docs/DESIGN.md` first: they hold for every tool. Where BUILD.md speaks of subagents and you have none, do the steps yourself, one after the other.
 
-1. **S5** (agents, migration `0007_agents`) and **S11** (review tools & models, migration `0008_review_tools`) are both merged on `build` (`3c94f42`). The next workspace migration is 0009.
-2. **S7** (`SY-2`..`SY-5`, `AG-7`, `WS-6`) and **S10** (`SK-6`, `RV-17` per-project overrides) are both unblocked; then **S8** ("Later" list, failure drills, guides, final audit).
-3. The user has real data in `data/` since 2026-12-28. Before merging a migration: stop the app, copy `data/`, try the migration on the copy with a throwaway key, and only then restart.
+### Rules from the user that are easy to miss
 
-Look at the user's design preferences in the log and in DESIGN.md before building any screen.
+- **Never stop, restart, type into or touch the user's own herdr sessions**, on this computer (session `default`) or on their laptop. Tests use sessions of their own and stop only those.
+- Never `git push`, and never use `gh` or `glab`. No contact with the user's real GitHub, GitLab or Jira, and no use of their tokens.
+- Only the user edits `docs/SPEC.md`. S17 isn't in it yet.
+- Run only the affected browser tests, at three sizes. All of them only when a change reaches every page, and in S8.
+- Large steps, one check by somebody other than the builder, one round of fixes, then merge. Tell the user each time something new is in their app.
+- The user has real data in `data/`. Before merging a migration: stop the app, copy `data/`, try the migration on the copy with a throwaway key, and only then merge and restart.
+
+### The user's app
+
+- Runs from this folder on branch `build`: `bun dev`, at http://localhost:5173 and http://192.168.1.110:5173. If it was started from a Claude Code session, it ends with that session: start it again.
+- `bun --watch` stopped noticing changes on 2026-12-29 (cause not found). After every merge restart `bun dev` and look for a new "hub listening" line.
+- Their laptop is `darknet.local` (192.168.1.111), user `darknet`, in the Cogniveil workspace, and works. Its SSH server locks out who fails to sign in repeatedly, so don't experiment against it. Its Codex (0.172.0) is too old for AI reviews (0.179.0).
+
+### 1. S17, "Fix conflicts": merged (`134a04f`)
+
+Merged into `build` (`134a04f`) after rechecking every fault (A–G, ignored-file overwrite protection, shared `Branches` contract tests), visual/geometry checks at 390, 360 and 1440 px, `bun run check` (1288/1288 pass on `build`), and `e2e/reviews.e2e.ts`, `e2e/review.e2e.ts`, `e2e/gallery.e2e.ts` (99/99 pass on `build`). `bun dev` restarted.
+
+Not tried yet: a real run with Codex or agy, a second machine over SSH, real GitHub or GitLab.
+
+### 2. S15, agent page: in the middle of its fix round
+
+Branch `task/S15-commands-modes`, worktree `.claude/worktrees/agent-ae8d2e67ef7e383e1`. Decision 0018 describes it. It has migration `0010_old_golden_guardian.sql`, which only adds the table `prompts`; the verifier found that it loses nothing.
+
+`999891f` and `da5bda7` are the fixes of the blockers, committed as unfinished. The last commit, "wip(S15)", is what was open when the builder was stopped: **unfinished and untested, it may not even compile.** Start with `bun run typecheck` there.
+
+Must be fixed, each with a test that fails without the fix:
+
+- B1. Refused commands got through. `/exi` was completed by Claude's own list to `/exit` and ended the session. Control characters (`/ex\u0001it`) passed the check and were cleaned afterwards. Check exactly the text that is typed, in the hub too, and send only known commands. Never try the real `/logout`.
+- B2. Claude's plan question offered "switch to BYPASS PERMISSIONS" as the main button. The filter must cover numbered questions, and the hub must refuse that key.
+- M1. A message never passes an earlier one that waits or is being sent (`packages/core/src/agents/waiting-prompts.ts`).
+- M2. When the tool's box already holds text, type nothing, hold the message and say why. Never clear the box: it may be the user's draft. After a restart with an unsure message, later ones wait until the user settled that one.
+
+Asked by the user on 2026-12-29:
+
+- **Flicker:** coming back to an agent from another browser tab or page makes the scroll jump. The first painted frame must already be in the right place: at the end if they were there, else where they were. Nothing is emptied and filled again.
+- **Opening an agent:** a skeleton while it loads, with header and message box already in place (none when it is ready almost at once), then the whole conversation at once, at its end. No travel through the history and no second jump when code or diffs finish. Smooth scrolling only for new messages while at the end and for the "Latest" button. A slow or sleeping machine gives a message and "Try again".
+- **Full width:** the conversation, tables, code, diffs, questions and message box fill the panel, with no centred column and no maximum text width. Keys such as `COG-2603` and links with their arrow stay on one line, and the long column gets the rest. Too wide tables scroll inside themselves. "Latest" covers no text. Note the exception in DESIGN.md.
+- `e2e/agent-scroll.e2e.ts` is begun for this: it should watch positions per frame, at three sizes, with a fast and a slow hub.
+
+Smaller, if they fit: `cycleModes` passes through bypass for a moment; a long approval command must be readable in full on a phone before "Yes"; waiting messages open on tap at 360 px; waiting messages of a session that ended elsewhere don't vanish without notice; say whether Claude's "Switch model?" stays for the session only.
+
+Decided: don't set `CLAUDE_CODE_BASH_EDIT_DIFF` (undocumented), show the command when there is no diff; keep showing the lines of diffs.
+
+Then: `bun run check`, `e2e/agents.e2e.ts`, `e2e/agent-scroll.e2e.ts` and the gallery; one real try with Claude (haiku), Codex (`gpt-6-luna`) and agy in own sessions; look at every phone screenshot; the migration procedure above; merge, restart, tell the user.
+
+S15 and S17 conflict in `packages/core/src/agents/agents.ts`, `apps/hub/src/workspaces/agent-routes.ts` and `docs/ARCHITECTURE.md`, mostly import lines: keep both sides. Merge S17 first, then `build` into S15, then run the type check.
+
+### 3. After that, in the order the user approved
+
+1. **S16:** background shells, subagents and other live details of a session, with everything the terminal shows. After S15. No brief yet.
+2. **S7:** install as an app, notifications, Docker, Tailscale HTTPS, backup, export.
+3. **S10:** rules, skills and profiles per project.
+4. **S13:** full terminal controls, notifications in the app with sound and mute.
+5. **S8:** the "Later" list, failure drills, guides, final audit with all browser tests.
+
+The next free workspace migration is 0011.
+
+### Left behind by tests
+
+- Three test sessions of the orchestrator still run: `eng-test-work-f3db3d6b`, `eng-test-work-92e19a3c`, `eng-test-work-4e685a15`. They are not the user's. End them only by exactly these names.
+- Dead sockets `eng-test-*` in `/run/user/1000/herdr-core/`, folders `/tmp/eng-ssh-*`, `/tmp/eng-net-*` and `/tmp/eng-db-*`, and test conversations in `~/.claude/projects/` (names with `s17-lkkm`, `v15-WCHd` or the worktree names) and `~/.codex/sessions/`.
 
 ## Needs the user
 
@@ -22,7 +80,7 @@ Work continues on everything else while these are open.
 
 | ID | What | Unblocks |
 | --- | --- | --- |
-| U1 | Second laptop: on Tailscale, SSH enabled, herdr and Claude installed and logged in. The hub's public key gets added once S2 provides the setup command. | MA-6 and live checks across two machines |
+| U1 | Done 2026-12-29: the laptop is added over the local network. | |
 | U4 | HTTPS certificates enabled for the tailnet in the Tailscale admin page | SY-2, SY-3, AG-7 |
 | U5 | A phone on the tailnet for a final hands-on check | RV-14, AG-3, AG-7 |
 
@@ -36,7 +94,7 @@ GitHub, GitLab and Jira are checked by the user, in the finished app, with their
 
 ## Tasks
 
-Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices replaced the original 36 small tasks on 2026-12-28 to save usage; the criteria are unchanged.
+Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged`. Slices replaced the original 36 small tasks on 2026-12-28 to save usage; the criteria are unchanged.
 
 | ID | Slice | Criteria | After | Status |
 | --- | --- | --- | --- | --- |
@@ -49,7 +107,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | merged |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | merged |
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | merged |
-| S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | ready |
+| S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | building |
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | merged |
 | S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | ready |
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
@@ -58,7 +116,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `merged`. Slices 
 | S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | merged |
 | S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | building |
 | S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | waiting |
-| S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | building |
+| S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
@@ -178,3 +236,8 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-29: fixed on `build` after the user added their laptop: the setup command works in fish (`d4f13f9`), and the hub no longer gets itself locked out by a machine's SSH server (`af74ff8`: checks go over the open connection, a refused user or a lock-out is left alone for 30 s, removed machines are no longer followed). The test SSH servers had this protection off, which is why it was missed. The user's laptop is connected and answers.
 - 2026-12-29: S15 built (`e508ad9`), verified: FAIL (unfinished or disguised refused commands reach the tool, a plan question offers the mode that never asks, two messages can swap order). In its one fix round.
 - 2026-12-29: the user's rule: never stop or touch their own herdr sessions, on any machine.
+- 2026-12-29: S17 built (`944077b`), verified: FAIL (could fast-forward the wrong branch when a worktree lost its `.git` file; Codex in "Decide by itself" can't commit). In its one fix round, with a block on push commands added.
+- 2026-12-29: the user reports a scroll flicker when returning to an agent page from another tab. Added to the S15 fix round.
+- 2026-12-29: the user decided: the conversation on the agent page uses the full width, no centred column; opening an agent shows a skeleton and then the end at once. Both added to the S15 fix round, which takes no more additions.
+- 2026-12-29: paused S15 and S17 at 97% of the Claude usage limit. The user continues with Antigravity. Everything needed is under Handover.
+- 2026-12-29: Antigravity resumed. Rechecked S17 (`70813e6`): all faults A–G, ignored-file overwrite protection, shared `Branches` contract tests, and 390/360/1440 px UI checks passed. Merged S17 into `build` (`134a04f`): `bun run check` 1288/1288 pass, `e2e/reviews.e2e.ts` + `e2e/review.e2e.ts` + `e2e/gallery.e2e.ts` 99/99 pass. Restarted `bun dev`. S15 fix round and S7 build running in parallel.

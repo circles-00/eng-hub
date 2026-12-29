@@ -70,6 +70,7 @@ describe('Jira connections & tickets (DY-1, DY-2, SY-6, SY-7)', () => {
         sourceBranch: 'feat/web-101-keys',
         targetBranch: 'main',
         headCommit: 'a'.repeat(40),
+        fromFork: false,
         size: { files: 2, additions: 40, deletions: 5 },
         checks: 'passed',
         conflicts: false,

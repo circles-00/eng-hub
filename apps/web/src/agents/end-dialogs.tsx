@@ -136,7 +136,11 @@ export function RemoveAgentDialog(props: RemoveAgentDialogProps) {
         {running && `It stops on ${agent.device}. `}"{agent.title}" leaves the list, and you can't
         continue it from here.
       </p>
-      {worktree ? <WorktreeLoss worktree={worktree} /> : <p>No files are removed.</p>}
+      {worktree ? (
+        <WorktreeLoss worktree={worktree} device={agent.device} />
+      ) : (
+        <p>No files are removed.</p>
+      )}
       {isChanged && (
         <div className={layout.actions}>
           <Button
@@ -154,22 +158,35 @@ export function RemoveAgentDialog(props: RemoveAgentDialogProps) {
   );
 }
 
-function WorktreeLoss({ worktree }: { worktree: NonNullable<AgentLoss['worktree']> }) {
-  const { folder, branch, uncommitted, ignored, commits, complete } = worktree;
+interface WorktreeLossProps {
+  worktree: NonNullable<AgentLoss['worktree']>;
+  device: string;
+}
+
+function WorktreeLoss({ worktree, device }: WorktreeLossProps) {
+  const { folder, branch, keepsBranch, uncommitted, ignored, commits, complete } = worktree;
   const isLosing = uncommitted.length + commits.length > 0;
   return (
     <>
-      <p>
-        This deletes the folder <code className={styles.long}>{folder}</code> and the branch{' '}
-        <code className={styles.long}>{branch}</code>. The hub made both for this agent.
-      </p>
+      {keepsBranch ? (
+        <p>
+          This deletes the folder <code className={styles.long}>{folder}</code>, which the hub made
+          for this agent. The branch <code className={styles.long}>{branch}</code> stays on {device}{' '}
+          with all its commits, also those that are not pushed.
+        </p>
+      ) : (
+        <p>
+          This deletes the folder <code className={styles.long}>{folder}</code> and the branch{' '}
+          <code className={styles.long}>{branch}</code>. The hub made both for this agent.
+        </p>
+      )}
       {isLosing ? (
         <Notice kind="warning" title="This work exists nowhere else and is lost for good" />
       ) : (
-        <p>All its work is committed and also on another branch or pushed.</p>
+        !keepsBranch && <p>All its work is committed and also on another branch or pushed.</p>
       )}
       <Lost
-        title="Commits that were not pushed"
+        title={keepsBranch ? 'Commits that would be lost' : 'Commits that were not pushed'}
         items={commits.map(({ id, title }) => ({ id, text: `${id.slice(0, 7)} ${title}` }))}
         more={!complete}
       />

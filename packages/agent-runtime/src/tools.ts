@@ -1,5 +1,6 @@
 import { type AgentPermissions, type AgentTool, withoutKeys } from '@eng/contracts';
 import type { AgentLaunch } from '@eng/core';
+import { localOnly } from './local-only';
 
 export const programs: Record<AgentTool, string> = {
   claude: 'claude',
@@ -44,7 +45,10 @@ export const argumentsOf: Record<
   AgentTool,
   (launch: AgentLaunch, prepared: Prepared, trusted: string) => string[]
 > = {
-  claude({ conversation, permissions, prompt, model }, { library, emptyMcp, hasConversation }) {
+  claude(
+    { conversation, permissions, prompt, model, staysLocal },
+    { library, emptyMcp, hasConversation },
+  ) {
     const settings = {
       permissions: {
         // Asking can't be switched off from inside the terminal either.
@@ -52,7 +56,9 @@ export const argumentsOf: Record<
         // Skills have files of their own. With `--add-dir`, Claude first asks whether to trust the
         // folder, and every agent would wait there instead of starting.
         allow: [`Read(/${library}/**)`],
+        ...(staysLocal && { deny: localOnly.claude }),
       },
+      ...(staysLocal && { hooks: localOnly.claudeHooks }),
     };
     return [
       ...['--permission-mode', permissions],
@@ -90,14 +96,16 @@ export const argumentsOf: Record<
     ];
   },
 
-  agy({ conversation, permissions, prompt, model, folder }, { library }) {
+  agy({ conversation, permissions, prompt, model, folder, staysLocal }, { library }) {
     const settings = {
       trustedWorkspaces: [folder, library],
       // Without this it comes up in the mode that decides by itself.
       agentMode: { plan: 'plan', manual: '', acceptEdits: 'accept-edits', auto: 'auto' }[
         permissions
       ],
-      permissions: { deny: ['mcp(*)', `write_file(${library})`] },
+      permissions: {
+        deny: ['mcp(*)', `write_file(${library})`, ...(staysLocal ? localOnly.agy : [])],
+      },
     };
     return [
       ...['--settings', JSON.stringify(settings)],

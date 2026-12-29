@@ -56,6 +56,7 @@ export interface WorldChange extends ChangeRef {
   targetBranch: string;
   baseCommit: string;
   headCommit: string;
+  fromFork: boolean;
   checks: Exclude<ForgeChange['checks'], 'unknown'>;
   conflicts: boolean | null;
   files: ForgeFile[];
@@ -123,6 +124,7 @@ export function addWorldChange(world: ForgeWorld, values: Partial<WorldChange> =
     targetBranch: 'main',
     baseCommit: commitId('base', number),
     headCommit: commitId('head', number),
+    fromFork: false,
     checks: 'passed',
     conflicts: false,
     files: [worldFile('src/total.ts', samplePatch)],
