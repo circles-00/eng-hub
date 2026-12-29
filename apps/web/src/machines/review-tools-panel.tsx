@@ -8,6 +8,7 @@ import { Button, EmptyState, List, ListRow, Notice, Panel, StatusMark } from '@e
 import { RefreshCw } from 'lucide-react';
 import { FixWithAgentButton } from '../agents/fix-with-agent-button';
 import { useHubMutation } from '../hub/queries';
+import { canAgentFix, isKeyringOnly } from '../review/tool-state';
 import { formatAgo } from '../shared/format-time';
 import { useWorkspace } from '../shell/workspace';
 import styles from './machines.module.css';
@@ -53,7 +54,7 @@ export function ReviewToolsPanel({ machine }: { machine: Machine }) {
                 {item.problem && (
                   <div className={styles.fix}>
                     <p>{item.problem}</p>
-                    {!item.problem.includes("can't yet keep") && (
+                    {canAgentFix(item) && (
                       <div>
                         <FixWithAgentButton
                           machine={machine}
@@ -62,18 +63,6 @@ export function ReviewToolsPanel({ machine }: { machine: Machine }) {
                         />
                       </div>
                     )}
-                  </div>
-                )}
-                {!item.path && !item.problem && (
-                  <div className={styles.fix}>
-                    <div>
-                      <FixWithAgentButton
-                        machine={machine}
-                        toolName={reviewToolNames[item.tool]}
-                        problem={`${reviewToolNames[item.tool]} was not detected on ${device}. Check whether it is installed in a shell-specific PATH or install it.`}
-                        label="Check or install with an agent"
-                      />
-                    </div>
                   </div>
                 )}
               </ListRow>
@@ -93,11 +82,11 @@ export function ReviewToolsPanel({ machine }: { machine: Machine }) {
 
 function ToolMark({ tool }: { tool: FoundTool }) {
   if (!tool.path) return <StatusMark kind="off">Not installed</StatusMark>;
-  if (tool.signedIn === false) return <StatusMark kind="attention">Not signed in</StatusMark>;
-  if (!tool.canReview && tool.signedIn === true && tool.problem?.includes('keyring')) {
+  if (isKeyringOnly(tool)) {
     return <StatusMark kind="note">Agents ready · Keyring sign-in</StatusMark>;
   }
   if (!tool.canReview) return <StatusMark kind="attention">Can&apos;t review</StatusMark>;
+  if (tool.signedIn === false) return <StatusMark kind="attention">Not signed in</StatusMark>;
   return <StatusMark kind="success">Ready</StatusMark>;
 }
 

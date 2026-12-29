@@ -188,8 +188,9 @@ function UsageRow({ item }: { item: ToolUsageItem }) {
   const detailParts: string[] = [];
   if (item.version) detailParts.push(`v${item.version}`);
   if (item.plan) detailParts.push(item.plan);
-  detailParts.push(item.summary);
-  if (item.activity?.lastUsedAt) {
+  if (item.summary) detailParts.push(item.summary);
+  if (item.figuresFrom) detailParts.push(`Figures from ${formatAgo(item.figuresFrom)}`);
+  else if (item.activity?.lastUsedAt) {
     detailParts.push(`Last active ${formatAgo(item.activity.lastUsedAt)}`);
   }
 
@@ -217,7 +218,9 @@ function UsageRow({ item }: { item: ToolUsageItem }) {
                     <div className={styles.quotaHeader}>
                       <span className={styles.quotaLabel}>{quota.label}</span>
                       <span className={styles.quotaMeta}>
-                        {pct !== null ? `${Math.round(pct)}% used` : ''}
+                        {pct !== null
+                          ? `${Math.round(pct)}% used`
+                          : 'Not known since it began again'}
                         {quota.remainingText ? ` (${quota.remainingText})` : ''}
                         {quota.resetsAt ? ` · Resets ${formatDayAndTime(quota.resetsAt)}` : ''}
                       </span>
@@ -247,17 +250,19 @@ function UsageRow({ item }: { item: ToolUsageItem }) {
           {item.problem && (
             <div className={styles.problemBox}>
               <p className={styles.checkedMeta}>{item.problem}</p>
-              <div className={styles.actionsRow}>
-                <FixWithAgentButton
-                  machine={{
-                    id: item.machineId,
-                    device: item.device,
-                    online: item.machineOnline ?? true,
-                  }}
-                  toolName={toolLabel}
-                  problem={item.problem}
-                />
-              </div>
+              {item.status === 'unavailable' && (
+                <div className={styles.actionsRow}>
+                  <FixWithAgentButton
+                    machine={{
+                      id: item.machineId,
+                      device: item.device,
+                      online: item.machineOnline ?? true,
+                    }}
+                    toolName={toolLabel}
+                    problem={item.problem}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -269,7 +274,7 @@ function UsageRow({ item }: { item: ToolUsageItem }) {
 function UsageStatusMark({ status }: { status: ToolUsageItem['status'] }) {
   switch (status) {
     case 'ok':
-      return <StatusMark kind="success">Active</StatusMark>;
+      return <StatusMark kind="success">Within its limits</StatusMark>;
     case 'warning':
       return <StatusMark kind="attention">High usage</StatusMark>;
     case 'limit_reached':
@@ -277,6 +282,8 @@ function UsageStatusMark({ status }: { status: ToolUsageItem['status'] }) {
     case 'signed_out':
       return <StatusMark kind="attention">Not signed in</StatusMark>;
     case 'unavailable':
-      return <StatusMark kind="off">Unavailable</StatusMark>;
+      return <StatusMark kind="attention">Could not be read</StatusMark>;
+    case 'unknown':
+      return <StatusMark kind="off">Not known</StatusMark>;
   }
 }

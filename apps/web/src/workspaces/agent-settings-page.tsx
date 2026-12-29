@@ -338,18 +338,18 @@ function AgentSettingsForm({
                       }
                     >
                       {found.problem && <p>{found.problem}</p>}
-                      <div className={navStyles.fixActions}>
-                        <FixWithAgentButton
-                          machine={machine}
-                          toolName={agentTools[tool].name}
-                          problem={
-                            found.problem ??
-                            (found.path === null
-                              ? `${agentTools[tool].name} is not installed or not in PATH on ${machine.device}.`
-                              : `${agentTools[tool].name} is not signed in on ${machine.device}.`)
-                          }
-                        />
-                      </div>
+                      {found.path === null && (
+                        <div className={navStyles.fixActions}>
+                          <FixWithAgentButton
+                            machine={machine}
+                            toolName={agentTools[tool].name}
+                            problem={
+                              found.problem ??
+                              `${agentTools[tool].name} is not installed or not in PATH on ${machine.device}.`
+                            }
+                          />
+                        </div>
+                      )}
                     </Notice>
                   )}
 

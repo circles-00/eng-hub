@@ -25,6 +25,7 @@ import {
   pickModelMachine,
   validateModelInput,
 } from '../review/review-tools';
+import { canAgentFix } from '../review/tool-state';
 import layout from '../shared/layout.module.css';
 import navStyles from './settings-layout.module.css';
 
@@ -204,16 +205,18 @@ function AiReviewSettingsForm({ workspaceId, initial, machines }: AiReviewSettin
                       }
                     >
                       {found.problem && <p>{found.problem}</p>}
-                      <div className={navStyles.fixActions}>
-                        <FixWithAgentButton
-                          machine={machine}
-                          toolName={reviewToolNames[tool]}
-                          problem={
-                            found.problem ??
-                            `${reviewToolNames[tool]} is not installed or ready for AI reviews on ${machine.device}.`
-                          }
-                        />
-                      </div>
+                      {(found.path === null || canAgentFix(found)) && (
+                        <div className={navStyles.fixActions}>
+                          <FixWithAgentButton
+                            machine={machine}
+                            toolName={reviewToolNames[tool]}
+                            problem={
+                              found.problem ??
+                              `${reviewToolNames[tool]} is not installed or ready for AI reviews on ${machine.device}.`
+                            }
+                          />
+                        </div>
+                      )}
                     </Notice>
                   )}
 

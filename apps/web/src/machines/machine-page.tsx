@@ -143,7 +143,7 @@ function ReadinessPanel({ machine }: { machine: Machine }) {
                       {part.command}
                     </Command>
                   )}
-                  {part.part !== 'ssh' && (
+                  {part.part !== 'ssh' && part.part !== 'runner' && part.state !== 'signed_out' && (
                     <div>
                       <FixWithAgentButton
                         machine={machine}

@@ -2,6 +2,7 @@ import { type FoundTool, type ReviewTool, reviewToolNames, reviewToolSchema } fr
 import type { MachineAccess, MachineExecutor, ReviewTools } from '@eng/core';
 import { boxExits, tryBox } from './box';
 import { explainFailure, keyringSignInOnly, needsBox, needsSignIn } from './failure';
+import { loadUserShellPath } from './limited';
 import type { BoxedTool } from './tool';
 import { tools, unproven, whyUnproven } from './tools';
 import { machineFailed } from './worktree';
@@ -9,29 +10,10 @@ import { machineFailed } from './worktree';
 const checkTimeoutMs = 30_000;
 
 /**
- * Merge the user's login/interactive shell PATH when running against a real user home so tools
- * installed via fish_user_paths, mise, fnm, nvm, cargo or pnpm are always discovered over SSH.
- */
-const loadUserShellPath = `
-real_home=$(eval printf '%s' ~ 2>/dev/null)
-if [ "$HOME" = "$real_home" ]; then
-  list=$(mktemp) && {
-    "\${SHELL:-/bin/sh}" -lic env </dev/null >"$list" 2>/dev/null &
-    shell=$! waited=0
-    while kill -0 "$shell" 2>/dev/null && [ "$waited" -lt 30 ]; do sleep 0.1; waited=$((waited + 1)); done
-    kill -9 "$shell" 2>/dev/null
-    own_path=$(sed -n 's/^PATH=//p' "$list" | tail -n 1)
-    rm -f "$list"
-    PATH=\${own_path:+$own_path:}$PATH
-    export PATH
-  }
-fi
-`;
-
-/**
  * Of a sign-in it looks whether the file is there first, and for keyring-backed tools asks their
  * read-only status flag. The tools get another home folder for `--version`, so that they change
- * nothing in the user's. `$1` is Claude's own folder, and the rest are a program and its file in turns.
+ * nothing in the user's. `$1` is Claude's own folder, and the rest are a program and its file in
+ * turns. Each is looked at on its own with a limit, so that one that hangs holds up nobody.
  */
 const lookForTools = `
 claude=$1
@@ -39,16 +21,24 @@ shift
 ${loadUserShellPath}
 probe=$(umask 077; mktemp -d)
 trap 'rm -rf "$probe"' EXIT
-while [ $# -gt 0 ]; do
+look_for() {
   path=$(command -v "$1" 2>/dev/null) version= signed_in=no
+  out=$probe/$1.out own_home=$probe/$1
   [ -n "$path" ] && [ ! -x "$path" ] && path=
   if [ -n "$path" ]; then
-    version=$(HOME=$probe CLAUDE_CONFIG_DIR=$probe "$path" --version 2>/dev/null </dev/null | head -n 1)
-    if [ -z "$version" ] && [ "$1" != claude ]; then
-      version=$("$path" --version 2>/dev/null </dev/null | head -n 1)
+    mkdir -p "$own_home"
+    limited "$out" 5 env HOME="$own_home" CLAUDE_CONFIG_DIR="$own_home" "$path" --version
+    version_exit=$?
+    version=$(head -n 1 "$out")
+    if [ -z "$version" ] && [ "$1" != claude ] && [ "$version_exit" -ne 124 ]; then
+      limited "$out" 5 "$path" --version
+      version=$(head -n 1 "$out")
     fi
     file=$HOME/$2
     [ "$1" = claude ] && file=$HOME/\${claude:-.claude}/.credentials.json
+    status=
+    [ "$1" = agy ] && status='login --status'
+    [ "$1" = codex ] && status='login status'
     if [ -s "$file" ]; then
       signed_in=yes
     elif [ "$1" = gemini ] && [ -s "$HOME/.gemini/google_accounts.json" ]; then
@@ -57,18 +47,13 @@ while [ $# -gt 0 ]; do
       signed_in=yes
     elif [ "$1" = opencode ] && [ -n "$XDG_DATA_HOME" ] && [ -s "$XDG_DATA_HOME/opencode/auth.json" ]; then
       signed_in=yes
-    elif [ "$1" = agy ]; then
-      status_out=$("$path" login --status 2>&1 </dev/null) && status_rc=0 || status_rc=$?
-      if [ "$status_rc" -eq 0 ] && [ "$status_out" != "$version" ]; then
+    elif [ -n "$status" ]; then
+      limited "$out" 5 "$path" $status
+      status_exit=$?
+      # An older one that knows no such question answers with its version.
+      if [ "$status_exit" -eq 0 ] && [ "$(cat "$out" "$out.err")" != "$version" ]; then
         signed_in=keyring
-      elif [ "$(uname)" = Darwin ]; then
-        signed_in=unknown
-      fi
-    elif [ "$1" = codex ]; then
-      status_out=$("$path" login status 2>&1 </dev/null) && status_rc=0 || status_rc=$?
-      if [ "$status_rc" -eq 0 ] && [ "$status_out" != "$version" ]; then
-        signed_in=keyring
-      elif [ "$(uname)" = Darwin ]; then
+      elif [ "$status_exit" -eq 124 ] || [ "$(uname)" = Darwin ]; then
         signed_in=unknown
       fi
     elif [ "$(uname)" = Darwin ]; then
@@ -76,8 +61,15 @@ while [ $# -gt 0 ]; do
     fi
   fi
   printf '%s\\t%s\\t%s\\t%s\\n' "$1" "$path" "$version" "$signed_in"
+}
+looks=
+while [ $# -gt 0 ]; do
+  look_for "$1" "$2" >"$probe/$1.found" &
+  looks="$looks $!"
   shift 2
 done
+wait $looks
+cat "$probe"/*.found
 `;
 
 interface Seen {
@@ -239,25 +231,33 @@ claude_folder=\${1:-.claude}
 ${loadUserShellPath}
 printf '===AGY===\\n'
 if command -v agy >/dev/null 2>&1; then
-  agy usage --json 2>&1 </dev/null | head -c 40000
-  printf '\\n===AGY_EXIT:%s===\\n' "$?"
+  usage=$(umask 077; mktemp) && {
+    limited "$usage" 10 agy usage --json
+    usage_exit=$?
+    head -c 40000 "$usage"
+    [ "$usage_exit" -eq 0 ] || head -c 1000 "$usage.err"
+    rm -f "$usage" "$usage.err"
+    printf '\\n===AGY_EXIT:%s===\\n' "$usage_exit"
+  }
 fi
 
 printf '===CODEX===\\n'
 if [ -d "$HOME/.codex/sessions" ]; then
   sessions_count=$(find "$HOME/.codex/sessions" -type f -name '*.jsonl' 2>/dev/null | wc -l | tr -d ' ')
-  latest_file=$(find "$HOME/.codex/sessions" -type f -name '*.jsonl' -printf '%T@\\t%p\\n' 2>/dev/null | sort -nr | head -n 1 | cut -f2-)
-  if [ -z "$latest_file" ]; then
-    latest_file=$(ls -t "$HOME/.codex/sessions"/*/*/*/*.jsonl "$HOME/.codex/sessions"/*.jsonl 2>/dev/null | head -n 1)
-  fi
   printf 'SESSIONS:%s\\n' "$sessions_count"
-  if [ -n "$latest_file" ] && [ -f "$latest_file" ]; then
-    grep -o '"rate_limits":{[^}]*\\({[^}]*}[^}]*\\)*}' "$latest_file" 2>/dev/null | tail -n 1
-    printf '\\n'
-    grep -o '"total_token_usage":{[^}]*}' "$latest_file" 2>/dev/null | tail -n 1
-    printf '\\n'
-    date -u -r "$latest_file" '+LAST_AT:%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true
-  fi
+  find "$HOME/.codex/sessions" -type f -name '*.jsonl' -exec ls -t {} + 2>/dev/null | head -n 5 | {
+    newest=
+    while IFS= read -r file; do
+      [ -n "$newest" ] || { newest=$file; date -u -r "$file" '+LAST_AT:%Y-%m-%dT%H:%M:%SZ' 2>/dev/null; }
+      line=$(grep '"rate_limits":{' "$file" 2>/dev/null | tail -n 1)
+      [ -n "$line" ] || continue
+      printf '%s\\n' "$line" | sed -n 's/.*"timestamp":"\\([^"]*\\)".*/LIMITS_AT:\\1/p'
+      printf '%s\\n' "$line" | grep -o '"rate_limits":{[^}]*\\({[^}]*}[^}]*\\)*}'
+      printf '\\n'
+      grep -o '"total_token_usage":{[^}]*}' "$file" 2>/dev/null | tail -n 1
+      break
+    done
+  }
 fi
 
 printf '===CLAUDE===\\n'

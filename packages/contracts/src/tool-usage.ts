@@ -34,7 +34,10 @@ export const toolUsageStatusSchema = z.enum([
   'warning',
   'limit_reached',
   'signed_out',
+  /** The tool failed or did not answer. */
   'unavailable',
+  /** It works, and does not tell how much is used. */
+  'unknown',
 ]);
 
 export type ToolUsageStatus = z.infer<typeof toolUsageStatusSchema>;
@@ -53,6 +56,8 @@ export const toolUsageItemSchema = z.object({
   plan: z.string().nullable(),
   summary: z.string(),
   quotas: z.array(toolUsageQuotaSchema),
+  /** When the figures were true, if they are older than the look at them. */
+  figuresFrom: z.string().nullable(),
   activity: toolUsageActivitySchema.nullable(),
   problem: z.string().nullable(),
   checkedAt: z.iso.datetime(),

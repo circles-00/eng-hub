@@ -29,8 +29,9 @@ export interface ToolUsageServices {
 
 export function readToolUsage(
   workspace: WorkspaceContext,
-  services: Pick<ToolUsageServices, 'isOnline'>,
+  services: Pick<ToolUsageServices, 'isOnline' | 'clock'>,
 ): ToolUsageResponse {
+  const now = services.clock.now().toISOString();
   const refreshMinutes = readRefreshMinutes(workspace);
   const machinesById = new Map(workspace.machines.list().map((machine) => [machine.id, machine]));
 
@@ -49,11 +50,7 @@ export function readToolUsage(
       const key = `${machine.id}:${found.tool}`;
       const cached = cachedByKey.get(key);
       if (cached) {
-        items.push({
-          ...cached,
-          device: machine.device,
-          machineOnline: online,
-        });
+        items.push({ ...asOf(cached, now), device: machine.device, machineOnline: online });
       } else if (found.path !== null) {
         items.push(
           fallbackFromSurvey(
@@ -73,7 +70,11 @@ export function readToolUsage(
     if (items.some((existing) => existing.id === key)) continue;
     const machine = machinesById.get(cached.machineId);
     if (!machine) continue;
-    items.push({ ...cached, device: machine.device, machineOnline: services.isOnline(machine) });
+    items.push({
+      ...asOf(cached, now),
+      device: machine.device,
+      machineOnline: services.isOnline(machine),
+    });
   }
 
   let lastRefreshedAt: string | null = null;
@@ -84,6 +85,24 @@ export function readToolUsage(
   }
 
   return { refreshMinutes, lastRefreshedAt, items };
+}
+
+/** A window that has begun again since holds other figures by now, and nobody has seen them. */
+function asOf(item: ToolUsageItem, now: string): ToolUsageItem {
+  const quotas = item.quotas.map((quota) =>
+    quota.resetsAt !== null && quota.resetsAt <= now
+      ? { ...quota, usedPercent: null, remainingText: null, resetsAt: null }
+      : quota,
+  );
+  const isRated = ['ok', 'warning', 'limit_reached', 'unknown'].includes(item.status);
+  return { ...item, quotas, status: isRated ? statusOf(quotas) : item.status };
+}
+
+function statusOf(quotas: readonly ToolUsageQuota[]): ToolUsageStatus {
+  const known = quotas.flatMap(({ usedPercent }) => (usedPercent === null ? [] : [usedPercent]));
+  if (known.length === 0) return 'unknown';
+  const highest = Math.max(...known);
+  return highest >= 100 ? 'limit_reached' : highest >= 85 ? 'warning' : 'ok';
 }
 
 export function saveToolUsageSettings(
@@ -121,16 +140,15 @@ export async function refreshToolUsage(
       const foundResult = await services.reviewTools.find(machine, { claudeFolder });
       if (!foundResult.ok) return;
 
-      workspace.machines.save({
-        ...machine,
-        tools: { at: nowIso, found: foundResult.value },
-      });
-
       const probeResult = await services.reviewTools.probeUsage?.(machine, { claudeFolder });
       const probeText = probeResult?.ok ? probeResult.value : '';
       const parsedProbe = parseProbeSections(probeText);
 
+      // It may have been changed or removed while its tools were asked.
+      const current = workspace.machines.find(machine.id);
+      if (!current) return;
       workspace.atomically(() => {
+        workspace.machines.save({ ...current, tools: { at: nowIso, found: foundResult.value } });
         for (const found of foundResult.value) {
           if (filter?.tool && found.tool !== filter.tool) continue;
           if (!found.path) {
@@ -161,17 +179,23 @@ export async function refreshToolUsage(
   return done(readToolUsage(workspace, services));
 }
 
+/** Also when nothing came of it, so that a machine with a problem is not asked each minute. */
+const lastTried = new WeakMap<WorkspaceContext, number>();
+
 export async function refreshDueToolUsage(
   workspace: WorkspaceContext,
   services: ToolUsageServices,
 ): Promise<void> {
   const refreshMinutes = readRefreshMinutes(workspace);
   if (refreshMinutes === 0) return;
-  const current = readToolUsage(workspace, services);
-  if (current.lastRefreshedAt) {
-    const ageMs = services.clock.now().getTime() - Date.parse(current.lastRefreshedAt);
-    if (ageMs < refreshMinutes * 60_000) return;
-  }
+  const now = services.clock.now().getTime();
+  const { lastRefreshedAt } = readToolUsage(workspace, services);
+  const last = Math.max(
+    lastRefreshedAt ? Date.parse(lastRefreshedAt) : 0,
+    lastTried.get(workspace) ?? 0,
+  );
+  if (now - last < refreshMinutes * 60_000) return;
+  lastTried.set(workspace, now);
   await refreshToolUsage(workspace, services, undefined, false);
 }
 
@@ -185,6 +209,7 @@ interface ParsedProbe {
   agyExit: number | null;
   codexSessions: number;
   codexLastAt: string | null;
+  codexLimitsAt: string | null;
   codexRateLimits: Record<string, unknown> | null;
   codexTokens: number | null;
   claudeSessions: number;
@@ -202,7 +227,8 @@ function parseProbeSections(text: string): ParsedProbe {
   const agyRaw = agyBlock.replace(/\n?===AGY_EXIT:\d+===\s*$/, '').trim();
 
   const codexSessions = Number(/SESSIONS:(\d+)/.exec(codexBlock)?.[1] ?? 0);
-  const codexLastAt = /LAST_AT:(\S+)/.exec(codexBlock)?.[1] ?? null;
+  const codexLastAt = /^LAST_AT:(\S+)/m.exec(codexBlock)?.[1] ?? null;
+  const codexLimitsAt = normalizeResetTimestamp(/LIMITS_AT:(\S+)/.exec(codexBlock)?.[1]);
   const rateLimitsLine = /"rate_limits":(\{.+\})/.exec(codexBlock)?.[1];
   const codexRateLimits = rateLimitsLine ? safeJsonObject(rateLimitsLine) : null;
   const tokensLine = /"total_token_usage":(\{[^}]+\})/.exec(codexBlock)?.[1];
@@ -226,6 +252,7 @@ function parseProbeSections(text: string): ParsedProbe {
     agyExit,
     codexSessions,
     codexLastAt,
+    codexLimitsAt,
     codexRateLimits,
     codexTokens,
     claudeSessions,
@@ -253,6 +280,7 @@ function buildUsageSnapshot(options: {
     version: found.version,
     signedIn: found.signedIn,
     checkedAt,
+    figuresFrom: null,
   };
 
   if (found.signedIn === false) {
@@ -270,20 +298,12 @@ function buildUsageSnapshot(options: {
 
   if (found.tool === 'agy') {
     const parsedAgy = parseAgyUsage(probe.agyRaw, probe.agyExit, machine.device);
-    return {
-      ...base,
-      ...parsedAgy,
-      problem: parsedAgy.problem ?? found.problem,
-    };
+    return { ...base, ...parsedAgy };
   }
 
   if (found.tool === 'codex') {
     const parsedCodex = parseCodexUsage(probe);
-    return {
-      ...base,
-      ...parsedCodex,
-      problem: found.problem,
-    };
+    return { ...base, ...parsedCodex, problem: null };
   }
 
   if (found.tool === 'claude') {
@@ -292,18 +312,14 @@ function buildUsageSnapshot(options: {
       recentTokens: probe.claudeRecentTokens,
       lastUsedAt: probe.claudeLastAt,
     };
-    const summary =
-      probe.claudeSessions > 0
-        ? `${probe.claudeSessions} local session${probe.claudeSessions === 1 ? '' : 's'} recorded${probe.claudeRecentTokens ? ` · ${formatCompactNumber(probe.claudeRecentTokens)} tokens cached` : ''}`
-        : 'Signed in and ready. Live plan % is shown via /usage inside an active Claude session.';
     return {
       ...base,
-      status: 'ok',
+      status: 'unknown',
       plan: null,
-      summary,
+      summary: 'Its limits are not known here. Claude shows them with /usage in a session.',
       quotas: [],
       activity,
-      problem: found.problem,
+      problem: null,
     };
   }
 
@@ -315,69 +331,45 @@ function parseAgyUsage(
   exitCode: number | null,
   device: string,
 ): Pick<ToolUsageItem, 'status' | 'plan' | 'summary' | 'quotas' | 'activity' | 'problem'> {
-  if (!raw && exitCode === null) {
+  const nothing = { plan: null, quotas: [], activity: null, problem: null };
+  if (exitCode === null) {
+    return { ...nothing, status: 'unknown', summary: 'Its usage could not be asked for.' };
+  }
+  if (exitCode !== 0) {
+    if (/not (signed|logged) in|sign in|log in|agy login/i.test(raw)) {
+      return {
+        ...nothing,
+        status: 'signed_out',
+        summary: `Not signed in on ${device}.`,
+        problem: `Run agy login on ${device}.`,
+      };
+    }
+    const why = exitCode === 124 ? 'It did not answer in time.' : raw.slice(0, 300);
     return {
-      status: 'ok',
-      plan: null,
-      summary: 'Installed and ready.',
-      quotas: [],
-      activity: null,
-      problem: null,
+      ...nothing,
+      status: 'unavailable',
+      summary: 'Its usage is not known.',
+      problem: `agy usage failed. ${why || `It ended with ${exitCode} and said nothing.`}`,
     };
   }
 
-  if (exitCode !== null && exitCode !== 0) {
-    const isSignedOut = /not signed in|login/i.test(raw);
-    return {
-      status: isSignedOut ? 'signed_out' : 'unavailable',
-      plan: null,
-      summary: isSignedOut ? `Sign-in required on ${device}.` : 'Could not read Antigravity quota.',
-      quotas: [],
-      activity: null,
-      problem: raw.slice(0, 300) || `agy usage exited with ${exitCode}.`,
-    };
-  }
-
+  // Nobody has seen its figures while signed in, so only what is clearly named counts.
   const json = safeJsonObject(raw);
-  if (json) {
-    const plan =
-      stringField(json.plan) ??
+  const plan = json
+    ? (stringField(json.plan) ??
       stringField(json.tier) ??
       stringField(json.planName) ??
-      stringField(json.subscription) ??
-      null;
-    const quotas = extractGenericQuotas(json);
-    const highestUsed = quotas.reduce((max, q) => Math.max(max, q.usedPercent ?? 0), 0);
-    const status: ToolUsageStatus =
-      highestUsed >= 100 ? 'limit_reached' : highestUsed >= 85 ? 'warning' : 'ok';
-    const summary =
-      quotas.length > 0
-        ? `${quotas.length} quota bucket${quotas.length === 1 ? '' : 's'} reported${plan ? ` (${plan})` : ''}.`
-        : plan
-          ? `Signed in (${plan}).`
-          : 'Signed in and quota active.';
-    return { status, plan, summary, quotas, activity: null, problem: null };
-  }
-
-  const cleanLine = raw
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .slice(0, 2)
-    .join(' · ');
-  return {
-    status: 'ok',
-    plan: null,
-    summary: cleanLine.slice(0, 220) || 'Signed in and ready.',
-    quotas: [],
-    activity: null,
-    problem: null,
-  };
+      stringField(json.subscription))
+    : null;
+  const quotas = json ? extractGenericQuotas(json) : [];
+  const status = statusOf(quotas);
+  const summary = status === 'unknown' ? 'It gave no figures that the hub knows.' : '';
+  return { ...nothing, status, plan, summary, quotas };
 }
 
 function parseCodexUsage(
   probe: ParsedProbe,
-): Pick<ToolUsageItem, 'status' | 'plan' | 'summary' | 'quotas' | 'activity'> {
+): Pick<ToolUsageItem, 'status' | 'plan' | 'summary' | 'quotas' | 'activity' | 'figuresFrom'> {
   const activity: ToolUsageActivity = {
     sessionsCount: probe.codexSessions,
     recentTokens: probe.codexTokens,
@@ -388,39 +380,29 @@ function parseCodexUsage(
   const plan = rl ? stringField(rl.plan_type) : null;
 
   if (rl) {
-    const primary = isRecord(rl.primary) ? rl.primary : null;
-    const secondary = isRecord(rl.secondary) ? rl.secondary : null;
-    if (primary && typeof primary.used_percent === 'number') {
-      const mins = typeof primary.window_minutes === 'number' ? primary.window_minutes : 300;
+    for (const [name, limit] of [
+      ['First limit', rl.primary],
+      ['Second limit', rl.secondary],
+    ] as const) {
+      if (!isRecord(limit) || typeof limit.used_percent !== 'number') continue;
+      const { used_percent: used, window_minutes: minutes, resets_at: resetsAt } = limit;
       quotas.push({
-        label: formatWindowLabel(mins, '5-hour window'),
-        usedPercent: clampPercent(primary.used_percent),
-        remainingText: `${Math.max(0, Math.round(100 - primary.used_percent))}% left`,
-        resetsAt: normalizeResetTimestamp(primary.resets_at),
-      });
-    }
-    if (secondary && typeof secondary.used_percent === 'number') {
-      const mins = typeof secondary.window_minutes === 'number' ? secondary.window_minutes : 10_080;
-      quotas.push({
-        label: formatWindowLabel(mins, 'Weekly window'),
-        usedPercent: clampPercent(secondary.used_percent),
-        remainingText: `${Math.max(0, Math.round(100 - secondary.used_percent))}% left`,
-        resetsAt: normalizeResetTimestamp(secondary.resets_at),
+        label: typeof minutes === 'number' ? formatWindowLabel(minutes, name) : name,
+        usedPercent: clampPercent(used),
+        remainingText: `${Math.max(0, Math.round(100 - used))}% left`,
+        resetsAt: normalizeResetTimestamp(resetsAt),
       });
     }
   }
 
-  const highest = quotas.reduce((max, q) => Math.max(max, q.usedPercent ?? 0), 0);
-  const status: ToolUsageStatus =
-    highest >= 100 ? 'limit_reached' : highest >= 85 ? 'warning' : 'ok';
-  const summary =
-    quotas.length > 0
-      ? quotas.map((q) => `${q.label}: ${Math.round(q.usedPercent ?? 0)}% used`).join(' · ')
-      : probe.codexSessions > 0
-        ? `${probe.codexSessions} local session${probe.codexSessions === 1 ? '' : 's'} recorded.`
-        : 'Signed in and ready. Usage window appears after your first Codex turn.';
-
-  return { status, plan, summary, quotas, activity };
+  return {
+    status: statusOf(quotas),
+    plan,
+    summary: quotas.length > 0 ? '' : 'Its limits are known after its first session.',
+    quotas,
+    activity,
+    figuresFrom: quotas.length > 0 ? (probe.codexLimitsAt ?? probe.codexLastAt) : null,
+  };
 }
 
 function extractGenericQuotas(json: Record<string, unknown>): ToolUsageQuota[] {
@@ -486,14 +468,10 @@ function fallbackFromSurvey(
   found: FoundTool,
   checkedAt: string,
 ): ToolUsageItem {
-  const status: ToolUsageStatus =
-    found.signedIn === false ? 'signed_out' : found.path ? 'ok' : 'unavailable';
-  const summary =
-    found.signedIn === false
-      ? `Not signed in on ${machine.device}.`
-      : found.signedIn === true
-        ? `Signed in${found.version ? ` · v${found.version}` : ''}`
-        : `Installed${found.version ? ` · v${found.version}` : ''}`;
+  const isSignedOut = found.signedIn === false;
+  const summary = isSignedOut
+    ? `Not signed in on ${machine.device}.`
+    : 'The hub can’t ask this tool for its usage.';
   return {
     id: `${machine.id}:${found.tool}`,
     machineId: machine.id,
@@ -504,12 +482,13 @@ function fallbackFromSurvey(
     path: found.path,
     version: found.version,
     signedIn: found.signedIn,
-    status,
+    status: isSignedOut ? 'signed_out' : 'unknown',
     plan: null,
     summary,
     quotas: [],
+    figuresFrom: null,
     activity: null,
-    problem: found.problem,
+    problem: null,
     checkedAt,
   };
 }
@@ -560,8 +539,4 @@ function normalizeResetTimestamp(value: unknown): string | null {
     return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
   }
   return null;
-}
-
-function formatCompactNumber(num: number): string {
-  return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(num);
 }

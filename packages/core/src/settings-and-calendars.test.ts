@@ -136,7 +136,7 @@ describe('tool usage caching and Today PR activity', () => {
       isOnline: () => true,
     });
     expect(refreshed.ok).toBe(true);
-    const cached = readToolUsage(workspace, { isOnline: () => true });
+    const cached = readToolUsage(workspace, { clock, isOnline: () => true });
     expect(cached.refreshMinutes).toBe(15);
     const agyItem = cached.items.find((item) => item.tool === 'agy');
     expect(agyItem?.plan).toBe('Google AI Pro');

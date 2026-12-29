@@ -25,9 +25,9 @@ export const programFolders = `"$HOME/.local/bin" "$HOME/bin" "$HOME/.claude/loc
  */
 const userSessionEnv = `
 if [ "$(uname)" = Linux ]; then
-  real_home=$(eval printf '%s' ~ 2>/dev/null)
+  real_home=$(eval "printf '%s' ~$(id -un)" 2>/dev/null)
   uid=$(id -u 2>/dev/null)
-  if [ -n "$uid" ] && [ "$HOME" = "$real_home" ] && [ -d "/run/user/$uid" ]; then
+  if [ -n "$uid" ] && [ "$HOME" -ef "$real_home" ] && [ -d "/run/user/$uid" ]; then
     : "\${XDG_RUNTIME_DIR:=/run/user/$uid}"
     export XDG_RUNTIME_DIR
     if [ -S "/run/user/$uid/bus" ] && [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
