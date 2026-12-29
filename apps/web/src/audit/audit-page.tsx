@@ -82,6 +82,10 @@ const actions: Record<AuditAction, string> = {
   calendar_removed: 'Removed a calendar',
   question_answered: 'Answered a question',
   question_dismissed: 'Dismissed a question',
+  redmine_issue_created: 'Created an issue in Redmine',
+  redmine_time_pushed: 'Pushed time entries to Redmine',
+  redmine_time_pulled: 'Imported time entries from Redmine',
+  redmine_settings_changed: 'Changed Redmine defaults',
 };
 
 export function AuditPage() {

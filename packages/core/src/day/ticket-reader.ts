@@ -1,6 +1,7 @@
 import type { OpenIssueTracker } from '../ports/issue-tracker';
 import type { TicketReader } from '../ports/review-engine';
 import { listJiraConnections, openJiraAccount } from './jira-account';
+import { rememberJiraTicket } from './ticket-cache';
 
 /**
  * Reads the ticket of a change for its review, from the workspace's Jira sites. Two sites can have
@@ -14,7 +15,10 @@ export function createTicketReader(openIssueTracker: OpenIssueTracker): TicketRe
           const account = openJiraAccount(workspace, openIssueTracker, connection.id);
           if (!account.ok) return 'unknown';
           const answer = await account.value.tracker.readTicket(ticketKey);
-          if (answer.ok) return answer.value;
+          if (answer.ok) {
+            rememberJiraTicket(workspace, connection.id, answer.value);
+            return answer.value;
+          }
           return answer.problem.kind === 'not_found' ? 'missing' : 'unknown';
         }),
       );

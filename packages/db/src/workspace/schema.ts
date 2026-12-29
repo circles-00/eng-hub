@@ -16,6 +16,8 @@ import type {
   StoredMcpConnection,
   StoredProjectItem,
   StoredPrompt,
+  StoredRedmineLink,
+  StoredRedmineSettings,
   StoredRemark,
   StoredReviewSettings,
   StoredSubmission,
@@ -97,5 +99,7 @@ export const calendarEvents = sqliteTable('calendar_events', records<StoredCalen
 export const timeEntries = sqliteTable('time_entries', records<StoredTimeEntry>());
 export const removedTimeEntries = sqliteTable('removed_time_entries', records<{ id: string }>());
 export const dayNotes = sqliteTable('day_notes', records<StoredDayNote>());
+export const redmineSettings = sqliteTable('redmine_settings', records<StoredRedmineSettings>());
+export const redmineLinks = sqliteTable('redmine_links', records<StoredRedmineLink>());
 export const agents = sqliteTable('agents', records<StoredAgent>());
 export const prompts = sqliteTable('prompts', records<StoredPrompt>());

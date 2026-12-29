@@ -12,6 +12,7 @@ import {
   listConnections,
   type OpenForge,
   type OpenIssueTracker,
+  type OpenRedmine,
   removeConnection,
   replaceToken,
   saveConnection,
@@ -22,6 +23,7 @@ export const connectionRoutes = (
   openForge: OpenForge,
   openIssueTracker: OpenIssueTracker,
   clock: Clock,
+  openRedmine?: OpenRedmine,
 ) => [
   workspaceRoute(listConnectionsRoute, (workspace) =>
     done({ connections: listConnections(workspace) }),
@@ -31,7 +33,14 @@ export const connectionRoutes = (
     replaceToken(workspace, params.connectionId, body.token),
   ),
   workspaceRoute(checkConnectionRoute, (workspace, { params }) =>
-    checkConnection(workspace, openForge, params.connectionId, clock, openIssueTracker),
+    checkConnection(
+      workspace,
+      openForge,
+      params.connectionId,
+      clock,
+      openIssueTracker,
+      openRedmine,
+    ),
   ),
   workspaceRoute(removeConnectionRoute, (workspace, { params }) =>
     removeConnection(workspace, params.connectionId),

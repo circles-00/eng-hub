@@ -1,8 +1,10 @@
 import type { ForgeName } from '@eng/contracts';
 import { fromIssueTracker, openJiraAccount } from '../day/jira-account';
+import { fromRedmine, openRedmineAccount } from '../day/redmine';
 import type { Clock } from '../ports/clock';
 import type { Forge, ForgeProblem, OpenForge } from '../ports/forge';
 import type { OpenIssueTracker } from '../ports/issue-tracker';
+import type { OpenRedmine } from '../ports/redmine';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 
@@ -48,13 +50,14 @@ export async function checkConnection(
   connectionId: string,
   clock: Clock,
   openIssueTracker?: OpenIssueTracker,
+  openRedmine?: OpenRedmine,
 ): Promise<Result<{ account: string }>> {
   const tokenNow = () => {
     const reading = workspace.secrets.read(connectionId);
     return reading.ok ? reading.secret : undefined;
   };
   const checked = tokenNow();
-  const answer = await askWho(workspace, openForge, connectionId, openIssueTracker);
+  const answer = await askWho(workspace, openForge, connectionId, openIssueTracker, openRedmine);
   // The token may have been replaced or removed in the meantime, and this says nothing of a new one.
   if (checked !== undefined && checked === tokenNow()) {
     workspace.connections.saveCheck(connectionId, {
@@ -70,10 +73,26 @@ async function askWho(
   openForge: OpenForge,
   connectionId: string,
   openIssueTracker?: OpenIssueTracker,
+  openRedmine?: OpenRedmine,
 ): Promise<Result<{ account: string }>> {
   const connection = workspace.connections.find(connectionId);
   if (!connection) {
     return refused('not_found', 'This connection does not exist in this workspace.');
+  }
+  if (connection.service === 'redmine') {
+    if (!openRedmine) {
+      return refused('unavailable', 'Redmine checks are not configured on this hub.');
+    }
+    const redmine = openRedmineAccount(workspace, openRedmine, connectionId);
+    if (!redmine.ok) return redmine;
+    const who = await redmine.value.client.whoAmI();
+    return who.ok
+      ? done({
+          account: who.value.login
+            ? `${who.value.displayName} (${who.value.login})`
+            : who.value.displayName,
+        })
+      : fromRedmine(who.problem);
   }
   if (connection.service === 'jira') {
     if (!openIssueTracker) {

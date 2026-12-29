@@ -19,10 +19,14 @@ type WorkspaceContract = RouteContract & { path: `/api/w/:workspaceId/${string}`
 /** A route inside a workspace. Its handler gets that workspace's context and nothing else. */
 export function workspaceRoute<Route extends WorkspaceContract>(
   contract: Route,
-  handle: (workspace: WorkspaceContext, request: RouteRequest<Route>) => Answer<Route>,
+  handle: (
+    workspace: WorkspaceContext,
+    request: RouteRequest<Route>,
+    signal: AbortSignal,
+  ) => Answer<Route>,
 ) {
   return (app: Hono<HubEnv>): void =>
-    addRoute(app, contract, (request, c) => handle(c.get('workspace'), request));
+    addRoute(app, contract, (request, c) => handle(c.get('workspace'), request, c.req.raw.signal));
 }
 
 /** Archived workspaces can only be read. Their tokens can still be revoked. */

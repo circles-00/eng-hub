@@ -1,8 +1,11 @@
 import {
   addDayNoteRoute,
+  addTimeEntriesBatchRoute,
   addTimeEntryRoute,
   changeDayNoteRoute,
   changeTimeEntryRoute,
+  draftTimeEntriesRoute,
+  improveDraftTimeRoute,
   listDayNotesRoute,
   listRecentTicketsRoute,
   listTicketsRoute,
@@ -21,16 +24,20 @@ import {
 } from '@eng/contracts';
 import {
   addDayNote,
+  addTimeEntries,
   addTimeEntry,
   type CalendarServices,
   changeDayNote,
   changeTimeEntry,
   createWorkflows,
   done,
+  draftTimeEntries,
+  improveDraftTimeWithAi,
   listDayNotes,
   listRecentTickets,
   listTickets,
   listTimeSummary,
+  type Machines,
   type ReviewInbox,
   readAllWorkspacesToday,
   readRunningTimer,
@@ -51,7 +58,9 @@ import { addRoute } from '../http/add-route';
 import type { HubEnv } from '../http/hub-env';
 import { workspaceRoute } from './workspace-route';
 
-type DayServices = TodayServices & TicketServices & CalendarServices & { inbox: ReviewInbox };
+type DayServices = TodayServices &
+  TicketServices &
+  CalendarServices & { inbox: ReviewInbox; machines?: Machines | undefined };
 
 /** Hub-level Day routes: global single running timer and read-only All Workspaces Today. */
 export function addHubDayRoutes(app: Hono<HubEnv>, services: TodayServices): void {
@@ -94,6 +103,16 @@ export function dayRoutes(services: DayServices) {
       startTimer(services, workspace.id, body),
     ),
     workspaceRoute(addTimeEntryRoute, (workspace, { body }) => addTimeEntry(workspace, body)),
+    workspaceRoute(addTimeEntriesBatchRoute, (workspace, { body }) => {
+      const saved = addTimeEntries(workspace, body.entries);
+      return saved.ok ? done({ entries: saved.value }) : saved;
+    }),
+    workspaceRoute(draftTimeEntriesRoute, (workspace, { body }) =>
+      draftTimeEntries(workspace, services, body),
+    ),
+    workspaceRoute(improveDraftTimeRoute, (workspace, { body }, signal) =>
+      improveDraftTimeWithAi(workspace, services, body, signal),
+    ),
     workspaceRoute(changeTimeEntryRoute, (workspace, { params, body }) =>
       changeTimeEntry(services.runningTimer, workspace, params.entryId, body),
     ),

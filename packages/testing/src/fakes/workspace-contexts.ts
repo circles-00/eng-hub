@@ -120,6 +120,8 @@ function createFakeWorkspaceContext(id: string, clock: Clock): WorkspaceContext 
     timeEntries: records(),
     removedTimeEntries: records(),
     dayNotes: records(),
+    redmineSettings: records(),
+    redmineLinks: records(),
     atomically(work) {
       const before = {
         connections: new Map(connections),

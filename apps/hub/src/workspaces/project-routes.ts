@@ -13,6 +13,7 @@ import {
   changeProject,
   done,
   findRepositories,
+  listProjects,
   listRepositories,
   type Machines,
   type OpenForge,
@@ -29,7 +30,7 @@ export const projectRoutes = ({
   openForge: OpenForge;
   machines: Machines;
 }) => [
-  workspaceRoute(listProjectsRoute, (workspace) => done({ projects: workspace.projects.list() })),
+  workspaceRoute(listProjectsRoute, (workspace) => done({ projects: listProjects(workspace) })),
   workspaceRoute(listRepositoriesRoute, (workspace, { params, query }) =>
     listRepositories(workspace, openForge, params.connectionId, query.owner),
   ),

@@ -381,3 +381,41 @@ test('an archived workspace shows its questions, and none can be asked or answer
   expect(refused).toMatchObject({ isError: true, text: expect.stringContaining('archived') });
   await client.close();
 });
+
+test('log_time_batch logs multiple entries with day defaults and rejects invalid batches atomically', async () => {
+  const client = await connect((await addTerminal()).token);
+  const bad = await call(client, 'log_time_batch', {
+    entries: [
+      { ticketKey: 'web-1', minutes: 30, comment: 'Good one' },
+      { ticketKey: 'web-2', minutes: 45, connectionId: 'missing-site' },
+    ],
+    timeZone: 'UTC',
+  });
+  expect(bad.isError).toBe(true);
+  expect((await ask('GET', inside('/time?tz=UTC'))).dayEntries).toEqual([]);
+
+  const logged = await call(client, 'log_time_batch', {
+    day: '2026-01-04',
+    timeZone: 'UTC',
+    entries: [
+      { ticketKey: 'web-1', minutes: 30, comment: 'Morning work' },
+      { ticketKey: 'web-2', minutes: 60, day: '2026-01-05', comment: 'Next day' },
+    ],
+  });
+  expect(logged.isError).toBe(false);
+  expect((await ask('GET', inside('/time?date=2026-01-04&tz=UTC'))).dayEntries).toMatchObject([
+    {
+      ticketKey: 'WEB-1',
+      spent: { kind: 'day', day: '2026-01-04', seconds: 1_800 },
+      comment: 'Morning work',
+    },
+  ]);
+  expect((await ask('GET', inside('/time?date=2026-01-05&tz=UTC'))).dayEntries).toMatchObject([
+    {
+      ticketKey: 'WEB-2',
+      spent: { kind: 'day', day: '2026-01-05', seconds: 3_600 },
+      comment: 'Next day',
+    },
+  ]);
+  await client.close();
+});

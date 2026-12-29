@@ -121,6 +121,7 @@ export async function createTestHub(
       | 'webRoot'
       | 'openForge'
       | 'openIssueTracker'
+      | 'openRedmine'
       | 'machines'
       | 'agentRuntime'
       | 'reviewEngine'
@@ -154,6 +155,7 @@ export async function createTestHub(
       logger,
       openForge: options.openForge ?? noForge,
       openIssueTracker: options.openIssueTracker ?? noIssueTracker,
+      openRedmine: options.openRedmine,
       machines: options.machines ?? noMachines,
       agentRuntime: options.agentRuntime ?? noAgentRuntime,
       stopping: stopping.signal,

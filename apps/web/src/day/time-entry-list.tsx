@@ -1,7 +1,7 @@
 import { removeTimeEntryRoute, type TimeEntry } from '@eng/contracts';
-import { Button, ConfirmDialog, List, ListRow, StatusMark } from '@eng/ui';
+import { Button, ConfirmDialog, ExternalLink, List, ListRow, StatusMark } from '@eng/ui';
 import { Link } from '@tanstack/react-router';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Lock, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useHubMutation } from '../hub/queries';
 import { useWorkspace } from '../shell/workspace';
@@ -17,9 +17,17 @@ interface TimeEntryListProps {
   hideTicket?: boolean;
   /** The day they are listed under, which the rows then don't repeat. */
   day?: string | undefined;
+  /** Edit and delete buttons only show when edit mode is open. */
+  editMode?: boolean;
 }
 
-export function TimeEntryList({ label, entries, hideTicket = false, day }: TimeEntryListProps) {
+export function TimeEntryList({
+  label,
+  entries,
+  hideTicket = false,
+  day,
+  editMode = false,
+}: TimeEntryListProps) {
   const workspace = useWorkspace();
   const [editing, setEditing] = useState<TimeEntry>();
   const [deleting, setDeleting] = useState<TimeEntry>();
@@ -37,7 +45,8 @@ export function TimeEntryList({ label, entries, hideTicket = false, day }: TimeE
     <>
       <List label={label}>
         {entries.map((entry) => {
-          const { ticketKey, ticketSummary, comment, spent } = entry;
+          const { ticketKey, ticketSummary, comment, spent, redmine } = entry;
+          const isSynced = redmine !== null && redmine !== undefined;
           return (
             <ListRow
               key={entry.id}
@@ -53,19 +62,30 @@ export function TimeEntryList({ label, entries, hideTicket = false, day }: TimeE
                     </Link>
                   )}
                   {!hideTicket && formatSpent(spent, day) && <span>{formatSpent(spent, day)}</span>}
+                  {isSynced && (
+                    <ExternalLink href={redmine.issueUrl}>Redmine #{redmine.issueId}</ExternalLink>
+                  )}
                   {comment && <span className={styles.entryNote}>{comment}</span>}
                 </span>
               }
               meta={
-                <>
+                <span className={styles.inlineRow}>
                   {isRunning(entry) && <StatusMark kind="progress">Running</StatusMark>}
+                  {isSynced && (
+                    <span className={styles.syncedMark} title="Synced to Redmine (locked)">
+                      <Lock size={13} aria-hidden />
+                      <span>Synced</span>
+                    </span>
+                  )}
                   <strong className={styles.amount}>
                     {formatTracked(entryElapsedSeconds(entry, now))}
                   </strong>
-                </>
+                </span>
               }
               action={
-                !workspace.archived && (
+                editMode &&
+                !workspace.archived &&
+                !isSynced && (
                   <div className={styles.rowActions}>
                     <Button
                       icon={Pencil}

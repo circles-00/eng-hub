@@ -1,4 +1,4 @@
-import type { ListedTicket } from '@eng/contracts';
+import { type ListedTicket, resolveRedmineLinksRoute, type TicketSummary } from '@eng/contracts';
 import {
   Button,
   ButtonLink,
@@ -10,12 +10,16 @@ import {
   Panel,
 } from '@eng/ui';
 import { Link } from '@tanstack/react-router';
-import { RefreshCw } from 'lucide-react';
+import { Link2, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
 import { Loaded } from '../hub/loaded';
+import { useHubMutation } from '../hub/queries';
 import { useWorkspacePage } from '../shell/workspace';
 import styles from './day.module.css';
 import { JiraFailure } from './jira-failure';
 import { useJiraTickets, useRefreshTickets } from './jira-queries';
+import { RedmineCreateIssueDialog } from './redmine-create-issue-dialog';
+import { useRedmineConnections, useRedmineLinks } from './redmine-queries';
 import { orderStatuses, statusId } from './status-order';
 import { describeWithoutSprints, TicketFilterBar } from './ticket-filter-bar';
 import {
@@ -30,10 +34,29 @@ export function TicketsPage() {
   const workspace = useWorkspacePage('Tickets');
   const { connections, sites, loaded, loading, failed } = useJiraTickets(workspace.id);
   const refresh = useRefreshTickets(workspace.id);
+  const { primary: redmine } = useRedmineConnections(workspace.id);
+  const { byKey: redmineLinks } = useRedmineLinks(workspace.id);
+  const resolveRedmine = useHubMutation(resolveRedmineLinksRoute);
+  const [creatingFor, setCreatingFor] = useState<TicketSummary>();
+  const allLoadedKeys = loaded.flatMap(({ data }) => data.tickets.map((t) => t.key));
 
   return (
     <>
       <PageHeader title="Tickets">
+        {redmine && allLoadedKeys.length > 0 && !workspace.archived && (
+          <Button
+            icon={Link2}
+            pending={resolveRedmine.isPending}
+            onClick={() =>
+              resolveRedmine.mutate({
+                params: { workspaceId: workspace.id, connectionId: redmine.id },
+                body: { ticketKeys: allLoadedKeys.slice(0, 100), refresh: true },
+              })
+            }
+          >
+            Match Redmine
+          </Button>
+        )}
         {sites.length > 0 && (
           <Button
             icon={RefreshCw}
@@ -88,6 +111,9 @@ export function TicketsPage() {
                 loaded={loaded}
                 isLoading={loading.length > 0}
                 showSite={sites.length > 1}
+                redmineLinks={redmineLinks}
+                canCreateInRedmine={Boolean(redmine && !workspace.archived)}
+                onCreateInRedmine={setCreatingFor}
               />
               {loading.map(({ connection, host }) => (
                 <Panel key={connection.id} title={host} flush>
@@ -98,6 +124,16 @@ export function TicketsPage() {
           )
         }
       </Loaded>
+      {creatingFor && redmine && (
+        <RedmineCreateIssueDialog
+          workspaceId={workspace.id}
+          connection={redmine}
+          ticketKey={creatingFor.key}
+          ticketSummary={creatingFor.summary}
+          issueType={creatingFor.issueType}
+          onClose={() => setCreatingFor(undefined)}
+        />
+      )}
     </>
   );
 }
@@ -109,11 +145,17 @@ function TicketGroups({
   loaded,
   isLoading,
   showSite,
+  redmineLinks,
+  canCreateInRedmine,
+  onCreateInRedmine,
 }: {
   workspaceId: string;
   loaded: readonly SiteTickets[];
   isLoading: boolean;
   showSite: boolean;
+  redmineLinks: ReturnType<typeof useRedmineLinks>['byKey'];
+  canCreateInRedmine: boolean;
+  onCreateInRedmine: (ticket: TicketSummary) => void;
 }) {
   const { filters, change } = useTicketFilters(workspaceId);
   const tickets = loaded.flatMap(({ data }) => data.tickets);
@@ -185,6 +227,9 @@ function TicketGroups({
                 workspaceId={workspaceId}
                 ticket={ticket}
                 showSite={showSite}
+                redmineLink={redmineLinks.get(ticket.key.toUpperCase())}
+                canCreateInRedmine={canCreateInRedmine}
+                onCreateInRedmine={onCreateInRedmine}
               />
             ))}
           </List>

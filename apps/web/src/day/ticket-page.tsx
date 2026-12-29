@@ -1,5 +1,6 @@
 import {
   readTicketRecordRoute,
+  resolveRedmineLinksRoute,
   type TicketDetail,
   type TicketTransition,
   transitionTicketRoute,
@@ -19,7 +20,7 @@ import {
 } from '@eng/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
-import { ArrowRight, Bot, Compass, Plus } from 'lucide-react';
+import { ArrowRight, Bot, Check, Compass, Pencil, Plus, Search } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { AgentStateMark } from '../agents/agent-words';
 import { StartAgentDialog } from '../agents/start-agent-dialog';
@@ -35,6 +36,8 @@ import { JiraFailure } from './jira-failure';
 import { ticketQuery, useTicket } from './jira-queries';
 import { LogTimeButton } from './log-time-button';
 import { NoteRow } from './note-row';
+import { RedmineCreateIssueDialog } from './redmine-create-issue-dialog';
+import { useRedmineConnections, useRedmineLinks } from './redmine-queries';
 import { SafeText } from './safe-text';
 import { ticketLink } from './ticket-link';
 import { TimeEntryList } from './time-entry-list';
@@ -47,6 +50,12 @@ export function TicketPage() {
   const workspace = useWorkspacePage(key);
   const { openQuickAdd } = useDayShell();
   const [startingMode, setStartingMode] = useState<'default' | 'plan' | null>(null);
+  const [editTimeMode, setEditTimeMode] = useState(false);
+  const [creatingRedmine, setCreatingRedmine] = useState(false);
+  const { primary: redmine } = useRedmineConnections(workspace.id);
+  const { byKey: redmineLinks } = useRedmineLinks(workspace.id);
+  const redmineLink = redmineLinks.get(key);
+  const resolveRedmine = useHubMutation(resolveRedmineLinksRoute);
   const { connections, sites, loaded, loading, failed } = useTicket(workspace.id, key, site);
   const [first, ...others] = loaded;
   // The same key on two sites is two tickets, and only the user knows which one is meant.
@@ -75,6 +84,31 @@ export function TicketPage() {
               ticket && <span>{ticket.site}</span>
             )}
             {ticket && <ExternalLink href={ticket.url}>Open in Jira</ExternalLink>}
+            {redmineLink && (
+              <ExternalLink href={redmineLink.issue.url}>
+                Open in Redmine (#{redmineLink.issue.id})
+              </ExternalLink>
+            )}
+            {redmine && !redmineLink && !workspace.archived && (
+              <>
+                <Button
+                  variant="quiet"
+                  icon={Search}
+                  pending={resolveRedmine.isPending}
+                  onClick={() =>
+                    resolveRedmine.mutate({
+                      params: { workspaceId: workspace.id, connectionId: redmine.id },
+                      body: { ticketKeys: [key], refresh: true },
+                    })
+                  }
+                >
+                  Find in Redmine
+                </Button>
+                <Button variant="quiet" icon={Plus} onClick={() => setCreatingRedmine(true)}>
+                  Create in Redmine
+                </Button>
+              </>
+            )}
           </span>
         }
         back={{
@@ -202,11 +236,31 @@ export function TicketPage() {
                   )}
                 </Panel>
 
-                <Panel title="Tracked time" flush>
+                <Panel
+                  title="Tracked time"
+                  flush
+                  action={
+                    !workspace.archived &&
+                    record.timeEntries.length > 0 && (
+                      <Button
+                        variant="quiet"
+                        icon={editTimeMode ? Check : Pencil}
+                        onClick={() => setEditTimeMode((current) => !current)}
+                      >
+                        {editTimeMode ? 'Done editing' : 'Edit'}
+                      </Button>
+                    )
+                  }
+                >
                   {record.timeEntries.length === 0 ? (
                     <EmptyState title="No time logged on this ticket yet" />
                   ) : (
-                    <TimeEntryList label="Tracked time" entries={record.timeEntries} hideTicket />
+                    <TimeEntryList
+                      label="Tracked time"
+                      entries={record.timeEntries}
+                      hideTicket
+                      editMode={editTimeMode}
+                    />
                   )}
                 </Panel>
               </>
@@ -278,6 +332,16 @@ export function TicketPage() {
           source={{ kind: 'ticket', ticketKey: key, connectionId: connectionId ?? null }}
           initialWorkMode={startingMode === 'plan' ? 'plan' : undefined}
           onClose={() => setStartingMode(null)}
+        />
+      )}
+      {creatingRedmine && redmine && (
+        <RedmineCreateIssueDialog
+          workspaceId={workspace.id}
+          connection={redmine}
+          ticketKey={key}
+          ticketSummary={summary ?? null}
+          issueType={ticket?.issueType}
+          onClose={() => setCreatingRedmine(false)}
         />
       )}
     </>

@@ -23,6 +23,7 @@ import {
   entryDurationSeconds,
   isInWindow,
   localDateString,
+  monthWindow,
   newestFirst,
   normalizeTimeZone,
   type TimeWindow,
@@ -52,6 +53,7 @@ export function toTimeEntry(workspace: WorkspaceContext, entry: StoredTimeEntry)
         : { kind: 'clock', startedAt: entry.startedAt, endedAt: entry.endedAt },
     comment: entry.comment,
     connectionId: connectionIdOf(workspace, entry),
+    redmine: entry.redmine ?? null,
   };
 }
 
@@ -242,6 +244,7 @@ export function listTimeSummary(
   const date = query.date ?? localDateString(now, timeZone);
   const day = dayWindow(date, timeZone);
   const week = weekWindow(date, timeZone);
+  const month = monthWindow(date, timeZone);
 
   const stored = workspace.timeEntries.list();
   const projects = workspace.projects.list();
@@ -251,16 +254,48 @@ export function listTimeSummary(
       timeZone,
     ).map((entry) => toTimeEntry(workspace, entry));
 
+  const unsyncedStored = newestFirst(
+    stored.filter((entry) => !isRunning(entry) && !entry.redmine),
+    timeZone,
+  );
+  const unsyncedSeconds = unsyncedStored.reduce(
+    (sum, entry) => sum + entryDurationSeconds(entry, nowMs),
+    0,
+  );
+
+  const redmineSettings = workspace.redmineSettings.list()[0];
+  const fullDaySeconds = Math.round((redmineSettings?.dailyTargetHours ?? 4) * 3600);
+  const secondsByMonthDay = new Map<string, number>();
+  for (const entry of stored) {
+    if (!isInWindow(entry, month, nowMs)) continue;
+    const entryDay =
+      entry.day !== undefined ? entry.day : localDateString(new Date(entry.startedAt), timeZone);
+    if (entryDay < month.firstDay || entryDay > month.lastDay) continue;
+    secondsByMonthDay.set(
+      entryDay,
+      (secondsByMonthDay.get(entryDay) ?? 0) + entryDurationSeconds(entry, nowMs),
+    );
+  }
+  let monthLoggedDays = 0;
+  for (const daySeconds of secondsByMonthDay.values()) {
+    if (daySeconds >= fullDaySeconds) monthLoggedDays += 1;
+  }
+
   return {
     date,
     weekStart: week.firstDay,
     weekEnd: week.lastDay,
+    month: date.slice(0, 7),
     timeZone,
     dayEntries: entriesIn(day),
     weekEntries: entriesIn(week),
+    unsyncedEntries: unsyncedStored.map((entry) => toTimeEntry(workspace, entry)),
+    unsyncedSeconds,
     running: readRunningTimer(services),
     dayTotals: computeTotals(stored, projects, day, nowMs),
     weekTotals: computeTotals(stored, projects, week, nowMs),
+    monthTotalSeconds: computeTotals(stored, projects, month, nowMs).totalSeconds,
+    monthLoggedDays,
   };
 }
 
@@ -295,20 +330,21 @@ function readSpent(spent: TimeSpent, mayRun: boolean): Result<ClockTime | DayTim
   return done({ startedAt, endedAt });
 }
 
-/** Adds an entry once. Asking again with its ID answers with the entry as it is now. */
-export function addTimeEntry(
+export interface AddTimeEntryInput {
+  entryId: string;
+  ticketKey: string;
+  ticketSummary?: string | undefined;
+  connectionId?: string | undefined;
+  spent: TimeSpent;
+  comment?: string | undefined;
+}
+
+function prepareTimeEntry(
   workspace: WorkspaceContext,
-  input: {
-    entryId: string;
-    ticketKey: string;
-    ticketSummary?: string | undefined;
-    connectionId?: string | undefined;
-    spent: TimeSpent;
-    comment?: string | undefined;
-  },
-): Result<TimeEntry> {
+  input: AddTimeEntryInput,
+): Result<{ existing: TimeEntry } | { stored: StoredTimeEntry }> {
   const existing = workspace.timeEntries.find(input.entryId);
-  if (existing) return done(toTimeEntry(workspace, existing));
+  if (existing) return done({ existing: toTimeEntry(workspace, existing) });
   if (workspace.removedTimeEntries.find(input.entryId)) {
     return refused(
       'conflict',
@@ -319,16 +355,51 @@ export function addTimeEntry(
   if (!site.ok) return site;
   const spent = readSpent(input.spent, false);
   if (!spent.ok) return spent;
-  const entry: StoredTimeEntry = {
-    id: input.entryId,
-    ticketKey: input.ticketKey.trim().toUpperCase(),
-    ticketSummary: input.ticketSummary?.trim() || null,
-    comment: input.comment?.trim() ?? '',
-    site: site.value,
-    ...spent.value,
-  };
-  workspace.timeEntries.save(entry);
-  return done(toTimeEntry(workspace, entry));
+  return done({
+    stored: {
+      id: input.entryId,
+      ticketKey: input.ticketKey.trim().toUpperCase(),
+      ticketSummary: input.ticketSummary?.trim() || null,
+      comment: input.comment?.trim() ?? '',
+      site: site.value,
+      ...spent.value,
+    },
+  });
+}
+
+/** Adds an entry once. Asking again with its ID answers with the entry as it is now. */
+export function addTimeEntry(
+  workspace: WorkspaceContext,
+  input: AddTimeEntryInput,
+): Result<TimeEntry> {
+  const prepared = prepareTimeEntry(workspace, input);
+  if (!prepared.ok) return prepared;
+  if ('existing' in prepared.value) return done(prepared.value.existing);
+  workspace.timeEntries.save(prepared.value.stored);
+  return done(toTimeEntry(workspace, prepared.value.stored));
+}
+
+/** Adds several entries at once. If any entry is invalid, none are saved. */
+export function addTimeEntries(
+  workspace: WorkspaceContext,
+  inputs: readonly AddTimeEntryInput[],
+): Result<TimeEntry[]> {
+  const prepared: ({ existing: TimeEntry } | { stored: StoredTimeEntry })[] = [];
+  for (const input of inputs) {
+    const next = prepareTimeEntry(workspace, input);
+    if (!next.ok) return next;
+    prepared.push(next.value);
+  }
+  const saved: TimeEntry[] = [];
+  for (const item of prepared) {
+    if ('existing' in item) {
+      saved.push(item.existing);
+    } else {
+      workspace.timeEntries.save(item.stored);
+      saved.push(toTimeEntry(workspace, item.stored));
+    }
+  }
+  return done(saved);
 }
 
 export function changeTimeEntry(
@@ -346,6 +417,9 @@ export function changeTimeEntry(
 ): Result<TimeEntry> {
   const existing = workspace.timeEntries.find(entryId);
   if (!existing) return refused('not_found', 'This time entry does not exist in this workspace.');
+  if (existing.redmine) {
+    return refused('conflict', 'This time entry is synced to Redmine and can’t be edited.');
+  }
   const site = siteOf(workspace, patch.connectionId);
   if (!site.ok) return site;
   const spent = patch.spent ? readSpent(patch.spent, isRunning(existing)) : done(timeOf(existing));
@@ -389,6 +463,9 @@ export function removeTimeEntry(
 ): Result<{ done: true }> {
   const existing = workspace.timeEntries.find(entryId);
   if (!existing) return refused('not_found', 'This time entry does not exist in this workspace.');
+  if (existing.redmine) {
+    return refused('conflict', 'This time entry is synced to Redmine and can’t be deleted.');
+  }
 
   workspace.atomically(() => {
     workspace.timeEntries.remove(entryId);

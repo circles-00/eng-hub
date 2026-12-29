@@ -203,9 +203,7 @@ export function createSurvey({ run }: Pick<MachineExecutor, 'run'>, agents: Agen
 
     async skills(machine, folder) {
       const found = await lines(machine, listSkills, folder);
-      return found.ok
-        ? { ok: true, value: found.value.map((path) => path.replace(/\/+$/, '')) }
-        : found;
+      return found.ok ? { ok: true, value: found.value.map(normalizePath) } : found;
     },
 
     async repositories(machine, folder) {
@@ -213,7 +211,7 @@ export function createSurvey({ run }: Pick<MachineExecutor, 'run'>, agents: Agen
       if (!found.ok) return found;
       const value = found.value.map((line): FoundRepository => {
         const [path = '', remote = '', branch = ''] = line.split('\t');
-        return { path, remote: remote || null, branch: branch || null };
+        return { path: normalizePath(path), remote: remote || null, branch: branch || null };
       });
       return { ok: true, value };
     },
@@ -232,6 +230,11 @@ function part(
   more: Partial<MachinePart> = {},
 ): MachinePart {
   return { part: name, state, version: null, path: null, problem: null, command: null, ...more };
+}
+
+function normalizePath(path: string): string {
+  const collapsed = path.replace(/\/{2,}/g, '/');
+  return collapsed.length > 1 ? collapsed.replace(/\/+$/, '') : collapsed;
 }
 
 function textOf(output: Uint8Array): string[] {

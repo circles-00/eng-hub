@@ -14,6 +14,7 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { connectionAt, fromIssueTracker, openJiraAccount } from './jira-account';
 import { listDayNotes } from './notes';
+import { rememberJiraTicket, rememberJiraTickets } from './ticket-cache';
 import {
   entryDurationSeconds,
   newestFirst,
@@ -41,6 +42,10 @@ export async function listTickets(
   const { tracker, site } = account.value;
   const listed = await tracker.listAssigned();
   if (!listed.ok) return fromIssueTracker(listed.problem);
+  rememberJiraTickets(workspace, connectionId, listed.value.tickets, {
+    fromAssignedList: true,
+    nowMs: clock.now().getTime(),
+  });
   const summarise = ticketSummariser(workspace, clock, connectionId, site);
   const tickets = listed.value.tickets
     .map(({ inCurrentSprint, ...ticket }) => ({ ...summarise(ticket), inCurrentSprint }))
@@ -71,6 +76,7 @@ export async function readTicket(
   if (!account.ok) return account;
   const answer = await account.value.tracker.readTicket(rawKey.trim().toUpperCase());
   if (!answer.ok) return fromIssueTracker(answer.problem);
+  rememberJiraTicket(workspace, connectionId, answer.value);
   const { description, comments, transitions, ...ticket } = answer.value;
   const summarise = ticketSummariser(workspace, clock, connectionId, account.value.site);
   return done({ ...summarise(ticket), description, comments, transitions });

@@ -15,6 +15,7 @@
     "@eng/forge": "workspace:*",
     "@eng/jira": "workspace:*",
     "@eng/machines": "workspace:*",
+    "@eng/redmine": "workspace:*",
     "@eng/review-tools": "workspace:*",
     "@modelcontextprotocol/server": "^2.6.0",
     "@simplewebauthn/server": "^14.2.1",

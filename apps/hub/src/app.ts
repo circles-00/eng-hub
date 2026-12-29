@@ -24,6 +24,7 @@ import {
   type Notifier,
   type OpenForge,
   type OpenIssueTracker,
+  type OpenRedmine,
   openWorkspace,
   type Records,
   type ReviewEngine,
@@ -73,6 +74,7 @@ import { addHubPushRoutes, notificationRoutes } from './workspaces/notification-
 import { projectLibraryRoutes } from './workspaces/project-library-routes';
 import { projectRoutes } from './workspaces/project-routes';
 import { questionRoutes } from './workspaces/question-routes';
+import { redmineRoutes } from './workspaces/redmine-routes';
 import { reviewRoutes } from './workspaces/review-routes';
 import { reviewToolRoutes } from './workspaces/review-tool-routes';
 import { terminalRoutes } from './workspaces/terminal-routes';
@@ -91,6 +93,7 @@ export interface AppOptions extends LoginOptions {
   notifier?: Notifier | undefined;
   openForge: OpenForge;
   openIssueTracker: OpenIssueTracker;
+  openRedmine?: OpenRedmine | undefined;
   machines: Machines;
   agentRuntime: AgentRuntime;
   /** Ends what the hub keeps doing by itself. */
@@ -238,8 +241,13 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   addHubDayRoutes(app, services);
   addHubPushRoutes(app, options);
   app.use(workspacePath, enterWorkspace(options));
+  const openRedmine: OpenRedmine =
+    options.openRedmine ??
+    (() => {
+      throw new Error('Redmine is not configured on this hub');
+    });
   for (const add of [
-    ...connectionRoutes(options.openForge, options.openIssueTracker, options.clock),
+    ...connectionRoutes(options.openForge, options.openIssueTracker, options.clock, openRedmine),
     ...auditRoutes,
     ...mcpRoutes(services),
     ...questionRoutes(questions),
@@ -256,6 +264,11 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...toolUsageRoutes(options),
     ...calendarRoutes(options),
     ...dayRoutes(services),
+    ...redmineRoutes({
+      openRedmine,
+      openIssueTracker: options.openIssueTracker,
+      clock: options.clock,
+    }),
     ...terminalRoutes(terminals),
     ...agentRoutes({
       ...services,

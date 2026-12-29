@@ -214,6 +214,24 @@ test('copies a command at an address without https', async ({ gallery, galleryUr
   await expect(prompt).toHaveValue('claude auth login');
 });
 
+test('main content fills the width beside the sidebar on wide screens', async ({
+  gallery,
+  viewport,
+}) => {
+  if (!viewport || viewport.width < 1024) return;
+  await gallery.setViewportSize({ width: 1920, height: 900 });
+  await gallery.goto('/northwind/agents');
+  const sidebar = await gallery.locator('nav[aria-label="Sections"]').first().boundingBox();
+  const main = await gallery.locator('main').boundingBox();
+  expect(sidebar).not.toBeNull();
+  expect(main).not.toBeNull();
+  if (!sidebar || !main) return;
+  expect(Math.round(main.x)).toBe(Math.round(sidebar.width));
+  expect(Math.round(main.x + main.width)).toBe(1920);
+  await expect(gallery.locator('main')).toHaveCSS('padding-left', '32px');
+  await expect(gallery.locator('main')).toHaveCSS('padding-right', '32px');
+});
+
 function measure(page: Page) {
   return page.evaluate(() => {
     const targets = document.querySelectorAll('button, select, textarea, label:has(input), a');

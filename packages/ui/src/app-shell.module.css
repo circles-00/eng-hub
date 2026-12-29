@@ -25,6 +25,29 @@
   height: 100dvh;
   padding: var(--space-3) var(--space-2);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.24) transparent;
+}
+
+.sidebar::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.22);
+}
+
+.sidebar:hover::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.38);
+}
+
+.sidebar::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 0.52);
 }
 
 .topbar,
@@ -73,19 +96,6 @@
   cursor: pointer;
 }
 
-.expandButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--corner);
-  color: inherit;
-  cursor: pointer;
-}
-
 .subItem {
   display: flex;
   align-items: center;
@@ -103,7 +113,6 @@
 .switcher,
 .item,
 .groupToggle,
-.expandButton,
 .subItem {
   --rest: transparent;
   --hovered: rgb(255 255 255 / 0.12);
@@ -116,10 +125,12 @@
 }
 
 /* Darker than the bar, where the others get lighter. It lightens too, and stays darker. */
-.item[aria-current="page"],
+.item[aria-current="page"]:not(.parentItem),
+.parentItem[aria-current="page"][aria-expanded="false"],
 .subItem[aria-current="page"],
 .switcher[aria-expanded="true"],
-.item[aria-expanded="true"] {
+.rest .item[aria-expanded="true"],
+.tabs .item[aria-expanded="true"] {
   --rest: rgb(0 0 0 / 0.36);
   --hovered: rgb(0 0 0 / 0.24);
   --pressed: rgb(0 0 0 / 0.14);
@@ -129,7 +140,6 @@
   .switcher:hover,
   .item:hover,
   .groupToggle:hover,
-  .expandButton:hover,
   .subItem:hover {
     background: var(--hovered);
   }
@@ -138,7 +148,6 @@
 .switcher:active,
 .item:active,
 .groupToggle:active,
-.expandButton:active,
 .subItem:active {
   background: var(--pressed);
 }
@@ -220,34 +229,26 @@
   gap: 2px;
 }
 
-.parentRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px;
-  align-items: center;
+.chevron {
+  margin-left: auto;
 }
 
-.parentItem {
-  min-width: 0;
+.count + .chevron {
+  margin-left: 0;
 }
 
 .subList {
   display: grid;
   gap: 2px;
-  margin-left: var(--space-5);
+  margin-left: calc(var(--space-3) + 10px);
   padding-left: var(--space-2);
   border-left: 1px solid rgb(255 255 255 / 0.24);
 }
 
 @media (pointer: coarse) {
   .groupToggle,
-  .expandButton,
   .subItem {
     min-height: 44px;
-  }
-
-  .expandButton {
-    min-width: 44px;
   }
 }
 
@@ -279,12 +280,10 @@
   gap: var(--space-4);
   align-content: start;
   width: 100%;
-  max-width: 1184px;
   padding: var(--space-4) var(--space-8) var(--space-8);
 }
 
 .compact .main {
-  max-width: none;
   padding-inline: var(--space-6);
 }
 

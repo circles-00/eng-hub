@@ -1,5 +1,6 @@
 import {
   type Connection,
+  type ListedTicket,
   listConnectionsRoute,
   listTicketsRoute,
   type RouteContract,
@@ -99,12 +100,25 @@ function hostOf({ address, label }: Connection): string {
   return address ? new URL(address).host : label;
 }
 
+const isInProgressStatus = (status: string) =>
+  status
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, ' ') === 'in progress';
+
 /** For Today: what the user works on, and what comes after it. */
-export function sortTickets({ loaded }: Pick<ReturnType<typeof useJiraTickets>, 'loaded'>) {
+export function sortTickets({
+  loaded,
+}: {
+  loaded: readonly { data: { tickets: readonly ListedTicket[] } }[];
+}) {
   const tickets = loaded.flatMap(({ data }) => data.tickets);
   const toDo = tickets.filter(({ statusCategory }) => statusCategory === 'todo');
   return {
-    inProgress: tickets.filter(({ statusCategory }) => statusCategory === 'in_progress'),
+    inProgress: tickets.filter(
+      ({ statusCategory, status }) =>
+        statusCategory === 'in_progress' && isInProgressStatus(status),
+    ),
     next: toDo.find(({ inCurrentSprint }) => inCurrentSprint) ?? toDo[0],
   };
 }

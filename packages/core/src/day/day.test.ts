@@ -8,6 +8,7 @@ import { checkConnection } from '../reviews/account';
 import { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './notes';
 import { listTickets, readTicket, readTicketRecord, transitionTicket } from './tickets';
 import {
+  addTimeEntries,
   addTimeEntry,
   changeTimeEntry,
   listRecentTickets,
@@ -276,6 +277,58 @@ describe('Time logged by hand (DY-3, DY-4)', () => {
     });
   });
 
+  test('a batch logs every entry or refuses the whole batch when one is invalid', () => {
+    const { makeWorkspace } = setUpDay();
+    const { context, connection } = makeWorkspace('Acme', 'https://acme.atlassian.net');
+    const bad = addTimeEntries(context, [
+      {
+        entryId: newId(),
+        ticketKey: 'web-1',
+        connectionId: connection.id,
+        spent: { kind: 'day', day: '2026-01-05', seconds: 1_800 },
+      },
+      {
+        entryId: newId(),
+        ticketKey: 'web-2',
+        connectionId: 'missing-site',
+        spent: { kind: 'day', day: '2026-01-05', seconds: 3_600 },
+      },
+    ]);
+    expect(bad).toMatchObject({ ok: false, problem: { code: 'not_found' } });
+    expect(context.timeEntries.list()).toEqual([]);
+
+    const added = addTimeEntries(context, [
+      {
+        entryId: newId(),
+        ticketKey: 'web-1',
+        connectionId: connection.id,
+        spent: { kind: 'day', day: '2026-01-05', seconds: 1_800 },
+        comment: 'Review',
+      },
+      {
+        entryId: newId(),
+        ticketKey: 'web-2',
+        spent: { kind: 'day', day: '2026-01-04', seconds: 3_600 },
+      },
+    ]);
+    if (!added.ok) throw new Error(added.problem.message);
+    expect(added.value).toMatchObject([
+      {
+        ticketKey: 'WEB-1',
+        connectionId: connection.id,
+        spent: { kind: 'day', day: '2026-01-05', seconds: 1_800 },
+        comment: 'Review',
+      },
+      {
+        ticketKey: 'WEB-2',
+        connectionId: null,
+        spent: { kind: 'day', day: '2026-01-04', seconds: 3_600 },
+        comment: '',
+      },
+    ]);
+    expect(context.timeEntries.list()).toHaveLength(2);
+  });
+
   test('an entry is added once per ID, and a deleted one stays deleted', () => {
     const { services, makeWorkspace } = setUpDay();
     const { context } = makeWorkspace('Acme', 'https://acme.atlassian.net');
@@ -346,6 +399,7 @@ describe('Time logged by hand (DY-3, DY-4)', () => {
         ticketSummary: 'Fix auth',
         comment: 'Sent once',
         connectionId: connection.id,
+        redmine: null,
         spent: clock9to('2026-01-05T10:00:00.000Z'),
       },
     ]);

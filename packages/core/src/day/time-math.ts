@@ -151,6 +151,15 @@ export function weekWindow(date: string, timeZone: string): TimeWindow {
   return windowOf(monday, addCalendarDays(monday, 6), timeZone);
 }
 
+/** The full calendar month that contains `date`. */
+export function monthWindow(date: string, timeZone: string): TimeWindow {
+  const { year, month } = parseCalendarDate(date);
+  const firstDay = formatCalendarDate(year, month, 1);
+  const lastDate = new Date(Date.UTC(year, month, 0));
+  const lastDay = formatCalendarDate(year, month, lastDate.getUTCDate());
+  return windowOf(firstDay, lastDay, timeZone);
+}
+
 /**
  * Exact seconds of a time entry. Between two moments that is what really went by, also when the
  * clocks changed in between.

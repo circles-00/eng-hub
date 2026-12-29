@@ -8,6 +8,7 @@ const adapters = [
   'review-tools',
   'forge',
   'jira',
+  'redmine',
   'calendar',
 ].map((name) => `packages/${name}`);
 const contracts = 'packages/contracts';

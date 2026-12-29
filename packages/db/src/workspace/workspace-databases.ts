@@ -33,6 +33,8 @@ import {
   projectLibrary,
   projects,
   prompts,
+  redmineLinks,
+  redmineSettings,
   remarks,
   removedTimeEntries,
   reviewSettings,
@@ -107,6 +109,8 @@ export function openWorkspaceDatabases({
       timeEntries: openRecords(db, timeEntries),
       removedTimeEntries: openRecords(db, removedTimeEntries),
       dayNotes: openRecords(db, dayNotes),
+      redmineSettings: openRecords(db, redmineSettings),
+      redmineLinks: openRecords(db, redmineLinks),
       atomically: (work) => db.$client.transaction(work).immediate(),
     };
     opened.set(workspaceId, { db, context });

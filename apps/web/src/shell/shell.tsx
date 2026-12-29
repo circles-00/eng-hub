@@ -12,6 +12,7 @@ import {
 import {
   BookOpen,
   Bot,
+  Calendar,
   Clock,
   FolderGit2,
   GitPullRequest,
@@ -25,6 +26,7 @@ import {
   Settings,
   Sun,
   Ticket,
+  User,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { needsUser } from '../agents/agent-words';
@@ -110,6 +112,7 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
     enabled: !workspace.damaged,
   });
   const needsYouCount = todayQuery.data ? whatNeedsYou(todayQuery.data).count : 0;
+  const hasCalendar = (todayQuery.data?.schedule.calendarsCount ?? 0) > 0;
 
   useEffect(() => applyWorkspaceColour(workspace.colour), [workspace.colour]);
   useLive(workspace.id, !workspace.damaged);
@@ -170,6 +173,15 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
                   icon: Clock,
                   link: <Link to="/w/$workspaceId/time" params={params} />,
                 },
+                ...(hasCalendar
+                  ? [
+                      {
+                        label: 'Calendar',
+                        icon: Calendar,
+                        link: <Link to="/w/$workspaceId/calendar" params={params} />,
+                      },
+                    ]
+                  : []),
               ],
             },
             {
@@ -252,23 +264,28 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
               ],
             },
           ]}
-          rest={[
-            {
-              label: 'Workspaces',
-              icon: LayoutGrid,
-              link: <Link to="/w/$workspaceId/workspaces" params={params} />,
-            },
-            {
-              label: 'Sign-in',
-              icon: KeyRound,
-              link: <Link to="/w/$workspaceId/sign-in" params={params} />,
-            },
-            {
-              label: dark ? 'Light theme' : 'Dark theme',
-              icon: dark ? Sun : Moon,
-              link: <button type="button" onClick={switchTheme} />,
-            },
-          ]}
+          rest={[]}
+          account={{
+            label: 'My account',
+            icon: User,
+            items: [
+              {
+                label: 'Workspaces',
+                icon: LayoutGrid,
+                link: <Link to="/w/$workspaceId/workspaces" params={params} />,
+              },
+              {
+                label: 'Sign-in',
+                icon: KeyRound,
+                link: <Link to="/w/$workspaceId/sign-in" params={params} />,
+              },
+              {
+                label: dark ? 'Light theme' : 'Dark theme',
+                icon: dark ? Sun : Moon,
+                link: <button type="button" onClick={switchTheme} />,
+              },
+            ],
+          }}
         >
           <HubNotice />
           <DayNotice />

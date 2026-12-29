@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { doneSchema } from './done';
 import type { RouteContract } from './route';
 
-export const connectionServices = ['github', 'gitlab', 'jira'] as const;
+export const connectionServices = ['github', 'gitlab', 'jira', 'redmine'] as const;
 
 const serviceSchema = z.enum(connectionServices);
 

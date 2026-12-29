@@ -22,6 +22,7 @@ export * from './notifications';
 export * from './passkeys';
 export * from './places';
 export * from './projects';
+export * from './redmine';
 export * from './review-tools';
 export * from './reviews';
 export type {

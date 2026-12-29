@@ -383,13 +383,24 @@ function SchedulePanel({
   schedule: TodayResponse['schedule'];
   timeZone: string;
 }) {
+  const { id: workspaceId } = useWorkspace();
   const now = useNow(30_000);
-  const { events, syncProblem } = schedule;
+  const { events, syncProblem, calendarsCount } = schedule;
   if (events.length === 0 && !syncProblem) return null;
   const ended = events.filter((event) => hasEnded(event, now));
   const ahead = events.filter((event) => !hasEnded(event, now));
   return (
-    <Panel title="Schedule" flush>
+    <Panel
+      title="Schedule"
+      action={
+        calendarsCount > 0 && (
+          <ButtonLink link={<Link to="/w/$workspaceId/calendar" params={{ workspaceId }} />}>
+            Open calendar
+          </ButtonLink>
+        )
+      }
+      flush
+    >
       {syncProblem && (
         <div className={styles.groupNotice}>
           <Notice kind="warning" title={syncProblem} />

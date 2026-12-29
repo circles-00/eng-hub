@@ -7,10 +7,11 @@ import type { Opener } from './opener';
 interface MenuProps {
   /** The button that opens it. */
   trigger: ReactElement;
+  align?: 'start' | 'end';
   children: ReactNode;
 }
 
-export function Menu({ trigger, children }: MenuProps) {
+export function Menu({ trigger, align = 'start', children }: MenuProps) {
   // Radix's modal menu locks scrolling with an inline style, which the hub refuses (decision 0004).
   // The shield takes the tap that closes the menu, so it does not also press what is underneath.
   return (
@@ -22,7 +23,7 @@ export function Menu({ trigger, children }: MenuProps) {
       <Radix.Portal>
         <Radix.Content
           className={styles.menu}
-          align="start"
+          align={align}
           sideOffset={4}
           collisionPadding={8}
           loop

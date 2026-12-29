@@ -6,6 +6,7 @@ import {
   agentTools,
   defaultAgentDefaults,
 } from '@eng/contracts';
+import { normalizeCheckoutPath } from '../machines/checkouts';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 
@@ -16,7 +17,7 @@ export function readAgentDefaults({ agentSettings }: WorkspaceContext): AgentDef
   if (!stored) return defaultAgentDefaults;
   return {
     locationMode: stored.locationMode,
-    defaultDirectory: stored.defaultDirectory,
+    defaultDirectory: normalizeCheckoutPath(stored.defaultDirectory) || '~',
     defaultWorktree: stored.defaultWorktree,
     workMode: stored.workMode,
     // Pushing is only for who chose it, so anything unclear means that it isn't allowed.
@@ -45,7 +46,7 @@ export function saveAgentDefaults(
 
   const saved: AgentDefaults = {
     locationMode: input.locationMode,
-    defaultDirectory: input.defaultDirectory.trim() || '~',
+    defaultDirectory: normalizeCheckoutPath(input.defaultDirectory) || '~',
     defaultWorktree: input.defaultWorktree,
     workMode: input.workMode,
     prPolicy: input.prPolicy,

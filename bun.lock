@@ -25,6 +25,7 @@
         "@eng/forge": "workspace:*",
         "@eng/jira": "workspace:*",
         "@eng/machines": "workspace:*",
+        "@eng/redmine": "workspace:*",
         "@eng/review-tools": "workspace:*",
         "@modelcontextprotocol/server": "^2.6.0",
         "@simplewebauthn/server": "^14.2.1",
@@ -148,6 +149,17 @@
         "@eng/testing": "workspace:*",
       },
     },
+    "packages/redmine": {
+      "name": "@eng/redmine",
+      "dependencies": {
+        "@eng/contracts": "workspace:*",
+        "@eng/core": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@eng/testing": "workspace:*",
+      },
+    },
     "packages/review-tools": {
       "name": "@eng/review-tools",
       "dependencies": {
@@ -233,6 +245,8 @@
     "@eng/jira": ["@eng/jira@workspace:packages/jira"],
 
     "@eng/machines": ["@eng/machines@workspace:packages/machines"],
+
+    "@eng/redmine": ["@eng/redmine@workspace:packages/redmine"],
 
     "@eng/review-tools": ["@eng/review-tools@workspace:packages/review-tools"],
 

@@ -80,6 +80,16 @@ const timeSpentInputSchema = z.discriminatedUnion('kind', [
   daySpentSchema,
 ]);
 
+const redmineEntrySyncSchema = z.object({
+  connectionId: z.string(),
+  issueId: z.number().int().positive(),
+  issueUrl: z.string(),
+  timeEntryId: z.number().int().positive(),
+  syncedAt: z.iso.datetime(),
+});
+
+export type RedmineEntrySync = z.infer<typeof redmineEntrySyncSchema>;
+
 const timeEntrySchema = z.object({
   id: z.string(),
   ticketKey: z.string(),
@@ -88,6 +98,8 @@ const timeEntrySchema = z.object({
   comment: z.string(),
   /** Which Jira site the ticket is on, when that is known. */
   connectionId: z.string().nullable(),
+  /** Present once pushed to or pulled from Redmine. Synced entries are immutable. */
+  redmine: redmineEntrySyncSchema.nullable().optional(),
 });
 
 export type TimeEntry = z.infer<typeof timeEntrySchema>;
@@ -233,13 +245,22 @@ const timeSummarySchema = z.object({
   date: isoDateSchema,
   weekStart: isoDateSchema,
   weekEnd: isoDateSchema,
+  /** `YYYY-MM` of the selected day. */
+  month: z.string(),
   timeZone: z.string(),
   /** Those with time in the day or week, newest first. */
   dayEntries: z.array(timeEntrySchema),
   weekEntries: z.array(timeEntrySchema),
+  /** All non-running entries across all time not yet synced to Redmine, newest first. */
+  unsyncedEntries: z.array(timeEntrySchema),
+  unsyncedSeconds: z.number().int().min(0),
   running: runningTimerSchema.nullable(),
   dayTotals: timeTotalsBucketSchema,
   weekTotals: timeTotalsBucketSchema,
+  /** Total logged seconds in the calendar month of `date`. */
+  monthTotalSeconds: z.number().int().min(0),
+  /** Number of days in the calendar month meeting the daily logged target (default 4h). */
+  monthLoggedDays: z.number().int().min(0),
 });
 
 export type TimeSummary = z.infer<typeof timeSummarySchema>;
@@ -516,6 +537,89 @@ export const addTimeEntryRoute = {
   }),
   /** An entry that was already there is answered as it is, also when the rest differs from it. */
   response: timeEntrySchema,
+} as const satisfies RouteContract;
+
+export const addTimeEntriesBatchRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/time/entries/batch',
+  body: z.object({
+    entries: z
+      .array(
+        z.object({
+          entryId: z.string().regex(/^[a-z0-9]{12,64}$/),
+          ticketKey: ticketKeySchema,
+          ticketSummary: z.string().trim().max(300).optional(),
+          connectionId: z.string().min(1).optional(),
+          spent: timeSpentInputSchema,
+          comment: timeCommentSchema.optional(),
+        }),
+      )
+      .min(1)
+      .max(100),
+  }),
+  response: z.object({ entries: z.array(timeEntrySchema) }),
+} as const satisfies RouteContract;
+
+const draftTimeRowSchema = z.object({
+  day: isoDateSchema,
+  ticketKey: z.string(),
+  ticketSummary: z.string().nullable(),
+  connectionId: z.string().nullable(),
+  seconds: z.number().int().min(60).max(86_400),
+  comment: z.string(),
+  evidence: z.string(),
+  estimated: z.boolean(),
+  kind: z.enum(['meeting', 'ticket']),
+});
+
+export type DraftTimeRow = z.infer<typeof draftTimeRowSchema>;
+
+const draftTimeResponseSchema = z.object({
+  from: isoDateSchema,
+  to: isoDateSchema,
+  targetSecondsPerDay: z.number().int().positive(),
+  rows: z.array(draftTimeRowSchema),
+  existingSecondsByDay: z.record(z.string(), z.number().int().nonnegative()),
+  notes: z.array(z.string()),
+});
+
+export type DraftTimeResponse = z.infer<typeof draftTimeResponseSchema>;
+
+export const draftTimeEntriesRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/time/draft',
+  slow: true,
+  body: z.object({
+    from: isoDateSchema,
+    to: isoDateSchema,
+    tz: timeZoneSchema.optional(),
+    targetHoursPerDay: z.number().min(0.25).max(24).optional(),
+    /** Defaults to true (skips Saturday and Sunday). */
+    excludeWeekends: z.boolean().optional(),
+    /** Specific YYYY-MM-DD dates (days off, holidays) to skip. */
+    excludedDays: z.array(isoDateSchema).max(60).optional(),
+  }),
+  response: draftTimeResponseSchema,
+} as const satisfies RouteContract;
+
+export const improveDraftTimeRoute = {
+  method: 'POST',
+  path: '/api/w/:workspaceId/time/draft/improve',
+  slow: true,
+  body: z.object({
+    from: isoDateSchema,
+    to: isoDateSchema,
+    tz: timeZoneSchema.optional(),
+    targetHoursPerDay: z.number().min(0.25).max(24).optional(),
+    excludeWeekends: z.boolean().optional(),
+    excludedDays: z.array(isoDateSchema).max(60).optional(),
+    currentRows: z.array(draftTimeRowSchema).max(200).optional(),
+    instruction: z.string().trim().max(2000).optional(),
+    tool: agentToolSchema.optional(),
+    model: z.string().trim().max(100).optional(),
+    effort: z.string().trim().max(30).optional(),
+  }),
+  response: draftTimeResponseSchema,
 } as const satisfies RouteContract;
 
 export const changeTimeEntryRoute = {

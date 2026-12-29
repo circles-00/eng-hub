@@ -10,6 +10,7 @@ import {
 } from '@eng/contracts';
 import {
   addDayNote,
+  addTimeEntries,
   addTimeEntry,
   changeDayNote,
   claimFixed,
@@ -378,6 +379,48 @@ export function createTools(services: ToolServices): Tool[] {
             seconds: minutes * 60,
           },
         }),
+    }),
+    defineTool({
+      name: 'log_time_batch',
+      title: 'Log time in a batch',
+      description:
+        'Adds several time entries to the hub in one call. If any entry is invalid, none are saved. It never goes to Jira.',
+      writes: true,
+      input: z.object({
+        entries: z
+          .array(
+            z.object({
+              ticketKey: ticketKeySchema,
+              minutes: z.number().int().min(1).max(1_440),
+              day: z.iso.date().optional().describe('Left out, it is the top-level day or today.'),
+              comment: timeCommentSchema.optional().describe('What was done, in one line.'),
+              ...{ ticketSummary, connectionId },
+            }),
+          )
+          .min(1)
+          .max(100),
+        day: z.iso
+          .date()
+          .optional()
+          .describe('Default day for entries that leave it out. Left out, it is today.'),
+        timeZone,
+      }),
+      run(workspace, { entries, day: defaultDay, timeZone: tz }) {
+        const fallbackDay = defaultDay ?? localDateString(services.clock.now(), tz);
+        const added = addTimeEntries(
+          workspace,
+          entries.map(({ minutes, day, ...entry }) => ({
+            ...entry,
+            entryId: newId(),
+            spent: {
+              kind: 'day',
+              day: day ?? fallbackDay,
+              seconds: minutes * 60,
+            },
+          })),
+        );
+        return added.ok ? done({ entries: added.value }) : added;
+      },
     }),
     defineTool({
       name: 'start_timer',

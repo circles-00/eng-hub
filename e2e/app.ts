@@ -39,13 +39,38 @@ export async function createWorkspace(page: Page, name: string): Promise<void> {
 
 /** Opens a section from the sidebar, or on phones from the tabs or More. */
 export async function openSection(page: Page, name: string): Promise<void> {
+  if (name === 'Workspaces' || name === 'Sign-in') {
+    const account = page.getByRole('button', { name: 'My account' });
+    const more = page.getByRole('button', { name: 'More' });
+    await expect(account.or(more).first()).toBeVisible();
+    if (await account.isVisible()) {
+      await account.click();
+    } else {
+      await more.click();
+    }
+    await page.getByRole('menuitem', { name, exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    return;
+  }
   // It can have a count behind it.
   const link = page.getByRole('link', { name: new RegExp(`^${name}( \\d+ need you)?$`) });
   const more = page.getByRole('button', { name: 'More' });
   // After a reload neither is there yet, and only a phone has More.
   await expect(link.or(more).first()).toBeVisible();
-  if (!(await link.isVisible())) await more.click();
-  await link.or(page.getByRole('menuitem', { name, exact: true })).click();
+  if (await link.isVisible()) {
+    if ((await link.getAttribute('aria-expanded')) === 'true') {
+      await page
+        .getByRole('group', { name: `${name} pages` })
+        .getByRole('link')
+        .first()
+        .click();
+    } else {
+      await link.click();
+    }
+  } else {
+    await more.click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  }
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }
 

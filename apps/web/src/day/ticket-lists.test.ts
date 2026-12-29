@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { ListedTicket, RecentTicket } from '@eng/contracts';
+import { sortTickets } from './jira-queries';
 import { ticketChoices } from './ticket-choices';
 import { filterTickets, noFilters, projectsWithoutSprints } from './ticket-filters';
 
@@ -98,4 +99,20 @@ test('takes a key that isn’t in the list, also with nothing from Jira', () => 
     'WEB-12',
   ]);
   expect(ticketChoices([], [ticket('WEB-1')], 'nothing', null)).toEqual([]);
+});
+
+test('Today only lists In Progress tickets, not Awaiting Review or other intermediate statuses', () => {
+  const tickets = [
+    ticket('WEB-1', { status: 'In Progress', statusCategory: 'in_progress' }),
+    ticket('WEB-2', { status: 'Awaiting Review', statusCategory: 'in_progress' }),
+    ticket('WEB-3', { status: 'In Review', statusCategory: 'in_progress' }),
+    ticket('WEB-4', { status: 'in progress', statusCategory: 'in_progress' }),
+    ticket('WEB-5', { status: 'QA', statusCategory: 'in_progress' }),
+    ticket('WEB-6', { status: 'To Do', statusCategory: 'todo', inCurrentSprint: true }),
+  ];
+  const { inProgress, next } = sortTickets({
+    loaded: [{ data: { tickets } }],
+  });
+  expect(keys(inProgress)).toEqual(['WEB-1', 'WEB-4']);
+  expect(next?.key).toBe('WEB-6');
 });

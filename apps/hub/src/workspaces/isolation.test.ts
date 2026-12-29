@@ -70,6 +70,72 @@ const hub = await createTestHub({
     if (!tracker) throw new Error('No Jira tracker for this token');
     return tracker;
   },
+  openRedmine({ address }) {
+    return {
+      async whoAmI() {
+        return { ok: true, value: { id: 1, login: 'sam', displayName: 'Sam' } };
+      },
+      async listProjects() {
+        return { ok: true, value: [{ id: 1, name: 'Demo', identifier: 'demo' }] };
+      },
+      async listTrackers() {
+        return { ok: true, value: [{ id: 1, name: 'Feature' }] };
+      },
+      async listActivities() {
+        return { ok: true, value: [{ id: 9, name: 'Development', isDefault: true }] };
+      },
+      async findIssuesBySubject() {
+        return { ok: true, value: [] };
+      },
+      async readIssue(issueId) {
+        return {
+          ok: true,
+          value: {
+            id: issueId,
+            subject: `Issue ${issueId}`,
+            url: `${address}/issues/${issueId}`,
+            projectId: 1,
+            projectName: 'Demo',
+            status: 'New',
+            isClosed: false,
+          },
+        };
+      },
+      async createIssue(input) {
+        return {
+          ok: true,
+          value: {
+            id: 500,
+            subject: input.subject,
+            url: `${address}/issues/500`,
+            projectId: input.projectId,
+            projectName: 'Demo',
+            status: 'New',
+            isClosed: false,
+          },
+        };
+      },
+      async listMyTimeEntries() {
+        return { ok: true, value: [] };
+      },
+      async createTimeEntry(input) {
+        return {
+          ok: true,
+          value: {
+            id: 900,
+            projectId: 1,
+            projectName: 'Demo',
+            issueId: input.issueId,
+            activityId: input.activityId,
+            activityName: 'Development',
+            hours: input.hours,
+            comments: input.comments ?? '',
+            spentOn: input.spentOn,
+          },
+        };
+      },
+    };
+  },
   calendarFeeds: createFakeCalendarFeeds((url) => calendarFeeds.get(url)),
 });
 let session: string;
@@ -261,6 +327,64 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     label: 'Updated by the test',
   }),
   'POST /api/w/:workspaceId/calendars/sync': ({ calendarId }) => ({ calendarId }),
+  'POST /api/w/:workspaceId/time/entries/batch': ({ ticketKey, jiraConnectionId }) => ({
+    entries: [
+      {
+        entryId: 'batch000000000001',
+        ticketKey,
+        connectionId: jiraConnectionId,
+        spent: { kind: 'day', day: '2026-01-05', seconds: 900 },
+        comment: 'Batch',
+      },
+    ],
+  }),
+  'POST /api/w/:workspaceId/time/draft': () => ({
+    from: '2026-01-05',
+    to: '2026-01-05',
+    tz: 'UTC',
+  }),
+  'POST /api/w/:workspaceId/time/draft/improve': () => ({
+    from: '2026-01-05',
+    to: '2026-01-05',
+    tz: 'UTC',
+  }),
+  'PUT /api/w/:workspaceId/redmine/:connectionId/settings': () => ({
+    defaultProjectId: 1,
+    dailyTargetHours: 4,
+  }),
+  'POST /api/w/:workspaceId/redmine/:connectionId/resolve': ({ ticketKey }) => ({
+    ticketKeys: [ticketKey],
+  }),
+  'POST /api/w/:workspaceId/redmine/:connectionId/issues': ({ ticketKey }) => ({
+    ticketKey,
+    subject: `${ticketKey} - Created`,
+    projectId: 1,
+  }),
+  'POST /api/w/:workspaceId/redmine/:connectionId/push/plan': () => ({
+    scope: 'day',
+    date: '2026-01-05',
+    tz: 'UTC',
+  }),
+  'POST /api/w/:workspaceId/redmine/:connectionId/push/execute': () => ({
+    issuesToCreate: [],
+    entriesToPush: [],
+  }),
+  'POST /api/w/:workspaceId/redmine/:connectionId/pull/plan': () => ({
+    scope: 'day',
+    date: '2026-01-05',
+  }),
+  'POST /api/w/:workspaceId/redmine/:connectionId/pull/execute': ({ ticketKey }) => ({
+    entries: [
+      {
+        redmineTimeEntryId: 901,
+        issueId: 500,
+        issueUrl: 'https://redmine.example.com/issues/500',
+        ticketKey,
+        spentOn: '2026-01-05',
+        seconds: 1800,
+      },
+    ],
+  }),
 };
 
 const queries: Record<string, string> = {
@@ -322,6 +446,12 @@ async function createFull(mark: string) {
     token: `jira-token-${mark}`,
     address: jiraSite,
     email: 'sam@acme.com',
+  });
+  const redmineConnection = await make('POST', '/connections', {
+    service: 'redmine',
+    label: `Redmine ${mark}`,
+    token: `redmine-token-${mark}`,
+    address: `https://redmine.${mark}.example.com`,
   });
   const project = await make('POST', '/projects', {
     connectionId: used.id,
@@ -537,6 +667,7 @@ async function createFull(mark: string) {
     // Nothing uses this one, so it can be removed.
     connectionId: (await connect()).id,
     jiraConnectionId: jiraConnection.id,
+    redmineConnectionId: redmineConnection.id,
     projectId: project.id,
     changeId,
     remarkId: remark.id,
@@ -588,6 +719,9 @@ async function suited(
   name: string,
 ): Promise<{ mark: string; ids: Ids }> {
   const { talkingId = '', busyId = '', unusedMachineId = '' } = ids;
+  if (name.includes('/redmine/:connectionId/')) {
+    return { mark, ids: { ...ids, connectionId: ids.redmineConnectionId ?? '' } };
+  }
   if (name.includes(`${ofProject}/library/`)) {
     const { projectItemId: itemId = '', projectItemChangedAt: changedAt = '' } = ids;
     return { mark, ids: { ...ids, itemId, changedAt } };
@@ -689,6 +823,9 @@ const toolInputs: Record<string, (ids: Ids, mark: string) => Record<string, unkn
   read_rule_or_skill: (_, mark) => ({ kind: 'skill', name: mark }),
   log_time: ({ ticketKey, jiraConnectionId: connectionId }) => ({
     ...{ ticketKey, connectionId, minutes: 5 },
+  }),
+  log_time_batch: ({ ticketKey, jiraConnectionId: connectionId }) => ({
+    entries: [{ ticketKey, connectionId, minutes: 5 }],
   }),
   start_timer: ({ ticketKey, jiraConnectionId: connectionId }) => ({ ticketKey, connectionId }),
   stop_timer: () => ({}),

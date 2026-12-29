@@ -65,10 +65,13 @@ export function checkPlace({
   if (service === 'jira') {
     if (!address) return refused('invalid', 'Enter the Jira site address.');
     if (!email) return refused('invalid', 'Enter the email address of the Jira account.');
+  } else if (service === 'redmine') {
+    if (!address) return refused('invalid', 'Enter the Redmine site address.');
+    if (email) return refused('invalid', 'Only a Jira connection has an account email.');
   } else {
     if (email) return refused('invalid', 'Only a Jira connection has an account email.');
     if (address && service !== 'gitlab') {
-      return refused('invalid', 'Only a self-hosted GitLab or Jira has an address of its own.');
+      return refused('invalid', 'Only a self-hosted GitLab, Jira or Redmine has an address.');
     }
   }
   return done(undefined);
@@ -103,6 +106,10 @@ export function removeConnection(workspace: WorkspaceContext, id: string): Resul
   workspace.atomically(() => {
     for (const change of changes) removeChange(workspace, change.id);
     workspace.changeLists.remove(id);
+    workspace.redmineSettings.remove(id);
+    for (const link of workspace.redmineLinks.list()) {
+      if (link.connectionId === id) workspace.redmineLinks.remove(link.id);
+    }
     workspace.connections.remove(id);
     workspace.secrets.remove(id);
     workspace.audit.record('connection_removed', connection.label);

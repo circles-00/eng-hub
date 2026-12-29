@@ -68,5 +68,6 @@ case "$1" in
   /*) folder=$1 ;;
   *) folder=$HOME/$1 ;;
 esac
+while [ "$folder" != "/" ] && [ "\${folder%/}" != "$folder" ]; do folder=\${folder%/}; done
 cd -- "$folder" 2>/dev/null || exit ${noFolderExit}
 `;

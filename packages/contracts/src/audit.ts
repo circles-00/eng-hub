@@ -77,6 +77,10 @@ const auditActionSchema = z.enum([
   'calendar_removed',
   'question_answered',
   'question_dismissed',
+  'redmine_issue_created',
+  'redmine_time_pushed',
+  'redmine_time_pulled',
+  'redmine_settings_changed',
 ]);
 
 export type AuditAction = z.infer<typeof auditActionSchema>;

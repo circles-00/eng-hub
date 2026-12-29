@@ -8,6 +8,7 @@ import { DataInUse } from '@eng/db';
 import { openForge } from '@eng/forge';
 import { openIssueTracker } from '@eng/jira';
 import { openMachines } from '@eng/machines';
+import { createRedmineClient } from '@eng/redmine';
 import { createReviewEngine, createReviewTools } from '@eng/review-tools';
 import { createApp } from './app';
 import { startBackupScheduler } from './backup-scheduler';
@@ -92,6 +93,7 @@ const app = createApp({
   logger,
   openForge,
   openIssueTracker,
+  openRedmine: createRedmineClient(),
   calendarFeeds: createCalendarFeeds(),
   backupProblem: backups.problem,
   publicOrigin,

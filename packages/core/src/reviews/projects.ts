@@ -1,9 +1,27 @@
 import type { Project } from '@eng/contracts';
+import { normalizeCheckoutPath } from '../machines/checkouts';
 import { newId } from '../new-id';
 import type { OpenForge } from '../ports/forge';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { fromForge, openAccount } from './account';
+
+/** Lists projects, normalizing any legacy duplicate slashes in stored checkout paths. */
+export function listProjects(workspace: WorkspaceContext): Project[] {
+  return workspace.projects.list().map((project) => {
+    let changed = false;
+    const normalized: Record<string, string> = {};
+    for (const [machineId, path] of Object.entries(project.checkouts)) {
+      const clean = normalizeCheckoutPath(path);
+      if (clean !== path) changed = true;
+      normalized[machineId] = clean;
+    }
+    if (!changed) return project;
+    const updated = { ...project, checkouts: normalized };
+    workspace.projects.save(updated);
+    return updated;
+  });
+}
 
 /** What can be added as a project with a connection. */
 export async function listRepositories(

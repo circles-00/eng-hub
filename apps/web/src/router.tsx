@@ -25,6 +25,7 @@ const AgentSettingsPage = lazyRouteComponent(
   'AgentSettingsPage',
 );
 const AuditPage = lazyRouteComponent(() => import('./audit/audit-page'), 'AuditPage');
+const CalendarPage = lazyRouteComponent(() => import('./day/calendar-page'), 'CalendarPage');
 const ConnectionsPage = lazyRouteComponent(
   () => import('./connections/connections-page'),
   'ConnectionsPage',
@@ -147,6 +148,7 @@ const routeTree = rootRoute.addChildren([
     }),
     dataRoute.addChildren([
       createRoute({ ...insideData, path: 'today', component: TodayPage }),
+      createRoute({ ...insideData, path: 'calendar', component: CalendarPage }),
       createRoute({ ...insideData, path: 'tickets', component: TicketsPage }),
       createRoute({
         ...insideData,

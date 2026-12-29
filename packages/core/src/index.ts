@@ -12,15 +12,39 @@ export {
   addCalendar,
   type CalendarServices,
   listCalendars,
+  readCalendarEvents,
   removeCalendar,
   syncCalendars,
   syncDueCalendars,
   updateCalendar,
 } from './day/calendars';
+export {
+  type DraftTimeServices,
+  draftTimeEntries,
+  improveDraftTimeWithAi,
+} from './day/draft-time';
 export { findTicket, findTickets } from './day/find-tickets';
 export { readIcsFeed } from './day/ics';
 export { findMeetingUrl } from './day/meeting-link';
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
+export {
+  createRedmineIssueForTicket,
+  executeRedminePull,
+  executeRedminePush,
+  extractJiraKeyFromSubject,
+  formatRedmineSubject,
+  listRedmineLinks,
+  matchesJiraKeyInSubject,
+  parseDirectRedmineKey,
+  pickBestMatchingIssue,
+  planRedminePull,
+  planRedminePush,
+  type RedmineServices,
+  readRedmineMeta,
+  readRedmineSettings,
+  resolveRedmineLinks,
+  saveRedmineSettings,
+} from './day/redmine';
 export { readStandup } from './day/standup';
 export { createTicketReader } from './day/ticket-reader';
 export {
@@ -42,6 +66,8 @@ export {
   weekWindow,
 } from './day/time-math';
 export {
+  type AddTimeEntryInput,
+  addTimeEntries,
   addTimeEntry,
   changeTimeEntry,
   listRecentTickets,
@@ -260,6 +286,8 @@ export type {
   StoredMcpConnection,
   StoredProjectItem,
   StoredPrompt,
+  StoredRedmineLink,
+  StoredRedmineSettings,
   StoredRemark,
   StoredReviewSettings,
   StoredSubmission,
@@ -268,6 +296,16 @@ export type {
   StoredUserQuestion,
   StoredViewedFile,
 } from './ports/records';
+export type {
+  CreateRedmineIssueInput,
+  CreateRedmineTimeEntryInput,
+  OpenRedmine,
+  RedmineClient,
+  RedmineProblem,
+  RedmineResult,
+  RedmineTimeEntryRecord,
+  RedmineUser,
+} from './ports/redmine';
 export type {
   FollowUpOutput,
   FollowUpRequest,
@@ -327,6 +365,7 @@ export {
 export {
   addProject,
   changeProject,
+  listProjects,
   listRepositories,
   noSuchProject,
   removeProject,

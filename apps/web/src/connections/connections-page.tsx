@@ -17,7 +17,7 @@ import {
   StatusMark,
 } from '@eng/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { PlugZap, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { PlugZap, Plus, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { callHub } from '../hub/call-hub';
 import { Loaded } from '../hub/loaded';
@@ -27,10 +27,12 @@ import layout from '../shared/layout.module.css';
 import { useWorkspacePage } from '../shell/workspace';
 import { AddConnectionDialog } from './add-connection-dialog';
 import styles from './connections-page.module.css';
+import { RedmineDefaultsDialog } from './redmine-defaults-dialog';
 import { ReplaceTokenDialog } from './replace-token-dialog';
 import { serviceNames } from './services';
 
-type Open = { dialog: 'add' } | { dialog: 'replace' | 'remove'; connection: Connection };
+type Open =
+  { dialog: 'add' } | { dialog: 'replace' | 'remove' | 'defaults'; connection: Connection };
 
 export function ConnectionsPage() {
   const workspace = useWorkspacePage('Connections');
@@ -70,7 +72,7 @@ export function ConnectionsPage() {
           {({ connections }) =>
             connections.length === 0 ? (
               <EmptyState title="Nothing is connected yet" action={addButton}>
-                Add a token for GitHub, GitLab or Jira. Only {workspace.name} can use it.
+                Add a token for GitHub, GitLab, Jira or Redmine. Only {workspace.name} can use it.
               </EmptyState>
             ) : (
               <List label="Connections">
@@ -93,6 +95,16 @@ export function ConnectionsPage() {
                     action={
                       !workspace.archived && (
                         <div className={layout.actions}>
+                          {connection.service === 'redmine' &&
+                            connection.status !== 'unreadable' && (
+                              <Button
+                                icon={SlidersHorizontal}
+                                aria-label={`Defaults for ${connection.label}`}
+                                onClick={() => setOpen({ dialog: 'defaults', connection })}
+                              >
+                                Defaults
+                              </Button>
+                            )}
                           {connection.status !== 'unreadable' && (
                             <Button
                               icon={PlugZap}
@@ -131,6 +143,13 @@ export function ConnectionsPage() {
       {open?.dialog === 'add' && <AddConnectionDialog workspace={workspace} onClose={close} />}
       {open?.dialog === 'replace' && (
         <ReplaceTokenDialog
+          workspaceId={workspace.id}
+          connection={open.connection}
+          onClose={close}
+        />
+      )}
+      {open?.dialog === 'defaults' && (
+        <RedmineDefaultsDialog
           workspaceId={workspace.id}
           connection={open.connection}
           onClose={close}

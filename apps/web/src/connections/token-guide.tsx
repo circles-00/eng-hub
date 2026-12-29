@@ -18,6 +18,7 @@ export function TokenGuide({ service, address }: TokenGuideProps) {
         {service === 'github' && <GithubGuide />}
         {service === 'gitlab' && <GitlabGuide address={address} />}
         {service === 'jira' && <JiraGuide />}
+        {service === 'redmine' && <RedmineGuide address={address} />}
       </div>
     </Disclosure>
   );
@@ -101,5 +102,25 @@ function JiraGuide() {
         everything here, your account needs to see tickets and their board, and change their status.
       </p>
     </>
+  );
+}
+
+function RedmineGuide({ address }: { address: string }) {
+  const clean = address.trim().replace(/\/+$/, '');
+  const accountUrl = /^https:\/\//i.test(clean) ? `${clean}/my/account` : null;
+  return (
+    <ol>
+      <li>
+        {accountUrl ? (
+          <>
+            Open <ExternalLink href={accountUrl}>My account on Redmine</ExternalLink>.
+          </>
+        ) : (
+          'Open My account on your Redmine site (/my/account).'
+        )}
+      </li>
+      <li>In the right sidebar, find API access key and click Show.</li>
+      <li>Copy the key and paste it below.</li>
+    </ol>
   );
 }

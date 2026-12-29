@@ -1,5 +1,6 @@
 import {
   addCalendarRoute,
+  listCalendarEventsRoute,
   listCalendarsRoute,
   removeCalendarRoute,
   syncCalendarsRoute,
@@ -10,6 +11,7 @@ import {
   type CalendarServices,
   done,
   listCalendars,
+  readCalendarEvents,
   removeCalendar,
   syncCalendars,
   updateCalendar,
@@ -20,6 +22,9 @@ export function calendarRoutes(services: CalendarServices) {
   return [
     workspaceRoute(listCalendarsRoute, (workspace) =>
       done({ calendars: listCalendars(workspace) }),
+    ),
+    workspaceRoute(listCalendarEventsRoute, (workspace, { query }) =>
+      done(readCalendarEvents(workspace, services.clock, query)),
     ),
     workspaceRoute(addCalendarRoute, (workspace, { body }) =>
       addCalendar(workspace, services, body),

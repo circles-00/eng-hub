@@ -27,7 +27,7 @@ export async function findRepositories(
           usable.some(({ id }) => id === connectionId) && isSame(repository, origin?.repository),
       );
     return {
-      path,
+      path: normalizeCheckoutPath(path),
       origin: origin ?? null,
       projectId: project?.id ?? null,
       connectionId: usable[0]?.id ?? null,
@@ -60,7 +60,7 @@ export async function setCheckout(
   if (!isRepository(checkout, project)) {
     return refused('conflict', `${folder} on ${machine.device} is not ${project.repository}.`);
   }
-  const { path } = checkout;
+  const path = normalizeCheckoutPath(checkout.path);
   const after = { ...project, checkouts: { ...project.checkouts, [machineId]: path } };
   workspace.atomically(() => {
     workspace.projects.save(after);
@@ -131,10 +131,18 @@ function hostOf({ service, address }: StoredConnection): string {
 /** Both forges find a repository whatever case its name is written in. */
 const isSame = (a: string, b: string | undefined) => a.toLowerCase() === b?.toLowerCase();
 
+export function normalizeCheckoutPath(path: string): string {
+  const collapsed = path.trim().replace(/\/{2,}/g, '/');
+  return collapsed.length > 1 ? collapsed.replace(/\/+$/, '') : collapsed;
+}
+
 /** Whether a full path is what was asked for, which can start at the home folder. */
 function isPlace(path: string, folder: string): boolean {
-  const asked = folder.replace(/\/+$/, '');
-  return asked.startsWith('/') ? path === asked : path.endsWith(`/${asked.replace(/^~\//, '')}`);
+  const normalizedPath = normalizeCheckoutPath(path);
+  const asked = normalizeCheckoutPath(folder);
+  return asked.startsWith('/')
+    ? normalizedPath === asked
+    : normalizedPath.endsWith(`/${asked.replace(/^~\//, '')}`);
 }
 
 function noSuchProject() {

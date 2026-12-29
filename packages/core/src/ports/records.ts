@@ -13,6 +13,9 @@ import type {
   MachineTools,
   McpConnection,
   Project,
+  RedmineEntrySync,
+  RedmineIssueRef,
+  RedmineSettings,
   Remark,
   ReviewSettings,
   Submission,
@@ -254,7 +257,23 @@ export type StoredTimeEntry = {
   comment: string;
   /** The Jira site the ticket is on, when that is known. */
   site: { connectionId: string; address: string } | null;
+  /** Set once pushed to or pulled from Redmine. Synced entries are immutable. */
+  redmine?: RedmineEntrySync | null;
 } & (ClockTime | DayTime);
+
+export interface StoredRedmineSettings extends RedmineSettings {
+  /** Same as `connectionId`. */
+  id: string;
+}
+
+export interface StoredRedmineLink {
+  /** `${connectionId}:${ticketKey}` */
+  id: string;
+  connectionId: string;
+  ticketKey: string;
+  issue: RedmineIssueRef;
+  linkedAt: string;
+}
 
 export interface StoredDayNote {
   id: string;
@@ -267,12 +286,14 @@ export interface StoredDayNote {
   createdAt: string;
 }
 
-/** Everything about Day (time entries, blockers/risks/waiting-on) in a workspace. */
+/** Everything about Day (time entries, blockers/risks/waiting-on, Redmine sync) in a workspace. */
 export interface DayStores {
   readonly timeEntries: Records<StoredTimeEntry>;
   /** The IDs of deleted ones, so that a late request can't bring one back. */
   readonly removedTimeEntries: Records<{ id: string }>;
   readonly dayNotes: Records<StoredDayNote>;
+  readonly redmineSettings: Records<StoredRedmineSettings>;
+  readonly redmineLinks: Records<StoredRedmineLink>;
 }
 
 export interface StoredAgent {

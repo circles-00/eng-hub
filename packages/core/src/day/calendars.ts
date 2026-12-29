@@ -1,5 +1,6 @@
 import type {
   CalendarConnection,
+  CalendarEventsResponse,
   CalendarProvider,
   CalendarRefreshMinutes,
   TodayCalendarEvent,
@@ -12,11 +13,12 @@ import type { StoredCalendar } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { type ReadFeed, readIcsFeed } from './ics';
+import { addCalendarDays, dayWindow, localDateString, normalizeTimeZone } from './time-math';
 
 const secretPrefix = 'calendar:';
-const lookBackMs = 24 * 3_600_000;
-/** Enough for Today, and for a weekend without a connection. */
-const lookAheadMs = 4 * 24 * 3_600_000;
+const lookBackMs = 30 * 24 * 3_600_000;
+/** Covers the current month, recent weeks, and upcoming weeks for the Calendar view. */
+const lookAheadMs = 60 * 24 * 3_600_000;
 const mostEventsToday = 100;
 
 interface StoredCalendarSecret {
@@ -227,6 +229,53 @@ function isToday(
   if (event.allDay) return event.startAt.slice(0, 10) <= date && event.endAt.slice(0, 10) > date;
   const start = Date.parse(event.startAt);
   return start < endMs && Math.max(Date.parse(event.endAt), start + 1) > startMs;
+}
+
+export function readCalendarEvents(
+  workspace: WorkspaceContext,
+  clock: Clock,
+  query: { from?: string | undefined; to?: string | undefined; tz?: string | undefined },
+): CalendarEventsResponse {
+  const timeZone = normalizeTimeZone(query.tz);
+  const todayDate = localDateString(clock.now(), timeZone);
+  const from = query.from ?? addCalendarDays(todayDate, -7);
+  const rawTo = query.to ?? addCalendarDays(todayDate, 14);
+  const to = rawTo.localeCompare(from) < 0 ? from : rawTo;
+  const startMs = dayWindow(from, timeZone).startMs;
+  const endMs = dayWindow(to, timeZone).endMs;
+
+  const allCalendars = workspace.calendars.list();
+  const enabledCalendars = allCalendars.filter((calendar) => calendar.enabled);
+  const enabledIds = new Set(enabledCalendars.map((calendar) => calendar.id));
+  const syncTimes = enabledCalendars
+    .flatMap(({ lastSync }) => (lastSync ? [lastSync.at] : []))
+    .sort();
+  const problems = enabledCalendars.flatMap(({ label, lastSync }) => {
+    const message = lastSync?.problem ?? lastSync?.notice;
+    return message ? [`${label}: ${message}`] : [];
+  });
+
+  const events = workspace.calendarEvents
+    .list()
+    .filter((event) => {
+      if (!enabledIds.has(event.calendarId)) return false;
+      if (event.allDay) return event.startAt.slice(0, 10) <= to && event.endAt.slice(0, 10) > from;
+      const start = Date.parse(event.startAt);
+      return start < endMs && Math.max(Date.parse(event.endAt), start + 1) > startMs;
+    })
+    .sort((a, b) => {
+      if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+      return a.startAt.localeCompare(b.startAt);
+    });
+
+  return {
+    from,
+    to,
+    calendars: allCalendars.map(toPublicCalendar),
+    events,
+    syncProblem: problems.join(' ') || null,
+    lastSyncedAt: syncTimes.at(-1) ?? null,
+  };
 }
 
 async function syncOneCalendar(

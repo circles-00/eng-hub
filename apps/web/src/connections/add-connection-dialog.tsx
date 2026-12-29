@@ -55,6 +55,12 @@ function schemaFor(service: ConnectionService) {
             message: 'Enter the email address of the Jira account.',
           });
         }
+      } else if (service === 'redmine' && !values.address) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['address'],
+          message: 'Enter the Redmine site address.',
+        });
       }
     });
 }
@@ -96,11 +102,24 @@ export function AddConnectionDialog({ workspace, onClose }: AddConnectionDialogP
           hint={
             service === 'jira'
               ? 'How you recognise this Jira site, such as Acme Jira.'
-              : 'How you recognise it, such as the account name.'
+              : service === 'redmine'
+                ? 'How you recognise this Redmine site, such as Company Redmine.'
+                : 'How you recognise it, such as the account name.'
           }
           error={errors.label}
           autoComplete="off"
         />
+        {service === 'redmine' && (
+          <TextField
+            label="Site address"
+            name="address"
+            placeholder="https://redmine.example.com"
+            hint="Your Redmine site address."
+            error={errors.address}
+            autoComplete="url"
+            onChange={(event) => setAddress(event.target.value)}
+          />
+        )}
         {service === 'jira' && (
           <>
             <TextField

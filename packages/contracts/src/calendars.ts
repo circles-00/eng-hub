@@ -120,3 +120,27 @@ export const syncCalendarsRoute = {
   response: z.object({ calendars: z.array(calendarConnectionSchema) }),
   slow: true,
 } as const satisfies RouteContract;
+
+const calendarDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD for a date.');
+
+export const calendarEventsResponseSchema = z.object({
+  from: calendarDateSchema,
+  to: calendarDateSchema,
+  calendars: z.array(calendarConnectionSchema),
+  events: z.array(todayCalendarEventSchema),
+  syncProblem: z.string().nullable(),
+  lastSyncedAt: z.iso.datetime().nullable(),
+});
+
+export type CalendarEventsResponse = z.infer<typeof calendarEventsResponseSchema>;
+
+export const listCalendarEventsRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/calendars/events',
+  query: z.object({
+    from: calendarDateSchema.optional(),
+    to: calendarDateSchema.optional(),
+    tz: z.string().trim().min(1).max(100).optional(),
+  }),
+  response: calendarEventsResponseSchema,
+} as const satisfies RouteContract;

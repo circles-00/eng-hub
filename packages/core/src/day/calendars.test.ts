@@ -11,6 +11,7 @@ import {
   type CalendarFeedRead,
   type CalendarFeeds,
   listCalendars,
+  readCalendarEvents,
   readToday,
   removeCalendar,
   syncCalendars,
@@ -168,4 +169,39 @@ test('a whole-day event shows on its own dates in every time zone', async () => 
     // At 08:00 UTC it is the 29th in all of them.
     expect(events.map(({ title }) => title)).toEqual(['On 29']);
   }
+});
+
+test('readCalendarEvents returns events across a multi-day range and hides disabled calendars', async () => {
+  const { clock, workspace, services, add } = setUp(
+    createFakeCalendarFeeds(() =>
+      feedOf(
+        'SUMMARY:Monday Standup\nDTSTART:20261228T090000Z\nDTEND:20261228T093000Z',
+        'SUMMARY:Tuesday Review\nDTSTART:20261229T100000Z\nDTEND:20261229T110000Z',
+        'SUMMARY:New Year Day\nDTSTART;VALUE=DATE:20270101',
+        'SUMMARY:Next Week\nDTSTART:20270106T100000Z\nDTEND:20270106T110000Z',
+      ),
+    ),
+  );
+  const added = await add();
+  if (!added.ok) throw new Error('not added');
+
+  const week = readCalendarEvents(workspace, clock, {
+    from: '2026-12-28',
+    to: '2027-01-03',
+    tz: 'UTC',
+  });
+  expect(week.events.map(({ title }) => title)).toEqual([
+    'New Year Day',
+    'Monday Standup',
+    'Tuesday Review',
+  ]);
+
+  await updateCalendar(workspace, services, added.value.id, { enabled: false });
+  const afterDisable = readCalendarEvents(workspace, clock, {
+    from: '2026-12-28',
+    to: '2027-01-03',
+    tz: 'UTC',
+  });
+  expect(afterDisable.events).toEqual([]);
+  expect(afterDisable.calendars[0]?.enabled).toBe(false);
 });

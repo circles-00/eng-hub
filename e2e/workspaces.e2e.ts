@@ -359,8 +359,14 @@ test('the page that is open answers the pointer in the navigation, and still sta
     expect(await fill()).not.toBe(atRest);
     return;
   }
-  await page.getByRole('button', { name: 'Expand Settings' }).click();
+  const settings = page.getByRole('link', { name: 'Settings', exact: true });
+  await settings.click();
   const pages = page.getByRole('group', { name: 'Settings pages' });
+  await expect(pages.getByRole('link', { name: 'General' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   const open = pages.getByRole('link', { name: 'Agent defaults' });
   const other = pages.getByRole('link', { name: 'AI reviews' });
   await open.click();
@@ -371,7 +377,9 @@ test('the page that is open answers the pointer in the navigation, and still sta
   await expect(open).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.24)');
   await other.hover();
   await expect(other).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.12)');
-  const arrow = page.getByRole('button', { name: 'Collapse Settings' });
-  await arrow.hover();
-  await expect(arrow).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.12)');
+  await settings.hover();
+  await expect(settings).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.12)');
+  await settings.click();
+  await expect(pages).toBeHidden();
+  await expect(page.getByRole('heading', { level: 1, name: 'Agent settings' })).toBeVisible();
 });
