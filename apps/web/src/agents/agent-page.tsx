@@ -2,6 +2,7 @@ import { type Agent, continueAgentRoute } from '@eng/contracts';
 import {
   Button,
   ButtonLink,
+  Command,
   Dialog,
   EmptyState,
   IconButton,
@@ -339,42 +340,31 @@ function OpenAgent({ agent }: { agent: Agent }) {
                 Changes
               </ButtonLink>
             ))}
-          {(isPhone || canEdit) && (
-            <Menu
-              trigger={
-                <IconButton
-                  label={isPhone ? 'More' : outside ? 'Stop' : 'Stop or remove'}
-                  icon={Ellipsis}
-                />
-              }
-            >
-              {isPhone && isRunning && (
-                <MenuItem icon={otherView.icon} onSelect={otherView.show}>
-                  {otherView.name}
-                </MenuItem>
-              )}
-              {isPhone && folder !== null && (
-                <MenuLink icon={FileDiff} link={changesLink}>
-                  Changes
-                </MenuLink>
-              )}
-              {isPhone && (
-                <MenuItem icon={Info} onSelect={() => setDialog('about')}>
-                  About this agent
-                </MenuItem>
-              )}
-              {canEdit && !isStopped && (
-                <MenuItem icon={Square} danger onSelect={() => setDialog('stop')}>
-                  Stop agent
-                </MenuItem>
-              )}
-              {canEdit && !outside && (
-                <MenuItem icon={Trash2} danger onSelect={() => setDialog('remove')}>
-                  Remove agent
-                </MenuItem>
-              )}
-            </Menu>
-          )}
+          <Menu trigger={<IconButton label="More" icon={Ellipsis} />}>
+            {isPhone && isRunning && (
+              <MenuItem icon={otherView.icon} onSelect={otherView.show}>
+                {otherView.name}
+              </MenuItem>
+            )}
+            {isPhone && folder !== null && (
+              <MenuLink icon={FileDiff} link={changesLink}>
+                Changes
+              </MenuLink>
+            )}
+            <MenuItem icon={Info} onSelect={() => setDialog('about')}>
+              About this agent
+            </MenuItem>
+            {canEdit && !isStopped && (
+              <MenuItem icon={Square} danger onSelect={() => setDialog('stop')}>
+                Stop agent
+              </MenuItem>
+            )}
+            {canEdit && !outside && (
+              <MenuItem icon={Trash2} danger onSelect={() => setDialog('remove')}>
+                Remove agent
+              </MenuItem>
+            )}
+          </Menu>
         </PageHeader>
         {problem && !isStopped && <Notice kind="warning" title={problem} />}
       </div>
@@ -502,7 +492,15 @@ function OpenAgent({ agent }: { agent: Agent }) {
       </div>
       {dialog === 'about' && (
         <Dialog title="About this agent" description={agent.title} open onOpenChange={closeDialog}>
-          {about}
+          <div className={styles.aboutDialog}>
+            {about}
+            {folder && (
+              <div className={styles.aboutCommand}>
+                <p>Open its folder on {device}:</p>
+                <Command label="the folder command">{openCommand(folder, agent.tool)}</Command>
+              </div>
+            )}
+          </div>
         </Dialog>
       )}
       {dialog === 'stop' && (
@@ -524,6 +522,14 @@ function OpenAgent({ agent }: { agent: Agent }) {
     </div>
   );
 }
+
+const quotePath = (path: string) =>
+  /^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`;
+
+const openCommand = (folder: string, tool: Agent['tool']) => {
+  const resume = { claude: 'claude --resume', codex: 'codex resume', agy: 'agy' }[tool];
+  return `cd ${quotePath(folder)} && ${resume}`;
+};
 
 /** What it was started for, unless that is only a project. */
 function SourceLink({ workspaceId, agent }: { workspaceId: string; agent: Agent }) {

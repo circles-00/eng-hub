@@ -54,6 +54,7 @@ Done on `build`:
 - Review header spacing, stripping CI bot HTML comments (`<!-- ... -->`), and rendering GitHub/GitLab `:emoji:` shortcodes in Markdown (`2fe550b`).
 - Full-screen toggle (`Maximize2` / `Exit full screen` + `Esc`) on the agent's local Changes side panel (`95ec024`).
 - Paste images/text and drag-and-drop files anywhere onto the agent chat, with clickable inline image thumbnails and full-size viewer dialog in both composer and sent messages (and CSP `img-src 'self' blob: data:`).
+- Keep `cwd` in the worktree for safety (never run worktree agents from project root), and put a copyable `cd <folder> && <tool> --resume` command inside the `...` → **About this agent** dialog (keeping the header uncluttered; user wants clean, intuitive UX without clogged headers).
 
 Still to build (next slice / follow-up):
 - **Conflict local changes grouping:** On a conflict-fix agent's local Changes view, group files into **Conflicted / resolved conflict files** (expanded by default so the user can focus on them) vs **Staged / non-conflicted merge files** (collapsed by default), so 200+ clean-merged files don't drown out the actual conflict resolutions.

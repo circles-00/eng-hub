@@ -10,10 +10,10 @@ const said = (page: Page) => page.getByRole('region', { name: 'Conversation' });
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 640;
 const promptBox = (page: Page) => page.getByLabel('Prompt');
 
-/** A phone has one menu for all that the header of a larger screen shows. */
+/** Overflow menu on the agent header (About, Stop, Remove, plus view switches on phones). */
 const openMenu = (page: Page) =>
   page
-    .getByRole('button', { name: isPhone(page) ? /^More$/ : /^Stop( or remove)?$/ })
+    .getByRole('button', { name: /^More$/ })
     .first()
     .click();
 
