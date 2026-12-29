@@ -65,6 +65,12 @@ Still to build (next slice / follow-up):
 - **Persistent image previews across reloads:** Currently pasted/dropped image previews are kept in browser memory for the session; serving attached images from a workspace-scoped hub route (with strict path check to the agent's attachments folder) would keep clickable thumbnails working even after a full page reload.
 
 - **Copy buttons on plain HTTP** (`packages/ui/src/command.tsx`): another Claude session of the user is finishing this in the main checkout. Leave those uncommitted files to it.
+- **MCP server for eng-system (S18):** agents get the product's own functions as tools, and the user can connect the same server to Claude Code, Codex or agy in an ordinary terminal. Proposed shape, to settle in a decision before building:
+  - The hub serves it, over the same `packages/core` functions as the web app, so rules, checks and the audit log are not written twice.
+  - First tools: log time, find and read tickets, start and stop the timer, blockers and waiting on, list changes and findings. Later: start an AI review or an agent.
+  - Each connection has its own token, tied to one workspace, which can be revoked. Every call is in the audit log with who made it.
+  - Logging time stays local until the user sends it (S9). Whatever reaches Jira, GitHub or GitLab, or starts an agent, needs the user's approval.
+  - Agents started here run with no MCP servers (decisions 0015 and 0018). That changes to "only ours". AI reviews keep having none (0014, 0017).
 
 Waiting for the user's answer:
 - **"Its change"** in the agent page header: the user called it useless. Suggested: take it out of the header and keep the link in **About this agent**.
@@ -119,6 +125,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | merged |
 | S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | building |
 | S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
+| S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | waiting |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
