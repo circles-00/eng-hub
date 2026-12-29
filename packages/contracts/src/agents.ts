@@ -289,8 +289,8 @@ const agentSchema = z.object({
   folder: z.string().nullable(),
   /** The branch of the worktree that was made for it. Null when it works in the user's checkout. */
   branch: z.string().nullable(),
-  /** The tool's own conversation ID, when known (for resuming directly in a terminal). */
-  conversation: z.string().nullable().optional(),
+  /** The tool's own ID of its conversation, to resume it in a terminal. Null until it is known. */
+  conversation: z.string().nullable(),
   /** What the user sent while it was at work, in the order it goes there. */
   waiting: z.array(waitingPromptSchema),
   startedAt: z.iso.datetime(),

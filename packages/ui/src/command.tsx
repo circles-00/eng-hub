@@ -26,9 +26,11 @@ export function Command({ label, children }: CommandProps) {
       await navigator.clipboard.writeText(children);
       setState('copied');
     } catch {
-      // Browsers keep the clipboard to themselves on some addresses, so the user has to copy it.
+      // Browsers only offer that on https and localhost. The older way works on any address.
       if (text.current) getSelection()?.selectAllChildren(text.current);
-      setState('selected');
+      const copied = copySelection(children);
+      if (copied) getSelection()?.removeAllRanges();
+      setState(copied ? 'copied' : 'selected');
     }
   }
 
@@ -46,4 +48,23 @@ export function Command({ label, children }: CommandProps) {
       </span>
     </div>
   );
+}
+
+/** Copies through the current selection, but puts exactly `text` on the clipboard. */
+function copySelection(text: string): boolean {
+  let written = false;
+  function write(event: ClipboardEvent) {
+    if (!event.clipboardData) return;
+    event.clipboardData.setData('text/plain', text);
+    event.preventDefault();
+    written = true;
+  }
+  document.addEventListener('copy', write, { capture: true, once: true });
+  try {
+    return document.execCommand('copy') && written;
+  } catch {
+    return false;
+  } finally {
+    document.removeEventListener('copy', write, { capture: true });
+  }
 }

@@ -531,16 +531,17 @@ test('sessions started elsewhere are listed where their folder belongs, and nowh
     ...project,
     ...{ id: 'api', repository: 'side/api', checkouts: { [theirs.value.id]: '/home/sam/api' } },
   });
-  fake.addOutside(machine, 't1', { folder: '/home/sam/web/src', doing: 'Tidy up' });
+  const conversation = { id: 'a-session', claudeFolder: null };
+  fake.addOutside(machine, 't1', { folder: '/home/sam/web/src', doing: 'Tidy up', conversation });
   fake.addOutside(machine, 't2', { folder: '/home/sam/api', doing: 'A secret' });
-  fake.addOutside(machine, 't3', { folder: '/tmp', tool: 'codex' });
+  fake.addOutside(machine, 't3', { folder: '/tmp', tool: 'codex', conversation: null });
   const [one, other, ...more] = await agents.listAll(workspace);
   expect(more).toEqual([]);
   expect(one).toMatchObject({
     ...{ title: 'Tidy up', outside: true, repository: 'acme/web', state: 'idle' },
-    ...{ permissions: null, source: null },
+    ...{ permissions: null, source: null, conversation: 'a-session' },
   });
-  expect(other).toMatchObject({ title: 'Codex', repository: null });
+  expect(other).toMatchObject({ title: 'Codex', repository: null, conversation: null });
   expect(agents.list(workspace)).toEqual([]);
   expect(JSON.stringify(events)).not.toContain('A secret');
 
