@@ -6,7 +6,7 @@ const webDir = fileURLToPath(new URL('../apps/web', import.meta.url));
 const hubPort = findPort();
 const hub = Bun.spawn(['bun', '--watch', 'src/main.ts'], {
   cwd: hubDir,
-  env: { ...process.env, HUB_HOST: '127.0.0.1', HUB_PORT: String(hubPort) },
+  env: { ...process.env, HUB_HOST: '0.0.0.0', HUB_DEVELOPMENT: 'yes', HUB_PORT: String(hubPort) },
   stdio: ['inherit', 'inherit', 'inherit'],
 });
 const web = Bun.spawn(['node_modules/.bin/vite'], {
@@ -34,7 +34,7 @@ function stop() {
 function findPort(): number {
   const wanted = Number(process.env.HUB_PORT || 24400);
   try {
-    const probe = Bun.listen({ hostname: '127.0.0.1', port: wanted, socket: { data() {} } });
+    const probe = Bun.listen({ hostname: '0.0.0.0', port: wanted, socket: { data() {} } });
     probe.stop(true);
     return probe.port;
   } catch {

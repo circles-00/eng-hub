@@ -211,6 +211,7 @@ test('refuses other sites, other names for this computer, and too much at once',
   expect((await post({ authorization, origin: 'https://evil.example' })).status).toBe(403);
   expect((await post({ authorization, origin: 'null' })).status).toBe(403);
   expect((await post({ authorization, host: 'evil.example' })).status).toBe(403);
+  expect((await post({ authorization, host: '192.168.1.5:24400' })).status).not.toBe(403);
   expect((await post({ authorization }, 'x'.repeat(300 * 1024))).status).toBe(413);
   expect((await fetch(new URL('/mcp', server.url), { headers: { authorization } })).status).toBe(
     405,
@@ -257,4 +258,6 @@ test('knows where the hub can be reached from', () => {
   expect(at('127.0.0.1', hubName)).toEqual({ here, elsewhere: `${hubName}/mcp` });
   expect(at('127.0.0.1', hubName, { cert: 'c', key: 'k' }).here).toBe(`${hubName}/mcp`);
   expect(at('100.101.1.2').elsewhere).toBe('http://100.101.1.2:4400/mcp');
+  expect(at('0.0.0.0').here).toBe(here);
+  expect(at('0.0.0.0').elsewhere ?? 'http://100.').toStartWith('http://100.');
 });

@@ -9,6 +9,9 @@ const folder = z
   .min(1, 'Expected a path')
   .transform((path) => resolve(path));
 
+/** Listens on all networks of this computer. Only `bun dev` may, as the traffic is not encrypted. */
+export const everyNetwork = '0.0.0.0';
+
 /** What the hub asks one by one in a search. */
 const mostAddresses = 512;
 
@@ -20,7 +23,7 @@ const environmentSchema = z
     HUB_HOST: z
       .union([z.ipv4(), z.ipv6(), z.literal('localhost')])
       .refine(
-        isLoopbackOrTailscale,
+        (host) => host === everyNetwork || isLoopbackOrTailscale(host),
         'Must be loopback (127.0.0.1, ::1, localhost) or a Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48)',
       )
       .default('127.0.0.1'),
@@ -65,8 +68,16 @@ const environmentSchema = z
       .enum(['yes', 'no'])
       .default('no')
       .transform((answer) => answer === 'yes'),
+    HUB_DEVELOPMENT: z.enum(['yes', 'no']).default('no'),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   })
+  .refine(
+    ({ HUB_HOST, HUB_DEVELOPMENT }) => HUB_HOST !== everyNetwork || HUB_DEVELOPMENT === 'yes',
+    {
+      path: ['HUB_HOST'],
+      message: `${everyNetwork} is only for development. Use loopback or a Tailscale address`,
+    },
+  )
   .refine(({ HUB_DATA_DIR, HUB_KEY_FILE }) => isOutside(HUB_DATA_DIR, HUB_KEY_FILE), {
     path: ['HUB_KEY_FILE'],
     message: 'Must be outside HUB_DATA_DIR, so that a copy of the data does not include the key',
