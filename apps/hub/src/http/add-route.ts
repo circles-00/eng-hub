@@ -7,7 +7,7 @@ import type {
   RouteResponse,
 } from '@eng/contracts';
 import { type Problem, type Result, refused } from '@eng/core';
-import { isDatabaseLocked } from '@eng/db';
+import { isDatabaseLocked, isDiskFull } from '@eng/db';
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import type { HubEnv } from './hub-env';
@@ -50,25 +50,41 @@ export function addRoute<Route extends RouteContract>(
 
     const request = { params: c.req.param(), query: query.value, body: body.value };
     // The contract's own schemas and path produced these values.
-    const answer = await orSayLocked(async () => handle(request as RouteRequest<Route>, c));
+    const answer = await orSayWhyNotSaved(async () => handle(request as RouteRequest<Route>, c));
     // Parsing drops anything the contract doesn't name, so it can't leak out by accident.
     return answer.ok ? c.json(route.response.parse(answer.value)) : refuse(c, answer.problem);
   });
 }
 
-/** Says so when another program keeps the hub from writing its data. */
-export async function orSayLocked<Value>(
+/** Says so when the hub can't write its data, for a reason that the user can do something about. */
+export async function orSayWhyNotSaved<Value>(
   work: () => Promise<Result<Value>>,
 ): Promise<Result<Value>> {
   try {
     return await work();
   } catch (error) {
-    if (!isDatabaseLocked(error)) throw error;
-    return refused(
-      'unavailable',
-      "Another program is using the hub's data, so this can't be saved now. Close it there, or try again in a moment.",
-    );
+    const problem = whyNotSaved(error);
+    if (!problem) throw error;
+    return { ok: false, problem };
   }
+}
+
+export function whyNotSaved(error: unknown): Problem | undefined {
+  if (isDatabaseLocked(error)) {
+    return {
+      code: 'unavailable',
+      message:
+        "Another program is using the hub's data, so this can't be saved now. Close it there, or try again in a moment.",
+    };
+  }
+  if (isDiskFull(error)) {
+    return {
+      code: 'unavailable',
+      message:
+        "The disk of the hub's computer is full, so nothing was saved. Make room there, then try again.",
+    };
+  }
+  return undefined;
 }
 
 export function refuse(c: Context, problem: Problem): Response {

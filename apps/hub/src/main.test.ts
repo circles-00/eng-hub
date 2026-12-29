@@ -37,6 +37,15 @@ function startHub(environment: Record<string, string>): HubProcess {
   return hub;
 }
 
+/** A command that works on the same data. */
+function run(script: string, ...args: string[]) {
+  const { exitCode, stdout, stderr } = Bun.spawnSync(
+    [process.execPath, join(import.meta.dir, script), ...args],
+    { env: { ...process.env, HUB_DATA_DIR: join(folder, 'data') } },
+  );
+  return { exitCode, said: `${stdout}${stderr}` };
+}
+
 async function* logLines(hub: HubProcess): AsyncGenerator<Record<string, unknown>> {
   let text = '';
   for await (const chunk of hub.stdout.pipeThrough(new TextDecoderStream())) {
@@ -82,12 +91,45 @@ test('refuses to start with a wrong setting and names it', async () => {
 
 test('explains a port that is already taken', async () => {
   const listening = await nextLog(logLines(startHub({})));
-  const second = startHub({ HUB_PORT: new URL(String(listening.url)).port });
+  const second = startHub({
+    HUB_PORT: new URL(String(listening.url)).port,
+    HUB_DATA_DIR: join(folder, 'other'),
+  });
   expect(await nextLog(logLines(second))).toMatchObject({
     level: 'error',
     msg: 'could not listen',
   });
   expect(await second.exited).toBe(1);
+});
+
+test('data that a hub uses is refused to another and to a restore, until it ends in any way', async () => {
+  const first = startHub({});
+  await nextLog(logLines(first));
+  const { exitCode, said } = run('backup.ts');
+  expect(exitCode).toBe(0);
+  const backup = /written to (.*)/.exec(said)?.[1] ?? '';
+  const inUse = `A hub is running with the data in ${join(folder, 'data')}. Stop it first.`;
+  expect(run('restore.ts', backup)).toEqual({ exitCode: 1, said: `${inUse}\n` });
+
+  const second = startHub({});
+  expect(await nextLog(logLines(second))).toMatchObject({ level: 'error', msg: inUse });
+  expect(await second.exited).toBe(1);
+
+  first.kill('SIGKILL');
+  await first.exited;
+  expect(run('restore.ts', backup)).toMatchObject({ exitCode: 0 });
+  expect((await nextLog(logLines(startHub({})))).msg).toBe('hub listening');
+}, 20_000);
+
+test('the commands say in words what is damaged', async () => {
+  const dataFolder = join(folder, 'data');
+  await Bun.write(join(dataFolder, 'hub.sqlite'), 'not a database');
+  expect(run('backup.ts')).toEqual({ exitCode: 1, said: 'The database is damaged.\n' });
+  const damaged = join(dataFolder, 'hub.sqlite');
+  expect(run('restore.ts', dataFolder)).toEqual({
+    exitCode: 1,
+    said: `${damaged} is damaged, so nothing was restored. Choose another backup.\n`,
+  });
 });
 
 test('after set up it no longer offers a code, and its files are private', async () => {

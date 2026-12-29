@@ -41,7 +41,10 @@ export async function createWorkspace(page: Page, name: string): Promise<void> {
 export async function openSection(page: Page, name: string): Promise<void> {
   // It can have a count behind it.
   const link = page.getByRole('link', { name: new RegExp(`^${name}( \\d+ need you)?$`) });
-  if (!(await link.isVisible())) await page.getByRole('button', { name: 'More' }).click();
+  const more = page.getByRole('button', { name: 'More' });
+  // After a reload neither is there yet, and only a phone has More.
+  await expect(link.or(more).first()).toBeVisible();
+  if (!(await link.isVisible())) await more.click();
   await link.or(page.getByRole('menuitem', { name, exact: true })).click();
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }

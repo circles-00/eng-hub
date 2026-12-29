@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { chmod, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Clock } from '@eng/core';
 import { createFakeClock } from '@eng/testing';
 import {
   backUpAll,
+  completeBackup,
+  DataInUse,
+  holdData,
   listBackups,
   openHubDatabase,
   openWorkspaceDatabases,
@@ -172,4 +176,85 @@ test('refuses to restore a corrupted backup without touching existing data', asy
   } finally {
     reopened.close();
   }
+});
+
+/** Three workspaces, of which `lost` has no file and `torn` holds nonsense. */
+async function withDamage(dataFolder: string, clock: Clock) {
+  const hub = openHubDatabase({ dataFolder, clock });
+  const workspaces = openWorkspaceDatabases({ dataFolder, key, clock });
+  for (const id of ['lost', 'torn', 'work']) {
+    hub.workspaces.add({ id, name: id, colour: 'cobalt', archived: false });
+    workspaces.create(id);
+  }
+  workspaces.close();
+  hub.close();
+  const whole = backUpAll({ dataFolder, clock });
+  const fileOf = (id: string) => join(dataFolder, 'workspaces', id, 'workspace.sqlite');
+  await rm(fileOf('lost'));
+  await writeFile(fileOf('torn'), 'not a database');
+  return { whole, fileOf };
+}
+
+test('what can be read is backed up without the rest, which keeps its earlier backups', async () => {
+  const dataFolder = join(folder, 'data');
+  const { whole, fileOf } = await withDamage(
+    dataFolder,
+    createFakeClock('2026-01-01T09:00:00.000Z'),
+  );
+  expect(whole).toMatchObject({ workspaces: ['lost', 'torn', 'work'], failed: [] });
+
+  // Long after the first one would have been removed.
+  const later = backUpAll({ dataFolder, clock: createFakeClock('2026-03-01T09:00:00.000Z') });
+  expect(later.workspaces).toEqual(['work']);
+  expect(later.failed.map(({ workspace }) => workspace)).toEqual(['lost', 'torn']);
+  expect(later.pruned).toEqual([]);
+  const [last, first] = listBackups(dataFolder);
+  expect(last).toMatchObject({ workspaces: ['work'], failed: ['lost', 'torn'] });
+  expect(first?.folder).toBe(whole.folder);
+
+  const elsewhere = join(folder, 'restored');
+  expect(restoreBackup({ backupFolder: later.folder, dataFolder: elsewhere })).toEqual({
+    restoredWorkspaces: ['work'],
+    missingWorkspaces: ['lost', 'torn'],
+  });
+  const restored = openWorkspaceDatabases({
+    dataFolder: elsewhere,
+    key,
+    clock: createFakeClock('2026-03-01T09:00:00.000Z'),
+  });
+  expect(restored.open('work').projects.list()).toEqual([]);
+  restored.close();
+
+  // Once one can be read again, it joins the backup that was without it.
+  await copyFile(join(whole.folder, 'workspaces/torn/workspace.sqlite'), fileOf('torn'));
+  if (!last?.createdAt) throw new Error('It has no time');
+  const backup = { ...last, createdAt: last.createdAt };
+  expect(completeBackup({ dataFolder, backup })).toMatchObject({
+    workspaces: ['torn', 'work'],
+    failed: [{ workspace: 'lost' }],
+  });
+  expect(listBackups(dataFolder)).toMatchObject([
+    { workspaces: ['torn', 'work'], failed: ['lost'], createdAt: last.createdAt },
+    { workspaces: ['lost', 'torn', 'work'] },
+  ]);
+});
+
+test('a backup without the hub itself leaves nothing half done', async () => {
+  const dataFolder = join(folder, 'data');
+  await mkdir(dataFolder);
+  await writeFile(join(dataFolder, 'hub.sqlite'), 'not a database');
+  const clock = createFakeClock('2026-01-01T09:00:00.000Z');
+  expect(() => backUpAll({ dataFolder, clock })).toThrow();
+  expect(listBackups(dataFolder)).toEqual([]);
+});
+
+test('nothing is restored while a hub holds the data', async () => {
+  const dataFolder = join(folder, 'data');
+  const clock = createFakeClock('2026-01-01T09:00:00.000Z');
+  const { whole } = await withDamage(dataFolder, clock);
+  const held = holdData(dataFolder);
+  const restore = () => restoreBackup({ backupFolder: whole.folder, dataFolder });
+  expect(restore).toThrow(DataInUse);
+  held.release();
+  expect(restore().restoredWorkspaces).toEqual(['lost', 'torn', 'work']);
 });

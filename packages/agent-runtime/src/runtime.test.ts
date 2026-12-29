@@ -20,6 +20,7 @@ const launch: AgentLaunch = {
   library: '.local/share/eng-system/work/library',
   claudeFolder: null,
   staysLocal: false,
+  standingRule: null,
   hubTools: null,
 };
 const library = '/home/sam/.local/share/eng-system/work/library';
@@ -32,6 +33,7 @@ const prepared: Prepared = {
   dbusAddress: null,
   hasConversation: false,
   library,
+  ownFolder: '/home/sam/.local/share/eng-system/work/mcp/agent-1',
   emptyMcp: '/home/sam/.local/share/eng-system/work/empty-mcp.json',
   claudeFolder: null,
   instructions: 'Use the words of the spec.',
@@ -103,6 +105,28 @@ test('agy gets its mode, may use no MCP server and gets the library', () => {
   });
   expect(rest).toEqual(['--add-dir', library, '--prompt-interactive', 'Fix the refund retry']);
   expect(words({ tool: 'agy' }).slice(-2)).toEqual(['--conversation', launch.conversation ?? '']);
+});
+
+test('the rule of an agent is given to each tool outside of the conversation, also when it goes on', () => {
+  const standingRule = 'Only commit "locally".';
+  const own = prepared.ownFolder;
+  for (const hasConversation of [false, true]) {
+    const claude = words({ standingRule }, hasConversation);
+    expect(claude[claude.indexOf('--append-system-prompt-file') + 1]).toBe(`${own}/rules.md`);
+    const conversation = hasConversation ? launch.conversation : null;
+    const agy = words({ tool: 'agy', conversation, standingRule });
+    expect(agy.slice(2, 6)).toEqual(['--add-dir', own, '--add-dir', library]);
+    expect(JSON.parse(agy[1] ?? '')).toMatchObject({
+      trustedWorkspaces: ['/home/sam/web', own, library],
+      permissions: { deny: ['mcp(*)', `write_file(${own})`, `write_file(${library})`] },
+    });
+    for (const instructions of ['', prepared.instructions]) {
+      const codex = words({ tool: 'codex', conversation, standingRule }, false, { instructions });
+      const given = codex.find((each) => each.startsWith('developer_instructions=')) ?? '';
+      expect(given).toContain(instructions);
+      expect(given).toEndWith('Only commit \\"locally\\"."');
+    }
+  }
 });
 
 test('Claude may use the server of the hub, and no other', () => {

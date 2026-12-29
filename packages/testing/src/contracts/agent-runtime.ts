@@ -55,6 +55,7 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
       library: 'work/library',
       claudeFolder: null,
       staysLocal: false,
+      standingRule: null,
       hubTools: null,
     });
     const seen = (agentId: string): SeenAgent | undefined => {

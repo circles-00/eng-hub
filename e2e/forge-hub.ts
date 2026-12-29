@@ -193,6 +193,7 @@ const reviewTools: ReviewTools = {
 
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
 const app = createApp({
+  backupProblem: () => null,
   ...storage,
   clock,
   logger,

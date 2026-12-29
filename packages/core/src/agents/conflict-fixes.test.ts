@@ -306,7 +306,10 @@ test('a tool that could not commit in a mode does not get that mode', async () =
 
 test('only an agent for conflicts is kept from pushing', async () => {
   const { started, workspace, agents, wanted, fake } = await setUp();
-  expect(fake.agent(await started()).launch?.staysLocal).toBe(true);
+  expect(fake.agent(await started()).launch).toMatchObject({
+    staysLocal: true,
+    standingRule: null,
+  });
   const other = agents.start(workspace, {
     ...{ ...wanted, worktree: true },
     source: { kind: 'project', projectId: 'web' },

@@ -11,6 +11,10 @@ const longestEventMs = 5 * 366 * dayMs;
 const mostEvents = 500;
 /** Far more than any calendar holds, and little enough to sort at once. */
 const mostOccurrences = 50_000;
+/** Of one event, taken out or added one by one: ten years of a daily one. */
+const mostDates = 4_000;
+/** Times that a repetition was moved from one occurrence on. */
+const mostMoves = 100;
 const longestWorkMs = 5_000;
 const turnMs = 20;
 
@@ -35,6 +39,23 @@ interface Occurrence {
   allDay: boolean;
 }
 
+/** From one occurrence on, all later ones are another way. */
+interface LaterOnes extends Pick<Occurrence, 'event' | 'allDay'> {
+  fromMs: number;
+  durationMs: number;
+  /** How far they were moved. */
+  byMs: number;
+  move: (ms: number) => number;
+}
+
+/** What events of their own say about the occurrences of others. */
+interface Changes {
+  /** Occurrences with an event of their own, because they were moved, changed or cancelled. */
+  ones: Set<string>;
+  /** By the ID of the event that repeats, the last one first. */
+  later: Map<string, LaterOnes[]>;
+}
+
 export interface ReadFeed {
   events: TodayCalendarEvent[];
   /** What of this feed is not in `events` although it may belong there. */
@@ -55,34 +76,25 @@ export async function readIcsFeed(options: {
   windowEndMs: number;
 }): Promise<ReadFeed> {
   const { calendarId, calendarLabel, provider } = options;
+  const rest = createRests();
   const lines = unfoldLines(options.icsText);
+  await rest();
   const ownZone = lines.find((line) => /^X-WR-TIMEZONE:/i.test(line))?.slice(14);
   const calendarZone = findTimeZone(ownZone) ?? 'UTC';
-  const rawEvents = collectEvents(lines);
-
-  /** Occurrences with an event of their own, because they were moved, changed or cancelled. */
-  const changedOnes = new Set<string>();
-  for (const event of rawEvents) {
-    const recurrence = firstProp(event, 'RECURRENCE-ID');
-    const moment = recurrence && readMoment(recurrence, calendarZone);
-    if (moment) changedOnes.add(occurrenceKey(event, moment.at.epochMilliseconds));
-  }
+  const rawEvents = await collectEvents(lines, rest);
+  const changes = await collectChanges(rawEvents, calendarZone, rest);
 
   const occurrences: Occurrence[] = [];
   const leftOut = { unreadable: 0, tooMany: 0 };
   const startedAt = performance.now();
-  let turnStartedAt = startedAt;
   for (const [index, event] of rawEvents.entries()) {
-    if (performance.now() - turnStartedAt > turnMs) {
-      await new Promise((resolve) => setImmediate(resolve));
-      turnStartedAt = performance.now();
-    }
+    await rest();
     if (occurrences.length > mostOccurrences || performance.now() - startedAt > longestWorkMs) {
       leftOut.tooMany += rawEvents.length - index;
       break;
     }
-    if (firstValue(event, 'STATUS')?.toUpperCase() === 'CANCELLED') continue;
-    const found = readOccurrences(event, changedOnes, calendarZone, options);
+    if (isCancelled(event)) continue;
+    const found = readOccurrences(event, changes, calendarZone, options);
     if (found) occurrences.push(...found);
     else leftOut.unreadable += 1;
   }
@@ -104,40 +116,98 @@ export async function readIcsFeed(options: {
   return { events, leftOut };
 }
 
+/** Lets the hub do something else whenever this has worked for a while. */
+function createRests(): () => Promise<void> {
+  let startedAt = performance.now();
+  return async () => {
+    if (performance.now() - startedAt < turnMs) return;
+    await new Promise((resolve) => setImmediate(resolve));
+    startedAt = performance.now();
+  };
+}
+
+async function collectChanges(
+  events: readonly RawEvent[],
+  calendarZone: string,
+  rest: () => Promise<void>,
+): Promise<Changes> {
+  const changes: Changes = { ones: new Set(), later: new Map() };
+  for (const event of events) {
+    await rest();
+    const recurrence = firstProp(event, 'RECURRENCE-ID');
+    const original = recurrence && readMoment(recurrence, calendarZone);
+    if (!original) continue;
+    const fromMs = original.at.epochMilliseconds;
+    changes.ones.add(occurrenceKey(event, fromMs));
+    if (recurrence.params.RANGE?.toUpperCase() !== 'THISANDFUTURE') continue;
+    const startProp = firstProp(event, 'DTSTART');
+    const start = startProp && readMoment(startProp, calendarZone);
+    const durationMs = start && readDuration(event, start, calendarZone);
+    if (!start || typeof durationMs !== 'number') continue;
+    const zone = start.at.timeZoneId;
+    const localTime = (at: Temporal.ZonedDateTime) => at.withTimeZone(zone).toPlainDateTime();
+    const by = localTime(original.at).until(localTime(start.at));
+    const uid = firstValue(event, 'UID') ?? '';
+    const others = changes.later.get(uid) ?? [];
+    others.push({
+      ...{ event, fromMs, durationMs, allDay: start.allDay },
+      byMs: start.at.epochMilliseconds - fromMs,
+      move: (ms) =>
+        localTime(Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone))
+          .add(by)
+          .toZonedDateTime(zone).epochMilliseconds,
+    });
+    changes.later.set(uid, others);
+  }
+  for (const each of changes.later.values()) each.sort((a, b) => b.fromMs - a.fromMs);
+  return changes;
+}
+
 /** Null when the event can't be read. */
 function readOccurrences(
   event: RawEvent,
-  changedOnes: ReadonlySet<string>,
+  changes: Changes,
   calendarZone: string,
   window: { windowStartMs: number; windowEndMs: number },
 ): Occurrence[] | null {
   const startProp = firstProp(event, 'DTSTART');
   const start = startProp && readMoment(startProp, calendarZone);
   if (!start) return null;
-  const startMs = start.at.epochMilliseconds;
   const durationMs = readDuration(event, start, calendarZone);
   if (durationMs === null) return null;
-
-  let starts = [startMs];
-  if (!event.has('RECURRENCE-ID') && (event.has('RRULE') || event.has('RDATE'))) {
-    const repeated = repeat(event, start, calendarZone, {
-      from: window.windowStartMs - durationMs,
-      to: window.windowEndMs,
-    });
-    if (!repeated) return null;
-    const skipped = new Set(
-      readMoments(event, 'EXDATE', calendarZone).map(({ at }) => at.epochMilliseconds),
-    );
-    starts = [...new Set(repeated)].filter(
-      (ms) => !skipped.has(ms) && !changedOnes.has(occurrenceKey(event, ms)),
-    );
+  const { allDay } = start;
+  const isInWindow = ({ startMs, endMs }: Occurrence) =>
+    startMs < window.windowEndMs && Math.max(endMs, startMs + 1) > window.windowStartMs;
+  const occurrenceAt = (startMs: number) => ({
+    ...{ event, startMs, allDay },
+    endMs: startMs + durationMs,
+  });
+  if (event.has('RECURRENCE-ID') || !(event.has('RRULE') || event.has('RDATE'))) {
+    return [occurrenceAt(start.at.epochMilliseconds)].filter(isInWindow);
   }
-  return starts
-    .map((ms) => ({ event, startMs: ms, endMs: ms + durationMs, allDay: start.allDay }))
-    .filter(
-      ({ startMs: from, endMs: to }) =>
-        from < window.windowEndMs && Math.max(to, from + 1) > window.windowStartMs,
-    );
+
+  const later = changes.later.get(firstValue(event, 'UID') ?? '') ?? [];
+  if (later.length > mostMoves) return null;
+  const furthest = later.reduce((most, { byMs }) => Math.max(most, Math.abs(byMs) + dayMs), 0);
+  const longest = later.reduce((most, each) => Math.max(most, each.durationMs), durationMs);
+  const repeated = repeat(event, start, calendarZone, {
+    from: window.windowStartMs - longest - furthest,
+    to: window.windowEndMs + furthest,
+  });
+  const skipped = readMoments(event, 'EXDATE', calendarZone);
+  if (!repeated || !skipped) return null;
+  const skippedMs = new Set(skipped.map(({ at }) => at.epochMilliseconds));
+  return [...new Set(repeated)]
+    .filter((ms) => !skippedMs.has(ms) && !changes.ones.has(occurrenceKey(event, ms)))
+    .flatMap((ms): Occurrence[] => {
+      const other = later.find(({ fromMs }) => fromMs < ms);
+      if (!other) return [occurrenceAt(ms)];
+      if (isCancelled(other.event)) return [];
+      const startMs = other.move(ms);
+      const endMs = startMs + other.durationMs;
+      return [{ event: other.event, startMs, endMs, allDay: other.allDay }];
+    })
+    .filter(isInWindow);
 }
 
 /** The starts between two moments, by the local time of the event's own time zone. */
@@ -147,7 +217,9 @@ function repeat(
   calendarZone: string,
   between: { from: number; to: number },
 ): number[] | null {
-  const extra = readMoments(event, 'RDATE', calendarZone).map((date) => date.at.epochMilliseconds);
+  const dates = readMoments(event, 'RDATE', calendarZone);
+  if (!dates) return null;
+  const extra = dates.map((date) => date.at.epochMilliseconds);
   const rule = firstValue(event, 'RRULE');
   if (!rule) return [at.epochMilliseconds, ...extra];
   // Nobody meets every hour, and such a rule is only good for keeping the hub busy.
@@ -191,6 +263,8 @@ function readDuration(event: RawEvent, start: Moment, calendarZone: string): num
   return length < 0 || length > longestEventMs ? null : length;
 }
 
+const isCancelled = (event: RawEvent) => firstValue(event, 'STATUS')?.toUpperCase() === 'CANCELLED';
+
 function occurrenceKey(event: RawEvent, startMs: number): string {
   return `${firstValue(event, 'UID') ?? ''} ${startMs}`;
 }
@@ -217,14 +291,17 @@ function describe(event: RawEvent) {
   };
 }
 
-function readMoments(event: RawEvent, name: string, calendarZone: string): Moment[] {
-  return (event.get(name) ?? []).flatMap((prop) =>
-    prop.value.split(',').flatMap((value) => {
-      // An RDATE may be a period, "start/end". Its start is what repeats.
-      const moment = readMoment({ ...prop, value: value.split('/')[0] ?? '' }, calendarZone);
-      return moment ? [moment] : [];
-    }),
+/** Null for more than an event can have. */
+function readMoments(event: RawEvent, name: string, calendarZone: string): Moment[] | null {
+  const dates = (event.get(name) ?? []).flatMap((prop) =>
+    prop.value.split(',').map((value) => ({ ...prop, value })),
   );
+  if (dates.length > mostDates) return null;
+  return dates.flatMap((date) => {
+    // An RDATE may be a period, "start/end". Its start is what repeats.
+    const moment = readMoment({ ...date, value: date.value.split('/')[0] ?? '' }, calendarZone);
+    return moment ? [moment] : [];
+  });
 }
 
 /** Null for a value or a time zone nobody knows: a wrong time is worse than none. */
@@ -255,7 +332,10 @@ function findTimeZone(name: string | undefined): string | null {
   }
 }
 
-function collectEvents(lines: string[]): RawEvent[] {
+async function collectEvents(
+  lines: readonly string[],
+  rest: () => Promise<void>,
+): Promise<RawEvent[]> {
   const events: RawEvent[] = [];
   let current: RawEvent | null = null;
   let depth = 0;
@@ -269,6 +349,7 @@ function collectEvents(lines: string[]): RawEvent[] {
     } else if (upper === 'END:VEVENT') {
       if (current) events.push(current);
       current = null;
+      await rest();
     } else if (!current) {
       // Nothing outside an event matters, such as the feed's own description of a time zone.
     } else if (upper.startsWith('BEGIN:')) {

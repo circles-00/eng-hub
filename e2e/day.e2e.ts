@@ -930,7 +930,7 @@ test('only an explicit choice lets an agent push, and the dialog shows what it i
     await open();
     await expectShown(saved);
 
-    // Another choice is for this start only, and analysing has none.
+    // Another choice is for this start only. Analysing has none, and later work is not pushed.
     const other = saved === 'auto_pr' ? 'commit_only' : 'auto_pr';
     await commits.selectOption(other);
     await expectShown(other);
@@ -938,7 +938,9 @@ test('only an explicit choice lets an agent push, and the dialog shows what it i
     await expect(commits).toHaveCount(0);
     await expect(warning).toHaveCount(0);
     await expect(dialog.getByText('Do not edit files or commit anything yet.')).toBeVisible();
-    for (const each of policies) await expect(dialog.getByText(rules[each])).toHaveCount(0);
+    for (const each of policies) {
+      await expect(dialog.getByText(rules[each])).toHaveCount(each === 'commit_only' ? 1 : 0);
+    }
     await mode.selectOption('work');
     await expectShown(other);
     await page.keyboard.press('Escape');

@@ -1,6 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentProgram, createAgentRuntime } from '@eng/agent-runtime';
 import type { AgentTool } from '@eng/contracts';
@@ -122,6 +132,7 @@ describe('Agents on a real machine', () => {
     library: 'work/library',
     claudeFolder: 'work/claude',
     staysLocal: false,
+    standingRule: null,
     hubTools: null,
     ...more,
   });
@@ -390,9 +401,12 @@ describe('Agents on a real machine', () => {
     await writeFile(join(home, 'codex-servers.json'), JSON.stringify([post]));
     const hubTools = { address: 'http://127.0.0.1:1/mcp', token: 'eng_work_the-token' };
     const files = { claude: 'mcp.json', codex: 'headers.json' };
+    const standingRule = "Only commit, it's $(touch no).";
+    await mkdir(join(home, 'work/library'), { recursive: true });
+    await writeFile(join(home, 'work/library/rules.md'), 'Synced rule\n');
     for (const tool of ['claude', 'codex'] as const) {
       const agentId = `with-${tool}`;
-      const wanted = { agentId, tool, prompt: 'Hello', hubTools };
+      const wanted = { agentId, tool, prompt: 'Hello', hubTools, standingRule };
       const conversation = tool === 'claude' ? crypto.randomUUID() : null;
       unwrap(await runtime.start(host, launch({ ...wanted, conversation })));
       const file = join(home, 'work/mcp', agentId, files[tool]);
@@ -411,12 +425,17 @@ describe('Agents on a real machine', () => {
       expect(existsSync(join(folder, '.agents'))).toBe(false);
       const { args } = (await laptop.runs(tool)).at(-1);
       const given = args.join(' ');
-      if (tool === 'claude') expect(given).toContain(`--strict-mcp-config --mcp-config ${file}`);
+      if (tool === 'claude') {
+        expect(given).toContain(`--strict-mcp-config --mcp-config ${file}`);
+        const rules = args[args.indexOf('--append-system-prompt-file') + 1];
+        expect(await readFile(rules, 'utf8')).toBe(`Synced rule\n\n${standingRule}\n`);
+      }
       if (tool === 'codex') {
         expect(given).toContain(
           'mcp_servers={"post"={command="false",enabled=false},"eng-hub-with-cod"',
         );
         expect(given).toContain(`http_headers_helper="cat '${file}'"`);
+        expect(args).toContain(`developer_instructions=${JSON.stringify(standingRule)}`);
       }
       unwrap(await runtime.stop(host, agentId));
 
@@ -428,10 +447,13 @@ describe('Agents on a real machine', () => {
 
     const agentId = 'with-agy';
     const wanted = { agentId, tool: 'agy' as const, conversation: null, prompt: 'Hello', hubTools };
-    unwrap(await runtime.start(host, launch(wanted)));
-    expect(existsSync(join(home, 'work/mcp', agentId))).toBe(false);
+    unwrap(await runtime.start(host, launch({ ...wanted, standingRule })));
+    const own = join(home, 'work/mcp', agentId);
+    expect((await readdir(own)).sort()).toEqual(['AGENTS.md', 'rules.md']);
+    expect(await readFile(join(own, 'AGENTS.md'), 'utf8')).toBe(`${standingRule}\n`);
     const { args } = (await laptop.runs('agy')).at(-1);
     expect(args.join(' ')).toContain('"deny":["mcp(*)"');
+    expect(args.join(' ')).toContain(`--add-dir ${own} `);
     expect(args.join(' ')).not.toContain('eng-hub');
     unwrap(await runtime.stop(host, agentId));
   }, 60_000);

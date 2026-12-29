@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { agentProgram, createAgentRuntime } from '@eng/agent-runtime';
 import { createCalendarFeeds } from '@eng/calendar';
 import { newId } from '@eng/core';
+import { DataInUse } from '@eng/db';
 import { openForge } from '@eng/forge';
 import { openIssueTracker } from '@eng/jira';
 import { openMachines } from '@eng/machines';
@@ -49,7 +50,8 @@ const clock = { now: () => new Date() };
 const setupCode = newId();
 
 const storage = await openStorage({ dataFolder, keyFile, clock, logger }).catch((error) => {
-  logger.error({ err: error }, 'could not open the data');
+  if (error instanceof DataInUse) logger.error(error.message);
+  else logger.error({ err: error }, 'could not open the data');
   process.exit(1);
 });
 const machines = await openMachines({
@@ -91,6 +93,7 @@ const app = createApp({
   openForge,
   openIssueTracker,
   calendarFeeds: createCalendarFeeds(),
+  backupProblem: backups.problem,
   publicOrigin,
   setupCode,
   mcpAddresses: () => mcpAddresses(result.config, server.url.origin),

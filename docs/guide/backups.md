@@ -11,7 +11,7 @@ Backups don't have the keys. Without `hub.key` you have to enter each token for 
 
 ## Back up
 
-The hub makes a backup each day in `data/backups`, and keeps those of the last 14 days. They are on the same disk as the hub, so copy the folder to another place too.
+The hub makes a backup each day in `data/backups`, and keeps those of the last 14 days. If one fails, it tries again every hour, and Today and Workspaces say so. They are on the same disk as the hub, so copy the folder to another place too.
 
 To make one now, while the hub runs:
 
@@ -20,6 +20,8 @@ docker compose exec hub bun run backup
 ```
 
 Without Docker: `bun run backup`.
+
+If a workspace can't be read, the backup has all the others, names the one that is missing, and ends with an error code. Earlier backups of that workspace are then kept for as long as it can't be read.
 
 Files that agents changed on your machines are not in it. They are in Git, or on that machine.
 
@@ -45,9 +47,20 @@ bun run restore data/backups/<name>
 sudo systemctl start eng-system
 ```
 
-The first `restore`, without a name, lists the backups and changes nothing. It ends with an error code, which is fine. A backup that is damaged is refused before anything is replaced.
+The first `restore`, without a name, lists the backups and changes nothing. It ends with an error code, which is fine. A backup that is damaged is refused before anything is replaced, and so is restoring while the hub runs.
 
 Your password and passkeys are then those from the time of the backup.
+
+### One workspace
+
+If only one workspace is damaged, the others need not go back in time. The app names its folder, such as `workspaces/abc123`. Stop the hub, move that folder out of the way, and copy it from the newest backup that has it:
+
+```sh
+sudo mv data/workspaces/<folder> data/<folder>-damaged
+sudo cp -a data/backups/<name>/workspaces/<folder> data/workspaces/
+```
+
+Without Docker, leave out `sudo`. Then start the hub again. When the workspace opens and has what you expect, delete `data/<folder>-damaged`.
 
 ## Move to another computer
 

@@ -42,6 +42,11 @@ export interface AgentLaunch {
   /** The tool is told to refuse pushing and the programs of GitHub and GitLab, as far as it can. */
   staysLocal: boolean;
   /**
+   * What it is told beside the synced rules at every start, and not in the conversation, so that it
+   * also holds in one that begins later.
+   */
+  standingRule: string | null;
+  /**
    * The hub's own MCP server, which is the only one it gets. The token must show in no list of
    * processes and no repository. Null when that machine can't reach the hub.
    */

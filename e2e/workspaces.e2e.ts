@@ -1,5 +1,7 @@
-import { rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
 import { createWorkspace, expectAccessible, openSection, test } from './app';
 
@@ -139,6 +141,37 @@ test('a workspace that lost its data says so, and the others work', async ({
   await expect(page.getByRole('listitem').filter({ hasText: 'Acme' })).toContainText('Damaged');
   await page.getByRole('link', { name: 'Side projects' }).click();
   await expect(page.getByText('You are clear')).toBeVisible();
+});
+
+test('a backup that is without a workspace says so, until it is whole again', async ({
+  app: { page },
+  hub,
+}) => {
+  const id = new URL(page.url()).pathname.split('/')[2] ?? '';
+  const file = join(hub.environment.HUB_DATA_DIR ?? '', 'workspaces', id, 'workspace.sqlite');
+  const notice = page.getByRole('status').filter({ hasText: 'The last backup is without “Acme”' });
+  const backUp = () =>
+    spawnSync('bun', [fileURLToPath(new URL('../apps/hub/src/backup.ts', import.meta.url))], {
+      env: { ...process.env, ...hub.environment },
+    }).status;
+  await addWorkspace(page, 'Side projects');
+  const other = page.url();
+  await hub.stop();
+  await rename(file, `${file}.kept`);
+  await writeFile(file, 'not a database');
+  expect(backUp()).toBe(1);
+  await hub.restart();
+  await page.goto(other);
+  await expect(notice).toContainText('Earlier backups of it are kept');
+  await expectAccessible(page);
+  await openSection(page, 'Workspaces');
+  await expect(notice).toBeVisible();
+
+  await rename(`${file}.kept`, file);
+  expect(backUp()).toBe(0);
+  await page.goto(other);
+  await expect(page.getByText('You are clear')).toBeVisible();
+  await expect(notice).toBeHidden();
 });
 
 test('a workspace is renamed, archived after asking, and restored', async ({ app: { page } }) => {

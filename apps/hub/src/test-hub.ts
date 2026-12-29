@@ -130,6 +130,7 @@ export async function createTestHub(
       | 'isOnline'
       | 'notifier'
       | 'calendarFeeds'
+      | 'backupProblem'
     >
   > & {
     clock?: Clock;
@@ -163,6 +164,7 @@ export async function createTestHub(
       isOnline: options.isOnline ?? (() => null),
       notifier: options.notifier,
       calendarFeeds: options.calendarFeeds ?? noCalendarFeeds,
+      backupProblem: options.backupProblem ?? (() => null),
       hubUser: 'sam',
       setupCode,
       publicOrigin: options.publicOrigin,

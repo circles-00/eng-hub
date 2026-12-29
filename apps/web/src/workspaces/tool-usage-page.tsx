@@ -89,7 +89,6 @@ export function ToolUsagePage() {
                 <div className={styles.controls}>
                   <Select
                     label="Automatic refresh"
-                    hint="Usage snapshots are cached in this workspace database so pages open at once."
                     value={String(usage.refreshMinutes) as `${UsageRefreshMinutes}`}
                     disabled={workspace.archived || saveInterval.isPending}
                     onChange={(value) =>

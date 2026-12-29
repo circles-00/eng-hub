@@ -9,7 +9,7 @@ import {
 } from '@eng/core';
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { orSayLocked, refuse } from './add-route';
+import { orSayWhyNotSaved, refuse } from './add-route';
 import type { HubEnv } from './hub-env';
 
 const name = 'eng-session';
@@ -42,7 +42,7 @@ export function readSession(c: Context, stores: Stores): StoredSession | undefin
 
 export function requireSession(stores: Stores): MiddlewareHandler<HubEnv> {
   return async (c, next) => {
-    const read = await orSayLocked(async () => {
+    const read = await orSayWhyNotSaved(async () => {
       const session = readSession(c, stores);
       return session ? done(session) : refused('signed_out', 'Sign in to continue.');
     });

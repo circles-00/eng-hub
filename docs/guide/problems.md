@@ -18,7 +18,10 @@ Each part of the hub says itself what is wrong with it, and offers to try again.
 | The fingerprint of a machine changed | Expected only if you installed its system anew. Otherwise don't go on, as something else may answer in its place |
 | A coding tool is missing or signed out | The page of the machine shows it. Install it or sign in there, as the same user, then look again |
 | "Another program is using the hub's data" | Close what has the database open, such as a database browser or a backup program |
-| A workspace is shown as damaged | The others still work. [Restore a backup](backups.md) |
+| "The disk of the hub's computer is full" | What you did last was not saved. Make room on that computer, then do it again |
+| "The daily backup failed", or it is without a workspace | [Backups](backups.md) are tried again every hour. For a workspace that can't be read, [put back its last copy](backups.md#one-workspace) |
+| The log says "A hub is running with the data" | Another hub uses the same `data` folder. Stop one of them. Nothing has to be deleted after a crash |
+| A workspace is shown as damaged | The others still work. [Put back its last copy](backups.md#one-workspace) |
 | Saved tokens can't be read | The key is missing or another one. Put back `hub.key` from your copy, or replace each token under Connections |
 
 ## Lost password

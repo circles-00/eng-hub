@@ -1,5 +1,5 @@
 import type { Clock } from '@eng/core';
-import { openHubDatabase, openWorkspaceDatabases } from '@eng/db';
+import { holdData, openHubDatabase, openWorkspaceDatabases } from '@eng/db';
 import type { Logger } from './logger';
 import { readOrCreateKey } from './secret-key';
 
@@ -10,8 +10,25 @@ interface Options {
   logger: Logger;
 }
 
-/** Opens every database, which also brings each one up to date. */
-export async function openStorage({ dataFolder, keyFile, clock, logger }: Options) {
+/** Opens every database for this hub alone, which also brings each one up to date. */
+export async function openStorage(options: Options) {
+  const held = holdData(options.dataFolder);
+  try {
+    const { close, ...storage } = await openDatabases(options);
+    return {
+      ...storage,
+      close() {
+        close();
+        held.release();
+      },
+    };
+  } catch (error) {
+    held.release();
+    throw error;
+  }
+}
+
+async function openDatabases({ dataFolder, keyFile, clock, logger }: Options) {
   const { key, isNew } = await readOrCreateKey(keyFile);
   const { close: closeHub, ...hub } = openHubDatabase({ dataFolder, clock });
   const contexts = openWorkspaceDatabases({ dataFolder, key, clock });
