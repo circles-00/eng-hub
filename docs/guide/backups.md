@@ -53,14 +53,14 @@ Your password and passkeys are then those from the time of the backup.
 
 ### One workspace
 
-If only one workspace is damaged, the others need not go back in time. The app names its folder, such as `workspaces/abc123`. Stop the hub, and copy that folder from the newest backup that has it:
+If only one workspace is damaged, the others need not go back in time. The app names its folder, such as `workspaces/abc123`. Stop the hub, move that folder out of the way, and copy it from the newest backup that has it:
 
 ```sh
-sudo rm -r data/workspaces/<folder>
-sudo cp -r data/backups/<name>/workspaces/<folder> data/workspaces/
+sudo mv data/workspaces/<folder> data/<folder>-damaged
+sudo cp -a data/backups/<name>/workspaces/<folder> data/workspaces/
 ```
 
-Without Docker, leave out `sudo`. Then start the hub again.
+Without Docker, leave out `sudo`. Then start the hub again. When the workspace opens and has what you expect, delete `data/<folder>-damaged`.
 
 ## Move to another computer
 
