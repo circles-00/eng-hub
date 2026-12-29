@@ -28,6 +28,7 @@ import { callHub } from '../hub/call-hub';
 import { useHubMutation } from '../hub/queries';
 import { ConversationItems, ConversationPlaceholder } from './conversation-view';
 import styles from './session-details.module.css';
+import { usePhone } from './use-phone';
 
 interface SessionDetailsProps {
   workspaceId: string;
@@ -41,7 +42,9 @@ interface SessionDetailsProps {
  * subagents. Renders nothing when none of these are present so quiet sessions stay uncluttered.
  */
 export function SessionDetails({ workspaceId, agent, details, canEdit }: SessionDetailsProps) {
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const isPhone = usePhone();
+  const [shellsOpen, setShellsOpen] = useState(() => !isPhone);
+  const [subagentsOpen, setSubagentsOpen] = useState(() => !isPhone);
   const [stopping, setStopping] = useState<BackgroundShell>();
   const [viewing, setViewing] = useState<SubagentSummary>();
 
@@ -84,16 +87,16 @@ export function SessionDetails({ workspaceId, agent, details, canEdit }: Session
               <button
                 type="button"
                 className={styles.toggle}
-                aria-expanded={drawerOpen}
-                onClick={() => setDrawerOpen((open) => !open)}
+                aria-expanded={shellsOpen}
+                onClick={() => setShellsOpen((open) => !open)}
               >
-                <Terminal size={14} aria-hidden />
+                <Terminal size={16} aria-hidden />
                 Background shells ({shells.length})
                 {runningShells > 0 && ` · ${runningShells} running`}
-                {drawerOpen ? (
-                  <ChevronDown size={14} aria-hidden />
+                {shellsOpen ? (
+                  <ChevronDown size={16} aria-hidden />
                 ) : (
-                  <ChevronRight size={14} aria-hidden />
+                  <ChevronRight size={16} aria-hidden />
                 )}
               </button>
             )}
@@ -101,16 +104,16 @@ export function SessionDetails({ workspaceId, agent, details, canEdit }: Session
               <button
                 type="button"
                 className={styles.toggle}
-                aria-expanded={drawerOpen}
-                onClick={() => setDrawerOpen((open) => !open)}
+                aria-expanded={subagentsOpen}
+                onClick={() => setSubagentsOpen((open) => !open)}
               >
-                <Bot size={14} aria-hidden />
+                <Bot size={16} aria-hidden />
                 Subagents ({subagents.length})
                 {workingSubagents > 0 && ` · ${workingSubagents} working`}
-                {drawerOpen ? (
-                  <ChevronDown size={14} aria-hidden />
+                {subagentsOpen ? (
+                  <ChevronDown size={16} aria-hidden />
                 ) : (
-                  <ChevronRight size={14} aria-hidden />
+                  <ChevronRight size={16} aria-hidden />
                 )}
               </button>
             )}
@@ -118,9 +121,9 @@ export function SessionDetails({ workspaceId, agent, details, canEdit }: Session
         )}
       </div>
 
-      {hasGroups && drawerOpen && (
+      {((shells.length > 0 && shellsOpen) || (subagents.length > 0 && subagentsOpen)) && (
         <div className={styles.drawer}>
-          {shells.length > 0 && (
+          {shells.length > 0 && shellsOpen && (
             <div className={styles.group}>
               <div className={styles.groupHead}>
                 <span>Background shells</span>
@@ -144,7 +147,7 @@ export function SessionDetails({ workspaceId, agent, details, canEdit }: Session
             </div>
           )}
 
-          {subagents.length > 0 && (
+          {subagents.length > 0 && subagentsOpen && (
             <div className={styles.group}>
               <div className={styles.groupHead}>
                 <span>Subagents</span>
@@ -219,12 +222,12 @@ function TelemetryItems({
     <>
       {elapsedMs !== null ? (
         <span className={styles.metric}>
-          <Clock size={14} aria-hidden />
+          <Clock size={16} aria-hidden />
           Turn {formatDuration(elapsedMs)}
         </span>
       ) : telemetry.lastTurnMs !== null ? (
         <span className={styles.metric}>
-          <Clock size={14} aria-hidden />
+          <Clock size={16} aria-hidden />
           Last turn {formatDuration(telemetry.lastTurnMs)}
         </span>
       ) : null}
@@ -304,7 +307,7 @@ function ShellRow({
       <div className={styles.rowTop}>
         <div className={styles.rowMain}>
           <span className={styles.state} data-state={shell.state}>
-            <Icon size={14} className={spin ? styles.spin : undefined} aria-hidden />
+            <Icon size={16} className={spin ? styles.spin : undefined} aria-hidden />
             {label}
           </span>
           <code className={styles.command} title={shell.command}>
@@ -404,7 +407,7 @@ function SubagentRow({
       <div className={styles.rowTop}>
         <div className={styles.rowMain}>
           <span className={styles.state} data-state={subagent.state}>
-            <Icon size={14} className={spin ? styles.spin : undefined} aria-hidden />
+            <Icon size={16} className={spin ? styles.spin : undefined} aria-hidden />
             {label}
           </span>
           <span className={styles.title}>{subagent.title}</span>
@@ -476,6 +479,7 @@ function SubagentDialog({
   subagent: SubagentSummary;
   onClose: () => void;
 }) {
+  const now = useNow(subagent.state === 'working');
   const query = useQuery({
     queryKey: [readSubagentRoute.path, workspaceId, agentId, subagent.id],
     queryFn: ({ signal }) =>
@@ -500,7 +504,7 @@ function SubagentDialog({
             <TelemetryItems
               telemetry={query.data.telemetry}
               isWorking={subagent.state === 'working'}
-              now={Date.now()}
+              now={now}
             />
           </div>
         )}

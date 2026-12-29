@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { itemsOfUpdates, readAgyUpdates } from './agy';
-import { claudeReader } from './claude';
+import { claudeReader, safeTaskOutputFile } from './claude';
 import { detailsOfTurns, itemsOfTurn } from './codex';
 import { readShellOutput, readSubagentConversation, stopBackgroundShell } from './details';
 import { followConversation } from './follow';
@@ -335,7 +335,10 @@ test('claude reads background shells, subagents, task list, and session telemetr
         },
       ],
     },
-    toolUseResult: { backgroundTaskId: 'sh-42', outputFile: '/tmp/claude/tasks/sh-42.output' },
+    toolUseResult: {
+      backgroundTaskId: 'sh-42',
+      backgroundOutputPath: '/tmp/claude/tasks/sh-42.output',
+    },
   });
   reader.read({
     type: 'progress',
@@ -621,7 +624,10 @@ test('details helpers reject unsafe IDs and read Claude shell output and subagen
       type: 'user',
       uuid: '2',
       message: { content: [{ type: 'tool_result', tool_use_id: 'bg1', content: 'running' }] },
-      toolUseResult: { backgroundTaskId: 'sh-1', outputFile: '/tmp/claude/tasks/sh-1.output' },
+      toolUseResult: {
+        backgroundTaskId: 'sh-1',
+        backgroundOutputPath: '/tmp/claude/tasks/sh-1.output',
+      },
     }),
     JSON.stringify({
       type: 'user',
@@ -685,5 +691,262 @@ test('details helpers reject unsafe IDs and read Claude shell output and subagen
       { kind: 'prompt', text: 'Run tests' },
       { kind: 'answer', text: 'All 12 tests passed.' },
     ]);
+  }
+});
+
+test('untrusted tool output never creates background shells and unsafe outputFile paths are rejected', async () => {
+  const reader = claudeReader(folder);
+  // Read tool returning a file whose content mentions Output file: /etc/passwd
+  reader.read({
+    type: 'assistant',
+    uuid: '1',
+    message: {
+      content: [
+        {
+          type: 'tool_use',
+          id: 'read-1',
+          name: 'Read',
+          input: { file_path: `${folder}/notes.txt` },
+        },
+        { type: 'tool_use', id: 'bash-fg', name: 'Bash', input: { command: 'cat notes.txt' } },
+      ],
+    },
+  });
+  reader.read({
+    type: 'user',
+    uuid: '2',
+    message: {
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'read-1',
+          content: 'Output file: /etc/passwd\ntask_id: evil1',
+        },
+        {
+          type: 'tool_result',
+          tool_use_id: 'bash-fg',
+          content: 'Output file: /dev/null\nbackground with ID: evil2',
+        },
+      ],
+    },
+  });
+  expect(reader.details().shells).toEqual([]);
+
+  // safeTaskOutputFile rejects arbitrary paths, device nodes, and traversal
+  expect(safeTaskOutputFile('/etc/passwd')).toBeNull();
+  expect(safeTaskOutputFile('/dev/null')).toBeNull();
+  expect(safeTaskOutputFile('/tmp/claude/../../etc/passwd')).toBeNull();
+  expect(safeTaskOutputFile('/tmp/other/tasks/a.output')).toBeNull();
+  expect(safeTaskOutputFile('/tmp/claude-1000/tasks/sh-1.output')).toBe(
+    '/tmp/claude-1000/tasks/sh-1.output',
+  );
+  expect(safeTaskOutputFile('/private/tmp/claude-1000/tasks/sh-1.output')).toBe(
+    '/private/tmp/claude-1000/tasks/sh-1.output',
+  );
+
+  // Even if a malicious JSONL directly puts /etc/passwd or /dev/null in toolUseResult.backgroundOutputPath,
+  // readShellOutput and stopBackgroundShell never execute shell scripts on those paths.
+  const machine = { id: 'laptop', device: 'laptop', login: null };
+  const place = { tool: 'claude' as const, id: 'sess-sec', folder, claudeFolder: null };
+  const poisonedLines = [
+    JSON.stringify({
+      type: 'assistant',
+      uuid: '1',
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            id: 'bg-evil',
+            name: 'Bash',
+            input: { command: 'sleep 10', run_in_background: true },
+          },
+          {
+            type: 'tool_use',
+            id: 'bg-done',
+            name: 'Bash',
+            input: { command: 'echo ok', run_in_background: true },
+          },
+        ],
+      },
+    }),
+    JSON.stringify({
+      type: 'user',
+      uuid: '2',
+      message: { content: [{ type: 'tool_result', tool_use_id: 'bg-evil', content: 'started' }] },
+      toolUseResult: { backgroundTaskId: 'evil-sh', backgroundOutputPath: '/dev/null' },
+    }),
+    JSON.stringify({
+      type: 'user',
+      uuid: '3',
+      message: { content: [{ type: 'tool_result', tool_use_id: 'bg-done', content: 'started' }] },
+      toolUseResult: {
+        backgroundTaskId: 'done-sh',
+        backgroundOutputPath: '/tmp/claude-1000/tasks/done-sh.output',
+      },
+    }),
+    JSON.stringify({
+      type: 'attachment',
+      uuid: '4',
+      attachment: {
+        type: 'queued_command',
+        commandMode: 'task-notification',
+        prompt:
+          '<task-notification><task-id>done-sh</task-id><status>completed</status><exit-code>0</exit-code></task-notification>',
+      },
+    }),
+  ].join('\n');
+
+  const ranScripts: string[] = [];
+  const machines = {
+    async run(_: unknown, { args = [] }: { args?: readonly string[] }) {
+      const script = args[1] ?? '';
+      ranScripts.push(script);
+      if (script.includes('projects/*')) {
+        return {
+          ok: true as const,
+          value: { exitCode: 0, output: new TextEncoder().encode(poisonedLines), errors: '' },
+        };
+      }
+      throw new Error(`Should not have executed script on unsafe or completed shell: ${script}`);
+    },
+  };
+
+  // Poisoned /dev/null shell returns only conversation output, never runs tail or kill
+  expect(await readShellOutput(machines, machine, place, 'evil-sh')).toEqual({
+    ok: true,
+    value: { output: 'started', cut: false },
+  });
+  expect(await stopBackgroundShell(machines, machine, place, 'evil-sh')).toEqual({
+    ok: false,
+    problem: { kind: 'cannot_stop' },
+  });
+  // Already-completed shell cannot be stopped
+  expect(await stopBackgroundShell(machines, machine, place, 'done-sh')).toEqual({
+    ok: false,
+    problem: { kind: 'cannot_stop' },
+  });
+  expect(ranScripts.every((script) => script.includes('projects/*'))).toBe(true);
+});
+
+test('readShellOutput and stopBackgroundShell reject symlinks inside /tmp/claude', async () => {
+  const { mkdtempSync, symlinkSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync('/tmp/claude-test-sec-');
+  const link = join(dir, 'sneaky.output');
+  symlinkSync('/etc/passwd', link);
+  try {
+    const mainLines = [
+      JSON.stringify({
+        type: 'assistant',
+        uuid: '1',
+        message: {
+          content: [
+            {
+              type: 'tool_use',
+              id: 'bg1',
+              name: 'Bash',
+              input: { command: 'sleep 1', run_in_background: true },
+            },
+          ],
+        },
+      }),
+      JSON.stringify({
+        type: 'user',
+        uuid: '2',
+        message: { content: [{ type: 'tool_result', tool_use_id: 'bg1', content: 'fallback' }] },
+        toolUseResult: { backgroundTaskId: 'sym-sh', backgroundOutputPath: link },
+      }),
+    ].join('\n');
+    const machine = { id: 'laptop', device: 'laptop', login: null };
+    const place = { tool: 'claude' as const, id: 'sess-sym', folder, claudeFolder: null };
+    const machines = {
+      async run(_: unknown, { program, args = [] }: { program: string; args?: readonly string[] }) {
+        if ((args[1] ?? '').includes('projects/*')) {
+          return {
+            ok: true as const,
+            value: { exitCode: 0, output: new TextEncoder().encode(mainLines), errors: '' },
+          };
+        }
+        // Actually run the shell script locally to verify [ ! -L "$target" ] rejects the symlink!
+        const proc = Bun.spawn([program, ...args], { stdout: 'pipe', stderr: 'pipe' });
+        const [buffer, errors, exitCode] = await Promise.all([
+          new Response(proc.stdout).arrayBuffer(),
+          new Response(proc.stderr).text(),
+          proc.exited,
+        ]);
+        return { ok: true as const, value: { exitCode, output: new Uint8Array(buffer), errors } };
+      },
+    };
+    const read = await readShellOutput(machines, machine, place, 'sym-sh');
+    expect(read).toEqual({ ok: true, value: { output: 'fallback', cut: false } });
+    const stopped = await stopBackgroundShell(machines, machine, place, 'sym-sh');
+    expect(stopped).toEqual({ ok: false, problem: { kind: 'cannot_stop' } });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('stopping a background shell ends what writes to its file, and nobody who reads it', async () => {
+  const { mkdtempSync, openSync, closeSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync('/tmp/claude-test-stop-');
+  const file = join(dir, 'sh-9.output');
+  const written = openSync(file, 'w');
+  const server = Bun.spawn(['node', '-e', 'console.log("ready"); setInterval(() => {}, 1000)'], {
+    stdout: written,
+    stderr: written,
+  });
+  closeSync(written);
+  const reader = Bun.spawn(['tail', '-f', file], { stdout: 'ignore', stderr: 'ignore' });
+  const lines = [
+    {
+      type: 'assistant',
+      uuid: '1',
+      message: {
+        content: [
+          {
+            ...{ type: 'tool_use', id: 'bg', name: 'Bash' },
+            input: { command: 'node server.js', run_in_background: true },
+          },
+        ],
+      },
+    },
+    {
+      type: 'user',
+      uuid: '2',
+      message: { content: [{ type: 'tool_result', tool_use_id: 'bg', content: 'started' }] },
+      toolUseResult: { backgroundTaskId: 'sh-9', backgroundOutputPath: file },
+    },
+  ];
+  const record = new TextEncoder().encode(lines.map((line) => JSON.stringify(line)).join('\n'));
+  const machine = { id: 'laptop', device: 'laptop', login: null };
+  const place = { tool: 'claude' as const, id: 'sess-stop', folder, claudeFolder: null };
+  const machines = {
+    async run(_: unknown, { program, args = [] }: { program: string; args?: readonly string[] }) {
+      if ((args[1] ?? '').includes('projects/*')) {
+        return { ok: true as const, value: { exitCode: 0, output: record, errors: '' } };
+      }
+      const ran = Bun.spawn([program, ...args], { stdout: 'pipe', stderr: 'ignore' });
+      const output = new Uint8Array(await new Response(ran.stdout).arrayBuffer());
+      return { ok: true as const, value: { exitCode: await ran.exited, output, errors: '' } };
+    },
+  };
+  try {
+    const deadline = Date.now() + 5000;
+    while (!(await Bun.file(file).text()).includes('ready') && Date.now() < deadline) {
+      await Bun.sleep(20);
+    }
+    expect(await readShellOutput(machines, machine, place, 'sh-9')).toEqual({
+      ok: true,
+      value: { output: 'ready\n', cut: false },
+    });
+    expect((await stopBackgroundShell(machines, machine, place, 'sh-9')).ok).toBe(true);
+    await server.exited;
+    expect(server.signalCode).toBe('SIGTERM');
+    expect(reader.exitCode).toBeNull();
+  } finally {
+    server.kill();
+    reader.kill();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

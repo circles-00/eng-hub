@@ -145,6 +145,18 @@ test('shows background shells, subagents, and session telemetry, staying visible
   await expect(detailsBar).toContainText('Tokens 4.2k in · 850 out · 12.0k cached');
   await expect(detailsBar).toContainText('Context 40.0k / 200.0k (80% left)');
 
+  // On phones, both drawers start collapsed so the conversation keeps the screen.
+  const isPhone = (page.viewportSize()?.width ?? 0) < 640;
+  const shellsToggle = detailsBar.getByRole('button', { name: /Background shells/ });
+  const subagentsToggle = detailsBar.getByRole('button', { name: /Subagents/ });
+  if (isPhone) {
+    await expect(shellsToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(subagentsToggle).toHaveAttribute('aria-expanded', 'false');
+    await shellsToggle.click();
+    await expect(shellsToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(subagentsToggle).toHaveAttribute('aria-expanded', 'false');
+  }
+
   // Background shells: command, status, exit code, live output
   const shellsList = detailsBar.getByRole('list', { name: 'Background shells' });
   await expect(shellsList).toContainText('bun run dev');
@@ -169,6 +181,10 @@ test('shows background shells, subagents, and session telemetry, staying visible
   await expect(devRow).toContainText('Stopped');
 
   // Subagents: state, steps, inline details, and opening subagent conversation
+  if (isPhone) {
+    await subagentsToggle.click();
+    await expect(subagentsToggle).toHaveAttribute('aria-expanded', 'true');
+  }
   const subagentsList = detailsBar.getByRole('list', { name: 'Subagents' });
   const subRow = subagentsList.getByRole('listitem').filter({ hasText: 'Inspect auth middleware' });
   await expect(subRow).toContainText('Done');

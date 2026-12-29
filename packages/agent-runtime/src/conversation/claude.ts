@@ -138,6 +138,7 @@ interface TrackedTask {
 /** Reads the records that Claude Code adds to the file of a conversation, one line each. */
 export function claudeReader(folder: string) {
   const items = new Map<string, ConversationItem>();
+  const bashToolUses = new Set<string>();
   const shells = new Map<string, TrackedShell>();
   const shellByToolUse = new Map<string, string>();
   const subagents = new Map<string, TrackedSubagent>();
@@ -226,24 +227,27 @@ export function claudeReader(folder: string) {
       return;
     }
 
-    if (name === 'Bash' && input.run_in_background === true) {
-      const command = textIn(input.command) ?? 'Shell';
-      const shell: TrackedShell = {
-        id,
-        command,
-        description: textIn(input.description),
-        state: 'running',
-        exitCode: null,
-        startedAt: at,
-        endedAt: null,
-        durationMs: null,
-        output: null,
-        hasLiveOutput: false,
-        canStop: false,
-        outputFile: null,
-      };
-      shells.set(id, shell);
-      shellByToolUse.set(id, id);
+    if (name === 'Bash') {
+      bashToolUses.add(id);
+      if (input.run_in_background === true) {
+        const command = textIn(input.command) ?? 'Shell';
+        const shell: TrackedShell = {
+          id,
+          command,
+          description: textIn(input.description),
+          state: 'running',
+          exitCode: null,
+          startedAt: at,
+          endedAt: null,
+          durationMs: null,
+          output: null,
+          hasLiveOutput: false,
+          canStop: false,
+          outputFile: null,
+        };
+        shells.set(id, shell);
+        shellByToolUse.set(id, id);
+      }
     }
 
     if (name === 'Agent' || name === 'Task') {
@@ -320,17 +324,17 @@ export function claudeReader(folder: string) {
     at: string | null,
   ) {
     const fields = isFields(result) ? result : {};
-    const bgId =
-      textIn(fields.backgroundTaskId) ??
-      textIn(fields.task_id) ??
-      textIn(fields.shell_id) ??
-      extractBackgroundId(contentText);
-    const outputFile =
-      textIn(fields.outputFile) ?? textIn(fields.output_file) ?? extractOutputFile(contentText);
     const existing = findShell(toolUseId);
-    if (!existing && !bgId && !outputFile) return;
+    const structuredBgId =
+      textIn(fields.backgroundTaskId) ?? textIn(fields.task_id) ?? textIn(fields.shell_id);
+    const structuredFile = safeTaskOutputFile(
+      textIn(fields.backgroundOutputPath) ?? textIn(fields.outputFile),
+    );
+    // Only track background shells that were explicitly started in the background or have
+    // structured background metadata from Claude — never parse untrusted stdout/file text.
+    if (!existing && !structuredBgId && !structuredFile) return;
 
-    const canonicalId = bgId ?? existing?.id ?? toolUseId;
+    const canonicalId = structuredBgId ?? existing?.id ?? toolUseId;
     let shell = existing ? bindShellId(existing.id, canonicalId) : undefined;
     if (!shell) {
       shell = {
@@ -350,8 +354,8 @@ export function claudeReader(folder: string) {
       shells.set(canonicalId, shell);
     }
     shellByToolUse.set(toolUseId, canonicalId);
-    if (outputFile) {
-      shell.outputFile = outputFile;
+    if (structuredFile) {
+      shell.outputFile = structuredFile;
       shell.hasLiveOutput = true;
       shell.canStop = true;
     }
@@ -363,7 +367,7 @@ export function claudeReader(folder: string) {
       shell.output = shortenText(withoutStyle(contentText), longestOutput);
     }
     if (typeof fields.exitCode === 'number') shell.exitCode = Math.trunc(fields.exitCode);
-    if (isError && !outputFile && !bgId) {
+    if (isError && !structuredFile && !structuredBgId) {
       shell.state = 'failed';
       shell.endedAt = at;
       shell.durationMs = durationBetween(shell.startedAt, at) ?? shell.durationMs;
@@ -424,8 +428,9 @@ export function claudeReader(folder: string) {
     if (!taskId) return;
     const shell = findShell(taskId);
     if (shell) {
-      if (outputFile) {
-        shell.outputFile = outputFile;
+      const safeFile = safeTaskOutputFile(outputFile);
+      if (safeFile) {
+        shell.outputFile = safeFile;
         shell.hasLiveOutput = true;
       }
       if (status) shell.state = shellStateOf(status);
@@ -511,7 +516,9 @@ export function claudeReader(folder: string) {
     const step = items.get(id);
     if (step?.kind !== 'step') return;
 
-    readShellResult(id, step, contentText, isError, result, at);
+    if (bashToolUses.has(id)) {
+      readShellResult(id, step, contentText, isError, result, at);
+    }
 
     const shell = shellEditSchema.safeParse(result).data?.bashEditDiff;
     if (shell && shell.files.length + shell.changedFiles.length > 0) {
@@ -804,12 +811,17 @@ function tagValue(text: string, tag: string): string | null {
   return value || null;
 }
 
-function extractBackgroundId(text: string): string | null {
-  return /\b(?:background with ID|task_id|task ID):\s*([A-Za-z0-9._-]+)/i.exec(text)?.[1] ?? null;
-}
-
-function extractOutputFile(text: string): string | null {
-  return /(?:output (?:is being written to|file)|Output file):\s*(\S+)/i.exec(text)?.[1] ?? null;
+/**
+ * Accepts only regular-path locations inside Claude's temp task output directory, with no traversal
+ * or control characters. Rejects arbitrary paths such as `/etc/passwd` or `/dev/null`.
+ */
+export function safeTaskOutputFile(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (/[\p{Cc}\p{Cf}]/u.test(value)) return null;
+  if (/(?:^|\/)\.\.(?:\/|$)/.test(value)) return null;
+  const allowed =
+    /^(\/(?:private\/)?tmp\/claude(?:-[A-Za-z0-9._-]+)?|\/var\/folders\/[^/]+\/[^/]+\/T\/claude(?:-[A-Za-z0-9._-]+)?)\/.+$/;
+  return allowed.test(value) ? value : null;
 }
 
 function extractAgentId(text: string): string | null {

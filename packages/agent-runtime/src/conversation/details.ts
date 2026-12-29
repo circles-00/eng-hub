@@ -8,7 +8,7 @@ import type {
 } from '@eng/core';
 import { withoutStyle } from '../clean-text';
 import { parseJson } from '../connection';
-import { claudeReader } from './claude';
+import { claudeReader, safeTaskOutputFile } from './claude';
 
 const readMs = 15_000;
 const maxOutputBytes = 65_536;
@@ -26,40 +26,43 @@ done
 exit ${notFoundExit}
 `;
 
+/** Ensures the target is a regular non-symlink file whose real path stays inside Claude's temp dir. */
+const checkTaskFileShell = `
+[ -f "$target" ] && [ ! -L "$target" ] || exit ${notFoundExit}
+real=$(realpath "$target" 2>/dev/null || readlink -f "$target" 2>/dev/null) || exit ${notFoundExit}
+case $real in
+  /tmp/claude/*|/tmp/claude-*/*|/private/tmp/claude/*|/private/tmp/claude-*/*|/var/folders/*/*/T/claude/*|/var/folders/*/*/T/claude-*/*) ;;
+  *) exit ${notFoundExit} ;;
+esac
+`;
+
 const readTailScript = `
-file=$1
-[ -f "$file" ] || exit ${notFoundExit}
-size=$(wc -c <"$file" 2>/dev/null | tr -d ' ')
+target=$1
+${checkTaskFileShell}
+size=$(wc -c <"$real" 2>/dev/null | tr -d ' ')
 printf '%s\\n' "$size"
-tail -c ${maxOutputBytes} "$file" 2>/dev/null
+tail -c ${maxOutputBytes} "$real" 2>/dev/null
 `;
 
 /**
- * Stops processes (other than this shell and the main Claude process) that hold the background
- * shell's output file open. Works on Linux (/proc) and macOS (lsof).
+ * Stops the processes that write their output to the shell's file, which are the shell and what it
+ * started. Claude and whoever only reads the file have it open differently, or not at all. Works on
+ * Linux (/proc) and macOS (lsof).
  */
 const stopByFileScript = `
 target=$1
-[ -e "$target" ] || exit 0
+${checkTaskFileShell}
 pids=""
 if [ -d /proc ]; then
-  for fd in /proc/[0-9]*/fd/*; do
-    link=$(readlink "$fd" 2>/dev/null) || continue
-    [ "$link" = "$target" ] || continue
+  for fd in /proc/[0-9]*/fd/1 /proc/[0-9]*/fd/2; do
+    [ "$(readlink "$fd" 2>/dev/null)" = "$real" ] || continue
     pid=\${fd#/proc/}
-    pid=\${pid%%/*}
-    [ "$pid" = "$$" ] && continue
-    comm=$(cat "/proc/$pid/comm" 2>/dev/null)
-    case $comm in claude) continue ;; esac
-    pids="$pids $pid"
+    pids="$pids \${pid%%/*}"
   done
 elif command -v lsof >/dev/null 2>&1; then
-  for pid in $(lsof -t -- "$target" 2>/dev/null); do
-    [ "$pid" = "$$" ] && continue
-    comm=$(ps -o comm= -p "$pid" 2>/dev/null)
-    case $comm in *claude*) continue ;; esac
-    pids="$pids $pid"
-  done
+  pids=$(lsof -a -d 1,2 -t -- "$real" 2>/dev/null)
+else
+  exit 1
 fi
 for pid in $pids; do
   kill -TERM -- "$pid" 2>/dev/null || true
@@ -111,7 +114,7 @@ export async function readShellOutput(
   const loaded = await loadClaudeReader(machines, machine, place);
   if (!loaded.ok) return loaded;
   const reader = loaded.value;
-  const outputFile = reader.shellFile(shellId);
+  const outputFile = safeTaskOutputFile(reader.shellFile(shellId));
   const shell = reader.details().shells.find((each) => each.id === shellId);
   if (!outputFile) {
     return shell
@@ -153,17 +156,18 @@ export async function stopBackgroundShell(
   const loaded = await loadClaudeReader(machines, machine, place);
   if (!loaded.ok) return loaded;
   const reader = loaded.value;
-  const outputFile = reader.shellFile(shellId);
-  if (!outputFile) {
-    const exists = reader.details().shells.some((each) => each.id === shellId);
-    return failed({ kind: exists ? 'cannot_stop' : 'not_found' });
-  }
+  const shell = reader.details().shells.find((each) => each.id === shellId);
+  if (!shell) return failed({ kind: 'not_found' });
+  if (shell.state !== 'running') return failed({ kind: 'cannot_stop' });
+  const outputFile = safeTaskOutputFile(reader.shellFile(shellId));
+  if (!outputFile) return failed({ kind: 'cannot_stop' });
   const stopped = await machines.run(machine, {
     program: '/bin/sh',
     args: ['-c', stopByFileScript, 'sh', outputFile],
     timeoutMs: readMs,
   });
   if (!stopped.ok) return failed({ kind: 'machine', problem: stopped.problem });
+  if (stopped.value.exitCode === notFoundExit) return failed({ kind: 'cannot_stop' });
   return stopped.value.exitCode === 0
     ? { ok: true, value: undefined }
     : failed({ kind: 'machine', problem: 'failed' });
