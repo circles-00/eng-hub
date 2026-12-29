@@ -43,7 +43,9 @@ Not tried yet: live runs with Claude (haiku), Codex (`gpt-6-luna`), and agy in o
    - Not tried: Stop and live output in the page with a real Claude session, and Stop on a Mac (`lsof`).
    - Fixed with it: review lists ignored Hide and "Add as project" since `e67976e`; an agent's live update could be undone by an older answer, so it stayed "Idle"; "Back to agents" was lost; the browser tests that `09f1da6` broke.
 2. **S7:** merged (`b6052ab`).
-3. **S10:** rules, skills and profiles per project. Currently building (`task/S10-project-library`), brief in `docs/briefs/S10-project-library.md`. Its migration is `0011`.
+3. **S10:** rules, skills and profiles per project. Built on `task/S10-project-library` (`4703aad`, with `build` merged in at `de35380`), now with an independent verifier. Brief in `docs/briefs/S10-project-library.md`, choices in decision 0019.
+   - Migration `0011` was tried on private copies of both of the user's workspaces: integrity ok, all 22 existing tables unchanged, one new table. The copies are deleted.
+   - Before merging: the user's `bun dev` has to be stopped, because it could migrate the real data in the middle of the merge. Then merge and start it again.
 4. **S13:** full terminal controls, notifications in the app with sound and mute.
 5. **S8:** the "Later" list, failure drills, guides, final audit with all browser tests.
 
@@ -116,7 +118,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | merged |
 | S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | merged |
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | merged |
-| S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | building |
+| S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | verifying |
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
