@@ -1,5 +1,6 @@
 import type { LiveEvent, UserQuestion } from '@eng/contracts';
 import { newId } from '../new-id';
+import { plainLine, plainText } from '../plain-text';
 import type { Clock } from '../ports/clock';
 import type { StoredUserQuestion } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
@@ -31,6 +32,8 @@ export type UserQuestions = ReturnType<typeof createUserQuestions>;
 export function createUserQuestions({ clock, publish }: Services) {
   /** Wakes the calls that wait in a workspace, to look again. */
   const waiting = new Map<string, Set<() => void>>();
+  /** How many calls wait for the answer to a question. */
+  const waitsFor = new Map<string, number>();
 
   const ageOf = ({ askedAt }: StoredUserQuestion) => clock.now().getTime() - Date.parse(askedAt);
 
@@ -47,6 +50,11 @@ export function createUserQuestions({ clock, publish }: Services) {
 
   const list = (workspace: WorkspaceContext): UserQuestion[] =>
     listOpen(workspace).map(toUserQuestion);
+
+  const toUserQuestion = (question: StoredUserQuestion): UserQuestion => {
+    const { id, askedBy, agentId, text, choices, askedAt } = question;
+    return { id, askedBy, agentId, text, choices, askedAt, isWaitedFor: waitsFor.has(id) };
+  };
 
   function changed(workspace: WorkspaceContext, asked: StoredUserQuestion | null = null): void {
     publish(workspace.id, {
@@ -106,6 +114,37 @@ export function createUserQuestions({ clock, publish }: Services) {
     });
   }
 
+  /** Tells when the last call that waits for a question is gone, or a first one comes. */
+  function countWaiting(workspace: WorkspaceContext, id: string, more: 1 | -1): void {
+    const before = waitsFor.get(id) ?? 0;
+    const now = before + more;
+    if (now > 0) waitsFor.set(id, now);
+    else waitsFor.delete(id);
+    const isOther = before === 0 || now === 0;
+    const question = isOther && workspace.userQuestions.find(id);
+    if (question && isOpen(workspace, question)) changed(workspace);
+  }
+
+  async function waitForEnd(
+    workspace: WorkspaceContext,
+    asker: Asker,
+    id: string,
+    { ms, signal }: { ms: number; signal: AbortSignal },
+  ): Promise<Result<QuestionState>> {
+    const until = performance.now() + ms;
+    while (true) {
+      const question = askedBy(workspace, asker).find((each) => each.id === id);
+      if (!question) return noSuchQuestion();
+      const now = describe(workspace, question);
+      if (!workspace.mcpConnections.find(asker.connectionId)) {
+        return refused('conflict', 'This connection was revoked.');
+      }
+      const left = Math.min(until - performance.now(), dayMs - ageOf(question));
+      if (now.state !== 'open' || left <= 0 || signal.aborted) return done(now);
+      await change(workspace, left, signal);
+    }
+  }
+
   return {
     list,
 
@@ -113,8 +152,12 @@ export function createUserQuestions({ clock, publish }: Services) {
     ask(
       workspace: WorkspaceContext,
       asker: Asker,
-      { text, choices }: Pick<UserQuestion, 'text' | 'choices'>,
+      wanted: Pick<UserQuestion, 'text' | 'choices'>,
     ): Result<QuestionState> {
+      const text = plainText(wanted.text);
+      if (text === '') return refused('invalid', 'The question has no words.');
+      // The button shows exactly what is sent back.
+      const choices = [...new Set(wanted.choices.map(plainLine))].filter(Boolean);
       const { userQuestions } = workspace;
       const open = askedBy(workspace, asker).filter((each) => isOpen(workspace, each));
       const same = open.find((each) => Bun.deepEquals([each.text, each.choices], [text, choices]));
@@ -152,19 +195,14 @@ export function createUserQuestions({ clock, publish }: Services) {
       workspace: WorkspaceContext,
       asker: Asker,
       id: string,
-      { ms, signal }: { ms: number; signal: AbortSignal },
+      limits: { ms: number; signal: AbortSignal },
     ): Promise<Result<QuestionState>> {
-      const until = performance.now() + ms;
-      while (true) {
-        const question = askedBy(workspace, asker).find((each) => each.id === id);
-        if (!question) return noSuchQuestion();
-        const now = describe(workspace, question);
-        if (!workspace.mcpConnections.find(asker.connectionId)) {
-          return refused('conflict', 'This connection was revoked.');
-        }
-        const left = Math.min(until - performance.now(), dayMs - ageOf(question));
-        if (now.state !== 'open' || left <= 0 || signal.aborted) return done(now);
-        await change(workspace, left, signal);
+      if (!askedBy(workspace, asker).some((each) => each.id === id)) return noSuchQuestion();
+      countWaiting(workspace, id, 1);
+      try {
+        return await waitForEnd(workspace, asker, id, limits);
+      } finally {
+        countWaiting(workspace, id, -1);
       }
     },
 
@@ -186,15 +224,6 @@ export function createUserQuestions({ clock, publish }: Services) {
     },
   };
 }
-
-const toUserQuestion = ({
-  id,
-  askedBy,
-  agentId,
-  text,
-  choices,
-  askedAt,
-}: StoredUserQuestion): UserQuestion => ({ id, askedBy, agentId, text, choices, askedAt });
 
 function noSuchQuestion() {
   return refused('not_found', 'There is no such question.');

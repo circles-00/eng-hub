@@ -279,7 +279,10 @@ async function openQuestions(count: number) {
   throw new Error(`There are not ${count} questions`);
 }
 
-const wanted = { question: 'Keep <b>the</b> old API?', choices: ['Keep it', 'Drop it'] };
+const wanted = {
+  question: 'Keep <b>the</b> \u202eold API?',
+  choices: ['Keep \u2066it', 'Drop it'],
+};
 
 test('a client asks the user, hears that it goes on, and gets the answer', async () => {
   await ask('PUT', inside('/notifications/settings'), {
@@ -293,9 +296,14 @@ test('a client asks the user, hears that it goes on, and gets the answer', async
     { onprogress: (progress) => void signs.push(progress) },
   );
   const [question] = await openQuestions(1);
-  expect(question).toMatchObject({ askedBy: 'Laptop', agentId: null, text: wanted.question });
+  expect(question).toMatchObject({
+    askedBy: 'Laptop',
+    agentId: null,
+    text: 'Keep <b>the</b> old API?',
+    choices: ['Keep it', 'Drop it'],
+  });
   const today = await ask('GET', inside('/today?tz=UTC'));
-  expect(today.needsYou.questions).toEqual([question]);
+  expect(today.needsYou.questions).toMatchObject([{ id: question.id }]);
   await ask('POST', inside(`/questions/${question.id}/answer`), { answer: 'Keep it' });
   const { content, isError } = await answer;
   expect(isError).not.toBe(true);
@@ -348,7 +356,7 @@ test('a question outlives a client that leaves and a restart, and its late answe
   await client.close();
   await Bun.sleep(20);
   await hub.restart(async () => {});
-  expect(await openQuestions(1)).toEqual([question]);
+  expect(await openQuestions(1)).toEqual([{ ...question, isWaitedFor: false }]);
   await ask('POST', inside(`/questions/${question.id}/answer`), { answer: 'Drop it' });
 
   const back = await connect(token);

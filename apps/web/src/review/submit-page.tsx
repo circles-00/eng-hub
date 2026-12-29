@@ -29,6 +29,7 @@ import { markOf } from '../reviews/change-list';
 import layout from '../shared/layout.module.css';
 import { useWorkspacePage } from '../shell/workspace';
 import { useNeighbours } from './change-position';
+import { isToCheck } from './collect-notes';
 import { describePlace } from './describe-place';
 import { Markdown } from './markdown';
 import { EditForm, newPlaceFor, RemoveCommentDialog } from './notes';
@@ -434,6 +435,11 @@ function CommentToPost({ comment, remark, refusal, remarks, fixed }: CommentToPo
       {comment.mayBePosted && (
         <Notice kind="warning" title="This may already be posted">
           It was sent once and could not be found afterwards. Posting it again may repeat it.
+        </Notice>
+      )}
+      {remark && isToCheck(remark) && (
+        <Notice kind="warning" title={`${remark.fix?.by} says that this is fixed`}>
+          It is still posted, unless you leave it out or close it as fixed in the review.
         </Notice>
       )}
       {isEditing ? (

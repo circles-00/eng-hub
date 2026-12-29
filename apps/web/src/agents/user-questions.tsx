@@ -75,7 +75,7 @@ interface UserQuestionBoxProps extends Omit<UserQuestionsProps, 'questions'> {
 
 /** Its words are those of a model, so they show as plain text and nothing in them can be pressed. */
 export function UserQuestionBox({ workspaceId, question, canAnswer }: UserQuestionBoxProps) {
-  const { id, askedBy, text, choices } = question;
+  const { id, askedBy, text, choices, isWaitedFor } = question;
   const params = { workspaceId, userQuestionId: id };
   const draft = useDraft(`question.${id}`, '');
   const [writes, setWrites] = useState(choices.length === 0 || draft.isChanged);
@@ -96,6 +96,12 @@ export function UserQuestionBox({ workspaceId, question, canAnswer }: UserQuesti
   return (
     <div className={styles.question} {...watch}>
       <Asked label={`What ${askedBy} asks`} text={text} />
+      {!isWaitedFor && (
+        <p className={styles.leftOut}>
+          {askedBy} does not wait for it now. Your answer is kept for a week, for when it asks for
+          it.
+        </p>
+      )}
       {canAnswer && choices.length > 0 && (
         <div className={styles.answers}>
           {choices.map((choice) => (

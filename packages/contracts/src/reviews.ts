@@ -16,6 +16,8 @@ export const severitySchema = z.enum(['critical', 'not_blocking', 'nit']);
 export type Severity = z.infer<typeof severitySchema>;
 
 const decisionSchema = z.enum(['undecided', 'accepted', 'dismissed']);
+/** Closed because the user accepted a fix. A review that finds it again opens it again. */
+const fixedSchema = z.literal('fixed');
 
 /** What an agent or a terminal says about a finding. It never decides anything. */
 const claimedFixSchema = z.object({
@@ -23,8 +25,9 @@ const claimedFixSchema = z.object({
    * - `to_check`: it says that this is fixed, and the user has not looked yet.
    * - `accepted`: the user agrees, which closes the finding.
    * - `rejected`: the user says that it isn't fixed.
+   * - `found_again`: a review found it once more after the user agreed, which opens it.
    */
-  state: z.enum(['to_check', 'accepted', 'rejected']),
+  state: z.enum(['to_check', 'accepted', 'rejected', 'found_again']),
   by: z.string(),
   at: z.iso.datetime(),
   note: z.string(),
@@ -51,7 +54,7 @@ export const remarkSchema = z.object({
   /** The comment on the forge that this may repeat. */
   possibleDuplicateOf: z.string().nullable(),
   /** The user's own comments are always accepted. */
-  decision: decisionSchema,
+  decision: z.union([decisionSchema, fixedSchema]),
   posted: z.object({ at: z.iso.datetime(), url: z.string().nullable() }).nullable(),
   /** It was sent once and could not be found afterwards. Posting it again may repeat it. */
   mayBePosted: z.boolean(),
@@ -67,6 +70,10 @@ const postedSeverities: Record<Severity, string> = {
   not_blocking: '[not blocking]\n\n\n',
   nit: '[nit]\n\n\n',
 };
+
+/** The user is done with it, and it is not posted. */
+export const isClosed = ({ decision }: Pick<Remark, 'decision'>): boolean =>
+  decision === 'dismissed' || decision === 'fixed';
 
 /** Exactly what GitHub or GitLab gets, following the user's own rules for review comments. */
 export function postedText({ severity, text }: Pick<Remark, 'severity' | 'text'>): string {

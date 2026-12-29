@@ -283,7 +283,7 @@ export function createTools(services: ToolServices): Tool[] {
         choices: z.array(z.string().trim().min(1).max(200)).max(mostChoices).default([]),
       }),
       run(workspace, { question: text, choices }, call) {
-        const asked = questions.ask(workspace, call.by, { text, choices: [...new Set(choices)] });
+        const asked = questions.ask(workspace, call.by, { text, choices });
         return asked.ok ? answerTo(workspace, asked.value.id, call) : asked;
       },
     }),

@@ -40,6 +40,7 @@ test('a call that waits gets the answer, and the question is no longer open', as
   expect(questions.answer(workspace, id, 'A')).toMatchObject({ problem: { code: 'conflict' } });
   expect(events).toMatchObject([
     { asked: { id }, questions: [{ id }] },
+    { asked: null, questions: [{ id, isWaitedFor: true }] },
     { asked: null, questions: [] },
   ]);
   const { entries } = workspace.audit.page({ size: 9 });
@@ -71,7 +72,9 @@ test('dismissing, revoking, the client leaving and a day each end the wait', asy
   const gone = new AbortController();
   const left = wait(laptop, second, 5_000, gone.signal);
   gone.abort();
+  expect(questions.list(workspace)).toMatchObject([{ isWaitedFor: true }]);
   expect(unwrap(await left).state).toBe('open');
+  expect(questions.list(workspace)).toMatchObject([{ id: second, isWaitedFor: false }]);
   clock.advance(24 * hour);
   expect(questions.list(workspace)).toEqual([]);
   expect(unwrap(await wait(laptop, second)).state).toBe('ended');
@@ -119,4 +122,18 @@ test("an agent's question lasts through a new connection, and ends with the agen
   // Going on with the agent doesn't bring it back.
   workspace.agents.save(agent);
   expect(questions.list(workspace)).toEqual([]);
+});
+
+test('nothing in a question turns text around, and a choice is what is sent back', () => {
+  const { questions, workspace, connect } = setUp();
+  const asker = connect('Desk\u202etop\u0007');
+  const text = 'Delete\u202e it?\u0000\nNow';
+  const choices = ['Yes\u2066', 'Yes', 'No\nnever', '\u202e'];
+  unwrap(questions.ask(workspace, asker, { text, choices }));
+  expect(questions.list(workspace)).toMatchObject([
+    { text: 'Delete it?\nNow', choices: ['Yes', 'No never'] },
+  ]);
+  expect(workspace.mcpConnections.list().map(({ name }) => name)).toContain('Desktop');
+  const empty = questions.ask(workspace, asker, { text: ' \u202e ', choices: [] });
+  expect(empty).toMatchObject({ ok: false, problem: { code: 'invalid' } });
 });

@@ -98,7 +98,7 @@ export function useRemarks(workspaceId: string, changeId: string, edit: Edit) {
 interface RemarkChange {
   text?: string;
   place?: Place;
-  decision?: Remark['decision'];
+  decision?: Exclude<Remark['decision'], 'fixed'>;
   fix?: 'accepted' | 'rejected';
 }
 

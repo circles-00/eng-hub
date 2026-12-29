@@ -24,6 +24,8 @@ Date: 2026-12-29. Status: part 2 of S18 built. Adds to 0020.
 - An agent gets a new token at every start, so its questions belong to the agent and not to the connection.
 - The page shows the words as plain text and names who asks. The field for the answer says to leave out passwords, and so does the description of the tool.
 - The notification carries the text, as the ones for questions of agents do today. It has no buttons for the choices.
+- When an agent is interrupted or a client leaves, its question stays open and says that nobody waits now and that the answer is kept. Ending it would lose an answer that the agent can still ask for, and would end the question for every client that only has a short limit.
+- Control characters and those that turn text around are taken out of questions, choices, notes and names when they come in. A choice is put on one line, so that the button reads as what is sent back.
 - The audit log says who asked and whether it was answered or dismissed, and never the words.
 - In an archived workspace a question shows and can't be answered.
 
@@ -31,7 +33,10 @@ Date: 2026-12-29. Status: part 2 of S18 built. Adds to 0020.
 
 - A change is found by its ID, by the address and branch that a terminal names, or by what the agent was started for or the branch of its worktree. None or several is an error that says so. Changes from forks and closed ones are never matched by branch. The address is not repeated in an answer, because it can have a password in it.
 - "Fixed, please check" is kept in the finding's own record, beside its decision. It moves with the finding through new commits, and a finding of a new review starts without one.
-- Accepting a fix closes the finding like dismissing does: it leaves the code, is not posted, and the same finding does not come back. It is counted and shown as fixed. "Not fixed yet" keeps the note and puts the finding back on the list.
+- Accepting a fix closes the finding with a decision of its own, `fixed`. It leaves the code and is not posted, but it is no dismissal: when a later review finds the same problem, the finding opens again, says "Found again after you accepted its fix" and keeps the note. Dismissed ones stay away, as before.
+- A fix changes the lines it is on, so after one the same sentence about the same file is enough to be the same problem. The reviewer gets the accepted fixes as a list to check, and is asked to use the same sentence. If it uses other words, it is a new finding, and nothing is hidden.
+- "Not fixed yet" keeps the note and puts the finding back on the list.
+- A finding that was accepted for posting and is then said to be fixed is still posted, because only the user decides that. The review and the page that posts both say so.
 - A finding that is closed, posted or being posted can't be marked. An agent with a change of its own can't mark findings of another change.
 - The words of findings stay marked as untrusted. The answers of `ask_user` and `read_answer` are not, because they hold only the caller's own question and what the user said.
 

@@ -122,6 +122,10 @@
   min-height: 0;
 }
 
+.controls > .toUser {
+  min-height: 200px;
+}
+
 .controls:empty {
   display: none;
 }

@@ -103,7 +103,8 @@ export interface NewFinding {
 /**
  * Saves the findings of an AI review of a commit. One that can't be put on its lines goes on the
  * file, or on the whole change. One that the user dismissed, or that is there already, is not saved
- * again. When it is not certain that it is the same one, it counts as new.
+ * again. One whose fix the user accepted opens again. When it is not certain that it is the same
+ * one, it counts as new.
  */
 export function addFindings(
   workspace: WorkspaceContext,
@@ -116,29 +117,45 @@ export function addFindings(
   if (!change.ok) return change;
   const diff = findDiff(workspace, changeId, commit);
   if (!diff) return codeChanged();
-  const earlier = workspace.remarks.listFor(changeId).flatMap((remark) => {
-    if (remark.author !== 'ai') return [];
+  const findingsBefore = workspace.remarks
+    .listFor(changeId)
+    .filter(({ author }) => author === 'ai');
+  const earlier = findingsBefore.flatMap((remark) => {
     // On code that changed since, it is a new finding.
     const place = remark.commit === commit ? remark.place : movedTo(remark, diff.files)?.place;
     return place ? [{ ...remark, place }] : [];
   });
+  const fixed = findingsBefore.filter(({ decision }) => decision === 'fixed');
   const added: StoredRemark[] = [];
+  const foundAgain = new Map<string, StoredRemark>();
   let dismissed = 0;
   let known = 0;
   for (const finding of findings) {
     const { place, anchor } = placeSomewhere(diff.files, finding.place);
-    const same = [...earlier, ...added].filter((remark) =>
-      isSameFinding(remark, { place, text: finding.text }),
+    const found = { place, text: finding.text };
+    const same = [...earlier, ...added, ...foundAgain.values()].filter(
+      (remark) => remark.decision !== 'fixed' && isSameFinding(remark, found),
+    );
+    const wasFixed = fixed.findLast(
+      (remark) => !foundAgain.has(remark.id) && isSameAsFixed(remark, found, diff.files),
     );
     if (same.some(({ decision }) => decision === 'dismissed')) dismissed += 1;
     else if (same.length > 0) known += 1;
-    else {
+    else if (wasFixed) {
+      known += 1;
+      const { text: _, ...details } = finding;
+      foundAgain.set(wasFixed.id, {
+        ...{ ...wasFixed, ...details, commit, place, anchor, outdated: false },
+        decision: 'undecided',
+        fix: wasFixed.fix ? { ...wasFixed.fix, state: 'found_again' } : null,
+      });
+    } else {
       const values = { ...finding, changeId, commit, place, anchor };
       added.push(newRemark(clock, { ...values, author: 'ai', decision: 'undecided' }));
     }
   }
   workspace.atomically(() => {
-    for (const remark of added) workspace.remarks.save(remark);
+    for (const remark of [...added, ...foundAgain.values()]) workspace.remarks.save(remark);
     // The review may have taken a while, with new commits in between.
     const current = currentFiles(workspace, changeId);
     if (current) moveRemarks(workspace, changeId, current.commit, current.files);
@@ -172,8 +189,24 @@ function isSameFinding(
   { place, text, originalText }: StoredRemark,
   other: { place: Place; text: string },
 ): boolean {
-  const wordsOf = (sentence: string) => sentence.trim().replaceAll(/\s+/g, ' ').replace(/\.$/, '');
   return overlaps(place, other.place) && wordsOf(originalText ?? text) === wordsOf(other.text);
+}
+
+const wordsOf = (sentence: string) => sentence.trim().replaceAll(/\s+/g, ' ').replace(/\.$/, '');
+
+/** A fix changes the lines, so the same words about the same file are enough. */
+function isSameAsFixed(
+  { place, text, originalText }: StoredRemark,
+  other: { place: Place; text: string },
+  files: ForgeFile[],
+): boolean {
+  if (wordsOf(originalText ?? text) !== wordsOf(other.text)) return false;
+  if (place.kind === 'change' || other.place.kind === 'change') {
+    return place.kind === other.place.kind;
+  }
+  const { path } = other.place;
+  const oldPath = files.find((file) => file.path === path)?.oldPath;
+  return place.path === path || place.path === oldPath;
 }
 
 function overlaps(a: Place, b: Place): boolean {
@@ -190,7 +223,7 @@ export function changeRemark(
   change: {
     text?: string | undefined;
     place?: Place | undefined;
-    decision?: Remark['decision'] | undefined;
+    decision?: Exclude<Remark['decision'], 'fixed'> | undefined;
     fix?: 'accepted' | 'rejected' | undefined;
   },
 ): Result<Remark> {
@@ -213,8 +246,7 @@ export function changeRemark(
       return refused('conflict', 'Nobody says any more that this is fixed. Look at it again.');
     }
     remark = { ...remark, fix: { ...remark.fix, state: fix } };
-    // Closed like a dismissed one: it leaves the code, is not posted, and does not come back.
-    if (fix === 'accepted') remark = { ...remark, decision: 'dismissed' };
+    if (fix === 'accepted') remark = { ...remark, decision: 'fixed' };
   }
   if (text !== undefined && text !== remark.text) {
     const original = remark.author === 'ai' ? (remark.originalText ?? remark.text) : null;

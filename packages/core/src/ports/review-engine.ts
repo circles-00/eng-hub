@@ -84,8 +84,10 @@ export interface ReviewRequest extends ReviewRun {
   /** Unified diff of all changed files at `headCommit`. */
   diff: string;
   existingComments: ReviewCommentContext[];
-  /** What earlier AI reviews of this change found, whatever the user decided about it. */
+  /** What earlier AI reviews of this change found and must not come again. */
   earlierFindings: { place: Place; text: string }[];
+  /** Those whose fix the user accepted. They must come again when the problem is still there. */
+  acceptedFixes: { place: Place; text: string }[];
   ticket: TicketDetail | null;
   onProgress: (step: string) => void;
 }

@@ -298,7 +298,7 @@ export interface StoredMcpConnection extends McpConnection {
   agentId: string | null;
 }
 
-export interface StoredUserQuestion extends UserQuestion {
+export interface StoredUserQuestion extends Omit<UserQuestion, 'isWaitedFor'> {
   /** What it was asked through. An agent gets another one when it is started again. */
   connectionId: string;
   /** `ended`: a day went by, or whoever asked is gone. */

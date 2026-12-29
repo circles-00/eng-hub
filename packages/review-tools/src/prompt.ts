@@ -117,13 +117,18 @@ export function buildReviewPrompt(request: ReviewRequest): string {
   }
 
   if (request.earlierFindings.length > 0) {
-    const rendered = request.earlierFindings
-      .map(({ place, text }) => `- [${describePlace(place)}]: ${text}`)
-      .join('\n');
     sections.push(
       '',
       'Findings of earlier reviews, which the engineer already has or has dismissed. Leave out anything that says the same in other words:',
-      untrustedBlock('earlier-findings', nonce, rendered),
+      untrustedBlock('earlier-findings', nonce, listOf(request.earlierFindings)),
+    );
+  }
+
+  if (request.acceptedFixes.length > 0) {
+    sections.push(
+      '',
+      'Problems that were found earlier and are said to be fixed. Never take that for certain: check each one in the code as it is now. Report one that is still there or is back, with exactly the same sentence as `text`:',
+      untrustedBlock('accepted-fixes', nonce, listOf(request.acceptedFixes)),
     );
   }
 
@@ -186,3 +191,6 @@ export function buildFollowUpPrompt(request: FollowUpRequest, readers: string): 
   sections.push('', 'Question:', request.question);
   return sections.join('\n');
 }
+
+const listOf = (findings: ReviewRequest['earlierFindings']) =>
+  findings.map(({ place, text }) => `- [${describePlace(place)}]: ${text}`).join('\n');

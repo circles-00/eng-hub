@@ -492,7 +492,7 @@ function OpenAgent({ agent }: { agent: Agent }) {
                   </div>
                 )}
                 {toUser && (
-                  <div className={styles.asks}>
+                  <div className={`${styles.asks} ${styles.toUser}`}>
                     <p>
                       <StatusMark kind="attention">The agent asks you</StatusMark>
                     </p>

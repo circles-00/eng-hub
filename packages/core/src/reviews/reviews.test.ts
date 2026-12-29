@@ -23,7 +23,14 @@ import { hideChanges, unhideChanges } from './hide';
 import { createReviewInbox } from './inbox';
 import { lookedAtChange, markViewed, openChange, readLines, readPatches } from './open-change';
 import { addProject, removeProject } from './projects';
-import { addFindings, addRemark, changeRemark, type NewFinding, removeRemark } from './remarks';
+import {
+  addFindings,
+  addRemark,
+  changeRemark,
+  type NewFinding,
+  removeRemark,
+  toRemark,
+} from './remarks';
 import { createReviewSubmitter, readPendingReview } from './submissions';
 
 const minute = 60_000;
@@ -740,6 +747,7 @@ test('a terminal finds what is to be fixed by its remote and branch, and is neve
     `git@${host}:Acme/web.git`,
     `https://me:pw@${host}/acme/web`,
     'acme/web',
+    'acme/web.git',
   ]) {
     expect(unwrap(read({ repository, branch })).findings).toHaveLength(1);
   }
@@ -785,7 +793,7 @@ test('a fix that is claimed waits for the user, who closes the finding or sends 
   // Accepted for posting before it was fixed: closing it means that it isn't posted.
   unwrap(edit(first, { decision: 'accepted' }));
   expect(unwrap(edit(first, { fix: 'accepted' }))).toMatchObject({
-    ...{ decision: 'dismissed', fix: { state: 'accepted', by: 'Laptop', note: 'Now really.' } },
+    ...{ decision: 'fixed', fix: { state: 'accepted', by: 'Laptop', note: 'Now really.' } },
   });
   expect(unwrap(readPendingReview(hub.workspace, id)).comments).toEqual([]);
   expect(toFix()).toEqual([[second, undefined]]);
@@ -850,4 +858,55 @@ test('an agent of the hub gets the change it works on, and marks nothing in anot
     worktree: null,
   });
   expect(read()).toMatchObject({ problem: { code: 'invalid' } });
+});
+
+test('a finding opens again when a review finds it after its fix was accepted', async () => {
+  const hub = start();
+  const { id, change, open } = await hub.openNew();
+  const onChange = finding({ place: { kind: 'change' }, text: 'There are no tests.' });
+  const review = (...found: NewFinding[]) =>
+    unwrap(addFindings(hub.workspace, hub.clock, id, change.headCommit, found));
+  const edit = (each: string, wanted: Parameters<typeof changeRemark>[3]) =>
+    unwrap(changeRemark(hub.workspace, id, each, wanted));
+  const close = (findingId: string) => {
+    unwrap(claimFixed(hub.workspace, hub.clock, laptop, { findingId, note: 'Done.' }));
+    expect(edit(findingId, { fix: 'accepted' }).decision).toBe('fixed');
+  };
+  const again = { decision: 'undecided', fix: { state: 'found_again', note: 'Done.' } };
+  const read = () => hub.workspace.remarks.listFor(id).map(toRemark);
+
+  const [line, whole] = review(finding(), onChange).added.map((each) => each.id);
+  if (!line || !whole) throw new Error('Not saved');
+  edit(line, { text: 'My words' });
+  close(line);
+  close(whole);
+  // The same code, and twice in one review.
+  expect(review(finding(), finding(), onChange)).toEqual({ added: [], dismissed: 0, known: 3 });
+  expect(read()).toMatchObject([
+    { ...again, id: line, text: 'My words' },
+    { ...again, id: whole },
+  ]);
+  const toFix = readFindingsToFix(hub.workspace, laptop, { changeId: id });
+  expect(unwrap(toFix).findings).toHaveLength(2);
+
+  // The fix changed the lines, and the same problem is on other ones.
+  close(line);
+  close(whole);
+  const rewritten = samplePatch.replace(/^([+ ])(.*)$/gm, '$1$2 // new');
+  push(change, 'second', [worldFile('src/total.ts', rewritten)]);
+  expect((await open()).remarks[0]).toMatchObject({ outdated: true, decision: 'fixed' });
+  expect(review(finding({ place: lines(3), explanation: 'Still.' }), onChange).known).toBe(2);
+  expect(read()).toMatchObject([
+    { ...again, id: line, place: lines(3), outdated: false, explanation: 'Still.' },
+    { ...again, id: whole },
+  ]);
+
+  // Dismissing it still keeps it away, and another file has a problem of its own.
+  close(line);
+  edit(whole, { decision: 'dismissed' });
+  const inDocs = finding({ place: { kind: 'file', path: 'docs/a.md' } });
+  push(change, 'third', [...change.files, worldFile('docs/a.md', '@@ -0,0 +1 @@\n+Total')]);
+  await open();
+  const last = review(onChange, inDocs);
+  expect(last).toMatchObject({ dismissed: 1, known: 0, added: [{ fix: null }] });
 });

@@ -15,6 +15,8 @@ export const userQuestionSchema = z.object({
   /** Empty when the user is to answer in their own words. */
   choices: z.array(z.string()),
   askedAt: z.iso.datetime(),
+  /** False once whoever asked went on. The answer is kept for when they come back for it. */
+  isWaitedFor: z.boolean(),
 });
 
 export type UserQuestion = z.infer<typeof userQuestionSchema>;

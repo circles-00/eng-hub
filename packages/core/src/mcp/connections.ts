@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { McpConnection } from '@eng/contracts';
 import { newId } from '../new-id';
+import { plainLine } from '../plain-text';
 import type { Clock } from '../ports/clock';
 import type { WorkspaceRepository } from '../ports/hub-repositories';
 import type { StoredMcpConnection } from '../ports/records';
@@ -28,8 +29,10 @@ export function listMcpConnections({ mcpConnections }: WorkspaceContext): McpCon
 export function addMcpConnection(
   workspace: WorkspaceContext,
   clock: Clock,
-  name: string,
+  wanted: string,
 ): Result<{ connection: McpConnection; token: string }> {
+  const name = plainLine(wanted);
+  if (name === '') return refused('invalid', 'Enter a name.');
   const isTaken = listMcpConnections(workspace).some(
     (other) => other.name.toLowerCase() === name.toLowerCase(),
   );
@@ -89,7 +92,7 @@ function newConnection(
   return {
     token,
     connection: {
-      ...{ id: newId(), name, agentId, createdAt },
+      ...{ id: newId(), name: plainLine(name), agentId, createdAt },
       ...{ lastUsedAt: null, tokenHash: hashOf(token) },
     },
   };

@@ -1,9 +1,14 @@
-/* All of it is in sight. Only its parts scroll. */
+/* Its parts scroll first, and all of it where there is no room for that either. */
 .question {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   min-height: 0;
+  /* Room for the outline of what has the focus. */
+  margin: -2px;
+  padding: 2px;
+  overflow-y: auto;
+  scroll-padding-bottom: 56px;
 }
 
 .question > * {
@@ -94,6 +99,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* Always in sight, also where the rest has to scroll. */
+.question > .actions {
+  position: sticky;
+  bottom: -2px;
+  padding-bottom: 2px;
+  background: var(--panel);
 }
 
 /* Apart from the answers. */

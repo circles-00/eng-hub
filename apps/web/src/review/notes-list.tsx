@@ -24,16 +24,16 @@ interface NotesListProps {
   /** In the order they stand in the change. */
   notes: readonly Note[];
   /** Findings that no longer show in the code. */
-  dismissed: readonly Note[];
+  closed: readonly Note[];
   followUps?: readonly FollowUpThread[];
   activeId: string | undefined;
   onOpen: (note: Note) => void;
   onOpenFollowUp?: (thread: FollowUpThread) => void;
 }
 
-/** Everything said about the change, with what the user dismissed on a tab of its own. */
-export function NotesList({ dismissed, ...active }: NotesListProps) {
-  const [tab, setTab] = useState<'active' | 'dismissed'>('active');
+/** Everything said about the change, with what the user closed on a tab of its own. */
+export function NotesList({ closed, ...active }: NotesListProps) {
+  const [tab, setTab] = useState<'active' | 'closed'>('active');
   return (
     <Tabs
       label="Which comments"
@@ -47,10 +47,10 @@ export function NotesList({ dismissed, ...active }: NotesListProps) {
           content: <ActiveNotes {...active} />,
         },
         {
-          value: 'dismissed',
-          label: 'Dismissed',
-          count: dismissed.length,
-          content: <DismissedNotes notes={dismissed} />,
+          value: 'closed',
+          label: 'Closed',
+          count: closed.length,
+          content: <ClosedNotes notes={closed} />,
         },
       ]}
     />
@@ -58,16 +58,16 @@ export function NotesList({ dismissed, ...active }: NotesListProps) {
 }
 
 /** They have no place in the code to lead to, so they open here. */
-function DismissedNotes({ notes }: Pick<NotesListProps, 'notes'>) {
+function ClosedNotes({ notes }: Pick<NotesListProps, 'notes'>) {
   if (notes.length === 0) {
     return (
-      <EmptyState title="Nothing dismissed">
-        Findings that you dismiss, or that are fixed, leave the code and stay here.
+      <EmptyState title="Nothing closed">
+        Findings that you dismiss, or whose fix you accept, leave the code and stay here.
       </EmptyState>
     );
   }
   return (
-    <ul className={styles.list} aria-label="Dismissed comments">
+    <ul className={styles.list} aria-label="Closed comments">
       {notes.map((note) => (
         <li key={note.id}>
           <p className={styles.where}>{whereOf(note)}</p>
@@ -90,7 +90,7 @@ function ActiveNotes({
   activeId,
   onOpen,
   onOpenFollowUp,
-}: Omit<NotesListProps, 'dismissed'>) {
+}: Omit<NotesListProps, 'closed'>) {
   const { id: workspaceId } = useWorkspace();
   const { open, canEdit } = useReview();
   const agents = useAgents(workspaceId).data?.agents;

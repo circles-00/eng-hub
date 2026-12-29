@@ -1,4 +1,4 @@
-import type { Remark } from '@eng/contracts';
+import { isClosed, type Remark } from '@eng/contracts';
 import type { Note } from './rows';
 
 export type FindingNote = Note & { kind: 'remark'; remark: Remark };
@@ -7,7 +7,7 @@ export type FindingNote = Note & { kind: 'remark'; remark: Remark };
 export function fixableFindingNotes(notes: readonly Note[]): FindingNote[] {
   return notes.filter(
     (note): note is FindingNote =>
-      note.kind === 'remark' && note.remark.author === 'ai' && note.remark.decision !== 'dismissed',
+      note.kind === 'remark' && note.remark.author === 'ai' && !isClosed(note.remark),
   );
 }
 

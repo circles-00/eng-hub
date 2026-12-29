@@ -1,6 +1,7 @@
-import type { ClaimedFix, Remark } from '@eng/contracts';
+import { type ClaimedFix, isClosed, type Remark } from '@eng/contracts';
 import { readRemote } from '../machines/checkouts';
 import type { McpAccess } from '../mcp/connections';
+import { plainText } from '../plain-text';
 import type { Clock } from '../ports/clock';
 import type { StoredChange, StoredRemark } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
@@ -33,8 +34,8 @@ export function readFindingsToFix(
   });
 }
 
-const isToFix = ({ author, decision, posted }: StoredRemark) =>
-  author === 'ai' && decision !== 'dismissed' && !posted;
+const isToFix = (remark: StoredRemark) =>
+  remark.author === 'ai' && !isClosed(remark) && !remark.posted;
 
 /** Says that a finding is fixed. Whether it is remains for the user to decide. */
 export function claimFixed(
@@ -49,12 +50,15 @@ export function claimFixed(
   if (own?.ok && own.value.id !== remark.changeId) {
     return refused('invalid', 'This finding is about another change than the one you work on.');
   }
-  if (remark.decision === 'dismissed') {
+  if (isClosed(remark)) {
     return refused('conflict', 'The user already closed this finding.');
   }
   const unsent = findUnsent(workspace, remark.changeId, findingId);
   if (!unsent.ok) return unsent;
-  const fix = { state: 'to_check', by: asker.name, at: clock.now().toISOString(), note } as const;
+  const words = plainText(note);
+  if (words === '') return refused('invalid', 'Say in the note what you changed.');
+  const at = clock.now().toISOString();
+  const fix = { state: 'to_check', by: asker.name, at, note: words } as const;
   workspace.remarks.save({ ...remark, fix });
   return done({ changeId: remark.changeId, fix });
 }
@@ -98,7 +102,7 @@ function onBranch(
   branch: string,
 ): Result<StoredChange> {
   const remote = readRemote(address);
-  const repository = remote?.repository ?? address;
+  const repository = remote?.repository ?? address.trim().replace(/\.git$/, '');
   const found = workspace.changes.list().filter(({ id, listed }) => {
     const isSame = listed.repository.toLowerCase() === repository.toLowerCase();
     const isThere = !remote || new URL(listed.url).hostname === remote.host;
