@@ -115,6 +115,12 @@ test("an agent's question shows on its page, and the agent is told the answer", 
   await page.getByRole('button', { name: 'Send answer' }).click();
   expect(JSON.parse(await asked)).toMatchObject({ state: 'answered', answer: 'Both of them' });
   await expect(button).toBeHidden();
+
+  const last = callTool(hub.url, token, 'ask_user', input);
+  await expect(button).toBeVisible();
+  await github({ do: 'agent_ends', id: agent.id });
+  expect(JSON.parse(await last)).toMatchObject({ state: 'ended', answer: null });
+  await expect(button).toBeHidden();
 });
 
 test('a terminal says that a finding is fixed, and the user accepts it or sends it back', async ({
