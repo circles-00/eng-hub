@@ -48,7 +48,7 @@ Date: 2026-12-29. Status: part 1 of S18 built. Changes 0015 and 0018: an agent o
 ## Limits
 
 - Any program of the same user on the machine can read the file. It opens that one workspace until the agent stops. Then the token is dead, and the file stays until the next start.
-- Agents on other machines need an address they can reach: `HUB_ORIGIN`, or a hub that listens on the network. Without one they start without the tools, and Settings says so. In a container this is also so for the hub's own computer.
+- Agents on other machines need an address they can reach: `HUB_ORIGIN`, or a hub that listens on Tailscale (it takes no other network). Without one they start without the tools, and Settings says so. In a container this is also so for the hub's own computer.
 
 ## Seen working
 
