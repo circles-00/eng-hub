@@ -122,15 +122,15 @@ test('a change is reviewed by hand and with findings, and posted as one review',
   const code = page.getByRole('region', { name: /^Changes/ });
   await expect(code.getByText('Say how long')).toBeHidden();
   if (isNarrow(page)) await page.getByRole('link', { name: 'Back to the overview' }).click();
-  await page.getByRole('tab', { name: 'Dismissed 1' }).click();
-  const dismissed = page.getByRole('list', { name: 'Dismissed comments' });
+  await page.getByRole('tab', { name: 'Closed 1' }).click();
+  const dismissed = page.getByRole('list', { name: 'Closed comments' });
   await expect(dismissed).toContainText('refunds.md, whole file');
   await expect(dismissed).toContainText('Comment to post if you accept it');
   await expect(dismissed.getByText('[nit]')).toBeVisible();
   await expectAccessible(page);
   await dismissed.getByRole('button', { name: 'Undo dismiss' }).click();
   await expect(bar(page)).toContainText('1 accepted, 0 dismissed, 1 undecided');
-  await expect(page.getByText('Nothing dismissed')).toBeVisible();
+  await expect(page.getByText('Nothing closed')).toBeVisible();
 
   // A comment on one line, and one on several.
   await openFile(page, 'retry.ts');

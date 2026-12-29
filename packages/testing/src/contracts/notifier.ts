@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import type { NotificationMessage, Notifier } from '@eng/core';
+import type { Notifier, SentNotification } from '@eng/core';
 
 export interface NotifierUnderTest {
   notifier: Notifier;
   /** Returns messages delivered so far. */
-  delivered(): NotificationMessage[];
+  delivered(): SentNotification[];
   stop?: () => Promise<void> | void;
 }
 
@@ -23,7 +23,8 @@ export function testNotifier(
               underTest.notifier.publicKey.length > 0),
         ).toBe(true);
 
-        const message: NotificationMessage = {
+        const message: SentNotification = {
+          id: 'notice-1',
           workspaceId: 'work',
           kind: 'agent_needs_you',
           title: 'Agent needs you',
@@ -42,6 +43,7 @@ export function testNotifier(
         const sent = underTest.delivered();
         expect(sent).toHaveLength(1);
         expect(sent[0]).toMatchObject({
+          id: 'notice-1',
           workspaceId: 'work',
           kind: 'agent_needs_you',
           title: 'Agent needs you',
@@ -57,6 +59,7 @@ export function testNotifier(
       const underTest = await create();
       try {
         await underTest.notifier.send({
+          id: 'notice-1',
           workspaceId: 'work',
           kind: 'review_finished',
           title: 'Review finished',
@@ -65,6 +68,7 @@ export function testNotifier(
           tag: 'review-ch-1',
         });
         await underTest.notifier.send({
+          id: 'notice-1',
           workspaceId: 'work',
           kind: 'agent_failed',
           title: 'Agent failed',

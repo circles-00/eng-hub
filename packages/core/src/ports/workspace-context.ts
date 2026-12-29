@@ -13,6 +13,7 @@ import type {
   StoredProjectItem,
   StoredPrompt,
   StoredToolUsageRecord,
+  StoredUserQuestion,
 } from './records';
 
 export type StoredConnection = Omit<Connection, 'status'>;
@@ -59,6 +60,8 @@ export interface WorkspaceContext extends ReviewStores, DayStores {
   readonly projectLibrary: Records<StoredProjectItem>;
   /** Who may use the hub's tools for this workspace from outside. */
   readonly mcpConnections: Records<StoredMcpConnection>;
+  /** What the hub's tools were used to ask the user. */
+  readonly userQuestions: Records<StoredUserQuestion>;
   readonly agentSettings: Records<StoredAgentSettings>;
   readonly toolUsage: Records<StoredToolUsageRecord>;
   readonly calendars: Records<StoredCalendar>;

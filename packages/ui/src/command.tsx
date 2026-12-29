@@ -2,6 +2,7 @@ import { Check, Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from './button';
 import styles from './command.module.css';
+import { copyText } from './copy-text';
 
 interface CommandProps {
   /** Names it, for screen readers. */
@@ -22,16 +23,7 @@ export function Command({ label, children }: CommandProps) {
   }, [state]);
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(children);
-      setState('copied');
-    } catch {
-      // Browsers only offer that on https and localhost. The older way works on any address.
-      if (text.current) getSelection()?.selectAllChildren(text.current);
-      const copied = copySelection(children);
-      if (copied) getSelection()?.removeAllRanges();
-      setState(copied ? 'copied' : 'selected');
-    }
+    setState((await copyText(children, text.current)) ? 'copied' : 'selected');
   }
 
   return (
@@ -48,23 +40,4 @@ export function Command({ label, children }: CommandProps) {
       </span>
     </div>
   );
-}
-
-/** Copies through the current selection, but puts exactly `text` on the clipboard. */
-function copySelection(text: string): boolean {
-  let written = false;
-  function write(event: ClipboardEvent) {
-    if (!event.clipboardData) return;
-    event.clipboardData.setData('text/plain', text);
-    event.preventDefault();
-    written = true;
-  }
-  document.addEventListener('copy', write, { capture: true, once: true });
-  try {
-    return document.execCommand('copy') && written;
-  } catch {
-    return false;
-  } finally {
-    document.removeEventListener('copy', write, { capture: true });
-  }
 }

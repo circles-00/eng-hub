@@ -1,0 +1,104 @@
+/* Above the page and its bars, and below dialogs. */
+.stack {
+  position: fixed;
+  z-index: var(--layer-bar);
+  right: var(--space-6);
+  display: grid;
+  gap: var(--space-2);
+  width: 360px;
+  pointer-events: none;
+}
+
+.card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-corner);
+  background: var(--panel);
+  box-shadow: var(--overlay-shadow);
+  animation: appear var(--motion) ease-out;
+  pointer-events: auto;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.card > svg {
+  height: 1lh;
+  color: var(--info);
+}
+
+.card[data-kind="agent_needs_you"] > svg {
+  color: var(--warn);
+}
+
+.card[data-kind="agent_failed"] > svg {
+  color: var(--danger);
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.text > h2 {
+  display: -webkit-box;
+  overflow: hidden;
+  font: var(--strong) var(--type-15) var(--sans);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.text > p {
+  color: var(--text-muted);
+  font-size: var(--type-13);
+}
+
+.text > pre {
+  margin: var(--space-1) 0 0;
+  color: var(--text-body);
+  font: inherit;
+  font-size: var(--type-13);
+  white-space: pre-wrap;
+}
+
+.text > .problem {
+  margin-top: var(--space-1);
+  color: var(--danger);
+}
+
+.actions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: end;
+}
+
+.waiting {
+  justify-self: end;
+  padding: 0 var(--space-2);
+  border-radius: var(--corner);
+  background: var(--panel);
+  color: var(--text-muted);
+  font-size: var(--type-13);
+}
+
+@media (max-width: 1023px) {
+  .stack {
+    right: var(--space-3);
+    max-width: calc(100vw - 2 * var(--space-3));
+  }
+}
+
+@media (max-width: 639px) {
+  .stack {
+    left: var(--space-3);
+    width: auto;
+  }
+}

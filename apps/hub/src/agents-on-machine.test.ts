@@ -34,6 +34,8 @@ async function createLaptop() {
   const setup = Bun.spawnSync(['sh', '-c', machines.setupScript], { env: { HOME: home } });
   if (setup.exitCode !== 0) throw new Error(setup.stderr.toString());
   await installStandInTools(home);
+  // Without this a new zsh asks how to set it up.
+  await writeFile(join(home, '.zshrc'), '');
   await symlink(program ?? '', join(home, '.local/bin', agentProgram.program));
   const folder = join(home, "a folder's $(touch no)");
   await mkdir(folder);
@@ -87,6 +89,12 @@ testAgentRuntime(async () => {
     work: async () => {},
     ask: (id) => send(id, 'ask'),
     askTwice: (id) => send(id, 'ask twice'),
+    async runInShell(id) {
+      const size = { columns: 90, rows: 30 };
+      const terminal = unwrap(await runtime.openTerminal(host, id, size, () => {}));
+      terminal.press('sleep 300\r');
+      terminal.close();
+    },
   };
 });
 

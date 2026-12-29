@@ -21,6 +21,7 @@ import type {
   StoredSubmission,
   StoredTimeEntry,
   StoredToolUsageRecord,
+  StoredUserQuestion,
   StoredViewedFile,
 } from '@eng/core';
 import { blob, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
@@ -57,6 +58,7 @@ export const library = sqliteTable('library', records<StoredItem>());
 export const sharedItemsOn = sqliteTable('shared_items_on', records<{ id: string }>());
 export const projectLibrary = sqliteTable('project_library', records<StoredProjectItem>());
 export const mcpConnections = sqliteTable('mcp_connections', records<StoredMcpConnection>());
+export const userQuestions = sqliteTable('user_questions', records<StoredUserQuestion>());
 export const projects = sqliteTable('projects', records<Project>());
 export const changes = sqliteTable('changes', records<StoredChange>());
 export const changeLists = sqliteTable('change_lists', records<StoredLists>());

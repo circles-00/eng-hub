@@ -13,7 +13,9 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { callHub } from '../hub/call-hub';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
+import { playSound, readySound, soundSetting } from '../notices/sound';
 import layout from '../shared/layout.module.css';
+import { useSetting } from '../shared/use-setting';
 
 export function NotificationSettingsPanel({ workspace }: { workspace: Workspace }) {
   const query = useQuery(
@@ -58,6 +60,8 @@ function NotificationForm({
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMessage, setPushMessage] = useState<string>();
   const [pushError, setPushError] = useState<string>();
+
+  const [sound, setSound] = useSetting(soundSetting);
 
   const save = useHubMutation(saveNotificationSettingsRoute);
 
@@ -178,6 +182,15 @@ function NotificationForm({
           />
         </>
       )}
+      <Switch
+        label="Play a sound"
+        hint="On this device, for all workspaces, while the app is open. It changes at once."
+        checked={sound === 'on'}
+        onChange={(event) => {
+          setSound(event.currentTarget.checked ? 'on' : 'off');
+          readySound(playSound);
+        }}
+      />
       {save.error && <Notice kind="error" title={save.error.message} />}
       {save.isSuccess && <Notice kind="info" title="Notification settings saved" />}
       {pushError && <Notice kind="error" title={pushError} />}

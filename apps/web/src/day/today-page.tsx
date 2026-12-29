@@ -195,6 +195,7 @@ function WorkspaceTodayView({
         {(today) => {
           const needsYouCount =
             today.needsYou.agents.length +
+            today.needsYou.questions.length +
             today.needsYou.followUpsDue.length +
             today.needsYou.blockers.length;
           const failedForges = today.forgeSources.filter((source) => source.problem !== null);
@@ -435,7 +436,7 @@ function WorkspaceTodayView({
                     </h2>
                     {needsYouCount === 0 ? (
                       <EmptyState title="You are clear">
-                        No agents, due follow-ups, or open blockers need you right now.
+                        No agents, questions, due follow-ups, or open blockers need you right now.
                       </EmptyState>
                     ) : (
                       <List label="Needs you">
@@ -463,6 +464,15 @@ function WorkspaceTodayView({
                                 Open agent
                               </ButtonLink>
                             }
+                          />
+                        ))}
+                        {today.needsYou.questions.map(({ id, askedBy, text }) => (
+                          <ListRow
+                            key={id}
+                            opener={<Link to="/w/$workspaceId/agents" params={{ workspaceId }} />}
+                            mark={<StatusMark kind="attention">Asks you</StatusMark>}
+                            title={askedBy}
+                            detail={text}
                           />
                         ))}
                         {today.needsYou.followUpsDue.map((note) => (

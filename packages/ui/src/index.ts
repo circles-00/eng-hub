@@ -10,6 +10,7 @@ export { Checkbox } from './checkbox';
 export { ColourField, ColourSwatch } from './colour-field';
 export { Command } from './command';
 export { ConfirmDialog } from './confirm-dialog';
+export { copyText } from './copy-text';
 export { Dialog } from './dialog';
 export { Disclosure } from './disclosure';
 export { EmptyState } from './empty-state';

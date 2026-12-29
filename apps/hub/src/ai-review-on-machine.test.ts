@@ -91,6 +91,7 @@ const request = (reviewId: string, onProgress = (_: string) => {}): ReviewReques
   diff: 'ž'.repeat(150_000),
   existingComments: [],
   earlierFindings: [],
+  acceptedFixes: [],
   ticket: null,
   onProgress,
 });

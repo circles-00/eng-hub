@@ -219,30 +219,63 @@ test('no press meant for one question answers the next, in one tab or two', asyn
   };
   await github({ do: 'agent', id, seen: { activity: 'asking' }, question, later });
   const yes = page.getByRole('button', { name: 'Yes', exact: true });
+  // Time only passes here when the test says so, so a slow computer changes nothing.
+  await page.clock.install();
+  await page.reload();
   await expect(yes).toBeVisible();
+  await page.clock.pauseAt(Date.now() + 60_000);
+  const pass = (ms: number) => page.clock.runFor(ms);
+  /** Which questions a tab has been given. */
+  const watch = (tab: Page) => {
+    const given = new Set<string>();
+    tab.on('response', async (response) => {
+      if (!response.url().endsWith('/question') || !response.ok()) return;
+      const { question } = await response.json().catch(() => ({ question: null }));
+      if (question) given.add(question.id);
+    });
+    return async (number: number, step = 1) => {
+      await expect
+        .poll(async () => {
+          await pass(step);
+          return given.has(`question-${number}`);
+        })
+        .toBe(true);
+      // It is drawn.
+      await expect(yes).not.toHaveAttribute('aria-busy', 'true');
+      await pass(5);
+    };
+  };
+  const shows = watch(page);
   // Longer than a double click takes, as a person needs to read it.
-  const read = () => page.waitForTimeout(800);
+  const read = () => pass(800);
   await read();
   if (isMobile) {
     await yes.tap();
-    await page.waitForTimeout(300);
+    await shows(2);
+    await pass(300);
     await yes.tap();
-  } else await yes.click({ clickCount: 2, delay: 90 });
+  } else {
+    await yes.click({ clickCount: 2, delay: 90 });
+    await shows(2);
+  }
   await read();
   expect(await answers()).toBe(1);
 
   // A slower one, whose second press begins when the next question is already there.
   await yes.click();
-  await page.waitForTimeout(400);
+  await shows(3);
+  await pass(400);
   await yes.click();
   await read();
   expect(await answers()).toBe(2);
 
   // A key that is held down.
   await yes.focus();
+  await page.keyboard.down('Enter');
+  await shows(4);
   for (let count = 0; count < 12; count += 1) {
     await page.keyboard.down('Enter');
-    await page.waitForTimeout(100);
+    await pass(100);
   }
   await page.keyboard.up('Enter');
   await read();
@@ -250,15 +283,19 @@ test('no press meant for one question answers the next, in one tab or two', asyn
 
   // Another tab shows the next question by itself, and both at once answer one.
   const other = await context.newPage();
+  const otherShows = watch(other);
   await other.goto(page.url());
   const otherYes = other.getByRole('button', { name: 'Yes', exact: true });
+  await otherShows(4, 50);
   await expect(otherYes).toBeVisible();
-  await other.waitForTimeout(800);
+  await read();
   await Promise.all([yes.click(), otherYes.click()]);
   await expect.poll(answers).toBe(4);
-  await other.waitForTimeout(2_500);
+  await otherShows(5, 100);
+  await read();
   await otherYes.click();
   await expect.poll(answers).toBe(5);
+  await page.clock.resume();
   await expect(yes).toBeHidden();
 });
 

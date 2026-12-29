@@ -41,6 +41,7 @@ import {
   submissions,
   timeEntries,
   toolUsage,
+  userQuestions,
   viewedFiles,
 } from './schema';
 import { keyLength, seal, unseal } from './sealed-secret';
@@ -87,6 +88,7 @@ export function openWorkspaceDatabases({
       sharedItemsOn: openRecords(db, sharedItemsOn),
       projectLibrary: openRecords(db, projectLibrary),
       mcpConnections: openRecords(db, mcpConnections),
+      userQuestions: openRecords(db, userQuestions),
       projects: openRecords(db, projects),
       changes: openRecords(db, changes),
       changeLists: openRecords(db, changeLists),

@@ -22,11 +22,23 @@ export interface NotificationMessage {
   actions?: NotificationAction[] | undefined;
 }
 
+/** One that the user is told. Every way that it reaches a device has the same ID. */
+export interface SentNotification extends NotificationMessage {
+  id: string;
+}
+
+/** The pages of the app that are open. */
+export interface OpenPages {
+  /** Whether the user is looking at this address. */
+  isShown(url: string): boolean;
+  tell(message: SentNotification): void;
+}
+
 /** Delivers notifications to the user's devices (e.g. Web Push). */
 export interface Notifier {
   /** Public VAPID key for browser PushManager.subscribe, or null if push is not configured. */
   readonly publicKey: string | null;
-  send(message: NotificationMessage): Promise<void>;
+  send(message: SentNotification): Promise<void>;
 }
 
 export interface StoredPushSubscription {

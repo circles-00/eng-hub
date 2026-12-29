@@ -105,6 +105,8 @@ export function agentProblemText(
       return 'It shows something else by now, so nothing was chosen. Look at it again.';
     case 'not_found':
       return 'That item is no longer in this conversation.';
+    case 'no_folder':
+      return `That folder is no longer on ${machine.device}.`;
     case 'cannot_stop':
       return 'This background shell cannot be stopped from here. Stop it from the terminal.';
   }

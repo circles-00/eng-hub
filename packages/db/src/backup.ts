@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   readdirSync,
@@ -190,6 +191,7 @@ function replaceSqliteFile(source: string, destination: string): void {
   // Copy to a sibling temp file and rename so the restore is atomic and uses a fresh inode.
   const staged = `${destination}.restoring`;
   copyFileSync(source, staged);
+  chmodSync(staged, 0o600);
   renameSync(staged, destination);
 }
 

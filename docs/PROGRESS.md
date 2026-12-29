@@ -4,11 +4,18 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S18 part 2, findings as a to-do list and asking the user (`task/S18-mcp-part-2`), and S13 (`task/S13-terminals`). S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
+**Now running:** nothing here. S8 part 1 is merged (`9d0b0b2`). Next, once agy's work is merged: S8 part 2, which starts with what part 1 had to leave because agy had changed the files:
+- `onWorkspaceChange` in `shell.tsx`: go to the list of the same kind when the page is of one item.
+- `addWorktree` in `working-copies.ts`: when the commit can't be fetched, fetch `refs/pull/<n>/head` or `refs/merge-requests/<n>/head` and check that it has the commit.
+- `contracts/src/export.ts` and `export-import.ts`: check IDs, paths and names at import, before the workspace folder is made.
+- The places marked `<!-- After the new settings pages are merged` in `docs/guide/`.
+- For the user to decide: the setup command and the machine check print the install line of `herdr-core`, so the hidden name reaches the user.
+
+S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
 
 **Two orchestrators at once (2026-12-29).** An `agy` session of the user works in this project too. Neither touches the other's area, worktrees, branches or uncommitted files.
 - **agy:** settings (tabs for each tool, more pages, the collapsible navigation on the left), finding out which tools are installed and signed in, the start agent dialog (directory, defaults, work or planning mode, its prompt), and the horizontal scroll on the review page. A workspace migration there is `0014`.
-- **Claude:** S18 part 2 (MCP tools, questions, marks on findings; workspace migration `0013`) and S13 (terminal controls, notifications in the app; hub migration `0004`).
+- **Claude:** S8 part 1 (leftovers and guides, no migration). S18 and S13 are merged.
 - **Both:** work in a worktree of your own, not in the main checkout. Merge into `build` only when it is clean, after merging `build` into your branch, and one at a time. Migrations are merged in the order of their numbers.
 
 ## Handover
@@ -125,19 +132,24 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | merged |
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
-| S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | building |
+| S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | merged |
 | S14 | User's request: machines on the local network, used when Tailscale isn't up | MA-1 MA-2 MA-6 | S12 | merged |
 | S15 | User's request: every slash command, mode and model from the page, also for sessions started elsewhere; send a message now instead of queueing it | AG-9 AG-10 AG-11 | S12 | merged |
 | S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | merged |
 | S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
-| S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | building |
+| S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | merged |
 | S19 | User's requests: conflicted files first in an agent's local changes, and images that stay after a reload (`docs/briefs/S19-conflict-files-and-images.md`) | new, not in SPEC yet | S10 S16 | merged |
-| S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
+| S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | building |
 
 ## Later
 
 Small things that didn't block a merge.
 
+- S13: a press within 600 ms of a change is ignored without a word; a question that already waits when a page connects makes no sound; if its machine is offline then, it shows only at the next reconnect. Not run for real: a push service, a phone, a second machine, and real Claude, Codex or agy in the terminal controls.
+- S13: on the review page a notice can cover "Start AI review", fully at 820 px; not tested: quiet hours in the browser, two tabs sounding at once, shells left running in an archived workspace, macOS, a real phone.
+- S18 part 2, not run for real: a real model using the tools, agy waiting for an answer, stopping a real agent while it waits, a notification of a question on a phone, and an import of a workspace.
+- **Rule for every agent:** never delete with a wildcard in a shared folder (`/run/user/1000`, `/tmp`), only exact names of your own. On 2026-12-29 the S13 builder removed the sockets of other test sessions that way. The user's `default` session was not hit.
+- Test sessions left behind, whose owner is gone: `eng-test-work-4e685a15`, `-92e19a3c`, `-f3db3d6b`, `-8ac0ec50` and `-7de04a84`. Nobody has stopped them; ask the user first.
 - S18: agents started with agy get no hub tools, and servers that the user or a repository set up for agy still start as processes, though every call is refused; in a container, Settings says that the hub's own computer can reach the tools, but agents there start without them; not run for real: Claude or another real model calling a tool, a second machine, macOS.
 - `bun dev` uses hub port 24400. In a second worktree at the same time it needs `HUB_PORT=0`.
 - S19: after a rebase of the merge there is one list with the reason; attachments are never removed on a machine where `~/.local` is a link; not tested: closing the page during an upload, macOS, Git older than 2.38, and a real Claude, Codex or agy opening a picture from the new folder.
@@ -145,16 +157,11 @@ Small things that didn't block a merge.
 - S18: agents on another machine get no tools of the hub until it has an address that they can reach (`HUB_ORIGIN` or Tailscale). The user's laptop is such a machine.
 - Project library (S10): going back to the workspace's version deletes a newer edit from another tab without saying so, and deleting a workspace item does the same (`DESIGN.md` wants a confirmation to notice); in the dialog of a long default rule an error shows below the text, out of sight (`read-dialog.tsx`); `switchInProject` gives the wrong advice for an item only the project has; the machine page can say "Changed here since they were sent" for the workspace's copy long after a project's was sent (`describeCopies`); files of removed projects stay on machines; `project-library-on-machine.test.ts` leaves a socket file.
 - Not tested in S10: removing a project while its review or agent runs, and an import file with a hostile project ID.
-- `scripts/check-references.ts`: check "allowed" before "deeper" so the advice is right.
 - `HUB_HOST` accepts any address (S7 must enforce SY-2).
-- HEAD responses report content-length 0.
 - Any tailnet device can trigger the global login delay.
-- A database locked by another process freezes the hub for about 5 s, then gives a 500.
 - Workspace names accept text-direction control characters. A missing request body gives a technical message.
 - Machines: ssh processes can stay 5 to 10 s after the hub stops while a machine sleeps; folder names with newlines or tabs show as broken suggestions; shared-library edits have no audit entry; on macOS, read-only Claude auth check cannot see Keychain-only OAuth tokens without `.credentials.json`.
 - The main web bundle is still 588 kB after splitting by page.
-- The start page opens Connections; it should open Reviews, and later Today.
-- Files without lines show "Changed since you looked" after any new commit.
 - S7 must set `HUB_ORIGIN`. Jira site and email, and self-hosted GitLab addresses, belong to connections (S3, S6).
 - Switching workspaces while on `/w/:wsA/reviews/:changeId` navigates to `/w/:wsB/reviews/:changeId` (404) instead of `/w/:wsB/reviews`.
 - Agents: `working-copies.ts` `git fetch origin <commit>` may fail for fork PRs requiring `refs/pull/<N>/head` or `refs/merge-requests/<N>/head`; on mobile `?show=changes`, `useTerminalLink` stays connected while the terminal is unmounted.

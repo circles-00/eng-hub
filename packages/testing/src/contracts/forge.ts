@@ -183,7 +183,7 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
       const { world, forge } = start();
       const files = [
         worldFile('new.ts', null, { oldPath: 'old.ts', status: 'renamed' }),
-        worldFile('logo.png', null, { omitted: 'binary' }),
+        worldFile('logo.png', null, { omitted: 'binary', blob: 'a'.repeat(40) }),
         worldFile('data.json', null, { omitted: 'too_large' }),
         worldFile('gone.ts', '@@ -1 +0,0 @@\n-x', { status: 'removed' }),
       ];
@@ -195,6 +195,7 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
         ['data.json', 'modified', 'too_large'],
         ['gone.ts', 'removed', null],
       ]);
+      expect(diff.files.map(({ blob }) => blob)[1]).toBe('a'.repeat(40));
     });
 
     test('discussions keep their place, answers and state', async () => {

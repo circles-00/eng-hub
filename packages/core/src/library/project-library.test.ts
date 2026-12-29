@@ -6,7 +6,7 @@ import {
   createFakeWorkspaceContexts,
   fakeFingerprint,
 } from '@eng/testing';
-import { addMachine } from '../machines/machines';
+import { addMachine, describeMachine } from '../machines/machines';
 import type { Result } from '../result';
 import { removeProject } from '../reviews/projects';
 import {
@@ -136,13 +136,14 @@ test('going back takes the version of the workspace as it is by then', async () 
   const change = { path: 'style.md', text: 'Be briefer', basedOn: style.changedAt };
   unwrap(saveItemFile(own, clock, style.id, change));
   expect(used(web)).toEqual({ style: 'Be long' });
-  unwrap(removeItem(ofWeb, mine.id));
+  unwrap(removeItem(ofWeb, mine.id, mine.changedAt));
   expect(used(web)).toEqual({ style: 'Be briefer' });
 
   unwrap(turn('style', false));
   expect(used(web)).toEqual({});
   // Writing one of that name is another way to have it again.
-  unwrap(removeItem(ofWeb, add(ofWeb, 'style', 'Mine').id));
+  const again = add(ofWeb, 'style', 'Mine');
+  unwrap(removeItem(ofWeb, again.id, again.changedAt));
   expect(changesOf()).toEqual([]);
   expect(workspace.audit.page({ size: 4 }).entries).toMatchObject([
     { action: 'item_removed', subject: 'style in acme/web' },
@@ -152,13 +153,55 @@ test('going back takes the version of the workspace as it is by then', async () 
   ]);
 });
 
+test('a version that was changed since the user looked is not deleted', async () => {
+  const { ofWeb, own, add, clock, used, web, replace, turn } = await setUp();
+  add(own, 'style', 'Be brief');
+  const seen = replace('style', 'Be long');
+  const change = { path: 'style.md', text: 'Be longer', basedOn: seen.changedAt };
+  unwrap(saveItemFile(ofWeb, clock, seen.id, change));
+  expect(removeItem(ofWeb, seen.id, seen.changedAt)).toMatchObject({
+    problem: { code: 'conflict', message: expect.stringContaining('Nothing was deleted') },
+  });
+  expect(used(web)).toEqual({ style: 'Be longer' });
+
+  add(ofWeb, 'alone', 'Only here');
+  expect(turn('alone', false)).toMatchObject({
+    problem: { message: 'Only this project has alone. Delete it there instead.' },
+  });
+});
+
+test('a copy that nothing uses does not make a machine look behind', async () => {
+  const { own, add, services, workspace, machine, web } = await setUp();
+  const libraryNow = () => {
+    const stored = workspace.machines.find(machine.id);
+    if (!stored) throw new Error('The machine is gone');
+    return describeMachine(workspace, services, stored).library;
+  };
+  unwrap(await syncLibrary(workspace, services, machine.id));
+  add(own, 'style', 'Be brief');
+  expect(libraryNow()?.current).toBe(false);
+  unwrap(await bringLibrary(workspace, services, machine.id, web.id));
+  expect(libraryNow()?.current).toBe(true);
+  add(own, 'tests', 'Test all');
+  expect(libraryNow()?.current).toBe(false);
+});
+
+test('a project that is removed while its rules are sent leaves no copy to look after', async () => {
+  const { services, workspace, machine, web } = await setUp();
+  const sending = bringLibrary(workspace, services, machine.id, web.id);
+  await Promise.resolve();
+  unwrap(removeProject(workspace, web.id));
+  expect(await sending).toMatchObject({ problem: { code: 'not_found' } });
+  expect(workspace.machines.find(machine.id)?.projectLibraries ?? {}).toEqual({});
+});
+
 test('what the workspace no longer has stays with the project that changed it', async () => {
   const { add, own, used, replace, turn, web, changesOf } = await setUp();
   const [style, tests] = [add(own, 'style', 'Be brief'), add(own, 'tests', 'Test all')];
   replace('style', 'Be long');
   unwrap(turn('tests', false));
-  unwrap(removeItem(own, style.id));
-  unwrap(removeItem(own, tests.id));
+  unwrap(removeItem(own, style.id, style.changedAt));
+  unwrap(removeItem(own, tests.id, tests.changedAt));
   // Renamed, as far as the workspace is concerned.
   add(own, 'writing', 'Be brief');
   expect(used(web)).toEqual({ style: 'Be long', writing: 'Be brief' });
@@ -176,7 +219,7 @@ test('a default rule is changed for one project, and is there again without the 
   const { ofWeb, replace, changesOf, turn } = await setUp();
   const mine = replace('review', 'Only bugs');
   expect(changesOf()).toEqual([['review', 'replaced', 'default']]);
-  unwrap(removeItem(ofWeb, mine.id));
+  unwrap(removeItem(ofWeb, mine.id, mine.changedAt));
   expect(changesOf()).toEqual([]);
   expect(turn('review', false)).toMatchObject({ problem: { code: 'not_found' } });
 });
@@ -185,7 +228,9 @@ test('nothing of another project is reached through its ID, and a removed projec
   const { add, ofWeb, shared, workspace, web, api, machine, services } = await setUp();
   const item = add(ofWeb, 'web-only', 'Only here');
   const ofApi = projectLibrary(workspace, shared, api);
-  expect(removeItem(ofApi, item.id)).toMatchObject({ problem: { code: 'not_found' } });
+  expect(removeItem(ofApi, item.id, item.changedAt)).toMatchObject({
+    problem: { code: 'not_found' },
+  });
   unwrap(await bringLibrary(workspace, services, machine.id, web.id));
   unwrap(removeProject(workspace, web.id));
   expect(workspace.projectLibrary.list()).toEqual([]);

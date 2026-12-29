@@ -321,6 +321,7 @@ async function createBoxedFixture(tool: 'codex' | 'agy') {
     },
     reviewRules: 'Review carefully.',
     earlierFindings: [],
+    acceptedFixes: [],
     headCommit,
     baseBranch: 'main',
     change: {

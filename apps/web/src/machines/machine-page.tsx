@@ -7,6 +7,7 @@ import {
 } from '@eng/contracts';
 import {
   Button,
+  ButtonLink,
   Command,
   ConfirmDialog,
   EmptyState,
@@ -20,7 +21,7 @@ import {
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { RefreshCw, Send, Trash2 } from 'lucide-react';
+import { RefreshCw, Send, SquareTerminal, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { FixWithAgentButton } from '../agents/fix-with-agent-button';
 import { Loaded } from '../hub/loaded';
@@ -50,7 +51,19 @@ export function MachinePage() {
           label: 'Back to machines',
           link: <Link to="/w/$workspaceId/machines" params={{ workspaceId }} />,
         }}
-      />
+      >
+        <ButtonLink
+          icon={SquareTerminal}
+          link={
+            <Link
+              to="/w/$workspaceId/machines/$machineId/terminals"
+              params={{ workspaceId, machineId }}
+            />
+          }
+        >
+          Terminals
+        </ButtonLink>
+      </PageHeader>
       {machine ? (
         <MachineDetails key={machine.id} machine={machine} />
       ) : (

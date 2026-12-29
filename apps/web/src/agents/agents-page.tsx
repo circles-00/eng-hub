@@ -12,10 +12,12 @@ import { StartAgentDialog } from './start-agent-dialog';
 import { UnsentPrompts } from './unsent-prompts';
 import { useAgents } from './use-agents';
 import { useQuestion } from './use-question';
+import { UserQuestionsPanel, useUserQuestions } from './user-questions';
 
 export function AgentsPage() {
   const workspace = useWorkspacePage('Agents');
   const query = useAgents(workspace.id);
+  const questions = useUserQuestions(workspace.id).data?.questions ?? [];
   const [isStarting, setStarting] = useState(false);
   const startButton = !workspace.archived && (
     <Button variant="main" icon={Plus} onClick={() => setStarting(true)}>
@@ -29,6 +31,13 @@ export function AgentsPage() {
         {query.data && query.data.agents.length > 0 && startButton}
       </PageHeader>
       <UnsentPrompts workspaceId={workspace.id} prompts={query.data?.unsent ?? []} />
+      {questions.length > 0 && (
+        <UserQuestionsPanel
+          workspaceId={workspace.id}
+          questions={questions}
+          canAnswer={!workspace.archived}
+        />
+      )}
       <Panel flush>
         <Loaded query={query} label="Loading agents">
           {({ agents }) =>

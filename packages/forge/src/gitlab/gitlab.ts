@@ -106,6 +106,31 @@ export function createGitlab({ token, address, settleMs = 1_500 }: Options): For
     return { ok: true, value: times };
   }
 
+  /** Empty when GitLab refuses, as it does above 20 MiB. It only tells whether a file changed. */
+  async function readBlobs(repository: string, commit: string, files: ForgeFile[]) {
+    if (files.length === 0) return new Map<string, string>();
+    const blob = z.object({ path: z.string(), oid: z.string() });
+    const answer = await askGitlab(
+      http,
+      z.object({
+        project: z.object({
+          repository: z.object({ blobs: z.object({ nodes: z.array(blob) }) }),
+        }),
+      }),
+      `query($path: ID!, $commit: String!, $files: [String!]!) {
+        project(fullPath: $path) {
+          repository { blobs(ref: $commit, paths: $files, first: ${pageSize}) { nodes { path oid } } }
+        }
+      }`,
+      { path: repository, commit, files: files.slice(0, pageSize).map(({ path }) => path) },
+    );
+    return new Map(
+      answer.ok
+        ? answer.value.project.repository.blobs.nodes.map(({ path, oid }) => [path, oid])
+        : [],
+    );
+  }
+
   /**
    * Which open changes wait for an approval that the user can give as a member of a group. GitLab
    * has such rules only on paid plans. Without them it has none to show, or refuses the question.
@@ -300,17 +325,25 @@ export function createGitlab({ token, address, settleMs = 1_500 }: Options): For
     },
 
     async readDiff(ref) {
-      const versions = await http.read(z.array(z.object({ state: z.string() })), {
-        path: `${changePath(ref)}/versions`,
-      });
+      const versions = await http.read(
+        z.array(z.object({ state: z.string(), head_commit_sha: z.string() })),
+        { path: `${changePath(ref)}/versions` },
+      );
       if (!versions.ok) return versions;
-      const files = await readEveryPage(http, fileSchema, `${changePath(ref)}/diffs`);
-      if (!files.ok) return files;
+      const read = await readEveryPage(http, fileSchema, `${changePath(ref)}/diffs`);
+      if (!read.ok) return read;
+      const [version] = versions.value.value;
+      const files = read.value.map(toForgeFile);
+      const omitted = files.filter((file) => file.omitted && file.status !== 'removed');
+      const blobs = version && (await readBlobs(ref.repository, version.head_commit_sha, omitted));
       return {
         ok: true,
         value: {
-          files: files.value.map(toForgeFile),
-          complete: versions.value.value[0]?.state !== 'overflow',
+          files: files.map((file) => {
+            const blob = blobs?.get(file.path);
+            return blob ? { ...file, blob } : file;
+          }),
+          complete: version?.state !== 'overflow',
         },
       };
     },

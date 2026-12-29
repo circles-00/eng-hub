@@ -75,8 +75,8 @@ export function projectLibraryRoutes({ shared, clock }: Pick<LibraryServices, 's
         removeItemFile(library, clock, params.itemId, query.path),
       ),
     ),
-    workspaceRoute(own.remove, (workspace, { params }) =>
-      inLibrary(workspace, params, (library) => removeItem(library, params.itemId)),
+    workspaceRoute(own.remove, (workspace, { params, query }) =>
+      inLibrary(workspace, params, (library) => removeItem(library, params.itemId, query.basedOn)),
     ),
   ];
 }

@@ -1,7 +1,13 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { type AgentQuestion, conversationPath, livePath, terminalPath } from '@eng/contracts';
+import {
+  type AgentQuestion,
+  conversationPath,
+  livePath,
+  shellPath,
+  terminalPath,
+} from '@eng/contracts';
 import { newId, type OpenForge, type OpenIssueTracker } from '@eng/core';
 import {
   addWorldChange,
@@ -36,6 +42,16 @@ device('laptop').repositories.push({
   branch: 'main',
 });
 const fakeEngine = createFakeReviewEngine();
+fakeEngine.setReview({
+  output: {
+    findings: [
+      {
+        ...{ place: { kind: 'change' }, severity: 'nit', text: 'Found by the review' },
+        ...{ explanation: null, evidence: null, suggestion: null, possibleDuplicateOf: null },
+      },
+    ],
+  },
+});
 const fakeReviewTools = createFakeReviewTools();
 let sharedItemId: string;
 const hub = await createTestHub({
@@ -190,6 +206,12 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     ...{ tool: 'claude', model: null, permissions: 'manual' },
     prompt: mark,
   }),
+  'POST /api/w/:workspaceId/machines/:machineId/terminals': () => ({
+    ...{ do: 'open', id: crypto.randomUUID(), from: null, place: 'space' },
+  }),
+  'POST /api/w/:workspaceId/machines/:machineId/terminals/close': () => ({
+    ...{ what: 'terminal', id: 'none', accepted: [] },
+  }),
   [`POST ${agent}/prompt`]: () => ({
     text: 'Sent by the test',
     promptId: crypto.randomUUID(),
@@ -203,6 +225,7 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
   [`POST ${agent}/remove`]: ({ lossId }) => ({ lossId }),
   [`PUT ${agent}/mute`]: () => ({ muted: true }),
   'POST /api/w/:workspaceId/mcp-connections': () => ({ name: 'Added by the test' }),
+  'POST /api/w/:workspaceId/questions/:userQuestionId/answer': () => ({ answer: 'Yes' }),
   'PUT /api/w/:workspaceId/notifications/settings': () => ({
     enabled: true,
     quietHours: { enabled: true, start: '22:00', end: '08:00', timeZone: 'UTC' },
@@ -469,9 +492,23 @@ async function createFull(mark: string) {
     choices: {},
   });
   await make('POST', '/tool-usage/refresh', {});
+  const { remarks } = await make('GET', `/changes/${changeId}?saved=yes`);
+  const finding = remarks.find(({ author }: { author: string }) => author === 'ai');
+  // It leaves without the answer, so the question stays open.
+  const asking = await connectTools(terminal.token);
+  const left = asking.callTool({ name: 'ask_user', arguments: { question: mark } }).catch(() => {});
+  let questionId: string | undefined;
+  while (!questionId) {
+    await Bun.sleep(1);
+    questionId = (await make('GET', '/questions')).questions[0]?.id;
+  }
+  await asking.close();
+  await left;
   const ids: Ids = {
     calendarId: addedCalendar.id,
     mcpConnectionId: terminal.connection.id,
+    userQuestionId: questionId,
+    findingId: finding.id,
     agentId,
     name,
     shellId,
@@ -570,7 +607,7 @@ test('there are routes to try', () => {
   expect(outside.map(({ path }) => path)).toEqual(['/api/workspaces/:workspaceId']);
 });
 
-const sockets: string[] = [livePath, terminalPath, conversationPath];
+const sockets: string[] = [livePath, terminalPath, shellPath, conversationPath];
 const isSocket = ({ path }: { path: string }) => sockets.includes(path);
 
 test('the sockets are the only routes that this file does not try', () => {
@@ -631,6 +668,10 @@ const toolInputs: Record<string, (ids: Ids, mark: string) => Record<string, unkn
   list_notes: () => ({}),
   list_changes: () => ({}),
   read_findings: ({ changeId }) => ({ changeId }),
+  list_findings_to_fix: ({ changeId }) => ({ changeId }),
+  mark_finding_fixed: ({ findingId }) => ({ findingId, note: 'Added by the test' }),
+  ask_user: () => ({ question: 'Asked by the test' }),
+  read_answer: ({ userQuestionId: questionId }) => ({ questionId }),
   read_standup: () => ({}),
   list_rules_and_skills: () => ({ repository: 'acme/web' }),
   read_rule_or_skill: (_, mark) => ({ kind: 'skill', name: mark }),
@@ -677,6 +718,16 @@ test('every tool reaches only its own workspace, and says nothing about another'
     JSON.parse((await send('GET', '/api/timer')).text).timer?.workspaceId as string | undefined;
   // Starting comes last, as the hub has one timer, and starting it here stops theirs.
   const names = tools.map(({ name }) => name).filter((name) => name !== 'start_timer');
+  // What waits for the user would otherwise keep this test waiting.
+  const questions = `/api/w/${mine.ids.workspaceId}/questions`;
+  await send('POST', `${questions}/${mine.ids.userQuestionId}/answer`, { answer: 'Yes' });
+  const answerTheTest = async () => {
+    while (true) {
+      const [asked] = JSON.parse((await send('GET', questions)).text).questions;
+      if (asked) return send('POST', `${questions}/${asked.id}/dismiss`);
+      await Bun.sleep(1);
+    }
+  };
   for (const name of [...names, 'start_timer']) {
     const input = (of: typeof mine) => toolInputs[name]?.(of.ids, of.mark);
     if (!Bun.deepEquals(input(mine), input(theirs))) {
@@ -688,7 +739,7 @@ test('every tool reaches only its own workspace, and says nothing about another'
       expect(contentsOf(theirs)).toEqual(before);
       expect(await timer()).toBe(workspaceId);
     }
-    const own = await call(name, mine);
+    const [own] = await Promise.all([call(name, mine), name === 'ask_user' && answerTheTest()]);
     expect([name, own.isError, own.text]).toEqual([name, false, own.text]);
     expect(own.text).not.toContain(theirs.mark);
     expect(own.text).not.toContain(workspaceId ?? '');

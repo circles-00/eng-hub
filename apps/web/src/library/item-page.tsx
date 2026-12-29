@@ -10,6 +10,7 @@ import layout from '../shared/layout.module.css';
 import { useWorkspace, useWorkspacePage } from '../shell/workspace';
 import { FileEditor } from './file-editor';
 import { FilesPanel } from './files-panel';
+import { changedMeanwhile } from './go-back-dialog';
 import { type ItemRoutes, useItemParams } from './item-routes';
 import { kinds } from './kinds';
 import styles from './library.module.css';
@@ -132,7 +133,9 @@ interface DeletePanelProps {
 export function DeletePanel({ item, routes, then, children }: DeletePanelProps) {
   const params = useItemParams(item.id);
   const navigate = useNavigate();
-  const [asking, setAsking] = useState(false);
+  /** The `changedAt` of what the user is asked about. */
+  const [basedOn, setBasedOn] = useState<string>();
+  const changed = basedOn && basedOn !== item.changedAt ? changedMeanwhile : undefined;
   const remove = useHubMutation(routes.remove, () => navigate(then));
   const kind = kinds[item.kind].name.toLowerCase();
 
@@ -144,7 +147,7 @@ export function DeletePanel({ item, routes, then, children }: DeletePanelProps) 
           icon={Trash2}
           onClick={() => {
             remove.reset();
-            setAsking(true);
+            setBasedOn(item.changedAt);
           }}
         >
           Delete {kind}
@@ -152,12 +155,13 @@ export function DeletePanel({ item, routes, then, children }: DeletePanelProps) 
       </div>
       <ConfirmDialog
         title={`Delete ${item.name}?`}
-        open={asking}
-        onOpenChange={setAsking}
+        open={basedOn !== undefined}
+        onOpenChange={() => setBasedOn(undefined)}
         confirm={{ label: `Delete ${kind}`, icon: Trash2, danger: true }}
         pending={remove.isPending}
-        problem={remove.error?.message}
-        onConfirm={() => remove.mutate({ params })}
+        changed={changed}
+        problem={changed ? undefined : remove.error?.message}
+        onConfirm={() => basedOn && remove.mutate({ params, query: { basedOn } })}
       >
         <p>{children}</p>
       </ConfirmDialog>

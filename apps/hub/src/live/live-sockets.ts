@@ -26,6 +26,7 @@ export interface SocketUse {
 
 /** What the hub knows about an open socket. It is set once, before the socket opens. */
 export interface LiveSocket {
+  /** Empty for one that is of no workspace. */
   workspaceId: string;
   /** Of the session that opened it. */
   tokenHash: string;

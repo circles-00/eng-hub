@@ -1,8 +1,8 @@
 import type { Severity } from '@eng/contracts';
-import { Button, Disclosure, ExternalLink } from '@eng/ui';
+import { Button, Disclosure, ExternalLink, StatusMark } from '@eng/ui';
 import { MessageSquarePlus } from 'lucide-react';
 import { AiReviewSection } from './ai-review-section';
-import { isUndecided } from './collect-notes';
+import { isToCheck, isUndecided } from './collect-notes';
 import { ConflictFixSection } from './conflict-fix-section';
 import { Markdown } from './markdown';
 import { SeverityMark } from './notes';
@@ -17,6 +17,7 @@ export function Overview() {
   const { change, description, remarks } = open;
   const findings = remarks.filter(({ author }) => author === 'ai');
   const undecided = findings.filter(isUndecided).length;
+  const toCheck = findings.filter(isToCheck).length;
 
   return (
     <div className={styles.overview}>
@@ -38,6 +39,9 @@ export function Overview() {
               )
             );
           })}
+          {toCheck > 0 && (
+            <StatusMark kind="attention">{`${toCheck} fixed, please check`}</StatusMark>
+          )}
           <span>{undecided === 0 ? 'All decided' : `${undecided} to decide`}</span>
         </div>
       )}

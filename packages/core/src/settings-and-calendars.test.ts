@@ -129,6 +129,7 @@ describe('parseIcsEvents and calendar sync', () => {
         workspaces: createFakeWorkspaces(),
         runningTimer: createFakeRunningTimer(),
         listAgents: () => [],
+        listQuestions: () => [],
       },
       workspace,
       { tz: 'UTC' },
@@ -195,6 +196,7 @@ describe('agent defaults, modes, prompts, and standalone directory start', () =>
       workspaces: createFakeWorkspaces(),
       runningTimer: createFakeRunningTimer(),
       listAgents: () => [],
+      listQuestions: () => [],
       openForge: () => {
         throw new Error('unused');
       },
@@ -407,6 +409,7 @@ describe('tool usage caching and Today PR activity', () => {
         workspaces: createFakeWorkspaces(),
         runningTimer: createFakeRunningTimer(),
         listAgents: () => [],
+        listQuestions: () => [],
       },
       workspace,
       { tz: 'UTC' },

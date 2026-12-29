@@ -1,4 +1,4 @@
-import type { Agent, Remark } from '@eng/contracts';
+import { type Agent, isClosed, type Remark } from '@eng/contracts';
 import { Button, ButtonLink } from '@eng/ui';
 import { Link, useLocation } from '@tanstack/react-router';
 import { Bot, FileDiff } from 'lucide-react';
@@ -63,7 +63,7 @@ export function FixFinding({ changeId, finding, canStart = true }: FixFindingPro
       </>
     );
   }
-  if (!canStart || archived || finding.decision === 'dismissed') return null;
+  if (!canStart || archived || isClosed(finding)) return null;
   return (
     <>
       <Button icon={Bot} onClick={() => setStarting(true)}>

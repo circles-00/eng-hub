@@ -92,6 +92,7 @@ testAgentRuntime(async () => {
     ask: async (id) => fake.set(id, { activity: 'asking' }, question),
     askTwice: async (id) =>
       fake.set(id, { activity: 'asking' }, question, { ...question, id: 'next' }),
+    runInShell: async (id) => void fake.shells.get(id)?.running.push('sleep'),
     sleep: async () => fake.setUnreachable('laptop', 'no_answer'),
     wake: async () => fake.setUnreachable('laptop'),
     stop: async () => {},
@@ -113,6 +114,7 @@ testReviewEngine('fake review engine', async () => {
       library: { folder: '.local/share/eng-system/acme/library', rules: '', skills: [] },
       reviewRules: 'Review carefully.',
       earlierFindings: [],
+      acceptedFixes: [],
       headCommit: 'a'.repeat(40),
       baseBranch: 'main',
       change: {

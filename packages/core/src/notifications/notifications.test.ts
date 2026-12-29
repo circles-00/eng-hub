@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test';
-import { createFakeClock, createFakeNotificationStore, createFakeNotifier } from '@eng/testing';
+import {
+  createFakeClock,
+  createFakeNotificationStore,
+  createFakeNotifier,
+  createFakeOpenPages,
+} from '@eng/testing';
+import type { NotificationMessage } from '../ports/notifier';
 import {
   createNotificationDispatcher,
   defaultNotificationSettings,
@@ -10,12 +16,16 @@ import {
   shouldNotify,
 } from './notifications';
 
+const noneArchived = { find: () => undefined };
+
 test('notifications are off by default per workspace', async () => {
   const store = createFakeNotificationStore();
   const notifier = createFakeNotifier();
   const dispatcher = createNotificationDispatcher({
+    workspaces: noneArchived,
     store,
     notifier: notifier.notifier,
+    pages: createFakeOpenPages().pages,
     clock: createFakeClock('2026-01-10T12:00:00.000Z'),
     onError: () => {},
   });
@@ -58,8 +68,10 @@ test('per-agent mute suppresses notifications only for the muted agent', async (
   setAgentMuted(store, 'work', 'a1', true);
 
   const dispatcher = createNotificationDispatcher({
+    workspaces: noneArchived,
     store,
     notifier: notifier.notifier,
+    pages: createFakeOpenPages().pages,
     clock: createFakeClock('2026-01-10T12:00:00.000Z'),
     onError: () => {},
   });
@@ -99,4 +111,107 @@ test('per-agent mute suppresses notifications only for the muted agent', async (
       new Date('2026-01-10T12:00:00.000Z'),
     ),
   ).toBe(true);
+});
+
+test('an open page is told the same as the devices, unless it shows it already', async () => {
+  const store = createFakeNotificationStore();
+  const notifier = createFakeNotifier();
+  const page = createFakeOpenPages('/w/work/reviews/c1');
+  const { dispatch } = createNotificationDispatcher({
+    workspaces: noneArchived,
+    store,
+    notifier: notifier.notifier,
+    pages: page.pages,
+    clock: createFakeClock('2026-01-10T12:00:00.000Z'),
+    onError: () => {},
+  });
+  const finished = (changeId: string) =>
+    dispatch({
+      workspaceId: 'work',
+      kind: 'review_finished',
+      title: 'AI review finished',
+      body: 'Two findings',
+      url: `/w/work/reviews/${changeId}`,
+      tag: `review-${changeId}`,
+    });
+
+  expect(await finished('c2')).toBe(false);
+  expect(page.told).toEqual([]);
+
+  saveWorkspaceNotificationSettings(store, 'work', {
+    ...defaultNotificationSettings(),
+    enabled: true,
+  });
+  expect(await finished('c1')).toBe(false);
+  expect(await finished('c2')).toBe(true);
+  expect(page.told).toHaveLength(1);
+  expect(notifier.sent).toEqual(page.told);
+  expect(page.told[0]?.id).toBeTruthy();
+});
+
+test('an archived workspace tells nothing, also not to a page that connects', async () => {
+  const store = createFakeNotificationStore();
+  saveWorkspaceNotificationSettings(store, 'work', {
+    ...defaultNotificationSettings(),
+    enabled: true,
+  });
+  const notifier = createFakeNotifier();
+  const page = createFakeOpenPages();
+  let archived = true;
+  const { dispatch, remind } = createNotificationDispatcher({
+    workspaces: { find: (id) => ({ id, name: 'Work', colour: 'cobalt', archived }) },
+    ...{ store, notifier: notifier.notifier, pages: page.pages },
+    clock: createFakeClock('2026-01-10T12:00:00.000Z'),
+    onError: () => {},
+  });
+  const message: NotificationMessage = {
+    ...{ workspaceId: 'work', kind: 'agent_needs_you', title: 'Asks', body: 'Which?' },
+    ...{ url: '/w/work/agents', tag: 'question-1' },
+  };
+  const reminded: unknown[] = [];
+  const tell = () => {
+    remind(message, (sent) => reminded.push(sent));
+    return dispatch(message);
+  };
+  expect(await tell()).toBe(false);
+  expect([page.told, notifier.sent, reminded]).toEqual([[], [], []]);
+  archived = false;
+  expect(await tell()).toBe(true);
+  expect([page.told, notifier.sent, reminded].map(({ length }) => length)).toEqual([1, 1, 1]);
+});
+
+test('a device never gets some of the answers, and nothing in the words acts on the page', async () => {
+  const store = createFakeNotificationStore();
+  saveWorkspaceNotificationSettings(store, 'work', {
+    ...defaultNotificationSettings(),
+    enabled: true,
+  });
+  const notifier = createFakeNotifier();
+  const page = createFakeOpenPages();
+  const { dispatch } = createNotificationDispatcher({
+    ...{ workspaces: noneArchived, store, notifier: notifier.notifier, pages: page.pages },
+    clock: createFakeClock('2026-01-10T12:00:00.000Z'),
+    onError: () => {},
+  });
+  const ask = (...titles: string[]) =>
+    dispatch({
+      workspaceId: 'work',
+      kind: 'agent_needs_you',
+      title: 'Agent\u202e\u0007\nneeds you',
+      body: 'rm\u001b[8m -rf\u2066 x\r\nProceed?',
+      url: '/w/work/agents/a',
+      tag: 'agent-a',
+      actions: titles.map((title, index) => ({ action: `answer:${index + 1}`, title })),
+    });
+  await ask('Yes', 'Yes, always', '\u202eNo');
+  const titles = (each: { actions?: { title: string }[] | undefined } | undefined) =>
+    each?.actions?.map(({ title }) => title);
+  expect(titles(page.told[0])).toEqual(['Yes', 'Yes, always', 'No']);
+  expect(titles(notifier.sent[0])).toBeUndefined();
+  expect(page.told[0]).toMatchObject({
+    title: 'Agent needs you',
+    body: 'rm[8m -rf x\nProceed?',
+  });
+  await ask('Yes', 'No');
+  expect(titles(notifier.sent[1])).toEqual(['Yes', 'No']);
 });

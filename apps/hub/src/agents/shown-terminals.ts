@@ -4,6 +4,7 @@ import type {
   AgentTerminal,
   TerminalScreen,
   TerminalSize,
+  Terminals,
   WorkspaceContext,
 } from '@eng/core';
 import type { SocketConnection, SocketUse } from '../live/live-sockets';
@@ -20,11 +21,22 @@ interface Viewer {
   stopLooking: () => void;
 }
 
-/** Each agent's one terminal, shared by all pages that show it. */
-export function createAgentTerminals(agents: Agents, onError: (error: unknown) => void) {
+interface Shown {
+  /** Nothing else has it. */
+  key: string;
+  /** What it says while there is no terminal, or the terminal. */
+  open(size: TerminalSize, draw: (screen: TerminalScreen) => void): Promise<OpenedOr>;
+  /** Called for each page that shows it. Returns how to stop looking. */
+  look(): () => void;
+}
+
+type OpenedOr = AgentTerminal | 'waiting' | 'ended';
+
+/** The terminals of agents and shells, each shared by all pages that show it. */
+export function createShownTerminals(onError: (error: unknown) => void) {
   const shared = new Map<string, ReturnType<typeof share>>();
 
-  function share(workspace: WorkspaceContext, agentId: string, key: string) {
+  function share({ key, open, look }: Shown) {
     const viewers = new Set<Viewer>();
     let terminal: AgentTerminal | undefined;
     let size: TerminalSize | undefined;
@@ -57,14 +69,9 @@ export function createAgentTerminals(agents: Agents, onError: (error: unknown) =
       if (isKeeping) return;
       isKeeping = true;
       while (viewers.size > 0 && size) {
-        const agent = agents.read(workspace, agentId);
-        const isOver = !agent.ok || agent.value.state === 'stopped';
-        const opened =
-          isOver || agent.value.state === 'starting'
-            ? undefined
-            : await agents.openTerminal(workspace, agentId, size, draw);
-        if (opened?.ok) {
-          terminal = opened.value;
+        const opened = await open(size, draw);
+        if (typeof opened !== 'string') {
+          terminal = opened;
           // The size may have changed while it was being opened.
           if (viewers.size > 0) terminal.resize(size);
           else terminal.close();
@@ -72,8 +79,7 @@ export function createAgentTerminals(agents: Agents, onError: (error: unknown) =
           terminal = undefined;
           continue;
         }
-        const state = isOver ? 'ended' : 'waiting';
-        if (last !== state) tell({ type: state });
+        if (last !== opened) tell({ type: opened });
         await Bun.sleep(tryAgainMs);
       }
       isKeeping = false;
@@ -95,7 +101,7 @@ export function createAgentTerminals(agents: Agents, onError: (error: unknown) =
 
     return {
       join(connection: SocketConnection): Viewer {
-        const stopLooking = agents.look(workspace, agentId);
+        const stopLooking = look();
         const viewer = { connection, size: undefined, isBehind: true, stopLooking };
         viewers.add(viewer);
         return viewer;
@@ -117,14 +123,14 @@ export function createAgentTerminals(agents: Agents, onError: (error: unknown) =
     };
   }
 
-  /** What a socket does that a page opened for an agent of this workspace. */
-  function use(workspace: WorkspaceContext, agentId: string): SocketUse {
-    const key = `${workspace.id}/${agentId}`;
+  /** What a socket does that a page opened for one of them. */
+  return function use(shown: Shown): SocketUse {
+    const { key } = shown;
     let screen: ReturnType<typeof share> | undefined;
     let viewer: Viewer | undefined;
     return {
       open(connection) {
-        screen = shared.get(key) ?? share(workspace, agentId, key);
+        screen = shared.get(key) ?? share(shown);
         shared.set(key, screen);
         viewer = screen.join(connection);
       },
@@ -135,12 +141,43 @@ export function createAgentTerminals(agents: Agents, onError: (error: unknown) =
       drained: () => viewer && screen?.caughtUp(viewer),
       close: () => viewer && screen?.leave(viewer),
     };
-  }
-
-  return { use };
+  };
 }
 
-export type AgentTerminals = ReturnType<typeof createAgentTerminals>;
+export type ShowTerminal = ReturnType<typeof createShownTerminals>;
+
+export function terminalOfAgent(
+  agents: Agents,
+  workspace: WorkspaceContext,
+  agentId: string,
+): Shown {
+  return {
+    key: `${workspace.id}/${agentId}`,
+    look: () => agents.look(workspace, agentId),
+    async open(size, draw) {
+      const agent = agents.read(workspace, agentId);
+      if (!agent.ok || agent.value.state === 'stopped') return 'ended';
+      if (agent.value.state === 'starting') return 'waiting';
+      const opened = await agents.openTerminal(workspace, agentId, size, draw);
+      return opened.ok ? opened.value : 'waiting';
+    },
+  };
+}
+
+export function terminalOfShell(
+  terminals: Terminals,
+  workspace: WorkspaceContext,
+  { machineId, shellId }: { machineId: string; shellId: string },
+): Shown {
+  return {
+    key: `${workspace.id}/${machineId}/${shellId}`,
+    look: () => () => {},
+    async open(size, draw) {
+      const opened = await terminals.openShell(workspace, machineId, shellId, size, draw);
+      return opened.ok ? (opened.value ?? 'ended') : 'waiting';
+    },
+  };
+}
 
 export function parseJson(text: string): unknown {
   try {

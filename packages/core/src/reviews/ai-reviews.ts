@@ -120,17 +120,20 @@ export function createAiReviewRunner(services: AiReviewServices) {
 
   function cleanUp(workspace: WorkspaceContext, review: StoredAiReview | undefined): void {
     const machine = review && workspace.machines.find(review.machineId);
-    if (machine) engine.cleanUp(runOf(workspace, review, machine)).catch(onError);
+    if (machine)
+      engine
+        .cleanUp(runOf(workspace, review, machine, projectIdOf(workspace, review)))
+        .catch(onError);
   }
 
   function runOf(
     workspace: WorkspaceContext,
     review: StoredAiReview,
     machine: StoredMachine,
+    projectId: string | null,
   ): ReviewRun {
     const { folder, claudeFolder } = placeOnMachine(workspace, machine);
     const { tool, model, effort } = review;
-    const projectId = projectIdOf(workspace, review);
     return {
       ...{ tool, model, effort },
       reviewId: review.id,
@@ -325,12 +328,9 @@ export function createAiReviewRunner(services: AiReviewServices) {
       return;
     }
 
-    const synced = await sendLibrary(
-      workspace,
-      library,
-      machine.id,
-      projectIdOf(workspace, review),
-    );
+    // The same until the end, also when the project is removed in the meantime.
+    const projectId = projectIdOf(workspace, review);
+    const synced = await sendLibrary(workspace, library, machine.id, projectId);
     if (cancelledReviews.has(id)) return;
     if (!synced.ok) {
       failReview(workspace, review, synced.problem.message, subject);
@@ -367,14 +367,12 @@ export function createAiReviewRunner(services: AiReviewServices) {
 
     const running = review;
     let latest = running;
+    const earlier = workspace.remarks
+      .listFor(running.changeId)
+      .filter(({ author }) => author === 'ai');
     const result = await engine.review({
-      ...runOf(workspace, running, machine),
-      reviewRules: defaultRule(
-        workspace,
-        library.shared,
-        projectIdOf(workspace, running),
-        'review',
-      ),
+      ...runOf(workspace, running, machine, projectId),
+      reviewRules: defaultRule(workspace, library.shared, projectId, 'review'),
       baseBranch: project.baseBranch,
       change: {
         title: detail.detail.title,
@@ -384,11 +382,14 @@ export function createAiReviewRunner(services: AiReviewServices) {
       },
       diff: formatUnifiedDiff(diff.files),
       existingComments,
-      earlierFindings: workspace.remarks
-        .listFor(running.changeId)
+      earlierFindings: earlier
         // On code that changed since, it may be found again.
-        .filter(({ author, outdated }) => author === 'ai' && !outdated)
+        .filter(({ decision, outdated }) => decision !== 'fixed' && !outdated)
         .map(({ place, text }) => ({ place, text })),
+      acceptedFixes: earlier
+        .filter(({ decision }) => decision === 'fixed')
+        // As the review said it, so that it can say the same again.
+        .map(({ place, text, originalText }) => ({ place, text: originalText ?? text })),
       ticket,
       onProgress(step) {
         if (cancelledReviews.has(id) || step === latest.progress) return;
@@ -681,12 +682,8 @@ export function createAiReviewRunner(services: AiReviewServices) {
         current = saveThread(workspace, { ...current, streaming: streamed, updatedAt });
       };
       // Rules may have changed since the review.
-      const brought = await bringLibrary(
-        workspace,
-        library,
-        machine.id,
-        projectIdOf(workspace, review),
-      );
+      const projectId = projectIdOf(workspace, review);
+      const brought = await bringLibrary(workspace, library, machine.id, projectId);
       if (cancelledTurns.has(turnId)) return;
       if (!brought.ok) {
         saveThread(workspace, {
@@ -700,7 +697,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
       }
       const result = await engine
         .followUp({
-          ...runOf(workspace, review, machine),
+          ...runOf(workspace, review, machine, projectId),
           turnId,
           sessionId,
           context: {

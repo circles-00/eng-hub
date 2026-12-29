@@ -2,7 +2,7 @@
   "version": "6",
   "dialect": "sqlite",
   "id": "b5108cd7-e0f6-4d20-b303-0c7d001ed258",
-  "prevId": "0b6854d1-8d77-43e6-b1bb-8376e60c2d62",
+  "prevId": "8b757e3b-61e4-4f83-adf3-917714cb90a4",
   "tables": {
     "agent_settings": {
       "name": "agent_settings",
@@ -1142,6 +1142,45 @@
       "indexes": {
         "tool_usage_id_unique": {
           "name": "tool_usage_id_unique",
+          "columns": [
+            "id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "user_questions": {
+      "name": "user_questions",
+      "columns": {
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "item": {
+          "name": "item",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "user_questions_id_unique": {
+          "name": "user_questions_id_unique",
           "columns": [
             "id"
           ],

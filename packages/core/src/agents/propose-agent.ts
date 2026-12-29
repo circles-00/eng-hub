@@ -5,7 +5,7 @@ import type {
   AgentWorkMode,
   Place,
 } from '@eng/contracts';
-import { longestPrompt } from '@eng/contracts';
+import { isClosed, longestPrompt } from '@eng/contracts';
 import { readTicket, readTicketRecord } from '../day/tickets';
 import { projectForTicket } from '../day/time-math';
 import type { TodayServices } from '../day/today';
@@ -168,9 +168,9 @@ export function findFindings(
   if (!change.ok) return change;
   const remarks = workspace.remarks
     .listFor(changeId)
-    .filter(({ id, decision }) => remarkIds.includes(id) && decision !== 'dismissed');
+    .filter((remark) => remarkIds.includes(remark.id) && !isClosed(remark));
   if (remarks.length !== new Set(remarkIds).size) {
-    return refused('not_found', 'One of these findings was dismissed or no longer exists.');
+    return refused('not_found', 'One of these findings is closed or no longer exists.');
   }
   return done({ change: change.value, remarks });
 }

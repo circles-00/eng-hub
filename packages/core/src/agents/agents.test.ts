@@ -15,6 +15,7 @@ import { addMachine, removeMachine } from '../machines/machines';
 import { openMcpAccess } from '../mcp/connections';
 import type { Machines } from '../ports/machines';
 import type { StoredRemark } from '../ports/records';
+import { removeProject } from '../reviews/projects';
 import { changeWorkspace } from '../workspace/workspaces';
 import { createAgentWork } from './agent-work';
 import { createAgents, type WantedAgent } from './agents';
@@ -427,6 +428,23 @@ test('findings become one prompt that names no files to Claude by accident', asy
 
   workspace.remarks.save({ ...remark, decision: 'dismissed' });
   expect(agents.start(workspace, { ...wanted, source })).toMatchObject({ ok: false });
+});
+
+test('an agent whose project is removed goes on, and can be stopped, continued and removed', async () => {
+  const { start, read, fake, agents, workspace, work, errors } = await setUp();
+  const id = await start();
+  expect(removeProject(workspace, 'web')).toMatchObject({ ok: true });
+  expect(read(id)).toMatchObject({ state: 'working', repository: 'acme/web' });
+  fake.set(id, { activity: 'waiting' });
+  await agents.stop(workspace, id);
+  expect(agents.continue(workspace, id)).toMatchObject({ ok: true });
+  await until(() => !['starting', 'stopped'].includes(read(id).state));
+  await agents.stop(workspace, id);
+  const loss = await work.loss(workspace, id);
+  if (!loss.ok) throw new Error(loss.problem.message);
+  expect(await work.remove(workspace, id, loss.value.id)).toMatchObject({ ok: true });
+  expect(workspace.agents.list()).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('missing checkout folder points the user to Machines', async () => {

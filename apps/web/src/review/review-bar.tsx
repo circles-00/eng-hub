@@ -54,8 +54,11 @@ export function ReviewBar({ changeId, remarks, onStepFinding, files }: ReviewBar
 }
 
 function describe(remarks: readonly Remark[], hasFindings: boolean): string {
-  const { accepted, dismissed, undecided } = countRemarks(remarks);
-  if (hasFindings) return `${accepted} accepted, ${dismissed} dismissed, ${undecided} undecided`;
+  const { accepted, dismissed, undecided, fixed } = countRemarks(remarks);
+  if (hasFindings) {
+    const closed = `${dismissed} dismissed${fixed > 0 ? `, ${fixed} fixed` : ''}`;
+    return `${accepted} accepted, ${closed}, ${undecided} undecided`;
+  }
   if (accepted === 0) return 'No comments to post yet';
   return accepted === 1 ? '1 comment to post' : `${accepted} comments to post`;
 }

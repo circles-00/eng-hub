@@ -14,6 +14,7 @@ import type { StoredItem, StoredItemFile, StoredMachine } from '../ports/records
 import type { ReviewLibrary } from '../ports/review-engine';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
+import { noSuchProject } from '../reviews/projects';
 import {
   addItem,
   bytesOf,
@@ -169,6 +170,7 @@ export async function sendLibrary(
     const machine = workspace.machines.find(machineId);
     if (!machine) return noSuchMachine();
     const project = projectId === null ? undefined : workspace.projects.find(projectId);
+    if (projectId !== null && !project) return noSuchProject();
     const subject = project ? `${machine.device}, for ${project.repository}` : machine.device;
     const files = libraryFiles(workspace, services.shared, projectId);
     const written = await services.machines.executor.writeFolder(
@@ -182,6 +184,8 @@ export async function sendLibrary(
     }
     const now = workspace.machines.find(machineId);
     if (!now) return noSuchMachine();
+    // Nothing would use this copy, or bring it up to date, if the project is gone by now.
+    if (projectId !== null && !workspace.projects.find(projectId)) return noSuchProject();
     const sent = { at: services.clock.now().toISOString(), fingerprint: fingerprintOf(files) };
     const after: StoredMachine =
       projectId === null

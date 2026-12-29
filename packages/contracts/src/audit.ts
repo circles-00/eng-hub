@@ -64,6 +64,8 @@ const auditActionSchema = z.enum([
   'agent_stopped',
   'agent_removed',
   'agent_forgotten',
+  'shell_opened',
+  'shell_closed',
   'terminal_connected',
   'terminal_revoked',
   'tool_used',
@@ -73,6 +75,8 @@ const auditActionSchema = z.enum([
   'calendar_changed',
   'calendar_synced',
   'calendar_removed',
+  'question_answered',
+  'question_dismissed',
 ]);
 
 export type AuditAction = z.infer<typeof auditActionSchema>;

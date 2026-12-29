@@ -9,6 +9,7 @@ import type {
   TodayMyChangeItem,
   TodayResponse,
   TodayReviewItem,
+  UserQuestion,
 } from '@eng/contracts';
 import { type WorkspaceContext, WorkspaceDamaged } from '../ports/workspace-context';
 import { readTodayScheduleEvents } from './calendars';
@@ -24,6 +25,8 @@ import { readRunningTimer, type TimerServices } from './timer';
 
 export interface TodayServices extends TimerServices {
   listAgents: (workspace: WorkspaceContext) => Agent[];
+  /** What was asked through the hub's tools and waits for an answer. */
+  listQuestions: (workspace: WorkspaceContext) => UserQuestion[];
 }
 
 /** Only what the hub knows itself. The browser asks for each Jira site's tickets on its own. */
@@ -72,6 +75,7 @@ export function readToday(
     date: todayDate,
     needsYou: {
       agents: agentsThatNeedYou(allAgents),
+      questions: services.listQuestions(workspace),
       followUpsDue,
       blockers,
     },
@@ -138,6 +142,7 @@ export function readAllWorkspacesToday(
     const agents = agentsThatNeedYou(services.listAgents(context));
     const needsYouItems = [
       ...agents.map(({ title }) => title),
+      ...services.listQuestions(context).map(({ askedBy }) => `${askedBy} asks you something`),
       ...[...followUpsDue, ...blockers].map(({ text }) => text),
     ];
 

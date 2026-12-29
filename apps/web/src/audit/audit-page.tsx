@@ -69,6 +69,8 @@ const actions: Record<AuditAction, string> = {
   agent_stopped: 'Stopped an agent',
   agent_removed: 'Removed an agent',
   agent_forgotten: 'Forgot an agent on a machine that is gone',
+  shell_opened: 'Opened a shell',
+  shell_closed: 'Closed a shell',
   terminal_connected: 'Connected a terminal',
   terminal_revoked: 'Revoked a terminal',
   tool_used: 'Used a tool of this hub',
@@ -78,6 +80,8 @@ const actions: Record<AuditAction, string> = {
   calendar_changed: 'Changed a calendar',
   calendar_synced: 'Synced a calendar',
   calendar_removed: 'Removed a calendar',
+  question_answered: 'Answered a question',
+  question_dismissed: 'Dismissed a question',
 };
 
 export function AuditPage() {

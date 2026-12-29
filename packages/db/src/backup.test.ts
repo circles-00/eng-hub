@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakeClock } from '@eng/testing';
@@ -97,7 +97,9 @@ test('backup -> corrupt/wipe -> restore recovers every hub and workspace row wit
   await writeFile(join(dataFolder, 'workspaces/side/workspace.sqlite'), 'corrupted');
 
   // Restore from the snapshot.
+  await chmod(join(snapshot.folder, 'hub.sqlite'), 0o644);
   const restored = restoreBackup({ backupFolder: snapshot.folder, dataFolder });
+  expect((await stat(join(dataFolder, 'hub.sqlite'))).mode & 0o777).toBe(0o600);
   expect(restored.restoredWorkspaces).toEqual(['side', 'work']);
 
   // Verify every hub and workspace row is intact, and secrets still decrypt with the original key.
