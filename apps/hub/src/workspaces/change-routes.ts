@@ -2,6 +2,7 @@ import {
   hideChangesRoute,
   listChangesRoute,
   lookedAtChangeRoute,
+  markHandledRoute,
   markViewedRoute,
   readLinesRoute,
   readPatchesRoute,
@@ -12,6 +13,7 @@ import {
   done,
   hideChanges,
   lookedAtChange,
+  markHandled,
   markViewed,
   type OpenForge,
   type ReviewInbox,
@@ -52,6 +54,9 @@ export function changeRoutes({ openForge, clock, inbox }: ChangeServices) {
     ),
     workspaceRoute(lookedAtChangeRoute, (workspace, { params, body }) =>
       lookedAtChange(workspace, clock, params.changeId, body.commit),
+    ),
+    workspaceRoute(markHandledRoute, (workspace, { params, body }) =>
+      markHandled(workspace, params.changeId, body),
     ),
     workspaceRoute(markViewedRoute, (workspace, { params, body }) =>
       markViewed(workspace, params.changeId, body),

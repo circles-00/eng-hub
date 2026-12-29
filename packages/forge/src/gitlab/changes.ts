@@ -9,6 +9,7 @@ export const changeFields = `fragment ChangeFields on MergeRequest {
   diffStatsSummary { additions deletions fileCount }
   headPipeline { status }
   conflicts
+  approved approvedBy { nodes { username } }
   reviewers { nodes { username mergeRequestInteraction { reviewState } } }
 }`;
 
@@ -33,6 +34,9 @@ export const changeSchema = z.object({
   project: z.object({ fullPath: z.string() }),
   headPipeline: z.object({ status: z.string() }).nullable(),
   conflicts: z.boolean(),
+  // True for one without rules too, although nobody has approved it.
+  approved: z.boolean(),
+  approvedBy: z.object({ nodes: z.array(z.object({ username: z.string() })) }).nullable(),
   reviewers: z
     .object({
       nodes: z.array(
@@ -87,6 +91,10 @@ export function toForgeChange(change: z.infer<typeof changeSchema>, me: string):
     changesRequested: (change.reviewers?.nodes ?? [])
       .filter((each) => each.mergeRequestInteraction?.reviewState === 'REQUESTED_CHANGES')
       .map(({ username }) => ({ by: username, askedAgain: false })),
+    approvals: {
+      by: (change.approvedBy?.nodes ?? []).map(({ username }) => username),
+      enough: change.approved,
+    },
     mine: change.author?.username === me,
     request: isWaitingForMe ? { at: createdAt, groups: [] } : null,
     reviewed: state && submitted.includes(state) ? { commit: null } : null,

@@ -166,6 +166,7 @@ export type {
   ForgeChange,
   ForgeChangeDetail,
   ForgeComment,
+  ForgeCommit,
   ForgeDiff,
   ForgeFile,
   ForgeProblem,
@@ -316,6 +317,7 @@ export { hideChanges, unhideChanges } from './reviews/hide';
 export { createReviewInbox, type ReviewInbox } from './reviews/inbox';
 export {
   lookedAtChange,
+  markHandled,
   markViewed,
   openChange,
   readLines,

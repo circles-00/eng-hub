@@ -141,6 +141,8 @@ type MergeRequestConnection {
 
 type MergeRequest {
   approvalState: MergeRequestApprovalState!
+  approved: Boolean!
+  approvedBy: UserCoreConnection
   author: MergeRequestAuthor
   conflicts: Boolean!
   createdAt: Time!
@@ -206,6 +208,10 @@ type ApprovalRule {
   eligibleApprovers: [UserCore!]
   groups: GroupConnection
   name: String
+}
+
+type UserCoreConnection {
+  nodes: [UserCore]
 }
 
 type UserCore {

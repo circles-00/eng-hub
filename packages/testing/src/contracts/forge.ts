@@ -62,6 +62,7 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
           checks: 'passed',
           conflicts: false,
           changesRequested: [],
+          approvals: { by: [], enough: true },
           mine: false,
           request: { at: '2026-01-04T09:00:00.000Z', groups: [] },
           reviewed: null,
@@ -127,6 +128,35 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
       for (const request of change.requests) request.open = false;
       change.reviews.push({ author: 'ana', verdict: 'approve', commit });
       expect((await listed())?.changesRequested).toEqual([]);
+    });
+
+    test('approvals that stand are told, and whether more are needed', async () => {
+      const { world, forge } = start();
+      const commit = 'abc';
+      const change = addWorldChange(world, { author: 'sam', approvalsNeeded: 2 });
+      const listed = async () => (await read(forge.listMine()))[0]?.approvals;
+      expect(await listed()).toEqual({ by: [], enough: false });
+      change.reviews.push({ author: 'ana', verdict: 'approve', commit });
+      change.reviews.push({ author: 'ana', verdict: 'comment', commit });
+      expect(await listed()).toEqual({ by: ['ana'], enough: false });
+      change.reviews.push({ author: 'ben', verdict: 'approve', commit });
+      expect(await listed()).toEqual({ by: ['ana', 'ben'], enough: true });
+      expect((await read(forge.readChange(change))).approvals.by).toEqual(['ana', 'ben']);
+      change.reviews.push({ author: 'ana', verdict: 'request_changes', commit });
+      expect(await listed()).toEqual({ by: ['ben'], enough: false });
+    });
+
+    test('commits have the date they were written, and merges are told from others', async () => {
+      const { world, forge } = start();
+      const change = addWorldChange(world);
+      expect(await read(forge.readCommits(change))).toEqual([]);
+      const at = (index: number) => new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString();
+      change.commits = Array.from({ length: 130 }, (_, index) => ({
+        ...{ subject: `Step ${index}`, authoredAt: at(index), isMerge: index === 129 },
+      }));
+      const commits = await read(forge.readCommits(change));
+      const newest = commits.toSorted((a, b) => b.authoredAt.localeCompare(a.authoredAt));
+      expect(newest).toEqual(change.commits.slice(-100).reverse());
     });
 
     test('the user and a repository are found', async () => {
@@ -283,6 +313,7 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
         forge.readChange(change),
         forge.readDiff(change),
         forge.readThreads(change),
+        forge.readCommits(change),
         forge.readFile('acme/web', 'a.ts', 'abc'),
       ]);
       for (const answer of answers) {

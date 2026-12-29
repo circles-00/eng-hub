@@ -486,6 +486,7 @@ test('findings become one prompt that names no files to Claude by accident', asy
       mine: false,
       request: null,
       changesRequested: [],
+      approvals: { by: [], enough: true },
       reviewed: null,
     },
     hidden: null,

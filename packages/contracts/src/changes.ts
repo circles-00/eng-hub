@@ -28,7 +28,11 @@ const changeSchema = z.object({
   conflicts: z.boolean().nullable(),
   /** Reviewers whose request for changes still stands, and whether they were asked to look again. */
   changesRequested: z.array(z.object({ by: z.string(), askedAgain: z.boolean() })),
+  /** Reviewers whose approval still stands, and whether the forge needs no more of them. */
+  approvals: z.object({ by: z.array(z.string()), enough: z.boolean() }),
   mine: z.boolean(),
+  /** For the user's own changes. Null for others, and until their comments were read. */
+  unresolvedComments: z.number().nullable(),
   /** Null when the user's review is not being asked for. */
   request: z
     .object({
@@ -179,6 +183,10 @@ const openChangeSchema = z.object({
   /** False when the forge gives only some of the files of a very large change. */
   complete: z.boolean(),
   threads: z.array(threadSchema),
+  /** The threads that wait for the user, newest first. Only for the user's own changes. */
+  unresolved: z.array(z.string()),
+  /** The threads that the user marked as handled, where nobody wrote anything since. */
+  handled: z.array(z.string()),
   remarks: z.array(remarkSchema),
   /** The latest AI review run for this change. */
   aiReview: aiReviewSchema.nullable(),
@@ -271,5 +279,17 @@ export const markViewedRoute = {
   method: 'PUT',
   path: '/api/w/:workspaceId/changes/:changeId/viewed',
   body: z.object({ commit: commitSchema, path: z.string().min(1), viewed: z.boolean() }),
+  response: doneSchema,
+} as const satisfies RouteContract;
+
+/** Private to the hub. The forge is not told. */
+export const markHandledRoute = {
+  method: 'PUT',
+  path: '/api/w/:workspaceId/changes/:changeId/handled',
+  body: z.object({
+    threadId: z.string(),
+    /** The newest one the user saw there, or null to take it back. */
+    commentId: z.string().nullable(),
+  }),
   response: doneSchema,
 } as const satisfies RouteContract;

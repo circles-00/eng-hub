@@ -177,6 +177,7 @@ describe('tool usage caching and Today PR activity', () => {
       checks: 'passed',
       conflicts: true,
       changesRequested: [{ by: 'ana', askedAgain: false }],
+      approvals: { by: [], enough: true },
       mine: true,
       request: null,
       reviewed: null,

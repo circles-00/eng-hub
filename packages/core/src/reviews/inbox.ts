@@ -35,12 +35,16 @@ export function createReviewInbox({ openForge, clock }: { openForge: OpenForge; 
     return running;
   }
 
-  async function readFeedbackOnce(workspace: WorkspaceContext, id: string, isUrgent: boolean) {
+  async function readFeedbackOnce(
+    workspace: WorkspaceContext,
+    id: string,
+    wanted: { isUrgent: boolean; isWatched: boolean },
+  ) {
     const running = runningIn(workspace);
     const key = `feedback of ${id}`;
     const work =
       running.get(key) ??
-      refreshFeedback(workspace, { openForge, clock }, id, isUrgent).finally(() =>
+      refreshFeedback(workspace, { openForge, clock }, id, wanted).finally(() =>
         running.delete(key),
       );
     running.set(key, work);
@@ -139,7 +143,14 @@ export function createReviewInbox({ openForge, clock }: { openForge: OpenForge; 
     ): Promise<ChangeLists> {
       if (isSaved) return showLists(workspace, list);
       const connections = workspace.connections.list().filter(({ service }) => isForge(service));
-      await Promise.all(connections.map((each) => refresh(workspace, each, isUrgent)));
+      await Promise.all(
+        connections.map(async (each) => {
+          await refresh(workspace, each, isUrgent);
+          if (list === 'mine') {
+            await readFeedbackOnce(workspace, each.id, { isUrgent, isWatched: true });
+          }
+        }),
+      );
       return showLists(workspace, list);
     },
 
@@ -149,7 +160,7 @@ export function createReviewInbox({ openForge, clock }: { openForge: OpenForge; 
       await Promise.all(
         connections.map(async (connection) => {
           await refresh(workspace, connection, isUrgent, backgroundFreshForMs);
-          await readFeedbackOnce(workspace, connection.id, isUrgent);
+          await readFeedbackOnce(workspace, connection.id, { isUrgent, isWatched: false });
         }),
       );
     },

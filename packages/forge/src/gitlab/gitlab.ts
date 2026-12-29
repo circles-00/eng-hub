@@ -9,6 +9,8 @@ import { noteSchema, noteUrl, postGitlabReview, stopGitlabReview } from './post-
 
 const pageSize = 50;
 const mostPages = 20;
+/** GitLab gives the newest first. */
+const newestCommits = 100;
 
 interface Options {
   token: string;
@@ -390,6 +392,22 @@ export function createGitlab({ token, address, settleMs = 1_500 }: Options): For
       };
     },
 
+    async readCommits(ref) {
+      const answer = await http.read(z.array(commitSchema), {
+        path: `${changePath(ref)}/commits`,
+        query: { per_page: String(newestCommits) },
+      });
+      if (!answer.ok) return answer;
+      return {
+        ok: true,
+        value: answer.value.value.map(({ title, authored_date, parent_ids }) => ({
+          subject: title,
+          authoredAt: utc(authored_date),
+          isMerge: (parent_ids?.length ?? 0) > 1,
+        })),
+      };
+    },
+
     async readFile(repository, path, commit) {
       const project = encodeURIComponent(repository);
       const answer = await http.send({
@@ -427,6 +445,13 @@ function groupsWaitingFor(login: string, rule: z.infer<typeof ruleSchema>): stri
   if (rule.approved || !mayApprove) return [];
   return (rule.groups?.nodes ?? []).map(({ fullPath }) => fullPath);
 }
+
+const commitSchema = z.object({
+  title: z.string(),
+  authored_date: z.string(),
+  // In the documentation's list of fields, and not in its example.
+  parent_ids: z.array(z.string()).nullish(),
+});
 
 const fileSchema = z.object({
   old_path: z.string(),

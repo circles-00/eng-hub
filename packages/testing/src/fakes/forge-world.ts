@@ -1,5 +1,5 @@
 import type { Place, Verdict } from '@eng/contracts';
-import type { ChangeRef, ForgeChange, ForgeFile } from '@eng/core';
+import type { ChangeRef, ForgeChange, ForgeCommit, ForgeFile } from '@eng/core';
 import { findLine, parseHunks } from '@eng/diff';
 
 /** What is on a pretend forge. The fake forge and the HTTP fakes of GitHub and GitLab all use it. */
@@ -63,6 +63,10 @@ export interface WorldChange extends ChangeRef {
   /** Every request ever made. `open` ones are still waiting. */
   requests: { reviewer: string; at: string; open: boolean }[];
   reviews: { author: string; verdict: Verdict; commit: string }[];
+  /** How many approvals it needs. */
+  approvalsNeeded: number;
+  /** From old to new. */
+  commits: ForgeCommit[];
   notes: WorldNote[];
   /** What the user wrote but has not published. */
   drafts: { id: number; body: string; place: Place }[];
@@ -92,19 +96,26 @@ export function createForgeWorld(): ForgeWorld {
   };
 }
 
-/** Those whose last word is a request for changes. Comments don't take it back. */
-export function changesRequestedIn({ reviews, requests }: WorldChange) {
-  return [...new Set(reviews.map(({ author }) => author))]
-    .filter((author) => {
-      const last = reviews.findLast(
-        (review) => review.author === author && review.verdict !== 'comment',
-      );
-      return last?.verdict === 'request_changes';
-    })
-    .map((by) => ({
-      by,
-      askedAgain: requests.some(({ open, reviewer }) => open && reviewer === by),
-    }));
+/** Those whose last word it is. Comments don't take it back. */
+function lastSaid({ reviews }: WorldChange, verdict: Verdict): string[] {
+  return [...new Set(reviews.map(({ author }) => author))].filter((author) => {
+    const last = reviews.findLast(
+      (review) => review.author === author && review.verdict !== 'comment',
+    );
+    return last?.verdict === verdict;
+  });
+}
+
+export function changesRequestedIn(change: WorldChange) {
+  return lastSaid(change, 'request_changes').map((by) => ({
+    by,
+    askedAgain: change.requests.some(({ open, reviewer }) => open && reviewer === by),
+  }));
+}
+
+export function approvalsOf(change: WorldChange): ForgeChange['approvals'] {
+  const by = lastSaid(change, 'approve');
+  return { by, enough: by.length >= change.approvalsNeeded };
 }
 
 /** Adds an open change by someone else, with one small file unless told otherwise. */
@@ -130,6 +141,8 @@ export function addWorldChange(world: ForgeWorld, values: Partial<WorldChange> =
     files: [worldFile('src/total.ts', samplePatch)],
     requests: [],
     reviews: [],
+    approvalsNeeded: 0,
+    commits: [],
     notes: [],
     drafts: [],
     pendingReview: null,

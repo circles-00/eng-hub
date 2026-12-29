@@ -10,6 +10,7 @@ import type {
 } from '@eng/core';
 import {
   addNote,
+  approvalsOf,
   changesRequestedIn,
   type ForgeWorld,
   findWorldChange,
@@ -100,6 +101,7 @@ export function createFakeForge(world: ForgeWorld): Forge {
         const change = findWorldChange(world, ref);
         return change && toThreads(world, change);
       }),
+    readCommits: (ref) => answer(() => findWorldChange(world, ref)?.commits.slice(-100)),
     readFile: (repository, path, commit) =>
       answer(() => world.repositories.get(repository)?.files.get(`${commit}:${path}`)),
 
@@ -193,6 +195,7 @@ function toForgeChange(world: ForgeWorld, change: WorldChange): ForgeChange {
     checks: world.mayReadDetails ? change.checks : 'unknown',
     conflicts: change.conflicts,
     changesRequested: changesRequestedIn(change),
+    approvals: approvalsOf(change),
     mine: change.author === world.me,
     request:
       open.length > 0
