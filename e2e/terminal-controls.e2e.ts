@@ -230,3 +230,182 @@ test('terminals are split, zoomed, named, moved and closed, in the session itsel
   await expect(panes(page)).toHaveCount(1);
   expect(await now()).toEqual({ running: 1, spaces: [[[['shell']]]] });
 });
+
+test('a terminal is searched and copied, also over plain HTTP', async ({
+  app: { page },
+  agent,
+}) => {
+  // What browsers do on an address without a certificate.
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', { value: undefined }),
+  );
+  await page.goto(`/w/${agent.workspaceId}/machines/${agent.machineId}/terminals`);
+  await expect(panes(page)).toHaveCount(1);
+  await control(page, 'New space');
+  const rows = page.locator('.xterm-rows');
+  await expect(rows).toContainText('$');
+  await type(page, 'seq -f "row %g of many" 1 300');
+  await expect(rows).toContainText('row 300 of many');
+
+  await press(page, 'Search');
+  const box = page.getByRole('textbox', { name: 'Search the terminal' });
+  await box.fill('ROW 12');
+  await expect(page.getByRole('search').getByRole('status')).toHaveText('11 of 11');
+  await expect(rows).toContainText('row 129 of many');
+  await press(page, 'Older');
+  await expect(page.getByRole('search').getByRole('status')).toHaveText('10 of 11');
+  await expectAccessible(page);
+  await box.fill('not there');
+  await expect(page.getByRole('search').getByRole('status')).toHaveText('Nothing');
+  await box.fill('row 77 of');
+  await press(page, 'Close search');
+
+  // What the search marked is what is copied.
+  await press(page, 'Copy');
+  await expect(page.getByRole('main').getByRole('button', { name: 'Copied' })).toBeVisible();
+  await press(page, 'Search');
+  await box.fill('nothing like it');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(box).toHaveValue('row 77 of');
+  await box.fill('nothing like it');
+  await press(page, 'Close search');
+
+  // With nothing marked, all of it can be taken.
+  await press(page, 'Copy');
+  const all = page.getByRole('dialog', { name: 'Copy from the terminal' });
+  await expect(all).toContainText('row 1 of many');
+  await expectAccessible(page);
+  const copyAll = all.getByRole('button', { name: /^Copy/ });
+  await copyAll.click();
+  await expect(copyAll).toHaveText('Copied');
+});
+
+test('every control has a key where there is a keyboard, once the terminal is left', async ({
+  app: { page },
+  runner,
+  agent,
+}) => {
+  // Tablets and phones can have one too, but a new terminal does not take the focus there.
+  const now = arranged(runner, page, agent);
+  await page.goto(`/w/${agent.workspaceId}/machines/${agent.machineId}/terminals`);
+  await expect(panes(page)).toHaveCount(1);
+  const keys = async (...pressed: string[]) => {
+    for (const key of pressed) {
+      await expect(page.getByRole('toolbar', { name: 'Terminals' })).toHaveAttribute(
+        'aria-busy',
+        'false',
+      );
+      await page.keyboard.press(key);
+    }
+  };
+  const dialog = page.getByRole('dialog');
+  // A new terminal has the focus, so it is left each time.
+  const opens = async (key: string, count: number) => {
+    await keys(key);
+    await expect(panes(page)).toHaveCount(count);
+    if (isTouch(page)) return;
+    await expect(panes(page).locator('textarea:focus')).toHaveCount(1);
+    await keys('F6');
+  };
+  await opens('r', 2);
+  await opens('b', 3);
+  expect((await now()).spaces).toEqual([[[['agent'], ['shell', 'shell']]]]);
+  await keys('z');
+  await expect(panes(page)).toHaveCount(1);
+  await keys('z');
+  await expect(panes(page)).toHaveCount(3);
+  await keys('n');
+  await expect(pane(page, 'Retry failed refunds')).toHaveAttribute('data-active', 'true');
+  await keys('p');
+  await expect(pane(page, 'Retry failed refunds')).not.toHaveAttribute('data-active', 'true');
+  await opens('t', 1);
+  await keys('[');
+  await expect(panes(page)).toHaveCount(3);
+  await keys(']');
+  await expect(panes(page)).toHaveCount(1);
+  await opens('s', 1);
+  expect((await now()).spaces).toHaveLength(2);
+  await keys('{');
+  await expect(panes(page)).toHaveCount(3);
+  await keys('}');
+  await expect(panes(page)).toHaveCount(1);
+  for (const [key, name] of [
+    ['m', 'Move this terminal'],
+    ['M', 'Move this tab'],
+    ['e', 'Rename this tab'],
+    ['E', 'Rename this space'],
+    ['y', 'Copy from the terminal'],
+    ['?', 'Keyboard shortcuts'],
+  ] as const) {
+    await keys(key);
+    await expect(dialog).toHaveAccessibleName(name);
+    if (key === '?') await expectAccessible(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  }
+  await keys('/');
+  await expect(page.getByRole('textbox', { name: 'Search the terminal' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await keys('F6', 'x');
+  await expect.poll(async () => (await now()).spaces.length).toBe(1);
+  // What is typed in a terminal is for that alone.
+  if (!isTouch(page)) {
+    await keys('i');
+    await page.keyboard.type('Qx');
+    await page.keyboard.press('F6');
+  }
+  expect((await now()).running).toBe(4);
+  await keys(']');
+  await expect(panes(page)).toHaveCount(1);
+  await keys('X');
+  await expect.poll(now).toEqual({ running: 3, spaces: [[[['agent'], ['shell', 'shell']]]] });
+});
+
+test('what was started elsewhere is looked at, and stays as it was', async ({
+  app: { page },
+  runner,
+  agent,
+}) => {
+  const usual = async (...args: string[]) => String(await runner({ do: 'ask', args }));
+  const start = [
+    'run',
+    '--bg',
+    '--no-parent',
+    '--cwd',
+    agent.folder,
+    '--',
+    'claude',
+    'My own work',
+  ];
+  await usual(...start);
+  const look = async () => {
+    const { terminals } = JSON.parse(await usual('ls', '--json'));
+    const each = terminals.map(async ({ address }: { address: string }) => {
+      const { cols, rows, labels, name, pid } = JSON.parse(await usual('get', address, '--json'));
+      return { address, cols, rows, labels, name, pid };
+    });
+    return Promise.all(each);
+  };
+  const before = await look();
+  expect(before).toHaveLength(1);
+
+  await page.goto(`/w/${agent.workspaceId}/agents`);
+  await expect(page.getByText('Started elsewhere')).toBeVisible();
+  await page.getByRole('link', { name: 'Stand-in task' }).click();
+  await showTerminal(page);
+  await expect(page.locator('.xterm-rows')).toContainText('manual mode on');
+  const main = page.getByRole('main');
+  for (const name of ['Split right', 'Zoom', 'New tab', 'Open a shell', 'More for terminals']) {
+    await expect(main.getByRole('button', { name })).toHaveCount(0);
+  }
+  await expect(main.getByRole('button', { name: 'Search' })).toBeVisible();
+  await expectAccessible(page);
+  await main.getByRole('button', { name: 'Search' }).focus();
+  for (const key of ['r', 't', 'z', 'x', 'X', 'Q', 'm', 'e']) await page.keyboard.press(key);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  await page.setViewportSize({ width: width - 40, height: height - 200 });
+  await page.waitForTimeout(800);
+  expect(await look()).toEqual(before);
+});

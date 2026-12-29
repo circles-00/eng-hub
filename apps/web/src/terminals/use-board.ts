@@ -114,6 +114,11 @@ export function useBoard(options: BoardOptions) {
     act,
     goTo: setPlace,
     focused,
+    /** The user is in it. Being drawn again, as by zoom, must not take the focus once more. */
+    enter(id: string) {
+      setFocused(undefined);
+      if (shown?.terminal !== id) setPlace({ terminal: id });
+    },
 
     open(where: 'right' | 'below' | 'tab' | 'space') {
       const id = randomId();

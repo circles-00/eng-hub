@@ -36,7 +36,7 @@ export function TerminalBoard({ board, isPhone }: { board: Board; isPhone: boole
                   canType={board.canType && !board.isTouch}
                   keepsSize={isOutside}
                   takesFocus={board.focused === id}
-                  onEnter={() => shown?.terminal !== id && board.goTo({ terminal: id })}
+                  onEnter={() => board.enter(id)}
                   handle={board.handleOf(id)}
                 />
               );

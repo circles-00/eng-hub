@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createLogger } from '../apps/hub/src/logger';
 import { agentProgram } from '../packages/agent-runtime/src/index';
@@ -37,10 +37,7 @@ const hub = Bun.spawn(
   },
 );
 
-const sessions = new Set<string | undefined>();
-
 function ask(session: string | undefined, args: string[]): string {
-  sessions.add(session);
   const { stdout } = Bun.spawnSync([runner ?? '', ...args], {
     cwd: home,
     env: { ...environment, ...(session && { HC_SESSION: session }) },
@@ -79,8 +76,11 @@ createLogger('info').info({ control: control.url.origin }, 'terminals are ready'
 
 process.once('SIGTERM', () => hub.kill('SIGTERM'));
 await hub.exited;
-for (const session of sessions) {
-  const { terminals = [] } = JSON.parse(ask(session, ['ls', '--json']));
+// The hub also starts the usual session by looking into it.
+const started = await readdir(join(sockets, 'herdr-core')).catch(() => []);
+for (const file of started.filter((name) => name.endsWith('.sock'))) {
+  const session = file.slice(0, -'.sock'.length);
+  const { terminals = [] } = JSON.parse(ask(session, ['ls', '--json']) || '{}');
   for (const { address } of terminals) ask(session, ['kill', address]);
   ask(session, ['server', 'stop']);
 }

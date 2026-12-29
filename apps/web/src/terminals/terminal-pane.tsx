@@ -79,7 +79,13 @@ export function TerminalPane(props: TerminalPaneProps) {
         </button>
       )}
       <div className={styles.terminal} data-old={!isLive || undefined}>
-        <div ref={box} className={styles.screen} data-pans={keepsSize || undefined} />
+        <div
+          ref={box}
+          className={styles.screen}
+          data-pans={keepsSize || undefined}
+          // It scrolls, so the keyboard must reach it, also where there is no typing in it.
+          {...(keepsSize && !canType && { role: 'group', tabIndex: 0, 'aria-label': 'Screen' })}
+        />
         <span ref={after} tabIndex={-1} />
         {!isLive && (
           <p className={styles.connecting} role="status">
