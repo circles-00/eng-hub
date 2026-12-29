@@ -28,7 +28,7 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { createAiReviewRunner } from './ai-reviews';
 import { toChange } from './change-state';
 import { openChange } from './open-change';
-import { addProject } from './projects';
+import { addProject, removeProject } from './projects';
 import { changeRemark } from './remarks';
 import {
   findReviewTools,
@@ -200,6 +200,7 @@ async function setupWorkspace({ others = 0 } = {}) {
     device,
     events,
     fakeEngine,
+    fakeTickets,
     runner,
     openForge,
     shared,
@@ -400,6 +401,27 @@ test('a review and its follow-ups use what their project changes, also when that
   await runner.whenIdle();
   expect(fakeEngine.reviewRequests[1]?.library.rules).toBe('');
   expect(fakeEngine.reviewRequests[1]?.reviewRules).toContain('Rules for AI reviews');
+});
+
+test('a review goes on when its project is removed while it runs', async () => {
+  const { workspace, machineId, changeId, fakeEngine, fakeTickets, runner } =
+    await setupWorkspace();
+  const id = workspace.projects.list()[0]?.id ?? '';
+  const { read } = fakeTickets.reader;
+  // After its rules were sent, and before the tool starts.
+  fakeTickets.reader.read = async (...wanted) => {
+    removeProject(workspace, id);
+    return read(...wanted);
+  };
+  expect((await runner.start(workspace, changeId, withClaude(machineId))).ok).toBe(true);
+  await runner.whenIdle();
+  expect(workspace.projects.list()).toEqual([]);
+  expect(workspace.aiReviews.list()).toMatchObject([{ state: 'finished' }]);
+  expect(fakeEngine.reviewRequests[0]?.library.folder).toEndWith(`/library-${id}`);
+  // Another one needs its project.
+  expect(await runner.start(workspace, changeId, withClaude(machineId))).toMatchObject({
+    ok: false,
+  });
 });
 
 const states = (workspace: WorkspaceContext) =>
