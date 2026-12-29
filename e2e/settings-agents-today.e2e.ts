@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { expect } from '@playwright/test';
 import { samplePatch, worldFile } from '../packages/testing/src/fakes/forge-world';
 import { fakeFingerprint } from '../packages/testing/src/fakes/machines';
-import { expectAccessible, openSection } from './app';
+import { expectAccessible, openSection, openSettingsPage } from './app';
 import { test } from './forges';
 
 function startLocalIcsServer(
@@ -96,11 +96,7 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
 
   // 3. Configure Agent Settings with per-agent Tabs, default Directory, PR policy, and default model
   await openSection(page, 'Settings');
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Agent defaults' })
-    .click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Agent settings' })).toBeVisible();
+  await openSettingsPage(page, 'Agent defaults', 'Agent settings');
   await expect(page.getByLabel('Default starting place')).toHaveValue('directory');
   await page.getByLabel('Default directory').fill('~/CodingProjects/cogniveil');
   await page.getByLabel('Commits and pull requests in Work mode').selectOption('pr_on_approve');
@@ -115,11 +111,7 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
   await expectAccessible(page);
 
   // 4. Tool Usage settings page scans, caches, and renders quota progress bars
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Tool usage' })
-    .click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Tool usage' })).toBeVisible();
+  await openSettingsPage(page, 'Tool usage');
   await page.getByRole('button', { name: 'Refresh usage' }).click();
   await expect(page.getByText('Google AI Pro')).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Antigravity Gemini Pro' })).toBeVisible();
@@ -151,11 +143,7 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
   );
 
   try {
-    await page
-      .getByRole('navigation', { name: 'Settings sections' })
-      .getByRole('link', { name: 'Integrations' })
-      .click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Integrations' })).toBeVisible();
+    await openSettingsPage(page, 'Integrations');
     await page.getByRole('button', { name: 'Connect calendar' }).click();
     const calDialog = page.getByRole('dialog', { name: 'Connect a calendar' });
     await calDialog.getByLabel('Label').fill('Work Outlook');
@@ -269,5 +257,51 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
     await expectAccessible(page);
   } finally {
     await icsServer.close();
+  }
+});
+
+test('each settings page has one link, which is in sight, and an imported calendar works again', async ({
+  app: { page },
+  call,
+}, testInfo) => {
+  const ics = await startLocalIcsServer('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR');
+  try {
+    const here = `/api/w/${new URL(page.url()).pathname.split('/')[2]}`;
+    const calendar = { provider: 'outlook', label: 'Meetings', url: ics.url };
+    await call('POST', `${here}/calendars`, calendar);
+    const bundle = await call('GET', `${here}/export`);
+    expect(JSON.stringify(bundle)).not.toContain(ics.url);
+    const { id } = await call('POST', '/api/workspaces/import', { bundle, name: 'Copy' });
+    await page.goto(`/w/${id}/settings`);
+
+    const names = ['General', 'Agent defaults', 'AI reviews', 'Tool usage', 'Integrations'];
+    const titles = ['Settings', 'Agent settings', 'AI review settings', 'Tool usage'];
+    for (const [index, name] of names.entries()) {
+      await openSettingsPage(page, name, titles[index]);
+      await page.waitForLoadState('networkidle');
+      for (const each of names) {
+        await expect(page.getByRole('link', { name: each, exact: true })).toHaveCount(1);
+      }
+      await expect(page.getByRole('link', { name, exact: true })).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: testInfo.outputPath(`${index}.png`), fullPage: true });
+    }
+
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'Integrations' })).toBeInViewport({ ratio: 1 });
+
+    const row = page.getByRole('list', { name: 'Connected calendars' }).getByRole('listitem');
+    await page.getByRole('button', { name: 'Sync calendars' }).click();
+    await expect(row).toContainText('Its address is not known here. Enter the address again.');
+    await page.screenshot({ path: testInfo.outputPath('imported.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Edit Meetings' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit Meetings' });
+    await dialog.getByLabel('New calendar ICS or feed URL (optional)').fill(ics.url);
+    await dialog.getByRole('button', { name: 'Save calendar' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row).toContainText('Synced');
+    await page.reload();
+    await expect(row).toContainText('Synced');
+  } finally {
+    await ics.close();
   }
 });

@@ -89,4 +89,4 @@ The old computer was "this computer" for the hub. If agents should still work th
 
 ## Move one workspace
 
-Under Settings, Export saves one workspace as a file, without tokens. On another hub, select Import workspace under Workspaces. Afterwards enter the token of each connection, and connect terminals again.
+Under Settings, Export workspace saves one workspace as a file, without tokens and without the addresses of calendars. On another hub, select Import workspace under Workspaces. A file that is damaged or was changed by hand in a wrong way is refused as a whole. Afterwards enter the token of each connection and the address of each calendar, and connect terminals again.

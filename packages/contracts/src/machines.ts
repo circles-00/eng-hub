@@ -24,7 +24,9 @@ export const machineUserSchema = z
     'A user name has only letters, digits, dots, dashes and underscores.',
   );
 
-const fingerprintSchema = z.string().regex(/^SHA256:[A-Za-z0-9+/]{43}$/, 'Not a fingerprint.');
+export const fingerprintSchema = z
+  .string()
+  .regex(/^SHA256:[A-Za-z0-9+/]{43}$/, 'Not a fingerprint.');
 
 /** A path on a machine. `~` and anything without a slash in front start at the home folder. */
 export const machineFolderSchema = z

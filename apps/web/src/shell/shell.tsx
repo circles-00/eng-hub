@@ -46,6 +46,8 @@ import { ArchivedNotice } from '../workspaces/archived-notice';
 import { SwitchGuard } from './switch-guard';
 import { CurrentWorkspace } from './workspace';
 
+const listsOfItems = ['reviews', 'tickets', 'agents', 'projects', 'machines', 'library'] as const;
+
 export function WorkspaceShell() {
   const { workspaceId } = useParams({ from: '/w/$workspaceId' });
   const query = useQuery(hubQuery(listWorkspacesRoute, {}));
@@ -78,6 +80,9 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
   const navigate = useNavigate();
   const { dark, switchTheme } = useDarkTheme();
   const space = useMatches({ select: (matches) => matches.at(-1)?.staticData.space });
+  const page = useMatches({ select: (matches): string | undefined => matches.at(-1)?.fullPath });
+  // Something of one workspace isn't in another, but a list of its kind is.
+  const list = listsOfItems.find((name) => page?.startsWith(`/w/$workspaceId/${name}/$`));
   const pathname = useLocation({ select: (loc) => loc.pathname });
   const params = { workspaceId: workspace.id };
   const wsPrefix = `/w/${workspace.id}/`;
@@ -119,9 +124,8 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
           workspaces={options}
           workspace={workspace.id}
           onWorkspaceChange={(workspaceId) =>
-            // The same section, in the other workspace.
             navigate({
-              to: '.',
+              to: list ? `/w/$workspaceId/${list}` : '.',
               params: (current: Record<string, string>) => ({ ...current, workspaceId }),
               search: {},
             })

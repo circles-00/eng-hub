@@ -181,6 +181,18 @@
   padding: var(--space-2) var(--space-4) var(--space-4);
 }
 
+/* Beside wide buttons one line would hold only a few words. */
+@container (max-width: 800px) {
+  .title,
+  .title > :is(a, button, label) {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+
 @container (max-width: 640px) {
   .line,
   .line:has(.detail) {
@@ -246,8 +258,6 @@
     padding: 0;
   }
 
-  .title,
-  .title > :is(a, button, label),
   .detail {
     display: -webkit-box;
     white-space: normal;

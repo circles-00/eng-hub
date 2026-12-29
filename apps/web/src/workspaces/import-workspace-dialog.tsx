@@ -3,7 +3,7 @@ import {
   type Workspace,
   type WorkspaceColour,
   type WorkspaceExport,
-  workspaceExportSchema,
+  workspaceImportSchema,
 } from '@eng/contracts';
 import { Button, Dialog, Notice } from '@eng/ui';
 import { useNavigate } from '@tanstack/react-router';
@@ -64,7 +64,7 @@ export function ImportWorkspaceDialog({
     setFileName(file.name);
     try {
       const text = await file.text();
-      const parsed = workspaceExportSchema.safeParse(JSON.parse(text));
+      const parsed = workspaceImportSchema.safeParse(JSON.parse(text));
       if (!parsed.success) {
         setBundle(undefined);
         setFileError('This file is not a valid workspace export.');

@@ -11,7 +11,7 @@ const largestDiff = 30_000_000;
 const mostCommits = 200;
 
 const addWorktree = `${start}
-folder=$HOME/.local/share/eng-system/$1 branch=$2 base=$3 commit=$4 stale=no
+folder=$HOME/.local/share/eng-system/$1 branch=$2 base=$3 commit=$4 stale=no number=$5
 if [ "$base" = "HEAD" ]; then
   commit=$(git rev-parse --verify --quiet "HEAD^{commit}") ||
     { echo "This repository has no commits yet." >&2; exit 1; }
@@ -19,8 +19,14 @@ else
   git fetch --quiet --no-tags origin "+refs/heads/$base:refs/remotes/origin/$base" 2>/dev/null || stale=yes
   if [ -n "$commit" ]; then
     stale=no
-    git cat-file -e "$commit^{commit}" 2>/dev/null ||
-      git fetch --quiet --no-tags origin "$commit" || exit 1
+    has_commit() { git cat-file -e "$commit^{commit}" 2>/dev/null; }
+    if ! has_commit && ! said=$(git fetch --quiet --no-tags origin "$commit" 2>&1); then
+      # A change from a fork is on no branch here, but both forges keep it under its number.
+      for ref in \${number:+"refs/pull/$number/head" "refs/merge-requests/$number/head"}; do
+        git fetch --quiet --no-tags origin "$ref" 2>/dev/null && has_commit && break
+      done
+      has_commit || { printf '%s\\n' "$said" >&2; exit 1; }
+    fi
   else
     commit=$(git rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}") ||
       commit=$(git rev-parse --verify --quiet "refs/heads/$base^{commit}") ||
@@ -128,7 +134,7 @@ export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): Work
       const added = await read(
         machine,
         addWorktree,
-        [checkout, place, branch, from.branch, from.commit ?? ''],
+        [checkout, place, branch, from.branch, from.commit ?? '', `${from.number ?? ''}`],
         { timeoutMs: networkMs },
       );
       if (!added.ok) return added;

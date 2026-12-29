@@ -53,7 +53,7 @@ function unwrap<Value>(result: GitResult<Value>): Value {
   return result.value;
 }
 
-async function addWorktree(more: { commit?: string; branch?: string } = {}) {
+async function addWorktree(more: { commit?: string; branch?: string; number?: number } = {}) {
   count += 1;
   const branch = `agent/work-${count}`;
   const added = unwrap(
@@ -61,7 +61,7 @@ async function addWorktree(more: { commit?: string; branch?: string } = {}) {
       checkout,
       place: `acme/worktrees/work-${count}`,
       branch,
-      from: { branch: more.branch ?? 'main', commit: more.commit ?? null },
+      from: { branch: 'main', commit: null, ...more },
     }),
   );
   const worktree: Worktree = { checkout, folder: added.folder, branch, keepsBranch: false };
@@ -132,6 +132,37 @@ test('a worktree for a change starts from its commit, which is fetched', async (
     commit: wanted,
   });
 });
+
+test.each(['refs/pull/7/head', 'refs/merge-requests/7/head'])(
+  'a change from a fork is fetched through %s',
+  async (ref) => {
+    // As with servers that give a commit only by the name of a ref.
+    git(checkout, 'config', 'protocol.version', '0');
+    const fork = join(home, `fork-${count}`);
+    git(home, 'clone', '--quiet', origin, fork);
+    const wanted = await commit(fork, 'b.txt', 'new\n');
+    await commit(fork, 'c.txt', 'newer\n');
+    git(fork, 'push', '--quiet', 'origin', `HEAD:${ref}`);
+    const from = { branch: 'fix', commit: wanted };
+    const place = `acme/worktrees/fork-${count}`;
+    const add = (number?: number) =>
+      copies.add(machine, {
+        ...{ checkout, place, branch: `agent/fork-${count}` },
+        from: number ? { ...from, number } : from,
+      });
+    expect(await add()).toMatchObject({ problem: { kind: 'git' } });
+    expect(await add(8)).toMatchObject({ problem: { message: expect.stringContaining(wanted) } });
+    expect(await add(7)).toMatchObject({ value: { commit: wanted, stale: false } });
+
+    // The request is there, and the commit that was looked at isn't.
+    const gone = 'd'.repeat(40);
+    const other = { checkout, place: `${place}-gone`, branch: `agent/gone-${count}` };
+    expect(
+      await copies.add(machine, { ...other, from: { ...from, commit: gone, number: 7 } }),
+    ).toMatchObject({ problem: { message: expect.stringContaining(gone) } });
+    expect(existsSync(join(home, '.local/share/eng-system', other.place))).toBe(false);
+  },
+);
 
 test('says why it can not make one', async () => {
   const from = { branch: 'nope', commit: null };

@@ -5,10 +5,13 @@ import {
   type WorkspaceExport,
 } from '@eng/contracts';
 import { newId } from '../new-id';
+import { plainLine } from '../plain-text';
 import type { Clock } from '../ports/clock';
 import type { StoredWorkspace, WorkspaceRepository } from '../ports/hub-repositories';
 import type { WorkspaceContext, WorkspaceContexts } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
+import { checkPlace } from './connections';
+import { isTaken, nameTaken, noName } from './workspaces';
 
 /**
  * Exports a workspace to a portable JSON object without any credentials, tokens, or private keys.
@@ -108,11 +111,21 @@ export function importWorkspace(
     colour?: WorkspaceColour | undefined;
   },
 ): Result<Workspace> {
-  const name = input.name ?? input.bundle.workspace.name;
+  const name = plainLine(input.name ?? input.bundle.workspace.name);
   const colour = input.colour ?? input.bundle.workspace.colour;
 
-  if (stores.workspaces.list().some((other) => other.name.toLowerCase() === name.toLowerCase())) {
-    return refused('conflict', `You already have a workspace called ${name}.`);
+  if (!name) return noName();
+  if (isTaken(stores.workspaces, name)) return nameTaken(name);
+
+  // All of it is checked before there is a workspace, so a file that is refused leaves nothing.
+  const connections = input.bundle.connections.map(withPlainLabel);
+  const calendars = (input.bundle.calendars ?? []).map(withPlainLabel);
+  if ([...connections, ...calendars].some(({ label }) => !label)) {
+    return refused('invalid', 'A connection or calendar in this file has no name.');
+  }
+  for (const connection of connections) {
+    const place = checkPlace(connection);
+    if (!place.ok) return place;
   }
 
   const workspace: StoredWorkspace = {
@@ -124,7 +137,7 @@ export function importWorkspace(
 
   const context = stores.contexts.create(workspace.id);
   context.atomically(() => {
-    for (const connection of input.bundle.connections) {
+    for (const connection of connections) {
       context.connections.add({ ...connection, lastCheck: null });
     }
     for (const project of input.bundle.projects) {
@@ -155,7 +168,7 @@ export function importWorkspace(
       const { prPolicy } = defaultAgentDefaults;
       context.agentSettings.save({ id: 'settings', ...input.bundle.agentSettings, prPolicy });
     }
-    for (const calendar of input.bundle.calendars ?? []) {
+    for (const calendar of calendars) {
       context.calendars.save({ ...calendar, username: null, lastSync: null });
     }
     for (const entry of input.bundle.timeEntries) {
@@ -178,3 +191,8 @@ export function importWorkspace(
   stores.workspaces.add(workspace);
   return done({ ...workspace, damaged: false });
 }
+
+const withPlainLabel = <Item extends { label: string }>(item: Item): Item => ({
+  ...item,
+  label: plainLine(item.label),
+});

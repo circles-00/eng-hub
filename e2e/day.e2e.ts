@@ -742,6 +742,46 @@ test('Quick add and the actions of a row cover nothing (DY-6)', async ({ app: { 
   expect(done?.y).toBe(remove?.y);
 });
 
+test('a ticket on Today shows its title and all its actions', async ({
+  app: { page },
+  act,
+}, testInfo) => {
+  const summary =
+    'Retry refunds that timed out at the payment provider without charging a customer twice';
+  await act({
+    ...{ do: 'addTicket', site: 'acme', key: 'WEB-7', summary },
+    ...{ status: 'In Progress', statusCategory: 'in_progress' },
+  });
+  await connectJira(page, 'Acme Jira', acmeSite);
+  await openSection(page, 'Today');
+  const row = page.getByRole('list', { name: 'Tickets in progress' }).getByRole('listitem');
+  const title = row.getByRole('link', { name: summary });
+  await expect(title).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('today.png'), fullPage: true });
+
+  const isCut = await title.evaluate((link) => link.scrollHeight > link.clientHeight + 1);
+  expect(isCut).toBe(false);
+  const boxOf = async (part: typeof row) => {
+    const box = await part.boundingBox();
+    if (!box) throw new Error('Not on the screen');
+    return { ...box, right: box.x + box.width, bottom: box.y + box.height };
+  };
+  const whole = await boxOf(row);
+  const text = await boxOf(title);
+  const buttons = await Promise.all((await row.getByRole('button').all()).map(boxOf));
+  expect(buttons).toHaveLength(3);
+  for (const button of buttons) {
+    expect(button.x).toBeGreaterThanOrEqual(whole.x);
+    expect(button.right).toBeLessThanOrEqual(whole.right);
+    expect(Math.abs(button.y - (buttons[0]?.y ?? 0))).toBeLessThan(8);
+    // Under the title on a phone, and beside it where there is room.
+    if ((page.viewportSize()?.width ?? 0) < 640) {
+      expect(button.y).toBeGreaterThanOrEqual(text.bottom);
+      expect(button.height).toBeGreaterThanOrEqual(44);
+    } else expect(button.x).toBeGreaterThanOrEqual(text.right);
+  }
+});
+
 test('ticket page Analyse and Start agent open in Directory mode by default with tailored Work vs Analyse & plan prompts', async ({
   app: { page },
   act,

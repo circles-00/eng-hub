@@ -9,7 +9,7 @@ export const calendarProviderNames: Readonly<Record<CalendarProvider, string>> =
   outlook: 'Outlook / Microsoft 365',
   google: 'Google Calendar',
   apple: 'Apple iCloud Calendar',
-  caldav: 'CalDAV',
+  caldav: 'iCalendar (.ics) with a password',
   ics: 'iCalendar (.ics feed)',
 };
 

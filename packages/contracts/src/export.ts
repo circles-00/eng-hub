@@ -1,13 +1,25 @@
 import { z } from 'zod';
 import { agentDefaultsSchema } from './agent-settings';
 import { agentPrPolicySchema } from './agents';
-import { calendarProviderSchema, calendarRefreshMinutesSchema } from './calendars';
-import { connectionServices } from './connections';
-import { dayNoteKindSchema } from './day';
+import {
+  calendarLabelSchema,
+  calendarProviderSchema,
+  calendarRefreshMinutesSchema,
+} from './calendars';
+import {
+  connectionAddressSchema,
+  connectionEmailSchema,
+  connectionLabelSchema,
+  connectionServices,
+} from './connections';
+import { dayNoteKindSchema, isoDateSchema } from './day';
 import { forgeNameSchema } from './forges';
-import { libraryKinds } from './library';
+import { itemNameSchema, itemPathSchema, libraryKinds } from './library';
+import { fingerprintSchema, machineFolderSchema, machineUserSchema } from './machines';
+import { branchSchema, jiraKeysSchema, repositorySchema } from './projects';
 import { reviewSettingsSchema } from './review-tools';
 import type { RouteContract } from './route';
+import { ticketKeySchema } from './tickets';
 import { workspaceColours, workspaceNameSchema } from './workspaces';
 
 const colourSchema = z.enum(workspaceColours);
@@ -67,26 +79,22 @@ const exportedProjectItemSchema = exportedLibraryItemSchema.extend({
   replaces: z.boolean(),
 });
 
-const exportedTimeEntrySchema = z.union([
-  z.object({
-    id: z.string(),
-    ticketKey: z.string(),
-    ticketSummary: z.string().nullable(),
-    comment: z.string(),
-    site: z.object({ connectionId: z.string(), address: z.string() }).nullable(),
-    startedAt: z.iso.datetime(),
-    endedAt: z.iso.datetime().nullable(),
-  }),
-  z.object({
-    id: z.string(),
-    ticketKey: z.string(),
-    ticketSummary: z.string().nullable(),
-    comment: z.string(),
-    site: z.object({ connectionId: z.string(), address: z.string() }).nullable(),
-    day: z.iso.date(),
-    seconds: z.number().int().min(1),
-  }),
-]);
+const exportedTrackedSchema = z.object({
+  id: z.string(),
+  ticketKey: z.string(),
+  ticketSummary: z.string().nullable(),
+  comment: z.string(),
+  site: z.object({ connectionId: z.string(), address: z.string() }).nullable(),
+});
+const exportedClockSchema = exportedTrackedSchema.extend({
+  startedAt: z.iso.datetime(),
+  endedAt: z.iso.datetime().nullable(),
+});
+const exportedDaySchema = exportedTrackedSchema.extend({
+  day: z.iso.date(),
+  seconds: z.number().int().min(1),
+});
+const exportedTimeEntrySchema = z.union([exportedClockSchema, exportedDaySchema]);
 
 const exportedDayNoteSchema = z.object({
   id: z.string(),
@@ -137,6 +145,98 @@ export const workspaceExportSchema = z.object({
 
 export type WorkspaceExport = z.infer<typeof workspaceExportSchema>;
 
+/** As every hub makes them. They become parts of addresses, folders and keys. */
+const importedIdSchema = z.string().regex(/^[a-z0-9]{12}$/, 'Not an ID.');
+
+const tracked = {
+  id: importedIdSchema,
+  ticketKey: ticketKeySchema,
+  site: z.object({ connectionId: importedIdSchema, address: connectionAddressSchema }).nullable(),
+};
+
+const importedItem = {
+  id: importedIdSchema,
+  name: itemNameSchema,
+  files: z.array(exportedItemFileSchema.extend({ path: itemPathSchema })),
+};
+
+/**
+ * What comes in is a file that anybody may have written, so it is held to the rules of the forms.
+ * What goes out isn't, because those rules may be newer than what is saved.
+ */
+export const workspaceImportSchema = workspaceExportSchema
+  .extend({
+    connections: z
+      .array(
+        exportedConnectionSchema.extend({
+          id: importedIdSchema,
+          label: connectionLabelSchema,
+          address: connectionAddressSchema.nullable(),
+          email: connectionEmailSchema.nullable(),
+        }),
+      )
+      .refine(
+        (connections) => new Set(connections.map(({ id }) => id)).size === connections.length,
+        'Two connections have the same ID.',
+      ),
+    projects: z.array(
+      exportedProjectSchema.extend({
+        id: importedIdSchema,
+        connectionId: importedIdSchema,
+        repository: repositorySchema,
+        url: z.url({ protocol: /^https$/ }),
+        baseBranch: branchSchema,
+        jiraKeys: jiraKeysSchema,
+        checkouts: z.record(importedIdSchema, machineFolderSchema),
+      }),
+    ),
+    machines: z.array(
+      exportedMachineSchema.extend({
+        id: importedIdSchema,
+        device: z.string().regex(/^[a-z0-9][\w.:-]{0,252}$/i, 'Not the name of a machine.'),
+        system: z.string().regex(/^[\w .()-]{0,100}$/, 'Not the name of a system.'),
+        login: z
+          .object({
+            user: machineUserSchema,
+            hostKey: z.string().regex(/^[\w@.-]+ [\w+/=-]+$/, 'Not a host key.'),
+            fingerprint: fingerprintSchema,
+          })
+          .nullable(),
+      }),
+    ),
+    library: z.array(exportedLibraryItemSchema.extend(importedItem)),
+    sharedItemsOn: z.array(importedIdSchema),
+    projectLibrary: z
+      .array(exportedProjectItemSchema.extend({ ...importedItem, projectId: importedIdSchema }))
+      .default([]),
+    calendars: z
+      .array(
+        exportedCalendarSchema.extend({
+          id: importedIdSchema,
+          label: calendarLabelSchema,
+          host: z.string().regex(/^[a-z0-9.-]{1,253}$/i, 'Not the name of a server.'),
+        }),
+      )
+      .optional(),
+    timeEntries: z.array(
+      z.union([exportedClockSchema.extend(tracked), exportedDaySchema.extend(tracked)]),
+    ),
+    dayNotes: z.array(
+      exportedDayNoteSchema.extend({
+        id: importedIdSchema,
+        ticketKey: ticketKeySchema.nullable(),
+        followUpDate: isoDateSchema.nullable(),
+      }),
+    ),
+  })
+  .refine(
+    ({ projects, connections }) =>
+      projects.every(({ connectionId, service }) =>
+        connections.some((each) => each.id === connectionId && each.service === service),
+      ),
+    'A project has no connection.',
+  );
+
 const importedWorkspaceSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -157,7 +257,7 @@ export const importWorkspaceRoute = {
   method: 'POST',
   path: '/api/workspaces/import',
   body: z.object({
-    bundle: workspaceExportSchema,
+    bundle: workspaceImportSchema,
     name: workspaceNameSchema.optional(),
     colour: colourSchema.optional(),
   }),

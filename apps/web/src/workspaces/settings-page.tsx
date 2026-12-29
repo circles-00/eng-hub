@@ -4,8 +4,8 @@ import {
   exportWorkspaceRoute,
   type Workspace,
 } from '@eng/contracts';
-import { Button, ConfirmDialog, List, ListRow, Notice, Panel } from '@eng/ui';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Button, ConfirmDialog, Notice, Panel } from '@eng/ui';
+import { useNavigate } from '@tanstack/react-router';
 import { Archive, Download } from 'lucide-react';
 import { useState } from 'react';
 import { callHub } from '../hub/call-hub';
@@ -20,7 +20,6 @@ import { WorkspaceFields } from './workspace-fields';
 
 export function SettingsPage() {
   const workspace = useWorkspace();
-  const params = { workspaceId: workspace.id };
 
   return (
     <SettingsLayout title="Settings" section="general">
@@ -34,30 +33,6 @@ export function SettingsPage() {
       ) : (
         <>
           <NamePanel workspace={workspace} />
-          <Panel title="More settings" flush>
-            <List label="Settings pages">
-              <ListRow
-                opener={<Link to="/w/$workspaceId/settings/agents" params={params} />}
-                title="Agent defaults"
-                detail="Default directory vs project, working mode (Work or Analyse & plan), PR policy, and per-agent model tabs"
-              />
-              <ListRow
-                opener={<Link to="/w/$workspaceId/settings/reviews" params={params} />}
-                title="AI reviews"
-                detail="Default coding tool and per-tool model and effort tabs"
-              />
-              <ListRow
-                opener={<Link to="/w/$workspaceId/settings/usage" params={params} />}
-                title="Tool usage"
-                detail="Quota, plan allowance, and local session usage for each detected harness across machines"
-              />
-              <ListRow
-                opener={<Link to="/w/$workspaceId/settings/integrations" params={params} />}
-                title="Integrations"
-                detail="Outlook and iCalendar feeds for Today, plus GitHub, GitLab and Jira connections"
-              />
-            </List>
-          </Panel>
           <NotificationSettingsPanel workspace={workspace} />
           <TerminalsPanel workspace={workspace} />
           <ExportPanel workspace={workspace} />

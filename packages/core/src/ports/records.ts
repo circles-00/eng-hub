@@ -33,6 +33,7 @@ import type {
   PostingProgress,
   ReviewToPost,
 } from './forge';
+import type { WorktreeStart } from './working-copies';
 
 /** Things of one kind that a workspace keeps, each saved and read whole. */
 export interface Records<Item extends { id: string }> {
@@ -284,7 +285,7 @@ export interface StoredAgent {
   worktree: {
     branch: string;
     place: string;
-    from: { branch: string; commit: string | null };
+    from: WorktreeStart;
     /** It is on the branch of a change, which stays when the agent is removed. */
     keepsBranch?: boolean;
   } | null;

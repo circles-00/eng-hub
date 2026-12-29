@@ -8,6 +8,13 @@
   background: var(--panel);
 }
 
+/* The sidebar has the same links. */
+@media (min-width: 1024px) {
+  .nav {
+    display: none;
+  }
+}
+
 .link {
   display: flex;
   flex: none;

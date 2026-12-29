@@ -16,6 +16,13 @@ export interface Worktree {
   keepsBranch: boolean;
 }
 
+export interface WorktreeStart {
+  branch: string;
+  commit: string | null;
+  /** Of the pull or merge request that the commit is from, which can be in a fork. */
+  number?: number;
+}
+
 export interface CommitLine {
   id: string;
   title: string;
@@ -55,7 +62,7 @@ export interface WorkingCopies {
       /** Inside the hub's own folder on the machine. */
       place: string;
       branch: string;
-      from: { branch: string; commit: string | null };
+      from: WorktreeStart;
     },
   ): Promise<GitResult<{ folder: string; commit: string; stale: boolean }>>;
   /**

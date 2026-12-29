@@ -6,9 +6,7 @@ Agents that the hub starts with Claude Code or Codex are connected by themselves
 
 ## Connect one
 
-<!-- After the new settings pages are merged: check where this is. -->
-
-1. Open Settings in the workspace. Under Terminals, select Connect a terminal, and give it a name, such as Laptop.
+1. Open Settings in the workspace, on the page General. Under Terminals, select Connect a terminal, and give it a name, such as Laptop.
 2. Select Make a token, and choose your tool. Copy the command and run it in your terminal. The token is shown only once.
 3. For Codex, put the line that starts with `export` in the startup file of your shell too, such as `~/.zshrc`.
 4. Start the tool, and check:
