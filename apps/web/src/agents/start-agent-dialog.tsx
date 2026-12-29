@@ -36,6 +36,7 @@ import { HubError } from '../hub/call-hub';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import { ModelFields } from '../review/model-fields';
 import { findToolOnMachine, validateModelInput } from '../review/review-tools';
+import { randomId } from '../shared/random-id';
 import { useDraft } from '../shared/use-draft';
 import { useWorkspace } from '../shell/workspace';
 import { modelChoice, PermissionsField, permissionsFor } from './agent-settings-dialog';
@@ -250,7 +251,7 @@ function StartForm({
   }
   const start = useHubMutation(startAgentRoute, ({ id }) => openAgent(id));
   // The same one for each try, so that the hub takes it only once.
-  const [sentId] = useState(() => crypto.randomUUID());
+  const [sentId] = useState(randomId);
   const send = useHubMutation(sendCommentsRoute);
 
   const allProjects = projects.data?.projects ?? [];
