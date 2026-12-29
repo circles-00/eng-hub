@@ -28,7 +28,7 @@ import {
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Calendar, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Calendar, Check, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
@@ -51,7 +51,8 @@ export function IntegrationsSettingsPage() {
   const connectionsQuery = useQuery(hubQuery(listConnectionsRoute, { params }));
   const sync = useHubMutation(syncCalendarsRoute);
   const update = useHubMutation(updateCalendarRoute);
-  const [addingCalendar, setAddingCalendar] = useState(false);
+  /** The one that is being changed, or null while a new one is added. */
+  const [editing, setEditing] = useState<CalendarConnection | null>();
   const [removing, setRemoving] = useState<CalendarConnection>();
   const remove = useHubMutation(removeCalendarRoute, () => setRemoving(undefined));
 
@@ -63,7 +64,7 @@ export function IntegrationsSettingsPage() {
       section="integrations"
       action={
         !workspace.archived && (
-          <Button variant="main" icon={Plus} onClick={() => setAddingCalendar(true)}>
+          <Button variant="main" icon={Plus} onClick={() => setEditing(null)}>
             Connect calendar
           </Button>
         )
@@ -95,7 +96,7 @@ export function IntegrationsSettingsPage() {
                 title="No calendars connected"
                 action={
                   !workspace.archived && (
-                    <Button icon={Calendar} onClick={() => setAddingCalendar(true)}>
+                    <Button icon={Calendar} onClick={() => setEditing(null)}>
                       Connect Outlook or another calendar
                     </Button>
                   )
@@ -133,16 +134,16 @@ export function IntegrationsSettingsPage() {
                             }
                           />
                           <Button
-                            variant="quiet"
-                            icon={RefreshCw}
-                            pending={sync.isPending}
-                            onClick={() => sync.mutate({ params, body: { calendarId: cal.id } })}
+                            icon={Pencil}
+                            aria-label={`Edit ${cal.label}`}
+                            onClick={() => setEditing(cal)}
                           >
-                            Sync
+                            Edit
                           </Button>
                           <Button
                             variant="danger"
                             icon={Trash2}
+                            aria-label={`Remove ${cal.label}`}
                             onClick={() => {
                               remove.reset();
                               setRemoving(cal);
@@ -154,8 +155,10 @@ export function IntegrationsSettingsPage() {
                       )
                     }
                   >
-                    {cal.lastSync?.problem && (
+                    {cal.lastSync?.problem ? (
                       <p className={styles.problemText}>{cal.lastSync.problem}</p>
+                    ) : (
+                      cal.lastSync?.notice && <p>{cal.lastSync.notice}</p>
                     )}
                   </ListRow>
                 ))}
@@ -210,8 +213,12 @@ export function IntegrationsSettingsPage() {
         </Loaded>
       </Panel>
 
-      {addingCalendar && (
-        <AddCalendarDialog workspaceId={workspace.id} onClose={() => setAddingCalendar(false)} />
+      {editing !== undefined && (
+        <CalendarDialog
+          workspaceId={workspace.id}
+          calendar={editing}
+          onClose={() => setEditing(undefined)}
+        />
       )}
 
       <ConfirmDialog
@@ -244,14 +251,26 @@ function CalendarStatus({ cal }: { cal: CalendarConnection }) {
   return <StatusMark kind="idle">Pending</StatusMark>;
 }
 
-function AddCalendarDialog({ workspaceId, onClose }: { workspaceId: string; onClose: () => void }) {
+interface CalendarDialogProps {
+  workspaceId: string;
+  /** Null for a new one. */
+  calendar: CalendarConnection | null;
+  onClose: () => void;
+}
+
+/** The hub never gives the address back, so it is only filled in to replace it. */
+function CalendarDialog({ workspaceId, calendar, onClose }: CalendarDialogProps) {
   const add = useHubMutation(addCalendarRoute, onClose);
-  const [provider, setProvider] = useState<CalendarProvider>('outlook');
-  const [label, setLabel] = useState('Work Outlook');
+  const change = useHubMutation(updateCalendarRoute, onClose);
+  const save = calendar ? change : add;
+  const [provider, setProvider] = useState<CalendarProvider>(calendar?.provider ?? 'outlook');
+  const [label, setLabel] = useState(calendar?.label ?? 'Work Outlook');
   const [url, setUrl] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [refreshMinutes, setRefreshMinutes] = useState<`${CalendarRefreshMinutes}`>('30');
+  const [refreshMinutes, setRefreshMinutes] = useState<`${CalendarRefreshMinutes}`>(
+    `${calendar?.refreshMinutes ?? 30}`,
+  );
 
   function handleProviderChange(next: CalendarProvider) {
     setProvider(next);
@@ -260,24 +279,32 @@ function AddCalendarDialog({ workspaceId, onClose }: { workspaceId: string; onCl
     }
   }
 
+  const canSave = label.trim() !== '' && (calendar !== null || url.trim() !== '');
+
   function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (!canSave) return;
+    const every = Number(refreshMinutes) as CalendarRefreshMinutes;
+    const login = provider === 'caldav' && {
+      ...(username.trim() && { username: username.trim() }),
+      ...(password && { password }),
+    };
+    if (calendar) {
+      change.mutate({
+        params: { workspaceId, calendarId: calendar.id },
+        body: { label, refreshMinutes: every, ...(url.trim() && { url }), ...login },
+      });
+      return;
+    }
     add.mutate({
       params: { workspaceId },
-      body: {
-        provider,
-        label,
-        url,
-        ...(provider === 'caldav' && username.trim() ? { username: username.trim() } : {}),
-        ...(provider === 'caldav' && password ? { password } : {}),
-        refreshMinutes: Number(refreshMinutes) as CalendarRefreshMinutes,
-      },
+      body: { provider, label, url, refreshMinutes: every, ...login },
     });
   }
 
   return (
     <Dialog
-      title="Connect a calendar"
+      title={calendar ? `Edit ${calendar.label}` : 'Connect a calendar'}
       open
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -287,26 +314,28 @@ function AddCalendarDialog({ workspaceId, onClose }: { workspaceId: string; onCl
           <Button onClick={onClose}>Cancel</Button>
           <Button
             variant="main"
-            icon={Calendar}
-            disabled={!label.trim() || !url.trim()}
-            pending={add.isPending}
+            icon={calendar ? Check : Calendar}
+            disabled={!canSave}
+            pending={save.isPending}
             onClick={onSubmit}
           >
-            Connect calendar
+            {calendar ? 'Save calendar' : 'Connect calendar'}
           </Button>
         </>
       }
     >
       <form className={layout.form} onSubmit={onSubmit} noValidate>
-        <Select
-          label="Calendar service"
-          value={provider}
-          onChange={handleProviderChange}
-          options={calendarProviderSchema.options.map((item) => ({
-            value: item,
-            label: calendarProviderNames[item],
-          }))}
-        />
+        {!calendar && (
+          <Select
+            label="Calendar service"
+            value={provider}
+            onChange={handleProviderChange}
+            options={calendarProviderSchema.options.map((item) => ({
+              value: item,
+              label: calendarProviderNames[item],
+            }))}
+          />
+        )}
 
         <div className={styles.guide}>
           {provider === 'outlook' && (
@@ -356,9 +385,13 @@ function AddCalendarDialog({ workspaceId, onClose }: { workspaceId: string; onCl
         />
 
         <TextField
-          label="Calendar ICS or feed URL"
+          label={calendar ? 'New calendar ICS or feed URL (optional)' : 'Calendar ICS or feed URL'}
           type="password"
-          hint="Stored encrypted. Supports https:// and webcal:// addresses."
+          hint={
+            calendar
+              ? 'Leave it empty to keep the saved one, which is never shown again.'
+              : 'Stored encrypted. Supports https:// and webcal:// addresses.'
+          }
           value={url}
           placeholder="https://outlook.office365.com/owa/calendar/.../reachcalendar.ics"
           onChange={(event) => setUrl(event.target.value)}
@@ -367,12 +400,12 @@ function AddCalendarDialog({ workspaceId, onClose }: { workspaceId: string; onCl
         {provider === 'caldav' && (
           <>
             <TextField
-              label="Username (optional)"
+              label={calendar ? 'New username (optional)' : 'Username (optional)'}
               value={username}
               onChange={(event) => setUsername(event.target.value)}
             />
             <TextField
-              label="App password (optional)"
+              label={calendar ? 'New app password (optional)' : 'App password (optional)'}
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -387,7 +420,7 @@ function AddCalendarDialog({ workspaceId, onClose }: { workspaceId: string; onCl
           options={refreshOptions}
         />
 
-        {add.error && <Notice kind="error" title={add.error.message} />}
+        {save.error && <Notice kind="error" title={save.error.message} />}
       </form>
     </Dialog>
   );

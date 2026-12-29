@@ -587,6 +587,7 @@ export const refreshTodayRoute = {
   method: 'POST',
   path: '/api/w/:workspaceId/today/refresh',
   response: doneSchema,
+  slow: true,
 } as const satisfies RouteContract;
 
 export const readTodayRoute = {

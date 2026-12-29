@@ -164,6 +164,21 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
     await expect(calDialog).toBeHidden();
     await expect(page.getByText('Work Outlook')).toBeVisible();
     await expect(page.getByText('Synced', { exact: true })).toBeVisible();
+
+    // The address is never shown again, but it can be replaced, as an imported calendar needs.
+    await page.getByRole('button', { name: 'Edit Work Outlook' }).click();
+    const editDialog = page.getByRole('dialog', { name: 'Edit Work Outlook' });
+    const address = editDialog.getByLabel('New calendar ICS or feed URL (optional)');
+    await expect(address).toHaveValue('');
+    await address.fill('http://127.0.0.1:1/gone.ics');
+    await editDialog.getByRole('button', { name: 'Save calendar' }).click();
+    await expect(editDialog).toBeHidden();
+    await expect(page.getByText('Sync failed')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit Work Outlook' }).click();
+    await address.fill(icsServer.url);
+    await editDialog.getByRole('button', { name: 'Save calendar' }).click();
+    await expect(editDialog).toBeHidden();
+    await expect(page.getByText('Synced', { exact: true })).toBeVisible();
     await expectAccessible(page);
 
     // 6. Seed a Ticket (COG-2570) and verify Start Agent defaults to Directory, saved model/permissions, and Work vs Analyse & plan prompts
@@ -198,7 +213,7 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
       '| --- | --- | --- |',
       '| High | jsonwebtoken | Upgrade to 9.0.2 and verify token expiry leeway across microservices |',
     ].join('\n');
-    const addedChange = (await github({
+    await github({
       do: 'add',
       change: {
         repository: 'northwind/storefront',
@@ -215,32 +230,31 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
           body: longTableComment,
         },
       ],
-    })) as { number: number };
+    });
     await call('POST', `${inside}/projects`, {
       connectionId: connected.github,
       repository: 'northwind/storefront',
     });
-    // Populate change lists + detail cache so Today and Review have the PR and its comments
-    const changesRes = await call('GET', `${inside}/changes?list=mine`);
-    const changeId = changesRes.groups[0].changes[0].id as string;
-    await call('GET', `${inside}/changes/${changeId}`);
-    void addedChange;
 
+    // Nothing has asked for the change or opened it. Refresh alone finds what the reviewer said.
     await openSection(page, 'Today');
-    await expect(page.getByRole('list', { name: "Today's schedule" })).toContainText(
+    await expect(page.getByRole('list', { name: 'Schedule' })).toContainText(
       'Cogniveil Product Sync',
     );
+    await page.getByRole('button', { name: 'Refresh' }).click();
     await expect(page.getByRole('link', { name: /Join meeting/ })).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Your changes needing attention' })).toContainText(
-      'chore(deps): bump production-minor-patch group',
-    );
-    await expect(page.getByRole('list', { name: 'Your changes needing attention' })).toContainText(
-      'ana-reviewer',
-    );
+    const needsYou = page.getByRole('list', { name: 'Needs you' });
+    const change = needsYou
+      .getByRole('listitem')
+      .filter({ hasText: 'chore(deps): bump production-minor-patch group' });
+    await expect(change).toContainText('1 new comment');
+    await expect(change).toContainText('ana-reviewer');
+    await expect(change.getByRole('button', { name: 'Fix conflicts' })).toBeVisible();
+    await expect(page.getByText('You are clear')).toBeHidden();
     await expectAccessible(page);
 
     // 8. Open the Review page and verify ZERO horizontal scroll on the center diff/overview scroller!
-    await page.getByRole('link', { name: 'Open change' }).first().click();
+    await page.getByRole('link', { name: /^chore\(deps\)/ }).click();
     await expect(
       page.getByRole('heading', {
         level: 1,
