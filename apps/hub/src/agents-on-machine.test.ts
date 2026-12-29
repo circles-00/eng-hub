@@ -402,6 +402,8 @@ describe('Agents on a real machine', () => {
     const hubTools = { address: 'http://127.0.0.1:1/mcp', token: 'eng_work_the-token' };
     const files = { claude: 'mcp.json', codex: 'headers.json' };
     const standingRule = "Only commit, it's $(touch no).";
+    await mkdir(join(home, 'work/library'), { recursive: true });
+    await writeFile(join(home, 'work/library/rules.md'), 'Synced rule\n');
     for (const tool of ['claude', 'codex'] as const) {
       const agentId = `with-${tool}`;
       const wanted = { agentId, tool, prompt: 'Hello', hubTools, standingRule };
@@ -426,7 +428,7 @@ describe('Agents on a real machine', () => {
       if (tool === 'claude') {
         expect(given).toContain(`--strict-mcp-config --mcp-config ${file}`);
         const rules = args[args.indexOf('--append-system-prompt-file') + 1];
-        expect(await readFile(rules, 'utf8')).toBe(`work\n${standingRule}\n`);
+        expect(await readFile(rules, 'utf8')).toBe(`Synced rule\n\n${standingRule}\n`);
       }
       if (tool === 'codex') {
         expect(given).toContain(
