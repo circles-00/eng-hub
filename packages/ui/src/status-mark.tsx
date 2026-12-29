@@ -1,4 +1,5 @@
 import {
+  BadgeCheck,
   Circle,
   CircleCheck,
   CircleDotDashed,
@@ -16,6 +17,7 @@ const shapes = {
   attention: TriangleAlert,
   progress: CircleDotDashed,
   success: CircleCheck,
+  approved: BadgeCheck,
   suggestion: Lightbulb,
   note: Info,
   idle: Circle,

@@ -2,6 +2,7 @@ import type { Place } from '@eng/contracts';
 import { buildSchema, graphql } from 'graphql';
 import {
   addNote,
+  approvalsOf,
   type ForgeWorld,
   findWorldChange,
   isInDiff,
@@ -138,6 +139,8 @@ export function serveGitlab(world: ForgeWorld, token: string, { isPaid = true } 
       project: { fullPath: change.repository },
       conflicts: change.conflicts ?? false,
       headPipeline: status && { status },
+      approved: approvalsOf(change).enough,
+      approvedBy: { nodes: approvalsOf(change).by.map((username) => ({ username })) },
       reviewers: {
         nodes: reviewersOf(change).map((username) => ({
           username,

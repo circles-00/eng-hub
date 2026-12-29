@@ -75,6 +75,7 @@ describe('Jira connections & tickets (DY-1, DY-2, SY-6, SY-7)', () => {
         checks: 'passed',
         conflicts: false,
         changesRequested: [],
+        approvals: { by: [], enough: true },
         mine: true,
         request: null,
         reviewed: null,

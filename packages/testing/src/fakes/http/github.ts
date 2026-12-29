@@ -9,6 +9,7 @@ import {
 } from 'graphql';
 import {
   addNote,
+  approvalsOf,
   changesRequestedIn,
   type ForgeWorld,
   findWorldChange,
@@ -249,12 +250,21 @@ export function serveGithub(world: ForgeWorld, token: string) {
       mergeable:
         change.conflicts === null ? 'UNKNOWN' : change.conflicts ? 'CONFLICTING' : 'MERGEABLE',
       latestOpinionatedReviews: () => ({
-        nodes: changesRequestedIn(change).map(({ by }) => ({
+        nodes: [
+          ...changesRequestedIn(change).map(({ by }) => ({ by, state: 'CHANGES_REQUESTED' })),
+          ...approvalsOf(change).by.map((by) => ({ by, state: 'APPROVED' })),
+        ].map(({ by, state }) => ({
           id: `R_${by}`,
-          state: 'CHANGES_REQUESTED',
+          state,
           author: { __typename: 'User', login: by },
         })),
       }),
+      reviewDecision:
+        change.approvalsNeeded === 0
+          ? null
+          : approvalsOf(change).enough
+            ? 'APPROVED'
+            : 'REVIEW_REQUIRED',
       reviewRequests: () => ({
         nodes: change.requests
           .filter((request) => request.open)
