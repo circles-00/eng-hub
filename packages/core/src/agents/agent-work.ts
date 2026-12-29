@@ -8,6 +8,7 @@ import type { StoredAgent, StoredMachine } from '../ports/records';
 import type { WorktreeLoss } from '../ports/working-copies';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
+import { findChange } from '../reviews/change-state';
 import { type Agents, refusedByGit } from './agents';
 import { findAgent } from './describe-agent';
 import { sortConflicts, type WorkFile } from './sort-conflicts';
@@ -44,7 +45,16 @@ export function createAgentWork({ machines, clock, agents }: Services) {
     // Nobody knows where it started from, so what is not committed is what it changed.
     const head = await machines.workingCopies.head(machine, folder ?? '');
     if (!head.ok) return refusedByGit(head.problem, machine);
-    return done({ machine, work: { folder: folder ?? '', base: head.value } });
+    const work: NonNullable<StoredAgent['work']> = { folder: folder ?? '', base: head.value };
+    return done({ machine, work });
+  }
+
+  /** The branch that an agent merges, as long as its change is known. */
+  function targetOf(workspace: WorkspaceContext, id: string): string | null {
+    const source = workspace.agents.find(id)?.source;
+    if (source?.kind !== 'conflicts') return null;
+    const change = findChange(workspace, source.changeId);
+    return change.ok ? change.value.listed.targetBranch : null;
   }
 
   /** The files at a version that a page has. */
@@ -76,12 +86,15 @@ export function createAgentWork({ machines, clock, agents }: Services) {
       const { version, base, commits, uncommitted } = state.value;
       const diff = await machines.workingCopies.diff(machine, work.folder, base, version);
       if (!diff.ok) return refusedByGit(diff.problem, machine);
-      const isMerge = 'targetCommit' in work && work.targetCommit !== undefined;
+      const { targetCommit } = work;
       const all = parseDiff(diff.value).map(toFile);
-      const { files, conflicts } = isMerge
+      const { files, conflicts } = targetCommit
         ? sortConflicts(
             all,
-            await machines.branches.readConflicts(machine, { ...work, version }),
+            await machines.branches.readConflicts(machine, {
+              ...{ folder: work.folder, base: work.base, version, targetCommit },
+              target: targetOf(workspace, id),
+            }),
             machine.device,
           )
         : { files: all, conflicts: null };

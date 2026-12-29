@@ -19,11 +19,11 @@ export interface MachineServices {
   currentLibrary: (workspace: WorkspaceContext, projectId: string | null) => string;
 }
 
-/** What belongs to this workspace on a machine. Folders are relative to the home folder. */
 /** For all that the hub keeps for a workspace on a machine, from the home folder. */
 export const folderOnMachine = ({ id }: Pick<WorkspaceContext, 'id'>) =>
   `.local/share/eng-system/${id}`;
 
+/** What belongs to this workspace on a machine. Folders are relative to the home folder. */
 export function placeOnMachine(
   { id }: Pick<WorkspaceContext, 'id'>,
   { ownClaude }: Pick<StoredMachine, 'ownClaude'>,

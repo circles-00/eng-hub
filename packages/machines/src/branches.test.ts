@@ -405,6 +405,7 @@ describe('Which files of a merge had conflicts', () => {
   const copies = createWorkingCopies({ run });
   let folder: string;
   let base: string;
+  let targetCommit: string;
 
   const put = async (at: string, files: Record<string, string | null>) => {
     for (const [path, text] of Object.entries(files)) {
@@ -436,13 +437,17 @@ describe('Which files of a merge had conflicts', () => {
     publish(colleague, 'main');
     const opened = await open();
     if (!opened.ok) throw new Error(opened.problem.kind);
-    ({ folder, commit: base } = opened);
+    ({ folder, commit: base, targetCommit } = opened);
   }
 
   async function read() {
     const { version } = unwrap(await copies.state(machine, folder, base));
     const before = await everything();
-    const found = unwrap(await branches.readConflicts(machine, { folder, base, version }));
+    const found = unwrap(
+      await branches.readConflicts(machine, {
+        ...{ folder, base, version, targetCommit, target: 'main' },
+      }),
+    );
     expect(await everything()).toEqual(before);
     return found;
   }
@@ -562,7 +567,8 @@ describe('Which files of a merge had conflicts', () => {
   test('a file where the other side has a folder', async () => {
     await openWith({}, { thing: 'a file\n' }, { 'thing/inside.txt': 'in a folder\n' });
     tryGit(folder, 'merge', 'origin/main');
-    expect(await read()).toMatchObject({ conflicts: left('thing'), changed: [] });
+    // It has the name that Git gave it there.
+    expect(await read()).toMatchObject({ conflicts: left('thing~HEAD'), changed: [] });
     git(folder, 'rm', '--quiet', '-f', 'thing~HEAD');
     git(folder, 'commit', '--quiet', '-m', 'Merge');
     expect(await read()).toMatchObject({ conflicts: solved('thing'), changed: [] });
@@ -599,14 +605,74 @@ describe('Which files of a merge had conflicts', () => {
     git(folder, 'reset', '--quiet', '--hard', 'origin/main');
     expect(await read()).toEqual({ ok: false, reason: 'rewritten' });
     git(folder, 'reset', '--quiet', '--hard', base);
+    // Only a branch of its own was merged.
+    git(folder, 'checkout', '--quiet', '-b', 'mine');
     await commit(folder, 'c.txt', 'mine\n');
-    for (const name of ['one', 'two']) {
-      git(folder, 'checkout', '--quiet', '-b', name, base);
-      await commit(folder, `${name}.txt`, name);
-    }
     git(folder, 'checkout', '--quiet', branch);
-    git(folder, 'merge', '--quiet', '-m', 'Many', 'one', 'two');
-    expect(await read()).toEqual({ ok: false, reason: 'many_parents' });
+    git(folder, 'merge', '--quiet', '--no-ff', '-m', 'Mine', 'mine');
+    expect(await read()).toEqual({ ok: false, reason: 'no_merge' });
+  });
+
+  const bothChanged = () =>
+    openWith(
+      { 'b.txt': 'one\n', 'c.txt': 'one\n', 'd.txt': 'one\n' },
+      { 'b.txt': 'branch\n' },
+      { 'b.txt': 'target\n', 'c.txt': 'target\n', 'd.txt': 'target\n' },
+    );
+
+  test('a file whose name looks like one of Git’s is somebody’s own work', async () => {
+    await bothChanged();
+    tryGit(folder, 'merge', 'origin/main');
+    const own = ['b.txt~', 'b.txt~HEAD', `b.txt~${targetCommit}`, `c.txt~${'0a'.repeat(20)}`];
+    await put(folder, {
+      'b.txt': 'both\n',
+      ...Object.fromEntries(own.map((path) => [path, 'left behind\n'])),
+    });
+    expect(await read()).toEqual({
+      ...{ ok: true, conflicts: solved('b.txt'), missing: [] },
+      changed: expect.arrayContaining(own) as never,
+    });
+    expect(await read()).toMatchObject({ changed: { length: own.length } });
+  });
+
+  test('what comes with a branch that the agent made is its own work', async () => {
+    const expected = { conflicts: solved('b.txt'), changed: ['agent-work.txt', 'c.txt'] };
+    const own = { 'c.txt': 'target and more\n', 'agent-work.txt': 'mine\n' };
+
+    // Made from the target, and then merged in its place.
+    await bothChanged();
+    git(folder, 'checkout', '--quiet', '--no-track', '-b', 't2', 'origin/main');
+    await put(folder, own);
+    git(folder, 'checkout', '--quiet', branch);
+    tryGit(folder, 'merge', 't2');
+    expect(await read()).toMatchObject({ ...expected, conflicts: left('b.txt') });
+    await put(folder, { 'b.txt': 'both\n' });
+    expect(await read()).toMatchObject(expected);
+
+    // One of its own, and the target after that.
+    git(folder, 'reset', '--quiet', '--hard', base);
+    git(folder, 'checkout', '--quiet', '-B', 't2');
+    await put(folder, { 'agent-work.txt': 'mine\n' });
+    git(folder, 'checkout', '--quiet', branch);
+    git(folder, 'merge', '--quiet', '--no-ff', '-m', 'Mine', 't2');
+    tryGit(folder, 'merge', 'origin/main');
+    await put(folder, { 'b.txt': 'both\n' });
+    expect(await read()).toMatchObject({ ...expected, changed: ['agent-work.txt'] });
+
+    // The other way round: the branch was merged into the target, and moved to that.
+    git(folder, 'reset', '--quiet', '--hard', base);
+    git(folder, 'checkout', '--quiet', '--no-track', '-B', 't2', 'origin/main');
+    tryGit(folder, 'merge', branch);
+    await put(folder, { 'b.txt': 'both\n', ...own });
+    git(folder, 'checkout', '--quiet', branch);
+    git(folder, 'merge', '--quiet', '--ff-only', 't2');
+    expect(await read()).toMatchObject(expected);
+
+    // The target got all of it, which tells nothing about who did what.
+    publish(folder, branch);
+    git(origin, 'update-ref', 'refs/heads/main', `refs/heads/${branch}`);
+    git(folder, 'fetch', '--quiet', 'origin');
+    expect(await read()).toMatchObject(expected);
   });
 });
 

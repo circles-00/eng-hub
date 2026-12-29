@@ -60,10 +60,9 @@ const unchanged = (path: string, isMissing: boolean): WorkFile => ({
 
 const unread = 'Git on DEVICE could not tell which files had conflicts.';
 const reasons: Record<UnknownConflicts, string> = {
-  no_merge: 'Git finds no merge in this folder, so it can’t tell which files had conflicts.',
+  no_merge:
+    'Git finds no merge of the target branch here, so it can’t tell which files had conflicts.',
   rewritten:
     'The commits from before the merge are gone from the branch, so Git can’t tell which files had conflicts.',
-  many_parents:
-    'The merge joins more than two branches, so Git can’t tell which files had conflicts.',
   old_git: 'Git on DEVICE is too old to tell which files had conflicts. It needs 2.38 or newer.',
 };

@@ -79,12 +79,11 @@ export interface MergeState {
 }
 
 /**
- * - `no_merge`: nothing was merged there, or not with a merge.
+ * - `no_merge`: nothing of the target was merged there, or not with a merge.
  * - `rewritten`: the commits from before the merge are gone from the branch.
- * - `many_parents`: it joins more than two branches.
  * - `old_git`: Git there can't do a merge again without touching files.
  */
-export type UnknownConflicts = 'no_merge' | 'rewritten' | 'many_parents' | 'old_git';
+export type UnknownConflicts = 'no_merge' | 'rewritten' | 'old_git';
 
 /** How the files of a merge came about, by what Git says when it does the merge again. */
 export type ConflictedFiles =
@@ -126,10 +125,18 @@ export interface Branches {
   ): Promise<GitResult<MergeState>>;
   /**
    * Which files had conflicts in the merges since `base`, during and after them. `version` names
-   * the files as they are, as `WorkingCopies.state` does. It changes no file, branch or index.
+   * the files as they are, as `WorkingCopies.state` does. Only what is in `targetCommit`, or in the
+   * remote's branch `target`, counts as merged. It changes no file, branch or index.
    */
   readConflicts(
     machine: MachineAccess,
-    merge: { folder: string; base: string; version: string },
+    merge: {
+      folder: string;
+      base: string;
+      version: string;
+      targetCommit: string;
+      /** Null when nobody knows any more. */
+      target: string | null;
+    },
   ): Promise<GitResult<ConflictedFiles>>;
 }
