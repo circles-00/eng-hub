@@ -108,6 +108,13 @@ Terminal data goes herdr-core → SSH → hub → socket → xterm.js. The hub h
 
 Only `agent-runtime` knows herdr exists. The word does not appear in `core`, `contracts` or `web`.
 
+## Tools of the hub
+
+`/mcp` serves the hub's own tools to terminals that the user connected and to agents of the hub (decision 0020). A token opens one workspace. Each tool in `hub/src/mcp/tools.ts` calls a function of `core`, and `defineTool` marks the answer as data and writes the audit entry. A new tool goes there, and `isolation.test.ts` then asks for its input.
+
+- Nothing here writes to a forge or to Jira, or starts an agent or a review.
+- An agent gets this server and no other. Reviews get none.
+
 ## Reviews
 
 1. Fetch the head commit, and check it out in a repository of its own without any git settings, in the workspace's folder on the machine (decision 0014).
