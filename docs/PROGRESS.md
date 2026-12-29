@@ -39,9 +39,12 @@ Not tried yet: live runs with Claude (haiku), Codex (`gpt-6-luna`), and agy in o
 
 ### 3. After that, in the order the user approved
 
-1. **S16:** background shells, subagents and other live details of a session, with everything the terminal shows. Currently in its one fix round (`task/S16-live-session-details`).
+1. **S16:** background shells, subagents and other live details of a session, with everything the terminal shows. Fix round written and committed on `task/S16-live-session-details` (`7aac31c`), final test run in progress, then merge.
+   - The verifier's blocker (paths taken from any tool's output, then read and used to kill processes) is closed: only Claude's own `backgroundOutputPath` on a `Bash` step counts, inside Claude's temp folder, no symlinks.
+   - The first version of that fix read a field that Claude doesn't write, so real sessions had no live output or Stop, and it never stopped `node`. Now Stop ends what has the file as its stdout or stderr. Tested with a real `node` process on Linux; the macOS path (`lsof`) was not run on a Mac.
+   - `?from=` (`09f1da6`) broke the address checks in the agent and review browser tests on `build`. Corrected on this branch, with a new test of Back.
 2. **S7:** merged (`b6052ab`).
-3. **S10:** rules, skills and profiles per project. Currently building (`task/S10-project-library`).
+3. **S10:** rules, skills and profiles per project. Currently building (`task/S10-project-library`), brief in `docs/briefs/S10-project-library.md`. Its migration is `0011`.
 4. **S13:** full terminal controls, notifications in the app with sound and mute.
 5. **S8:** the "Later" list, failure drills, guides, final audit with all browser tests.
 
@@ -61,7 +64,12 @@ Still to build (next slice / follow-up):
 - **Conflict local changes grouping:** On a conflict-fix agent's local Changes view, group files into **Conflicted / resolved conflict files** (expanded by default so the user can focus on them) vs **Staged / non-conflicted merge files** (collapsed by default), so 200+ clean-merged files don't drown out the actual conflict resolutions.
 - **Persistent image previews across reloads:** Currently pasted/dropped image previews are kept in browser memory for the session; serving attached images from a workspace-scoped hub route (with strict path check to the agent's attachments folder) would keep clickable thumbnails working even after a full page reload.
 
-The next free workspace migration is 0011.
+- **Copy buttons on plain HTTP** (`packages/ui/src/command.tsx`): another Claude session of the user is finishing this in the main checkout. Leave those uncommitted files to it.
+
+Waiting for the user's answer:
+- **"Its change"** in the agent page header: the user called it useless. Suggested: take it out of the header and keep the link in **About this agent**.
+
+The next free workspace migration is 0011, taken by S10.
 
 ### Left behind by tests
 
