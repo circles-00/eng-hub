@@ -9,7 +9,10 @@ import {
   type AgentTool,
   type AuditAction,
   agentTools,
+  type ConversationItem,
+  detailIdPattern,
   type Project,
+  type SessionTelemetry,
   typedText,
   unknownCommand,
   whyLeftOut,
@@ -32,6 +35,7 @@ import type {
   TerminalScreen,
   TerminalSize,
 } from '../ports/agent-runtime';
+import type { MachineAccess } from '../ports/machine-access';
 import type { StoredAgent, StoredMachine } from '../ports/records';
 import type { GitProblem } from '../ports/working-copies';
 import type { WorkspaceContext } from '../ports/workspace-context';
@@ -851,6 +855,64 @@ export function createAgents(services: AgentServices) {
     ): Promise<Result<AgentTerminal>> =>
       ask(workspace, id, (host, name) => runtime.openTerminal(host, name, size, onScreen)),
 
+    async readShellOutput(
+      workspace: WorkspaceContext,
+      id: string,
+      shellId: string,
+    ): Promise<Result<{ output: string; cut: boolean }>> {
+      if (!detailIdPattern.test(shellId)) {
+        return refused('not_found', 'That background shell is not in this conversation.');
+      }
+      const checked = agents.read(workspace, id);
+      if (!checked.ok) return checked;
+      const { machine, place } = viewConversation(workspace, id);
+      if (!machine || !place) {
+        return refused('conflict', 'This agent has no readable conversation yet.');
+      }
+      const read = await runtime.readShellOutput(machine, place, shellId);
+      if (!read.ok) return refusedByRuntime(read.problem, machine);
+      return done(read.value);
+    },
+
+    async stopShell(
+      workspace: WorkspaceContext,
+      id: string,
+      shellId: string,
+    ): Promise<Result<{ done: true }>> {
+      if (!detailIdPattern.test(shellId)) {
+        return refused('not_found', 'That background shell is not in this conversation.');
+      }
+      const checked = agents.read(workspace, id);
+      if (!checked.ok) return checked;
+      const { machine, place } = viewConversation(workspace, id);
+      if (!machine || !place) {
+        return refused('conflict', 'This agent has no readable conversation yet.');
+      }
+      const stopped = await runtime.stopShell(machine, place, shellId);
+      if (!stopped.ok) return refusedByRuntime(stopped.problem, machine);
+      record(workspace, id, 'agent_shell_stopped', shellId);
+      return done({ done: true as const });
+    },
+
+    async readSubagent(
+      workspace: WorkspaceContext,
+      id: string,
+      subagentId: string,
+    ): Promise<Result<{ items: ConversationItem[]; telemetry: SessionTelemetry | null }>> {
+      if (!detailIdPattern.test(subagentId)) {
+        return refused('not_found', 'That subagent is not in this conversation.');
+      }
+      const checked = agents.read(workspace, id);
+      if (!checked.ok) return checked;
+      const { machine, place } = viewConversation(workspace, id);
+      if (!machine || !place) {
+        return refused('conflict', 'This agent has no readable conversation yet.');
+      }
+      const read = await runtime.readSubagent(machine, place, subagentId);
+      if (!read.ok) return refusedByRuntime(read.problem, machine);
+      return done(read.value);
+    },
+
     /**
      * Tells what is said in it from now on, also when it begins another conversation. Undefined
      * while there is none, or none that can be found when `isMissing`. Returns how to stop.
@@ -992,7 +1054,11 @@ const unavailable = new Set<AgentProblem['kind']>([
   'ended_at_once',
 ]);
 
-export function refusedByRuntime(problem: AgentProblem, machine: StoredMachine) {
+export function refusedByRuntime(
+  problem: AgentProblem,
+  machine: Pick<MachineAccess, 'device' | 'login'>,
+) {
+  if (problem.kind === 'not_found') return refused('not_found', agentProblemText(problem, machine));
   return refused(
     unavailable.has(problem.kind) ? 'unavailable' : 'conflict',
     agentProblemText(problem, machine),
