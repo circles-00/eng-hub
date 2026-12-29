@@ -20,7 +20,7 @@ import { currentLibrary } from '../library/sync';
 import { addMachine, removeMachine } from '../machines/machines';
 import { openMcpAccess } from '../mcp/connections';
 import type { Machines } from '../ports/machines';
-import type { StoredRemark } from '../ports/records';
+import type { StoredAgent, StoredRemark } from '../ports/records';
 import { removeProject } from '../reviews/projects';
 import { changeWorkspace } from '../workspace/workspaces';
 import { saveAgentDefaults } from './agent-settings';
@@ -380,7 +380,7 @@ test('a long ticket is cut, never the rules, and the rules are always those that
     // Analysing never pushes.
     expect(await toldTo({ workMode: 'plan', prPolicy })).toBe(`${prompt}\n\n${plan}`);
   }
-  expect(plan).not.toMatch(/push|pull request/);
+  expect(plan).toMatch(/Do not edit files[\s\S]*If I ask you to do the work[\s\S]*Do not push/);
   // The saved choice is for the dialog to offer. One that isn't sent is not guessed.
   saveAgentDefaults(workspace, { ...defaultAgentDefaults, prPolicy: 'auto_pr' });
   expect(await toldTo({ workMode: 'work' })).toBe(`${prompt}\n\n${work?.commit_only}`);
@@ -392,6 +392,42 @@ test('a long ticket is cut, never the rules, and the rules are always those that
   expect(
     agents.start(workspace, { ...wanted, prompt: 'x'.repeat(29_900), workMode: 'work' }),
   ).toMatchObject({ ok: false, problem: { message: expect.stringContaining('too long') } });
+});
+
+test('the rule about pushing is told at every start, and only a choice for working allows it', async () => {
+  const { workspace, start, fake, agents, read } = await setUp();
+  const ruleOf = (id: string) => fake.agent(id).launch?.standingRule;
+  const commitOnly = 'only commit locally. Do not push';
+  const told = [
+    [{}, commitOnly],
+    [{ workMode: 'plan' }, commitOnly],
+    [{ workMode: 'plan', prPolicy: 'auto_pr' }, commitOnly],
+    [{ prPolicy: 'auto_pr' }, commitOnly],
+    [{ workMode: 'work' }, commitOnly],
+    [{ workMode: 'work', prPolicy: 'pr_on_approve' }, 'ask the user for approval before you push'],
+    [{ workMode: 'work', prPolicy: 'auto_pr' }, 'push the branch, and open a pull'],
+  ] as const;
+  for (const tool of ['claude', 'codex', 'agy'] as const) {
+    for (const [chosen, rule] of told) {
+      const id = await start({ tool, ...chosen });
+      expect(ruleOf(id)).toContain(rule);
+
+      fake.set(id, { activity: 'waiting', conversation: { id: 'cleared', claudeFolder: null } });
+      const settings = { model: 'other', permissions: 'auto' } as const;
+      expect(await agents.configure(workspace, id, settings)).toMatchObject({ ok: true });
+      await until(() => read(id).state !== 'starting');
+      expect(fake.agent(id).launch).toMatchObject({ ...settings, conversation: 'cleared' });
+      expect(ruleOf(id)).toContain(rule);
+
+      // As it was stored before the choice was kept beside the prompt.
+      const { prPolicy: _, ...earlier } = workspace.agents.find(id) ?? {};
+      await agents.stop(workspace, id);
+      workspace.agents.save({ ...(earlier as StoredAgent), phase: 'stopped' });
+      expect(agents.continue(workspace, id)).toMatchObject({ ok: true });
+      await until(() => read(id).state !== 'starting');
+      expect(ruleOf(id)).toContain(rule);
+    }
+  }
 });
 
 test('an agent without a ticket gets the rules too', async () => {

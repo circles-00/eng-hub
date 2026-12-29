@@ -1,6 +1,7 @@
 import type {
   AgentDefaults,
   AgentPermissions,
+  AgentPrPolicy,
   AgentSource,
   AgentTool,
   AiReview,
@@ -277,6 +278,8 @@ export interface StoredAgent {
   repository: string | null;
   /** Agents that were started before projects had rules and skills of their own don't have it; null for standalone directory agents. */
   projectId?: string | null;
+  /** What it may do with its commits. Agents that were started before this was kept don't have it. */
+  prPolicy?: AgentPrPolicy;
   /** The copy of the rules and skills that it was started with, from the home folder. */
   library?: string;
   /** The user's own checkout, as a full path. */

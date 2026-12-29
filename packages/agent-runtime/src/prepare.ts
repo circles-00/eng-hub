@@ -14,12 +14,13 @@ const emptyMcp = '{"mcpServers":{}}\n';
 
 /**
  * Makes sure that the workspace's empty MCP config exists, keeps what comes in as the agent's own
- * file, and prints the home folder, where the tool is, the path that programs are looked for on,
- * whether Claude has the conversation, and what the library says.
+ * file, writes its standing rule beside that, and prints the home folder, where the tool is, the
+ * path that programs are looked for on, whether Claude has the conversation, and what the library
+ * says.
  */
 const script = `
 workspace_folder=$HOME/$1 mcp=$2 folder=$3 tool=$4 claude_folder=$5 conversation=$6 library=$HOME/$7
-own_folder=$workspace_folder/mcp/$8 own_file=$9
+own_folder=$workspace_folder/mcp/$8 own_file=$9 rule=\${10}
 case "$folder" in
   "~") folder=$HOME ;;
   "~/"*) folder=$HOME/\${folder#"~/"} ;;
@@ -33,7 +34,11 @@ folder=$(cd -- "$folder" && pwd) || exit ${exits.noFolder}
   printf '%s' "$mcp" >"$tmp"
   mv -f "$tmp" "$workspace_folder/empty-mcp.json"
   rm -rf "$own_folder"
-  [ -z "$own_file" ] || { mkdir -p "$(dirname "$own_folder/$own_file")" && cat >"$own_folder/$own_file"; }
+  [ -z "$own_file" ] || { mkdir -p "$(dirname "$own_folder/$own_file")" && cat >"$own_folder/$own_file"; } || exit 1
+  [ -z "$rule" ] || {
+    mkdir -p "$own_folder" && printf '%s\\n' "$rule" >"$own_folder/AGENTS.md" &&
+      { cat "$library/rules.md" 2>/dev/null; printf '\\n%s\\n' "$rule"; } >"$own_folder/rules.md"
+  }
 ) || exit 1
 
 ${ownPath}
@@ -67,7 +72,7 @@ export async function prepare(
     args: [
       ...['-c', script, 'sh', workspaceFolder, emptyMcp, folder, programs[tool]],
       ...[launch.claudeFolder ?? '.claude', launch.conversation ?? '-', library],
-      ...[agentId, own?.file ?? ''],
+      ...[agentId, own?.file ?? '', launch.standingRule ?? ''],
     ],
     ...(own && { input: own.content }),
     timeoutMs: prepareMs,
@@ -96,6 +101,7 @@ export async function prepare(
     dbusAddress: dbusAddr || null,
     hasConversation: tool === 'claude' ? has === 'yes' : launch.conversation !== null,
     library: `${home}/${library}`,
+    ownFolder: `${home}/${workspaceFolder}/mcp/${agentId}`,
     emptyMcp: `${home}/${workspaceFolder}/empty-mcp.json`,
     claudeFolder: launch.claudeFolder && `${home}/${launch.claudeFolder}`,
     instructions: rest.join('\n').trim(),

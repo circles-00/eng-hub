@@ -56,7 +56,7 @@ import {
   wantedBranch,
 } from './conflict-branch';
 import { agentProblemText, describeAgent, findAgent, noSuchAgent } from './describe-agent';
-import { chosenGuidelines } from './guidelines';
+import { chosenGuidelines, guidelinesFor, standingRuleFor } from './guidelines';
 import {
   createOutsideAgents,
   isOutsideId,
@@ -357,6 +357,7 @@ export function createAgents(services: AgentServices) {
       library,
       claudeFolder,
       staysLocal: agent.source.kind === 'conflicts',
+      standingRule: standingRuleFor(agent),
       hubTools:
         address === null ? null : { address, token: renewAgentToken(workspace, clock, agent) },
     });
@@ -649,11 +650,11 @@ export function createAgents(services: AgentServices) {
       const { source, machineId, permissions, prompt, tool, model } = wanted;
       if (!agentTools[tool].permissions.includes(permissions)) return notOffered(tool);
       if (isShellCommand(prompt)) return noShellCommands();
-      const guidelines = chosenGuidelines(
-        source,
-        wanted.workMode,
-        wanted.prPolicy ?? defaultAgentDefaults.prPolicy,
-      );
+      // Analysing offers no choice about pushing, so there is none.
+      const prPolicy =
+        (wanted.workMode === 'work' && guidelinesFor(source) && wanted.prPolicy) ||
+        defaultAgentDefaults.prPolicy;
+      const guidelines = chosenGuidelines(source, wanted.workMode, prPolicy);
       const told = [prompt, guidelines].filter(Boolean).join('\n\n');
       if (told.length > longestPrompt) {
         const extra = told.length - longestPrompt;
@@ -722,6 +723,7 @@ export function createAgents(services: AgentServices) {
         tool,
         model,
         permissions,
+        prPolicy,
         source,
         machineId,
         device: machine.device,

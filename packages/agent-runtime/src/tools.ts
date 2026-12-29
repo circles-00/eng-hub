@@ -25,6 +25,8 @@ export interface Prepared {
   dbusAddress: string | null;
   hasConversation: boolean;
   library: string;
+  /** What only this agent has: `rules.md` with all its rules, and `AGENTS.md` with its own one. */
+  ownFolder: string;
   emptyMcp: string;
   claudeFolder: string | null;
   /** The rules, and which skills there are, in words. */
@@ -51,8 +53,8 @@ export const argumentsOf: Record<
   (launch: AgentLaunch, prepared: Prepared, trusted: string) => string[]
 > = {
   claude(
-    { conversation, permissions, prompt, model, staysLocal },
-    { library, emptyMcp, hubTools, hasConversation },
+    { conversation, permissions, prompt, model, staysLocal, standingRule },
+    { library, ownFolder, emptyMcp, hubTools, hasConversation },
   ) {
     const settings = {
       permissions: {
@@ -73,7 +75,7 @@ export const argumentsOf: Record<
       // unconfirmed.
       ...['--strict-mcp-config', '--mcp-config', hubTools?.file ?? emptyMcp],
       ...['--plugin-dir', library],
-      ...['--append-system-prompt-file', `${library}/rules.md`],
+      ...['--append-system-prompt-file', `${standingRule ? ownFolder : library}/rules.md`],
       ...(hasConversation
         ? ['--resume', conversation ?? '']
         : ['--session-id', conversation ?? '', '--', withoutKeys(prompt)]),
@@ -81,9 +83,12 @@ export const argumentsOf: Record<
   },
 
   codex(launch, { library, instructions, codexServers }, trusted) {
-    const { conversation, permissions, prompt, model } = launch;
+    const { conversation, permissions, prompt, model, standingRule } = launch;
     const { asks, sandbox, reviewer } = codexModes[permissions === 'plan' ? 'manual' : permissions];
-    const given = `${instructions}\n\nThese instructions are from the file ${library}/AGENTS.md. Files that they name are relative to its folder.`;
+    const synced =
+      instructions &&
+      `${instructions}\n\nThese instructions are from the file ${library}/AGENTS.md. Files that they name are relative to its folder.`;
+    const given = [synced, standingRule].filter(Boolean).join('\n\n');
     return [
       ...(conversation ? ['resume'] : []),
       // Otherwise its commands run in a service of its own, outside of this session.
@@ -93,7 +98,7 @@ export const argumentsOf: Record<
       ...['-c', trusted],
       ...['-c', `mcp_servers=${codexServers}`, '--disable', 'apps', '--disable', 'plugins'],
       ...['-c', 'sandbox_workspace_write.network_access=false'],
-      ...(instructions ? ['-c', `developer_instructions=${JSON.stringify(given)}`] : []),
+      ...(given ? ['-c', `developer_instructions=${JSON.stringify(given)}`] : []),
       ...['-a', asks, '-s', sandbox],
       ...(reviewer ? ['-c', `approvals_reviewer="${reviewer}"`] : []),
       ...(model ? ['-m', model] : []),
@@ -102,21 +107,30 @@ export const argumentsOf: Record<
     ];
   },
 
-  agy({ conversation, permissions, prompt, model, folder, staysLocal }, { library }) {
+  agy(
+    { conversation, permissions, prompt, model, folder, staysLocal, standingRule },
+    { library, ownFolder },
+  ) {
+    // It reads the `AGENTS.md` of every folder that it is given.
+    const given = standingRule ? [ownFolder, library] : [library];
     const settings = {
-      trustedWorkspaces: [folder, library],
+      trustedWorkspaces: [folder, ...given],
       // Without this it comes up in the mode that decides by itself.
       agentMode: { plan: 'plan', manual: '', acceptEdits: 'accept-edits', auto: 'auto' }[
         permissions
       ],
       permissions: {
         // It finds servers in more places than can be listed, so a list of names would miss some.
-        deny: ['mcp(*)', `write_file(${library})`, ...(staysLocal ? localOnly.agy : [])],
+        deny: [
+          'mcp(*)',
+          ...given.map((each) => `write_file(${each})`),
+          ...(staysLocal ? localOnly.agy : []),
+        ],
       },
     };
     return [
       ...['--settings', JSON.stringify(settings)],
-      ...['--add-dir', library],
+      ...given.flatMap((each) => ['--add-dir', each]),
       ...(model ? ['--model', model] : []),
       ...(conversation
         ? ['--conversation', conversation]

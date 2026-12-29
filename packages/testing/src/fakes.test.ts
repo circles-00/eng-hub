@@ -110,6 +110,7 @@ testReviewEngine('fake review engine', async () => {
       checkoutFolder: '/home/sam/web',
       claudeFolder: null,
       staysLocal: false,
+      standingRule: null,
       ...{ tool: 'claude', model: null, effort: null },
       library: { folder: '.local/share/eng-system/acme/library', rules: '', skills: [] },
       reviewRules: 'Review carefully.',

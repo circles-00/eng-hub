@@ -393,7 +393,7 @@ export const startAgentRoute = {
     model: modelSchema.nullable(),
     permissions: agentPermissionsSchema,
     prompt: promptSchema,
-    /** Without it, the agent is told nothing but the prompt. */
+    /** Without it, nothing is added to the prompt, and the agent only commits. */
     workMode: agentWorkModeSchema.optional(),
     prPolicy: agentPrPolicySchema.optional(),
   }),
