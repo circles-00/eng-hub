@@ -519,7 +519,7 @@ function OpenAgent({ agent }: { agent: Agent }) {
               <div className={styles.aboutCommand}>
                 <p>Open its folder on {device}:</p>
                 <Command label="the folder command">
-                  {openCommand(folder, agent.tool, agent.conversation ?? null)}
+                  {openCommand(folder, agent.tool, agent.conversation)}
                 </Command>
               </div>
             )}
