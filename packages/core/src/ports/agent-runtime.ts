@@ -40,6 +40,11 @@ export interface AgentLaunch {
   claudeFolder: string | null;
   /** The tool is told to refuse pushing and the programs of GitHub and GitLab, as far as it can. */
   staysLocal: boolean;
+  /**
+   * The hub's own MCP server, which is the only one it gets. The token must show in no list of
+   * processes and no repository. Null when that machine can't reach the hub.
+   */
+  hubTools: { address: string; token: string } | null;
 }
 
 /** Says where to read a conversation. */

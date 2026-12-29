@@ -27,6 +27,10 @@ export interface Prepared {
   /** The rules, and which skills there are, in words. */
   instructions: string;
   codexServers: string;
+  /** How the tool finds the hub's own MCP server, in a folder that only this agent has. */
+  hubTools: { name: string; folder: string; file: string } | null;
+  /** Those that `agy` has besides that one. */
+  agyServers: string[];
 }
 
 /** Codex asks before a command that leaves its sandbox. None of these can be left without asking. */
@@ -47,7 +51,7 @@ export const argumentsOf: Record<
 > = {
   claude(
     { conversation, permissions, prompt, model, staysLocal },
-    { library, emptyMcp, hasConversation },
+    { library, emptyMcp, hubTools, hasConversation },
   ) {
     const settings = {
       permissions: {
@@ -55,7 +59,7 @@ export const argumentsOf: Record<
         disableBypassPermissionsMode: 'disable',
         // Skills have files of their own. With `--add-dir`, Claude first asks whether to trust the
         // folder, and every agent would wait there instead of starting.
-        allow: [`Read(/${library}/**)`],
+        allow: [`Read(/${library}/**)`, ...(hubTools ? [`mcp__${hubTools.name}`] : [])],
         ...(staysLocal && { deny: localOnly.claude }),
       },
       ...(staysLocal && { hooks: localOnly.claudeHooks }),
@@ -64,8 +68,9 @@ export const argumentsOf: Record<
       ...['--permission-mode', permissions],
       ...(model ? ['--model', model] : []),
       ...['--settings', JSON.stringify(settings)],
-      // SY-10: no external MCP servers, so an agent can't write to GitHub, GitLab or Jira unconfirmed.
-      ...['--strict-mcp-config', '--mcp-config', emptyMcp],
+      // SY-10: no MCP server but the hub's, so an agent can't write to GitHub, GitLab or Jira
+      // unconfirmed.
+      ...['--strict-mcp-config', '--mcp-config', hubTools?.file ?? emptyMcp],
       ...['--plugin-dir', library],
       ...['--append-system-prompt-file', `${library}/rules.md`],
       ...(hasConversation
@@ -96,20 +101,28 @@ export const argumentsOf: Record<
     ];
   },
 
-  agy({ conversation, permissions, prompt, model, folder, staysLocal }, { library }) {
+  agy(launch, { library, hubTools, agyServers }) {
+    const { conversation, permissions, prompt, model, folder, staysLocal } = launch;
+    const own = hubTools ? [hubTools.folder] : [];
     const settings = {
-      trustedWorkspaces: [folder, library],
+      trustedWorkspaces: [folder, library, ...own],
       // Without this it comes up in the mode that decides by itself.
       agentMode: { plan: 'plan', manual: '', acceptEdits: 'accept-edits', auto: 'auto' }[
         permissions
       ],
       permissions: {
-        deny: ['mcp(*)', `write_file(${library})`, ...(staysLocal ? localOnly.agy : [])],
+        ...(hubTools && { allow: [`mcp(${hubTools.name}/*)`] }),
+        deny: [
+          // A refusal of all would count for the hub's too. Any that is not known is asked about.
+          ...(hubTools ? agyServers.map((name) => `mcp(${name}/*)`) : ['mcp(*)']),
+          ...[library, ...own].map((each) => `write_file(${each})`),
+          ...(staysLocal ? localOnly.agy : []),
+        ],
       },
     };
     return [
       ...['--settings', JSON.stringify(settings)],
-      ...['--add-dir', library],
+      ...[library, ...own].flatMap((each) => ['--add-dir', each]),
       ...(model ? ['--model', model] : []),
       ...(conversation
         ? ['--conversation', conversation]

@@ -229,6 +229,10 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     otherWorkspaces: (workspaceId) => othersThan(options, workspaceId),
     publish,
     onError: onAgentError,
+    toolsAddress({ login }) {
+      const { here, elsewhere } = options.mcpAddresses();
+      return login === null ? here : elsewhere;
+    },
   });
   const services = { ...libraryServices, agents, listAgents: agents.list };
   const aiReviews = createAiReviewRunner({

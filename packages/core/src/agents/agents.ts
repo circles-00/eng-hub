@@ -20,6 +20,7 @@ import {
 import { bringLibrary, type LibraryServices, libraryFolder, notGiven } from '../library/sync';
 import { isSameAccount, placeOnMachine } from '../machines/machines';
 import { noSuchMachine } from '../machines/problems';
+import { forgetAgentToken, renewAgentToken } from '../mcp/connections';
 import { newId } from '../new-id';
 import type {
   AgentHost,
@@ -67,6 +68,8 @@ export interface AgentServices extends LibraryServices {
   /** Tells the open pages of a workspace, and whoever passes news on to the user elsewhere. */
   publish: (workspaceId: string, event: AgentEvent) => void;
   onError: (error: unknown) => void;
+  /** Where a machine reaches the hub's tools. Null when it can't. */
+  toolsAddress: (machine: StoredMachine) => string | null;
 }
 
 export interface WantedAgent {
@@ -315,6 +318,7 @@ export function createAgents(services: AgentServices) {
     const { folder: workspaceFolder, claudeFolder } = placeOnMachine(workspace, machine);
     const library = `${workspaceFolder}/${libraryFolder(projectId)}`;
     change(workspace, id, { library });
+    const address = services.toolsAddress(machine);
     const started = await runtime.start(host, {
       agentId: id,
       tool: agent.tool,
@@ -327,6 +331,8 @@ export function createAgents(services: AgentServices) {
       library,
       claudeFolder,
       staysLocal: agent.source.kind === 'conflicts',
+      hubTools:
+        address === null ? null : { address, token: renewAgentToken(workspace, clock, agent) },
     });
     if (!started.ok) return refusedByRuntime(started.problem, machine);
     if (!step(starting)) {
@@ -979,6 +985,7 @@ export function createAgents(services: AgentServices) {
       workspace.atomically(() => {
         workspace.agents.remove(agent.id);
         waiting.forget(workspace, agent.id);
+        forgetAgentToken(workspace, agent.id);
         workspace.audit.record(action, subjectOf(agent));
       });
       publish(workspace.id, { type: 'agent_removed', agentId: agent.id });
