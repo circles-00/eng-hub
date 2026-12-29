@@ -19,7 +19,7 @@ Workspaces on one machine have separate folders, but run as the same user. An ag
 ## Each day
 
 - **Today** shows what needs you: agents that wait, follow-ups that are due, and blockers.
-- **Reviews** lists the changes that wait for you, and those of your projects. Open one to read it, comment on lines, and run an AI review. Its findings are suggestions until you accept them. Nothing is posted before you select Submit and confirm.
+- **Reviews** lists the changes that wait for you, and those of your projects. Open one to read it, comment on lines, and run an AI review. Its findings are suggestions until you accept them. Nothing is posted before you have seen all of it and confirmed.
 - **Agents**: start one for a ticket, for a change, or with a prompt. It works in a folder of its own on the machine you choose. Answer its questions, read what it changed, and comment on it as on any other change. It goes on when you close the browser.
 - **Tickets** lists your Jira tickets. From a ticket you can start a timer, log time, note a blocker, and start an agent.
 - **Time** has what you tracked, by day and week. It stays in the hub.
