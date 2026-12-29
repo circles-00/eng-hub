@@ -36,15 +36,30 @@ Designed for daily use on both desktop and phone (390 px+), `eng-system` brings 
 
 ## Quick Start
 
-Pick **Docker Compose** or **Bun directly** on a machine that stays on.
+Pick **AI Agent Setup**, **Docker Compose**, or **Bun directly** on a machine that stays on.
 
-### Option A: Docker Compose (Recommended on Linux)
+### Option A: Quick Setup with an AI Coding Agent
+
+Paste this prompt into Claude Code, Codex, Antigravity, or Cursor to install, build, and start the hub automatically:
+
+```text
+Clone https://github.com/circles-00/eng-hub.git into ./eng-hub and set it up for me.
+1. Check whether Docker Compose or Bun (1.3.14+) + Node (24+) is installed on this machine, and pick the best available method (prefer Docker Compose on Linux if available, otherwise install Bun 1.3.14+ and run without Docker).
+2. If using Docker Compose and Tailscale is not installed, remove the tailscaled.sock volume mount from docker-compose.yml before running `docker compose up -d --build`.
+3. If running without Docker, run `bun install --frozen-lockfile`, `bun run build`, and start the hub with `bun run start` (or offer to set up a systemd service on Linux).
+4. Extract and print the one-time `setupCode` from the hub logs along with the local URL (http://localhost:4400) so I can finish first-time sign-in in my browser.
+5. Do not invent credentials or connect external services automatically; stop once the hub is healthy and ready for first sign-in.
+```
+
+---
+
+### Option B: Docker Compose (Recommended on Linux)
 
 1. **Clone the repository:**
 
    ```sh
-   git clone https://github.com/circles-00/eng-sysops.git eng-system
-   cd eng-system
+   git clone https://github.com/circles-00/eng-hub.git eng-hub
+   cd eng-hub
    ```
 
 2. **Optional (if this host does not run Tailscale):**  
@@ -68,7 +83,7 @@ Data is persisted beside `docker-compose.yml` in `./data` (SQLite databases & da
 
 ---
 
-### Option B: Without Docker (Linux / macOS)
+### Option C: Without Docker (Linux / macOS)
 
 1. **Install Bun 1.3.14+ and Node 24+:**
 
@@ -81,8 +96,8 @@ Data is persisted beside `docker-compose.yml` in `./data` (SQLite databases & da
 2. **Clone, install, and build the web app:**
 
    ```sh
-   git clone https://github.com/circles-00/eng-sysops.git eng-system
-   cd eng-system
+   git clone https://github.com/circles-00/eng-hub.git eng-hub
+   cd eng-hub
    bun install --frozen-lockfile
    bun run build
    ```
