@@ -69,10 +69,12 @@
 
 .line[data-kind="added"] {
   background: var(--ok-soft);
+  box-shadow: inset 3px 0 0 var(--ok);
 }
 
 .line[data-kind="removed"] {
   background: var(--danger-soft);
+  box-shadow: inset 3px 0 0 var(--danger);
 }
 
 .number {

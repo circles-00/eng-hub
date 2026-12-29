@@ -1,6 +1,7 @@
 import type { Severity } from '@eng/contracts';
-import { Button, Disclosure, StatusMark } from '@eng/ui';
+import { Button, Disclosure, ExternalLink, StatusMark } from '@eng/ui';
 import { MessageSquarePlus } from 'lucide-react';
+import { forgeNames } from '../reviews/change-list';
 import { AiReviewSection } from './ai-review-section';
 import { isToCheck, isUndecided } from './collect-notes';
 import { CommentFixSection } from './comment-fix-section';
@@ -25,6 +26,7 @@ export function Overview() {
     <div className={styles.overview}>
       <p className={styles.branches}>
         <code>{change.sourceBranch}</code> into <code>{change.targetBranch}</code>
+        <ExternalLink href={change.url}>Open on {forgeNames[change.service]}</ExternalLink>
       </p>
       <CommentFixSection />
       <UnresolvedComments />

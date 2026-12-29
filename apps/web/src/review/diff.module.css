@@ -165,14 +165,26 @@ button.numbers {
 
 .line[data-kind="added"] {
   background: var(--ok-soft);
+  box-shadow: inset 3px 0 0 var(--ok);
 }
 
 .line[data-kind="removed"] {
   background: var(--danger-soft);
+  box-shadow: inset 3px 0 0 var(--danger);
 }
 
-.line:is([data-kind="added"], [data-kind="removed"]) .numbers {
-  color: var(--text-body);
+.line[data-kind="added"] .numbers,
+.line[data-kind="added"] .sign {
+  color: var(--ok);
+}
+
+.line[data-kind="removed"] .numbers,
+.line[data-kind="removed"] .sign {
+  color: var(--danger);
+}
+
+.line:is([data-kind="added"], [data-kind="removed"]) .sign {
+  font-weight: var(--strong);
 }
 
 .line[data-kind="added"] [data-changed] {
