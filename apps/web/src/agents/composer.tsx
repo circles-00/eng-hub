@@ -142,7 +142,7 @@ export function Composer({
           draft.discard();
           attached.discard();
           tried.discard();
-          onSent({ text: [typed, ...files.map(nameOf)].join('\n'), ...answer });
+          onSent({ text, ...answer });
         },
       },
     );
