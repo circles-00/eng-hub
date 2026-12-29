@@ -2,11 +2,22 @@
 
 Kept by the orchestrator. Rules are in `BUILD.md`.
 
-**State:** everything is built and merged. What is left needs the user's real accounts and devices.
+**State:** building S21. All before it is built and merged; what is left of that needs the user's real accounts and devices.
 
-**Now running:** S21, the user's request of 2026-12-29 (`docs/briefs/S21-fix-comments.md`), on `task/S21-fix-comments`.
+**Now running:** S21, the user's request of 2026-12-29. **agy continues it, from 2026-12-29 15:30.** Claude has stopped and works on nothing here until the user says so.
 
-The final audit found 3 blockers and faults in backups and on a full disk. All are fixed and merged (`c666371`). Left for the user:
+**Start here:**
+1. Work in `.claude/worktrees/s21-fix-comments`, branch `task/S21-fix-comments`. Not in the main folder, and not in an older worktree.
+2. Read `docs/briefs/S21-fix-comments.md` **in that worktree**: the task, the user's own words, and at the end "Where this stands", with what is done, what is missing, what was tested and the next steps.
+   Parts 1 to 5 are written (`796ca86`). First of all run `apps/hub/src/agents-on-machine.test.ts` alone, with 10 minutes or more: it covers starting agents, which this changed, and it never finished. Then `apps/hub/src/workspaces/isolation.test.ts`, and look at the sidebar when narrow, pressed, dark and on a phone.
+3. Before you merge into `build`, merge `build` into the branch. The approved label (`374dfbe`) is in both already.
+4. Finish the brief, run the affected tests, have it checked by somebody other than the builder, fix once, merge into `build`, restart the app (see "The user's app"), and tell the user.
+
+Done of S21 and in the user's app: the label "Approved" / "Partly approved" on every tab of Reviews and in the header of a change. Seen with the user's real pull requests: approvals were read for all of them, without errors.
+
+Most of the rest is written on the branch, but not yet checked by anybody else and not merged: unresolved comments on the user's changes, "Mark as handled", "Fix with AI" in the branch and worktree of the change, the link to GitHub or GitLab, the hover states of the sidebar.
+
+Before that: the final audit found 3 blockers and faults in backups and on a full disk. All are fixed and merged (`c666371`). Left for the user:
 - One real agent and one real review with each of Claude, Codex and Antigravity, also planning first and then "implement it" (SK-3, AG-1, AG-3, AG-10, RV-2, RV-6, RV-19). It isn't proven that agy gets the rule about pushing after `/clear`.
 - Real GitHub, GitLab and Jira (RV-1, RV-10, RV-15, DY-1), and a real calendar.
 - HTTPS in Tailscale, then the phone: install, passkey, one notification (U4, U5; SY-2, SY-3, AG-7).
@@ -17,7 +28,6 @@ Decided by the user on 2026-12-29: the name `herdr-core` may show in two places,
 
 S8 part 2b (`c666371`), S8 part 2a (`6597f3a`), S20 (`f39894c`), S8 part 1 (`9d0b0b2`), S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. The next free workspace migration is `0015`. **Last pass:** 2026-12-29.
 
-**agy** finished its part of S20 at 11:37 and is idle. The user asked Claude to take over from there. If it works here again: a worktree of its own, and merge into `build` one at a time.
 
 ## Handover
 
@@ -277,3 +287,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-29: S20, built by agy, failed its independent check with 9 blockers (pull request rule in the prompt, calendar addresses that reach private services, a feed that freezes the hub, wrong recurring meetings, missing comments on Today, usage that shows failures as active, Today on a phone, a side stripe, three failing browser tests). All were fixed in one round on `task/S20-check` (`0643574`), and it was merged (`f39894c`). The orchestrator reran types, lint, deps, 51 agents-on-machine, 22 other hub tests, 73 calendar and Today tests and 32 browser tests (review, login), and tried the calendar protection directly. Migration `0014` was tried on fresh copies of both workspaces: integrity ok, all rows unchanged. There was no second independent check after the fixes; the final audit covers it. Not tried: a signed-in `agy usage`, a real calendar, a real forge.
 - 2026-12-29: S8 part 2a merged (`6597f3a`). On the branch: types, lint, deps, all 1628 unit and hub tests, and all 417 browser tests at three sizes pass. Exports of copies of both of the user's workspaces are accepted by the stricter import.
 - 2026-12-29: S8 part 2b merged (`c666371`). The final audit in a clean clone failed on the Docker build, no rule about pushing after analysing, and a side stripe. Fixed with daily backups that go on past a damaged workspace, a named full disk, and one hub per data folder. On the final code: types, lint, deps and 1645 unit and hub tests pass; 419 of 420 browser tests passed, and the one failure was a race in the test helper `openSection`, fixed and rerun (62 pass). The orchestrator damaged and restored one workspace on throwaway data by the guide's steps. Not done: a second independent audit after the fixes, a read-only disk, a slow forge, and speed (RV-13) measured again.
+- 2026-12-29: S21 started. The user needed the approved label the most, so it was built and merged alone (`73ad112`): lint, types, deps, 750 unit and contract tests, 250 hub tests and 33 browser tests pass. After that the user asked to write everything down, and to let agy continue.
