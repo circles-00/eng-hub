@@ -433,8 +433,8 @@ export function createAgents(services: AgentServices) {
   }
 
   /**
-   * An agent on the branch of a change goes on in a folder of the user. Since it stopped, somebody else may work
-   * there, or have put another branch there.
+   * An agent on the branch of a change goes on in a folder of the user. Since it stopped, somebody
+   * else may work there, or have put another branch there.
    */
   async function checkBranch(
     workspace: WorkspaceContext,
