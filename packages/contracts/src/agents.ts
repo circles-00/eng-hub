@@ -494,6 +494,17 @@ export const attachFileRoute = {
   slow: true,
 } as const satisfies RouteContract;
 
+/**
+ * A picture that was attached, by the name of its file. It answers with the picture itself, or with
+ * an error like any other route.
+ */
+export const readPictureRoute = {
+  method: 'GET',
+  path: '/api/w/:workspaceId/agents/:agentId/pictures/:name',
+  response: z.unknown(),
+  slow: true,
+} as const satisfies RouteContract;
+
 const agentQuestionSchema = z.object({
   /** Identifies this question, so that an answer never reaches another one. */
   id: z.string(),

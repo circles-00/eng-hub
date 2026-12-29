@@ -51,6 +51,7 @@ import styles from './agent-page.module.css';
 import { AgentQuestion } from './agent-question';
 import { AgentTerminal } from './agent-terminal';
 import { AgentStateMark, placeOf } from './agent-words';
+import { PicturesOf } from './attached-picture';
 import { Composer, ComposerPlaceholder } from './composer';
 import { ConversationPlaceholder, ConversationView } from './conversation-view';
 import { RemoveAgentDialog, StopAgentDialog } from './end-dialogs';
@@ -391,136 +392,138 @@ function OpenAgent({ agent }: { agent: Agent }) {
         </PageHeader>
         {problem && !isStopped && <Notice kind="warning" title={problem} />}
       </div>
-      <div className={styles.panes}>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: chat drop target for dragging files onto the conversation */}
-        <div
-          className={styles.main}
-          data-dropping={isDragging || undefined}
-          onDragEnter={onDragEnter}
-          onDragOver={onDragOver}
-          onDragLeave={onDragLeave}
-          onDrop={onDrop}
-        >
-          {isDragging && (
-            <div className={styles.dropHint} aria-hidden="true">
-              Drop files to attach
-            </div>
-          )}
-          {isTerminal ? (
-            <AgentTerminal
-              link={link}
-              isLive={isLive}
-              canType={canEdit && !isTouch}
-              device={device}
-            />
-          ) : state === 'starting' && !conversation.items?.length ? (
-            <div className={styles.instead}>
-              <EmptyState title="Starting">{doing}</EmptyState>
-            </div>
-          ) : (
-            <>
-              <SessionDetails
-                workspaceId={workspaceId}
-                agent={agent}
-                details={conversation.details}
-                canEdit={canEdit}
-              />
-              <ConversationView
-                agent={agent}
-                conversation={conversation}
-                sending={sending}
-                onShowTerminal={showTerminal}
-              />
-            </>
-          )}
-          {isStopped && (
-            <div className={styles.controls}>
-              {(problem || resume.error) && (
-                <Notice kind="error" title={resume.error?.message ?? problem ?? ''} />
-              )}
-              <div className={styles.stopped}>
-                <p>
-                  It stopped. Its files and conversation are still on {device}, and it can go on
-                  where it was.
-                </p>
-                {canEdit && (
-                  <Button
-                    variant="main"
-                    icon={Play}
-                    pending={resume.isPending}
-                    onClick={() => resume.mutate({ params })}
-                  >
-                    Continue agent
-                  </Button>
-                )}
+      <PicturesOf value={{ workspaceId, agent }}>
+        <div className={styles.panes}>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: chat drop target for dragging files onto the conversation */}
+          <div
+            className={styles.main}
+            data-dropping={isDragging || undefined}
+            onDragEnter={onDragEnter}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onDrop={onDrop}
+          >
+            {isDragging && (
+              <div className={styles.dropHint} aria-hidden="true">
+                Drop files to attach
               </div>
-            </div>
-          )}
-          {isRunning && canEdit && (
-            <div className={styles.controls}>
-              {state === 'offline' && (
-                <Notice kind="info" title={`${device} does not answer`}>
-                  The agent goes on by itself once the machine is awake, and shows here again.
-                </Notice>
-              )}
-              {showsQuestion && (
-                <div className={styles.asks}>
-                  <AgentQuestion
-                    workspaceId={workspaceId}
-                    agent={agent}
-                    asked={asked}
-                    otherwise={
-                      <Notice
-                        kind="warning"
-                        title={
-                          state === 'unclear'
-                            ? (doing ?? 'It shows something the hub does not know')
-                            : 'It asks something that only its terminal can show'
-                        }
-                        action={!isTerminal && terminalButton}
-                      />
-                    }
-                  />
-                </div>
-              )}
-              {isTerminal && <KeyBar link={link} disabled={!isLive} />}
-              {/* A phone has room for one of them. It stays, as it may still be sending. */}
-              <div hidden={isPhone && showsQuestion && Boolean(asked.question)}>
-                <Composer
+            )}
+            {isTerminal ? (
+              <AgentTerminal
+                link={link}
+                isLive={isLive}
+                canType={canEdit && !isTouch}
+                device={device}
+              />
+            ) : state === 'starting' && !conversation.items?.length ? (
+              <div className={styles.instead}>
+                <EmptyState title="Starting">{doing}</EmptyState>
+              </div>
+            ) : (
+              <>
+                <SessionDetails
                   workspaceId={workspaceId}
                   agent={agent}
-                  onCommand={asked.look}
-                  onSent={setSending}
-                  droppedFiles={droppedFiles}
-                  onDroppedHandled={() => setDroppedFiles(undefined)}
+                  details={conversation.details}
+                  canEdit={canEdit}
                 />
+                <ConversationView
+                  agent={agent}
+                  conversation={conversation}
+                  sending={sending}
+                  onShowTerminal={showTerminal}
+                />
+              </>
+            )}
+            {isStopped && (
+              <div className={styles.controls}>
+                {(problem || resume.error) && (
+                  <Notice kind="error" title={resume.error?.message ?? problem ?? ''} />
+                )}
+                <div className={styles.stopped}>
+                  <p>
+                    It stopped. Its files and conversation are still on {device}, and it can go on
+                    where it was.
+                  </p>
+                  {canEdit && (
+                    <Button
+                      variant="main"
+                      icon={Play}
+                      pending={resume.isPending}
+                      onClick={() => resume.mutate({ params })}
+                    >
+                      Continue agent
+                    </Button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
+            {isRunning && canEdit && (
+              <div className={styles.controls}>
+                {state === 'offline' && (
+                  <Notice kind="info" title={`${device} does not answer`}>
+                    The agent goes on by itself once the machine is awake, and shows here again.
+                  </Notice>
+                )}
+                {showsQuestion && (
+                  <div className={styles.asks}>
+                    <AgentQuestion
+                      workspaceId={workspaceId}
+                      agent={agent}
+                      asked={asked}
+                      otherwise={
+                        <Notice
+                          kind="warning"
+                          title={
+                            state === 'unclear'
+                              ? (doing ?? 'It shows something the hub does not know')
+                              : 'It asks something that only its terminal can show'
+                          }
+                          action={!isTerminal && terminalButton}
+                        />
+                      }
+                    />
+                  </div>
+                )}
+                {isTerminal && <KeyBar link={link} disabled={!isLive} />}
+                {/* A phone has room for one of them. It stays, as it may still be sending. */}
+                <div hidden={isPhone && showsQuestion && Boolean(asked.question)}>
+                  <Composer
+                    workspaceId={workspaceId}
+                    agent={agent}
+                    onCommand={asked.look}
+                    onSent={setSending}
+                    droppedFiles={droppedFiles}
+                    onDroppedHandled={() => setDroppedFiles(undefined)}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+          {isWide && showsChanges && (folder !== null || show === 'changes') && (
+            <SidePanel
+              title="Changes"
+              side="right"
+              width={width}
+              onWidthChange={setWidth}
+              action={
+                <span className={styles.panelActions}>
+                  <IconButton
+                    label="Full screen changes"
+                    icon={Maximize2}
+                    onClick={() => setChangesFull(true)}
+                  />
+                  <IconButton label="Hide changes" icon={X} onClick={() => setChangesPanel('no')} />
+                </span>
+              }
+            >
+              <div ref={changesBox} tabIndex={-1} className={styles.changesFocus}>
+                {changes}
+              </div>
+            </SidePanel>
           )}
         </div>
-        {isWide && showsChanges && (folder !== null || show === 'changes') && (
-          <SidePanel
-            title="Changes"
-            side="right"
-            width={width}
-            onWidthChange={setWidth}
-            action={
-              <span className={styles.panelActions}>
-                <IconButton
-                  label="Full screen changes"
-                  icon={Maximize2}
-                  onClick={() => setChangesFull(true)}
-                />
-                <IconButton label="Hide changes" icon={X} onClick={() => setChangesPanel('no')} />
-              </span>
-            }
-          >
-            <div ref={changesBox} tabIndex={-1} className={styles.changesFocus}>
-              {changes}
-            </div>
-          </SidePanel>
-        )}
-      </div>
+      </PicturesOf>
       {dialog === 'about' && (
         <Dialog title="About this agent" description={agent.title} open onOpenChange={closeDialog}>
           <div className={styles.aboutDialog}>

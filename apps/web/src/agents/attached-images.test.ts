@@ -3,8 +3,6 @@ import {
   expandInlineAttachments,
   isImagePath,
   parsePromptSegments,
-  previewOf,
-  rememberPreview,
   splitPromptAttachments,
 } from './attached-images';
 
@@ -12,6 +10,8 @@ test('recognizes image file paths regardless of case', () => {
   expect(isImagePath('/tmp/attachments/screenshot.PNG')).toBe(true);
   expect(isImagePath('/tmp/attachments/photo.webp')).toBe(true);
   expect(isImagePath('/tmp/attachments/report.pdf')).toBe(false);
+  // It could hold a script, so it is never shown.
+  expect(isImagePath('/tmp/attachments/drawing.svg')).toBe(false);
 });
 
 test('expands inline [Image #N] tokens at their exact position in the prompt', () => {
@@ -39,12 +39,9 @@ test('parses inline image tokens back into clickable segments', () => {
   });
 });
 
-test('handles attachment-only prompts and remembers previews by path and name', () => {
+test('handles attachment-only prompts', () => {
   expect(splitPromptAttachments('Attached:\n/home/sam/shot.png')).toEqual({
     body: '',
     attachments: ['/home/sam/shot.png'],
   });
-  rememberPreview('/home/sam/shot.png', 'data:image/png;base64,AAAA');
-  expect(previewOf('/home/sam/shot.png')).toBe('data:image/png;base64,AAAA');
-  expect(previewOf('shot.png')).toBe('data:image/png;base64,AAAA');
 });

@@ -194,11 +194,26 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
 
     test('a file is put where the agent can read it', async () => {
       const file = { name: '../two words.txt', content: new TextEncoder().encode('hello') };
-      const path = unwrap(await under.runtime.attach(under.host, 'one', file));
+      const { runtime, host, otherHost } = under;
+      const folder = `.local/share/eng-system/work/attachments/one-${crypto.randomUUID()}`;
+      const path = unwrap(await runtime.attach(host, 'one', folder, file));
       expect(path).toStartWith('/');
-      expect(await under.runtime.attach(under.otherHost, 'one', file)).toEqual(
-        problem('not_running'),
-      );
+      expect(await runtime.attach(otherHost, 'one', folder, file)).toEqual(problem('not_running'));
+      const again = unwrap(await runtime.attach(host, 'one', folder, file));
+      expect(again).not.toBe(path);
+      const read = (name: string, largest = 5) =>
+        runtime.readAttachment(host.machine, folder, { name, largest });
+      for (const each of [path, again]) {
+        expect(await read(each.split('/').at(-1) ?? '')).toEqual({ ok: true, value: file.content });
+      }
+      const name = path.split('/').at(-1) ?? '';
+      expect(await read(name, 4)).toEqual(problem('not_found'));
+      for (const wrong of ['', '.', '..', 'none.txt', `../${folder.split('/').at(-1)}/${name}`]) {
+        expect(await read(wrong)).toEqual(problem('not_found'));
+      }
+      unwrap(await runtime.removeAttachments(host.machine, folder));
+      expect(await read(name)).toEqual(problem('not_found'));
+      unwrap(await runtime.removeAttachments(host.machine, folder));
     }, 60_000);
 
     test('what it does can be ended without ending it', async () => {
@@ -249,7 +264,7 @@ export function testAgentRuntime(create: () => Promise<AgentRuntimeUnderTest>, w
 }
 
 const problem = (
-  kind: 'not_running' | 'asking' | 'unclear' | 'other_question',
+  kind: 'not_running' | 'asking' | 'unclear' | 'other_question' | 'not_found',
 ): AgentResult<never> => ({
   ok: false,
   problem: { kind },

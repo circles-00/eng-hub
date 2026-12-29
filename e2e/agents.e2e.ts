@@ -569,7 +569,10 @@ test('messages, steps, changes and a plan show the same for every tool, and ever
     'Model: gpt-6-luna',
   );
   expect(await github({ do: 'agent_told', id })).toMatchObject({
-    prompts: ['Read this\n\nAttached:\n/files/refund log.txt', '/status'],
+    prompts: [
+      expect.stringMatching(/^Read this\n\nAttached:\n\/home\/sam\/.+\/refund log\.txt$/),
+      '/status',
+    ],
   });
 
   // A conversation that can't be read says so and leads to the terminal.

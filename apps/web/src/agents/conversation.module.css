@@ -59,32 +59,6 @@
   overflow-wrap: anywhere;
 }
 
-.inlineImage,
-.inlineImageStatic {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-  margin-inline: 2px;
-  padding: 2px var(--space-2) 2px 3px;
-  border: 1px solid var(--line);
-  border-radius: var(--corner);
-  background: var(--panel);
-  color: var(--text);
-  font: var(--medium) var(--type-13) var(--sans);
-  vertical-align: middle;
-}
-
-.inlineImage {
-  cursor: pointer;
-}
-
-.inlineThumb {
-  width: 20px;
-  height: 20px;
-  border-radius: 3px;
-  object-fit: cover;
-}
-
 .attachments {
   display: flex;
   flex-wrap: wrap;
@@ -93,7 +67,6 @@
   list-style: none;
 }
 
-.attachmentButton,
 .attachmentStatic {
   display: inline-flex;
   gap: var(--space-2);
@@ -106,27 +79,6 @@
   background: var(--panel);
   color: var(--text);
   font: var(--medium) var(--type-13) var(--sans);
-}
-
-.attachmentButton {
-  cursor: pointer;
-}
-
-.attachmentThumb {
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  object-fit: cover;
-}
-
-.lightboxImage {
-  display: block;
-  max-width: 100%;
-  max-height: 75dvh;
-  margin: 0 auto;
-  border-radius: var(--corner);
-  object-fit: contain;
 }
 
 .prompt[data-sending] {

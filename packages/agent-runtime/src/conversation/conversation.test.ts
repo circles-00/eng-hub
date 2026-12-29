@@ -46,9 +46,12 @@ test('claude', () => {
   const file = '/home/sam/.local/state/herdr-core/eng-work/files/t4/my-notes.txt';
   use('read', 'Read', { file_path: file });
   expect(reader.items().at(-1)).toMatchObject({ title: 'Read my-notes.txt' });
+  const picture = '/home/sam/.local/share/eng-system/work/attachments/a1/shot.png';
+  say('user', '6b', `See [Image #1: ${picture}]`);
+  expect(reader.items().at(-1)).toMatchObject({ text: 'See [Image #1: shot.png]' });
   say('assistant', '7', [{ type: 'text', text: 'No response requested.' }]);
   say('user', '8', '\n\n<pasted_content id="14c4">\nRead it\n</pasted_content id="14c4">\n');
-  expect(reader.items().slice(8)).toMatchObject([{ kind: 'prompt', text: 'Read it' }]);
+  expect(reader.items().slice(9)).toMatchObject([{ kind: 'prompt', text: 'Read it' }]);
   expect(reader.items().slice(4, 7)).toMatchObject([
     { kind: 'prompt', text: '/compact' },
     { kind: 'note' },

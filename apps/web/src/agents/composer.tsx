@@ -26,14 +26,8 @@ import { useDraft } from '../shared/use-draft';
 import { useMedia } from '../shared/use-media';
 import { AgentSettingsDialog } from './agent-settings-dialog';
 import { permissionText } from './agent-words';
-import {
-  clipboardFiles,
-  expandInlineAttachments,
-  isImageFile,
-  isImagePath,
-  previewOf,
-  rememberPreview,
-} from './attached-images';
+import { clipboardFiles, expandInlineAttachments, isImagePath } from './attached-images';
+import { AttachedPicture } from './attached-picture';
 import { CommandRows, CommandsDialog, findCommands, useCommands, useHighlight } from './commands';
 import styles from './composer.module.css';
 import { enterDoes } from './keys';
@@ -85,7 +79,6 @@ export function Composer({
   const tried = useDraft(`agent-sent.${id}`, '');
   const files = attached.text.split('\n').filter(Boolean);
   const [dialog, setDialog] = useState<'settings' | 'commands' | 'more'>();
-  const [viewing, setViewing] = useState<{ path: string; src: string }>();
   /** The text for which the user closed the list of commands. */
   const [closedFor, setClosedFor] = useState<string>();
   const [tooLarge, setTooLarge] = useState<string>();
@@ -234,17 +227,13 @@ export function Composer({
         setTooLarge(`${file.name} is larger than 5 MB.`);
         continue;
       }
-      const dataUrl = await dataUrlOf(file);
-      const content = dataUrl.split(',')[1] ?? '';
+      const content = await base64Of(file);
       const put = await attach
         .mutateAsync({ params, body: { name: file.name, content } })
         .catch(() => undefined);
       if (!put) return;
       count += 1;
-      if (isImageFile(file)) {
-        rememberPreview(put.path, dataUrl);
-        insertTokenAtCursor(`[Image #${count}]`);
-      }
+      if (isImagePath(put.path)) insertTokenAtCursor(`[Image #${count}]`);
       paths = `${paths}\n${put.path}`.trim();
       attached.change(paths);
     }
@@ -317,18 +306,10 @@ export function Composer({
         <ul className={styles.files} aria-label="Attached files">
           {files.map((path, index) => {
             const label = isImagePath(path) ? `Image #${index + 1}` : nameOf(path);
-            const src = isImagePath(path) ? previewOf(path) : undefined;
             return (
-              <li key={path} className={src ? styles.imageChip : undefined}>
-                {src ? (
-                  <button
-                    type="button"
-                    className={styles.thumbButton}
-                    onClick={() => setViewing({ path, src })}
-                  >
-                    <img src={src} alt={label} className={styles.thumb} />
-                    <span>{label}</span>
-                  </button>
+              <li key={path} className={isImagePath(path) ? styles.imageChip : undefined}>
+                {isImagePath(path) ? (
+                  <AttachedPicture path={path} label={label} look="bare" />
                 ) : (
                   <span>{label}</span>
                 )}
@@ -490,16 +471,6 @@ export function Composer({
           onOpenModels={openModels}
         />
       )}
-      {viewing && (
-        <Dialog
-          title={nameOf(viewing.path)}
-          size="full"
-          open
-          onOpenChange={() => setViewing(undefined)}
-        >
-          <img src={viewing.src} alt={nameOf(viewing.path)} className={styles.lightboxImage} />
-        </Dialog>
-      )}
     </div>
   );
 }
@@ -510,11 +481,10 @@ const pressedIn = ({ key, shiftKey, ctrlKey, metaKey, repeat }: KeyboardEvent) =
 
 const nameOf = (path: string) => path.split('/').at(-1) ?? path;
 
-/** Full data URL so we can upload the base64 payload and preview images locally. */
-function dataUrlOf(file: File): Promise<string> {
+function base64Of(file: File): Promise<string> {
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result));
+  reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
   reader.onerror = () => reject(reader.error);
   reader.readAsDataURL(file);
   return promise;

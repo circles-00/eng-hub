@@ -11,6 +11,7 @@ import type {
   SeenAgent,
 } from '@eng/core';
 import { z } from 'zod';
+import { readAttachment, removeAttachments, writeAttachment } from './attachments';
 import { oneLine, withoutFaint } from './clean-text';
 import { readCommands } from './commands';
 import { type Asked, type Connection, connect } from './connection';
@@ -81,7 +82,6 @@ const terminalSchema = z.object({
 });
 const listSchema = z.object({ terminals: z.array(terminalSchema) });
 const readSchema = z.object({ text: z.string() });
-const putSchema = z.object({ path: z.string() });
 const sentSchema = z.object({ started: z.boolean().nullable() });
 const subscribedSchema = z.object({ channel: z.number() });
 
@@ -664,11 +664,12 @@ export function createAgentRuntime(
       });
     },
 
-    async attach(host, agentId, { name, content }) {
-      const data = Buffer.from(content).toString('base64');
-      const put = await act(host, agentId, 'terminal.put', { name: fileName(name), data }, sendMs);
-      return put.ok ? ready(putSchema.parse(put.value).path) : put;
+    async attach(host, agentId, folder, file) {
+      const found = await find(host, agentId);
+      return found.ok ? writeAttachment(machines, host.machine, folder, file) : found;
     },
+    readAttachment: (machine, folder, wanted) => readAttachment(machines, machine, folder, wanted),
+    removeAttachments: (machine, folder) => removeAttachments(machines, machine, folder),
 
     question: (host, agentId) =>
       guardOf(host, agentId).inTurn(async () => {
@@ -904,13 +905,6 @@ function doingOf({ status, title }: Terminal): string | null {
 
 const isGone = (answer: Asked) =>
   !answer.ok && 'refusal' in answer && ['not_found', 'finished'].includes(answer.refusal);
-
-/** Of a path, and without what a folder or a prompt could take for something else. */
-const fileName = (name: string) =>
-  name
-    .replace(/^.*[\\/]/, '')
-    .replaceAll(/[^\p{L}\p{N}._-]+/gu, '-')
-    .slice(-100) || 'file';
 
 function ready<Value>(value: Value): { ok: true; value: Value } {
   return { ok: true, value };

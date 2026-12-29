@@ -20,11 +20,15 @@ export interface MachineServices {
 }
 
 /** What belongs to this workspace on a machine. Folders are relative to the home folder. */
+/** For all that the hub keeps for a workspace on a machine, from the home folder. */
+export const folderOnMachine = ({ id }: Pick<WorkspaceContext, 'id'>) =>
+  `.local/share/eng-system/${id}`;
+
 export function placeOnMachine(
   { id }: Pick<WorkspaceContext, 'id'>,
   { ownClaude }: Pick<StoredMachine, 'ownClaude'>,
 ) {
-  const folder = `.local/share/eng-system/${id}`;
+  const folder = folderOnMachine({ id });
   return {
     folder,
     /** Names the session that keeps this workspace's agents running. */

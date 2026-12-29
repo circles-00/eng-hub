@@ -1,12 +1,11 @@
 import type { Agent, ConversationItem } from '@eng/contracts';
-import { Button, Dialog, EmptyState, Placeholder, PlaceholderBar } from '@eng/ui';
+import { Button, EmptyState, Placeholder, PlaceholderBar } from '@eng/ui';
 import {
   ArrowDown,
   Check,
   ChevronRight,
   Circle,
   CircleDot,
-  Image as ImageIcon,
   LoaderCircle,
   Paperclip,
   RotateCw,
@@ -15,7 +14,8 @@ import {
 } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useEffect, useState } from 'react';
 import { Markdown } from '../review/markdown';
-import { isImagePath, parsePromptSegments, previewOf } from './attached-images';
+import { isImagePath, parsePromptSegments } from './attached-images';
+import { AttachedPicture } from './attached-picture';
 import type { SentPrompt } from './composer';
 import styles from './conversation.module.css';
 import { countLines, StepDiff } from './step-diff';
@@ -216,82 +216,45 @@ const Item = memo(
   (before, after) => JSON.stringify(before.item) === JSON.stringify(after.item),
 );
 
-/** User prompt bubble, rendering any attached images inline with the text and clickable to view. */
+/** What the user wrote. Its pictures are where they were put in the text. */
 function PromptBubble({ text }: { text: string }) {
   const { segments, attachments } = parsePromptSegments(text);
-  const [viewing, setViewing] = useState<{ label: string; src: string }>();
   return (
     <section className={styles.prompt} aria-label="You">
       {segments.length > 0 && (
         <div className={styles.promptText}>
-          {segments.map((segment, index) => {
-            if (segment.kind === 'text') {
+          {segments.map((segment, index) =>
+            segment.kind === 'text' ? (
               // biome-ignore lint/suspicious/noArrayIndexKey: ordered prompt text segments.
-              return <Fragment key={index}>{segment.value}</Fragment>;
-            }
-            const src = previewOf(segment.path);
-            return src ? (
-              <button
-                // biome-ignore lint/suspicious/noArrayIndexKey: ordered inline image tokens.
-                key={index}
-                type="button"
-                className={styles.inlineImage}
-                onClick={() => setViewing({ label: segment.label, src })}
-              >
-                <img src={src} alt={segment.label} className={styles.inlineThumb} />
-                <span>{segment.label}</span>
-              </button>
+              <Fragment key={index}>{segment.value}</Fragment>
             ) : (
-              <span
+              <AttachedPicture
                 // biome-ignore lint/suspicious/noArrayIndexKey: ordered inline image tokens.
                 key={index}
-                className={styles.inlineImageStatic}
-                title={segment.path}
-              >
-                <ImageIcon size={14} aria-hidden="true" />
-                <span>{segment.label}</span>
-              </span>
-            );
-          })}
+                path={segment.path}
+                label={segment.label}
+                look="inline"
+              />
+            ),
+          )}
         </div>
       )}
       {attachments.length > 0 && (
         <ul className={styles.attachments} aria-label="Attached files">
           {attachments.map((path) => {
             const name = path.split('/').at(-1) ?? path;
-            const image = isImagePath(path);
-            const src = image ? previewOf(path) : undefined;
-            if (image && src) {
-              return (
-                <li key={path}>
-                  <button
-                    type="button"
-                    className={styles.attachmentButton}
-                    onClick={() => setViewing({ label: name, src })}
-                  >
-                    <img src={src} alt={name} className={styles.attachmentThumb} />
-                    <span>{name}</span>
-                  </button>
-                </li>
-              );
-            }
-            return (
+            return isImagePath(path) ? (
+              <li key={path}>
+                <AttachedPicture path={path} label={name} look="row" />
+              </li>
+            ) : (
               <li key={path} className={styles.attachmentStatic}>
-                {image ? (
-                  <ImageIcon size={16} aria-hidden="true" />
-                ) : (
-                  <Paperclip size={16} aria-hidden="true" />
-                )}
+                <Paperclip size={16} aria-hidden="true" />
                 <span>{name}</span>
               </li>
             );
           })}
         </ul>
-      )}
-      {viewing && (
-        <Dialog title={viewing.label} size="full" open onOpenChange={() => setViewing(undefined)}>
-          <img src={viewing.src} alt={viewing.label} className={styles.lightboxImage} />
-        </Dialog>
       )}
     </section>
   );

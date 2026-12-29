@@ -1,27 +1,7 @@
-const imageExtension = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
-const maxPreviews = 60;
-
-const previews = new Map<string, string>();
-const byName = new Map<string, string>();
-
-const basenameOf = (path: string) => path.split('/').at(-1) ?? path;
+/** Only what the hub shows as a picture. Anything else is a file. */
+const imageExtension = /\.(png|jpe?g|gif|webp)$/i;
 
 export const isImagePath = (path: string) => imageExtension.test(path.trim());
-
-export const isImageFile = (file: File) => file.type.startsWith('image/') || isImagePath(file.name);
-
-export function rememberPreview(path: string, dataUrl: string) {
-  if (previews.size >= maxPreviews) {
-    const oldest = previews.keys().next().value;
-    if (oldest !== undefined) previews.delete(oldest);
-  }
-  previews.set(path, dataUrl);
-  byName.set(basenameOf(path), dataUrl);
-}
-
-export function previewOf(path: string): string | undefined {
-  return previews.get(path) ?? byName.get(basenameOf(path));
-}
 
 const extensionForType: Readonly<Record<string, string>> = {
   'image/png': 'png',

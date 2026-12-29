@@ -224,6 +224,8 @@ export function createAgentWork({ machines, clock, agents }: Services) {
         );
         if (!removed.ok) return refusedByGit(removed.problem, machine);
       }
+      const cleared = await agents.removeAttachments(workspace, id);
+      if (!cleared.ok) return cleared;
       agents.forget(workspace, latest.value, 'agent_removed');
       return done({ done: true });
     },

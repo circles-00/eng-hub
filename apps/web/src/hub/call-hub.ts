@@ -86,7 +86,7 @@ interface LooseInput {
   body?: unknown;
 }
 
-function addressOf(path: string, params: LooseInput['params'], query: LooseInput['query']) {
+export function addressOf(path: string, params: LooseInput['params'], query?: LooseInput['query']) {
   const address = path.replaceAll(/:(\w+)/g, (_, name) => encodeURIComponent(params?.[name] ?? ''));
   const search = new URLSearchParams();
   for (const [name, value] of Object.entries(query ?? {})) {
