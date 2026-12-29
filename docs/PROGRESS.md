@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S7 (`task/S7-app-deploy`) and S16 (`task/S16-live-session-details`). S17 (`134a04f`) and S15 (`5b5784e`) are merged on `build`. **Last pass:** 2026-12-29.
+**Now running:** S16 fix round (`task/S16-live-session-details`) and S10 (`task/S10-project-library`). S17 (`134a04f`), S15 (`5b5784e`), and S7 (`b6052ab`) are merged on `build`. **Last pass:** 2026-12-29.
 
 ## Handover
 
@@ -39,9 +39,9 @@ Not tried yet: live runs with Claude (haiku), Codex (`gpt-6-luna`), and agy in o
 
 ### 3. After that, in the order the user approved
 
-1. **S16:** background shells, subagents and other live details of a session, with everything the terminal shows. Currently in independent verification (`task/S16-live-session-details`).
-2. **S7:** install as an app, notifications, Docker, Tailscale HTTPS, backup, export. Currently in its one fix round (`task/S7-app-deploy`).
-3. **S10:** rules, skills and profiles per project.
+1. **S16:** background shells, subagents and other live details of a session, with everything the terminal shows. Currently in its one fix round (`task/S16-live-session-details`).
+2. **S7:** merged (`b6052ab`).
+3. **S10:** rules, skills and profiles per project. Currently building (`task/S10-project-library`).
 4. **S13:** full terminal controls, notifications in the app with sound and mute.
 5. **S8:** the "Later" list, failure drills, guides, final audit with all browser tests.
 
@@ -54,7 +54,8 @@ Done on `build`:
 - Review header spacing, stripping CI bot HTML comments (`<!-- ... -->`), and rendering GitHub/GitLab `:emoji:` shortcodes in Markdown (`2fe550b`).
 - Full-screen toggle (`Maximize2` / `Exit full screen` + `Esc`) on the agent's local Changes side panel (`95ec024`).
 - Paste images/text and drag-and-drop files anywhere onto the agent chat, with clickable inline image thumbnails and full-size viewer dialog in both composer and sent messages (and CSP `img-src 'self' blob: data:`).
-- Keep `cwd` in the worktree for safety (never run worktree agents from project root), and put a copyable `cd <folder> && <tool> --resume` command inside the `...` → **About this agent** dialog (keeping the header uncluttered; user wants clean, intuitive UX without clogged headers).
+- Keep `cwd` in the worktree for safety (never run worktree agents from project root), and put a copyable `cd <folder> && <tool> --resume <id>` command inside the `...` → **About this agent** dialog (keeping the header uncluttered; user wants clean, intuitive UX without clogged headers) (`a79a4d7`, `1eee71d`).
+- Fix Send on plain HTTP LAN origins (`randomId()` fallback for `crypto.randomUUID`, `e616684`), update built-in conflict rules to forbid running tests against local dev databases (`d3a48ab`), and cache GitHub/GitLab lists and changes by default with manual Refresh buttons instead of 60 s background polling (`e67976e`).
 
 Still to build (next slice / follow-up):
 - **Conflict local changes grouping:** On a conflict-fix agent's local Changes view, group files into **Conflicted / resolved conflict files** (expanded by default so the user can focus on them) vs **Staged / non-conflicted merge files** (collapsed by default), so 200+ clean-merged files don't drown out the actual conflict resolutions.
@@ -100,9 +101,9 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S4 | AI review, findings, follow-ups, ticket coverage | RV-2 to RV-6 RV-17 | S2 S3 | merged |
 | S5 | Agents: runtime, list, terminal, mobile controls, worktrees, "Fix this" | AG-1 to AG-6 AG-8 RV-7 | S2 S3 | merged |
 | S6 | Day: Jira, tickets, timer, worklogs, blockers, risks, waiting on, quick add, Today | DY | S1 | merged |
-| S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | building |
+| S7 | Install as an app, notifications, Docker, Tailscale HTTPS, backup, export | SY-2 to SY-5 AG-7 WS-6 | S5 S6 | merged |
 | S9 | User's changes: time stays local, log time by hand first, tickets in workflow order, filters with current sprint on | DY-1 DY-3 DY-5 | S6 | merged |
-| S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | ready |
+| S10 | User's request: rules, skills and profiles per project, over the workspace's | SK-6 RV-17 | S5 S9 | building |
 | S11 | User's request: choose the tool and model of an AI review (Claude Code, Codex, agy first) | RV-19 | S4 | merged |
 | S12 | User's request: one web interface for Claude Code, Codex and Antigravity, plugged into live sessions, terminal as fallback (decision 0018) | AG-1 to AG-6 AG-8 to AG-11 | S5 | merged |
 | S13 | User's request: full terminal controls, notifications in the app with sound and mute | AG-7 AG-12 | S7 S12 | waiting |
@@ -235,3 +236,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-29: paused S15 and S17 at 97% of the Claude usage limit. The user continues with Antigravity. Everything needed is under Handover.
 - 2026-12-29: Antigravity resumed. Rechecked S17 (`70813e6`): all faults A–G, ignored-file overwrite protection, shared `Branches` contract tests, and 390/360/1440 px UI checks passed. Merged S17 into `build` (`134a04f`): `bun run check` 1288/1288 pass, `e2e/reviews.e2e.ts` + `e2e/review.e2e.ts` + `e2e/gallery.e2e.ts` 99/99 pass. Restarted `bun dev`. S15 fix round and S7 build running in parallel.
 - 2026-12-29: S15 fix round finished (`1626dc7`), merged `build` into S15 (resolved 6 import/contract conflicts), dry-ran workspace migration `0010_old_golden_guardian.sql` on a copy of `data/` (both workspaces migrated `10→11`, `integrity_check: ok`, all 21 tables preserved), and merged S15 into `build` (`5b5784e`): `bun run check` 1343/1343 pass, `e2e/agents.e2e.ts` + `e2e/agent-scroll.e2e.ts` + `e2e/gallery.e2e.ts` 93/93 pass. Restarted `bun dev`. Started S16 in parallel with S7.
+- 2026-12-29: S7 verified independently (3 blockers: Docker Compose env/bridge, approval push payload, `ImportWorkspaceDialog` raw file input & mobile clipping), fixed in its one fix round (`fa481e2`), hub migration `0003_notifications.sql` dry-run on `data/hub.sqlite` (integrity ok, all rows preserved), and merged into `build` (`b6052ab`): S7 unit/contract/isolation suites 301/301 pass, `e2e/pwa-export.e2e.ts` + `e2e/workspaces.e2e.ts` 45/45 pass. Also shipped user UX fixes on `build` (Opening flash, full-width review tables, conflict header + local changes + Back return-to, header spacing + HTML comments/emojis, full-screen local changes, inline `[Image #N]` paste/drop + wide viewer, exact resume command in About, plain-HTTP `randomId()` Send fix, DB-safe conflict rules, cached-by-default forge lists/changes with Refresh button). Started S10 alongside S16's fix round.
