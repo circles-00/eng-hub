@@ -45,3 +45,33 @@ One call for the current context, proposed time entries at the end of a session,
 - Screenshots at 390, 820 and 1440 px, light and dark. What was not run for real.
 
 Part 2, later: findings as a to-do list, and asking the user a question.
+
+## Part 2
+
+**Branch:** `task/S18-mcp-part-2`, in `.claude/worktrees/s18-mcp-part-2`. Part 1 is merged (`9e81c8d`); its choices are in decision 0020.
+
+### Findings as a to-do list
+
+- A tool gives the open findings of the change that a branch belongs to. An agent of the hub is matched by its own worktree and change, a terminal by the repository's address and branch that the caller names. If nothing or more than one matches, say so and don't guess.
+- The agent marks a finding "fixed, please check", with a short note. That is a mark of its own beside the finding's state. Closing, dismissing, posting or replying stays with the user, and no tool can do it.
+- In the review, such a finding shows who marked it, when and the note, and the user can accept it or say that it isn't fixed. Findings that the user already closed can't be marked. New commits or a new review must not lose the mark or show it at the wrong finding.
+- The text of findings was written by others or by a model: keep it marked as untrusted.
+
+### Asking the user
+
+- A tool asks one question, with up to four choices or free text, and waits. The question shows in the app where questions of agents show today, names the connection or agent that asks, and sends the notification of S7. The answer goes back as the tool's result.
+- Read the current docs, and test with the installed versions, how long a call may wait in Claude Code and Codex, and in agy for terminals. Use what keeps the call alive if the protocol has it. If time runs out, the tool says that there is no answer yet and gives an ID, and a second tool asks for the answer later. An answer that comes late must not be lost.
+- A question ends when it is answered, when the user dismisses it, when its connection is revoked or its agent ends, and after a day. A limit on open questions per connection keeps a runaway agent from flooding the phone.
+- The question is written by a model: show it as plain text, never as a link to press or as something from the hub itself, and never ask for passwords there. Say in the tool's description that secrets don't belong in it.
+- The notification must not carry the question's text if the ones of today don't carry such text.
+
+### Traps
+
+- Everything of part 1 still holds: isolation test for every tool and route, audit, archived workspaces read only, nothing leaves the hub, nothing in a log.
+- The endpoint has no sessions, and `maxSubscriptions` is 0, so that a revoked token has nothing left open. A waiting call is something open: revoking must end it at once. A hub restart must not lose a question.
+- The next free workspace migration is `0013`. S13 is built at the same time, in the agent page's terminal and in notifications: keep changes to shared files small, and S13 takes no workspace migration.
+- `docs/DESIGN.md`. No new buttons in headers.
+
+### Proof to return
+
+As in part 1, and: a real client that waits, is answered in the browser and gets the answer; the same with a restart of the hub in between, a revoked token, no answer, and a late one.
