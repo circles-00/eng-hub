@@ -10,6 +10,7 @@ import type {
 } from '@eng/core';
 import {
   addNote,
+  approvalsOf,
   changesRequestedIn,
   type ForgeWorld,
   findWorldChange,
@@ -193,6 +194,7 @@ function toForgeChange(world: ForgeWorld, change: WorldChange): ForgeChange {
     checks: world.mayReadDetails ? change.checks : 'unknown',
     conflicts: change.conflicts,
     changesRequested: changesRequestedIn(change),
+    approvals: approvalsOf(change),
     mine: change.author === world.me,
     request:
       open.length > 0

@@ -28,6 +28,8 @@ const changeSchema = z.object({
   conflicts: z.boolean().nullable(),
   /** Reviewers whose request for changes still stands, and whether they were asked to look again. */
   changesRequested: z.array(z.object({ by: z.string(), askedAgain: z.boolean() })),
+  /** Reviewers whose approval still stands, and whether the forge needs no more of them. */
+  approvals: z.object({ by: z.array(z.string()), enough: z.boolean() }),
   mine: z.boolean(),
   /** Null when the user's review is not being asked for. */
   request: z

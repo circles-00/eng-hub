@@ -62,6 +62,7 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
           checks: 'passed',
           conflicts: false,
           changesRequested: [],
+          approvals: { by: [], enough: true },
           mine: false,
           request: { at: '2026-01-04T09:00:00.000Z', groups: [] },
           reviewed: null,
@@ -127,6 +128,22 @@ export function testForge(name: string, open: (world: ForgeWorld) => Forge) {
       for (const request of change.requests) request.open = false;
       change.reviews.push({ author: 'ana', verdict: 'approve', commit });
       expect((await listed())?.changesRequested).toEqual([]);
+    });
+
+    test('approvals that stand are told, and whether more are needed', async () => {
+      const { world, forge } = start();
+      const commit = 'abc';
+      const change = addWorldChange(world, { author: 'sam', approvalsNeeded: 2 });
+      const listed = async () => (await read(forge.listMine()))[0]?.approvals;
+      expect(await listed()).toEqual({ by: [], enough: false });
+      change.reviews.push({ author: 'ana', verdict: 'approve', commit });
+      change.reviews.push({ author: 'ana', verdict: 'comment', commit });
+      expect(await listed()).toEqual({ by: ['ana'], enough: false });
+      change.reviews.push({ author: 'ben', verdict: 'approve', commit });
+      expect(await listed()).toEqual({ by: ['ana', 'ben'], enough: true });
+      expect((await read(forge.readChange(change))).approvals.by).toEqual(['ana', 'ben']);
+      change.reviews.push({ author: 'ana', verdict: 'request_changes', commit });
+      expect(await listed()).toEqual({ by: ['ben'], enough: false });
     });
 
     test('the user and a repository are found', async () => {

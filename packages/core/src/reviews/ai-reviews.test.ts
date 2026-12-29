@@ -152,6 +152,7 @@ async function setupWorkspace({ others = 0 } = {}) {
       checks: 'passed',
       conflicts: false,
       changesRequested: [],
+      approvals: { by: [], enough: true },
       mine: false,
       request: { at: '2026-01-03T09:00:00.000Z', groups: [] },
       reviewed: null,

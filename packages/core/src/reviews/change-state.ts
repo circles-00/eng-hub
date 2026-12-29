@@ -33,6 +33,7 @@ export function toChange(
     // Changes that were saved before these were read don't have them until the next reading.
     conflicts: listed.conflicts ?? null,
     changesRequested: listed.changesRequested ?? [],
+    approvals: listed.approvals ?? { by: [], enough: false },
     id: change.id,
     service,
     review: reviewStateOf(change),

@@ -55,6 +55,8 @@ export interface ForgeChange extends ChangeRef {
   conflicts: boolean | null;
   /** Reviewers whose request for changes still stands. */
   changesRequested: { by: string; askedAgain: boolean }[];
+  /** Reviewers whose approval still stands, and whether no more are needed. */
+  approvals: { by: string[]; enough: boolean };
   mine: boolean;
   /** Set while the user's review is being asked for. */
   request: { at: string; groups: string[] } | null;

@@ -18,7 +18,7 @@ export const changeFields = `fragment ChangeFields on PullRequest {
   headRefName baseRefName headRefOid isCrossRepository
   additions deletions changedFiles
   statusCheckRollup { state }
-  mergeable
+  mergeable reviewDecision
   latestOpinionatedReviews(first: 30) { nodes { state author { login } } }
   reviewRequests(first: 50) { nodes { ${reviewer} } }
   timelineItems(last: 50, itemTypes: [REVIEW_REQUESTED_EVENT]) {
@@ -61,6 +61,8 @@ export const changeSchema = z.object({
   changedFiles: z.number(),
   statusCheckRollup: z.object({ state: z.string() }).nullable(),
   mergeable: z.string(),
+  // Null where no review is required.
+  reviewDecision: z.string().nullable(),
   latestOpinionatedReviews: z
     .object({
       nodes: z.array(
@@ -134,6 +136,12 @@ export function toForgeChange(change: GithubChange, context: Context): ForgeChan
         : (checksByState[state] ?? 'unknown'),
     conflicts: conflictsByState[change.mergeable] ?? null,
     changesRequested: changesRequestedIn(change),
+    approvals: {
+      by: (change.latestOpinionatedReviews?.nodes ?? []).flatMap((review) =>
+        review?.state === 'APPROVED' ? [review.author?.login ?? 'ghost'] : [],
+      ),
+      enough: change.reviewDecision !== 'REVIEW_REQUIRED',
+    },
     mine: change.viewerDidAuthor,
     request: requestIn(change, context),
     reviewed: review ? { commit: review.commit?.oid ?? null } : null,
