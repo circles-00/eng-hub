@@ -1,7 +1,10 @@
 import type { AuditAction, ConnectionCheck, ConnectionService, Project } from '@eng/contracts';
 import type {
   StoredAgent,
+  StoredAgentSettings,
   StoredAiReview,
+  StoredCalendar,
+  StoredCalendarEvent,
   StoredChange,
   StoredDayNote,
   StoredDetail,
@@ -17,6 +20,7 @@ import type {
   StoredReviewSettings,
   StoredSubmission,
   StoredTimeEntry,
+  StoredToolUsageRecord,
   StoredUserQuestion,
   StoredViewedFile,
 } from '@eng/core';
@@ -86,6 +90,10 @@ export const followUps = sqliteTable(
   (table) => [index('follow_ups_change').on(table.changeId)],
 );
 export const reviewSettings = sqliteTable('review_settings', records<StoredReviewSettings>());
+export const agentSettings = sqliteTable('agent_settings', records<StoredAgentSettings>());
+export const toolUsage = sqliteTable('tool_usage', records<StoredToolUsageRecord>());
+export const calendars = sqliteTable('calendars', records<StoredCalendar>());
+export const calendarEvents = sqliteTable('calendar_events', records<StoredCalendarEvent>());
 export const timeEntries = sqliteTable('time_entries', records<StoredTimeEntry>());
 export const removedTimeEntries = sqliteTable('removed_time_entries', records<{ id: string }>());
 export const dayNotes = sqliteTable('day_notes', records<StoredDayNote>());

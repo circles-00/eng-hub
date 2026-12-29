@@ -31,6 +31,11 @@ export function isForge(service: string): service is ForgeName {
   return service === 'github' || service === 'gitlab';
 }
 
+/** Whether asking the forge for something else would fail in the same way. */
+export function isForEveryRequest({ kind }: ForgeProblem): boolean {
+  return kind === 'token_refused' || kind === 'rate_limited' || kind === 'unreachable';
+}
+
 export function fromForge({ kind, message }: ForgeProblem) {
   if (kind === 'not_found') return refused('not_found', message);
   return refused(kind === 'refused' ? 'conflict' : 'unavailable', message);

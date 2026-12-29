@@ -4,14 +4,14 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** nothing here. S8 part 1 is merged (`9d0b0b2`). Next, once agy's work is merged: S8 part 2, which starts with what part 1 had to leave because agy had changed the files:
+**Now running:** nothing here. agy's S20 (multi-page settings with collapsible sidebar, per-tool tabs, keyring/PATH detection & Fix with an agent CTA, directory-default agents with Work vs Analyse & plan modes, tool usage, Outlook/ICS calendars, reworked Today, and review horizontal scroll fix; workspace migration `0014`) and Claude's S8 part 1 (`9d0b0b2`) are merged. Next: S8 part 2, which starts with what part 1 had to leave because agy had changed the files:
 - `onWorkspaceChange` in `shell.tsx`: go to the list of the same kind when the page is of one item.
 - `addWorktree` in `working-copies.ts`: when the commit can't be fetched, fetch `refs/pull/<n>/head` or `refs/merge-requests/<n>/head` and check that it has the commit.
 - `contracts/src/export.ts` and `export-import.ts`: check IDs, paths and names at import, before the workspace folder is made.
 - The places marked `<!-- After the new settings pages are merged` in `docs/guide/`.
 - For the user to decide: the setup command and the machine check print the install line of `herdr-core`, so the hidden name reaches the user.
 
-S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
+S20, S8 part 1 (`9d0b0b2`), S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. The next free workspace migration is `0015`. **Last pass:** 2026-12-29.
 
 **Two orchestrators at once (2026-12-29).** An `agy` session of the user works in this project too. Neither touches the other's area, worktrees, branches or uncommitted files.
 - **agy:** settings (tabs for each tool, more pages, the collapsible navigation on the left), finding out which tools are installed and signed in, the start agent dialog (directory, defaults, work or planning mode, its prompt), and the horizontal scroll on the review page. A workspace migration there is `0014`.

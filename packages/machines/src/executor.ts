@@ -37,6 +37,9 @@ export function createExecutor({ locator, checkOwn, ssh, home }: Options) {
 
   const environment: Record<string, string> = { HOME: home };
   for (const name of passedOn) environment[name] = process.env[name] ?? '';
+  if (home === process.env.HOME && process.env.DBUS_SESSION_BUS_ADDRESS) {
+    environment.DBUS_SESSION_BUS_ADDRESS = process.env.DBUS_SESSION_BUS_ADDRESS;
+  }
   // SSH's messages are read by `connectionProblem`.
   const sshEnvironment = { HOME: home, PATH: environment.PATH ?? '', LC_ALL: 'C' };
 

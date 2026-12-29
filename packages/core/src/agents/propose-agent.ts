@@ -10,6 +10,7 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { findChange } from '../reviews/change-state';
 import { noSuchProject } from '../reviews/projects';
+import { guidelinesFor, longestGuidelines } from './guidelines';
 import { proposeConflictFix } from './propose-conflict-fix';
 import { oneLine, quoted } from './quote';
 
@@ -24,12 +25,22 @@ export async function proposeAgent(
   services: ProposalServices,
   source: AgentSource,
 ): Promise<Result<AgentProposal>> {
+  const guidelines = guidelinesFor(source);
   switch (source.kind) {
     case 'project': {
       const project = workspace.projects.find(source.projectId);
       if (!project) return noSuchProject();
-      return done({ prompt: '', projectId: project.id, needsWorktree: false, note: null });
+      return done({
+        prompt: '',
+        guidelines,
+        projectId: project.id,
+        needsWorktree: false,
+        note: null,
+      });
     }
+    case 'directory':
+    case 'fix':
+      return done({ prompt: '', guidelines, projectId: null, needsWorktree: false, note: null });
     case 'ticket':
       return proposeForTicket(workspace, services, source);
     case 'findings':
@@ -45,6 +56,7 @@ async function proposeForTicket(
   { ticketKey, connectionId }: AgentSource & { kind: 'ticket' },
 ): Promise<Result<AgentProposal>> {
   const projectId = projectForTicket(ticketKey, workspace.projects.list())?.id ?? null;
+  const guidelines = guidelinesFor({ kind: 'ticket', ticketKey, connectionId });
   const ticket =
     connectionId === null
       ? undefined
@@ -57,7 +69,8 @@ async function proposeForTicket(
       ? `Only the key is filled in, because the ticket could not be read. ${ticket.problem.message}`
       : null;
     return done({
-      prompt: `Work on ${ticketKey}${about}\n`,
+      prompt: `${ticketKey}${about}`,
+      guidelines,
       projectId,
       needsWorktree: false,
       note,
@@ -65,12 +78,13 @@ async function proposeForTicket(
   }
   const { summary, description, comments } = ticket.value;
   const parts = [
-    `Work on ${ticketKey}: ${quoted(summary)}`,
+    `${ticketKey}: ${quoted(oneLine(summary))}`,
     description.trim() && `The ticket says:\n\n${quoted(description.trim())}`,
     comments.length > 0 &&
       `Its comments:\n\n${comments.map(({ author, body }) => `${quoted(author)}: ${quoted(body.trim())}`).join('\n\n')}`,
   ];
-  return done({ ...fitted(parts.filter(Boolean).join('\n\n')), projectId, needsWorktree: false });
+  const text = parts.filter(Boolean).join('\n\n');
+  return done({ ...fitted(text, longestGuidelines), guidelines, projectId, needsWorktree: false });
 }
 
 /** One prompt for one or more findings of a change. Dismissed ones are not for fixing. */
@@ -100,8 +114,11 @@ function proposeFix(
   const list = remarks.map(
     (remark, index) => `${index + 1}. ${describePlace(remark.place)}\n${describeFinding(remark)}`,
   );
+  const { prompt, note } = fitted([heading, change, ...list].join('\n\n'), closing.length);
   return done({
-    ...fitted([heading, change, ...list, closing].join('\n\n')),
+    prompt: `${prompt}\n\n${closing}`,
+    note,
+    guidelines: null,
     projectId: project?.id ?? null,
     needsWorktree: true,
   });
@@ -144,10 +161,12 @@ function describePlace(place: Place): string {
   return `${path}, ${lines}${side === 'old' ? ' before the change' : ''}`;
 }
 
-function fitted(prompt: string): Pick<AgentProposal, 'prompt' | 'note'> {
-  if (prompt.length <= longestPrompt) return { prompt, note: null };
+/** Leaves room for the rules that come after it, which must never be what is cut. */
+function fitted(text: string, rules: number): Pick<AgentProposal, 'prompt' | 'note'> {
+  const longest = longestPrompt - rules - 2;
+  if (text.length <= longest) return { prompt: text, note: null };
   return {
-    prompt: prompt.slice(0, longestPrompt),
+    prompt: text.slice(0, longest),
     note: 'This is longer than a prompt can be, so its end is missing.',
   };
 }

@@ -1,8 +1,10 @@
 import type {
+  AgentDefaults,
   AgentPermissions,
   AgentSource,
   AgentTool,
   AiReview,
+  CalendarConnection,
   DayNoteKind,
   FollowUpThread,
   LibraryKind,
@@ -13,6 +15,9 @@ import type {
   Remark,
   ReviewSettings,
   Submission,
+  TodayCalendarEvent,
+  ToolUsageItem,
+  UsageRefreshMinutes,
   UserQuestion,
   WaitingPrompt,
 } from '@eng/contracts';
@@ -21,6 +26,7 @@ import type { AgentActivity } from './agent-runtime';
 import type {
   ForgeChange,
   ForgeChangeDetail,
+  ForgeComment,
   ForgeDiff,
   ForgeProblem,
   ForgeThread,
@@ -55,6 +61,17 @@ export interface StoredChange {
   looked: { commit: string; at: string } | null;
   /** The head commit when a review was last posted from here. */
   reviewedCommit: string | null;
+  /** For the user's own changes, read without opening them. */
+  feedback?: StoredFeedback;
+}
+
+/** What others said on a change and is not settled, cut short. */
+export interface StoredFeedback {
+  readAt: string;
+  /** Which update of the change it is from. Null when it could not be read. */
+  updatedAt: string | null;
+  /** Newest first. */
+  comments: Pick<ForgeComment, 'id' | 'author' | 'body' | 'at' | 'url'>[];
 }
 
 /** Which changes a connection listed when it was last asked. The ID is that of the connection. */
@@ -174,6 +191,22 @@ export interface StoredReviewSettings extends ReviewSettings {
   id: string;
 }
 
+/** There is one, under the ID `settings`, once the user has saved it. */
+export interface StoredAgentSettings extends AgentDefaults {
+  id: string;
+}
+
+/** Cached tool usage snapshots (`id = "${machineId}:${tool}"`) plus `id = "settings"` for refresh interval. */
+export type StoredToolUsageRecord =
+  | { id: 'settings'; kind: 'settings'; refreshMinutes: UsageRefreshMinutes }
+  | (ToolUsageItem & { kind: 'snapshot' });
+
+export interface StoredCalendar extends CalendarConnection {
+  username: string | null;
+}
+
+export type StoredCalendarEvent = TodayCalendarEvent;
+
 /** Everything about projects and reviews that a workspace keeps. */
 export interface ReviewStores {
   readonly projects: Records<Project>;
@@ -240,9 +273,9 @@ export interface StoredAgent {
   source: AgentSource;
   machineId: string;
   device: string;
-  repository: string;
-  /** Agents that were started before projects had rules and skills of their own don't have it. */
-  projectId?: string;
+  repository: string | null;
+  /** Agents that were started before projects had rules and skills of their own don't have it; null for standalone directory agents. */
+  projectId?: string | null;
   /** The copy of the rules and skills that it was started with, from the home folder. */
   library?: string;
   /** The user's own checkout, as a full path. */

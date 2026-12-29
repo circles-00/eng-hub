@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { workspaceExportSchema } from '@eng/contracts';
+import { defaultAgentDefaults, workspaceExportSchema } from '@eng/contracts';
 import { createFakeClock, createFakeWorkspaceContexts, createFakeWorkspaces } from '@eng/testing';
+import { readAgentDefaults } from '../agents/agent-settings';
 import { listConnections, saveConnection } from './connections';
 import { exportWorkspace, importWorkspace } from './export-import';
 import { createWorkspace } from './workspaces';
@@ -161,5 +162,31 @@ test('refuses importing when a workspace with the same name exists, unless renam
   if (renamed.ok) {
     expect(renamed.value.name).toBe('Work copy');
     expect(renamed.value.colour).toBe('teal');
+  }
+});
+
+test('an imported workspace starts with agents that only commit, whatever the file says', () => {
+  const clock = createFakeClock();
+  const contexts = createFakeWorkspaceContexts(clock);
+  const source = contexts.create('source');
+  source.agentSettings.save({
+    ...{ id: 'settings', ...defaultAgentDefaults },
+    ...{ workMode: 'plan', prPolicy: 'auto_pr' },
+  });
+  const bundle = exportWorkspace(source, { name: 'Work', colour: 'cobalt' }, clock);
+  expect(bundle.agentSettings).toMatchObject({ prPolicy: 'auto_pr' });
+
+  const stores = { workspaces: createFakeWorkspaces(), contexts };
+  const imported = importWorkspace(stores, { bundle });
+  if (!imported.ok) throw new Error(imported.problem.message);
+  expect(readAgentDefaults(contexts.open(imported.value.id))).toMatchObject({
+    workMode: 'plan',
+    prPolicy: 'commit_only',
+  });
+
+  const { prPolicy: _, ...without } = defaultAgentDefaults;
+  for (const agentSettings of [without, { ...without, prPolicy: 'always' }]) {
+    const file = workspaceExportSchema.parse({ ...bundle, agentSettings });
+    expect(file.agentSettings?.prPolicy).toBe('commit_only');
   }
 });

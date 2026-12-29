@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { agentDefaultsSchema } from './agent-settings';
+import { agentPrPolicySchema } from './agents';
+import { calendarProviderSchema, calendarRefreshMinutesSchema } from './calendars';
 import { connectionServices } from './connections';
 import { dayNoteKindSchema } from './day';
 import { forgeNameSchema } from './forges';
@@ -96,6 +99,15 @@ const exportedDayNoteSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
+const exportedCalendarSchema = z.object({
+  id: z.string(),
+  provider: calendarProviderSchema,
+  label: z.string(),
+  host: z.string(),
+  enabled: z.boolean(),
+  refreshMinutes: calendarRefreshMinutesSchema,
+});
+
 /**
  * Portable snapshot of one workspace, without any tokens, passwords, or private keys (WS-6).
  */
@@ -114,6 +126,11 @@ export const workspaceExportSchema = z.object({
   /** Exports from before projects could differ don't have it. */
   projectLibrary: z.array(exportedProjectItemSchema).default([]),
   reviewSettings: reviewSettingsSchema.nullable(),
+  agentSettings: agentDefaultsSchema
+    .extend({ prPolicy: agentPrPolicySchema.catch('commit_only') })
+    .nullable()
+    .optional(),
+  calendars: z.array(exportedCalendarSchema).optional(),
   timeEntries: z.array(exportedTimeEntrySchema),
   dayNotes: z.array(exportedDayNoteSchema),
 });

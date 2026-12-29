@@ -1,9 +1,15 @@
 // "Dependency rules" in docs/ARCHITECTURE.md and docs/decisions/0002, as code.
 // Used by .dependency-cruiser.mjs and check-references.ts.
 
-const adapters = ['db', 'machines', 'agent-runtime', 'review-tools', 'forge', 'jira'].map(
-  (name) => `packages/${name}`,
-);
+const adapters = [
+  'db',
+  'machines',
+  'agent-runtime',
+  'review-tools',
+  'forge',
+  'jira',
+  'calendar',
+].map((name) => `packages/${name}`);
 const contracts = 'packages/contracts';
 const core = 'packages/core';
 const diff = 'packages/diff';

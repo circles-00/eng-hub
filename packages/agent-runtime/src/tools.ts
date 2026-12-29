@@ -20,6 +20,9 @@ export interface Prepared {
   program: string;
   path: string;
   home: string;
+  resolvedFolder: string;
+  xdgRuntimeDir: string | null;
+  dbusAddress: string | null;
   hasConversation: boolean;
   library: string;
   emptyMcp: string;

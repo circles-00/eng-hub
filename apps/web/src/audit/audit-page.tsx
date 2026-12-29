@@ -74,6 +74,12 @@ const actions: Record<AuditAction, string> = {
   terminal_connected: 'Connected a terminal',
   terminal_revoked: 'Revoked a terminal',
   tool_used: 'Used a tool of this hub',
+  agent_settings_changed: 'Changed the agent settings',
+  tool_usage_checked: 'Checked coding tool usage',
+  calendar_added: 'Connected a calendar',
+  calendar_changed: 'Changed a calendar',
+  calendar_synced: 'Synced a calendar',
+  calendar_removed: 'Removed a calendar',
   question_answered: 'Answered a question',
   question_dismissed: 'Dismissed a question',
 };

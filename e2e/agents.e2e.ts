@@ -43,6 +43,9 @@ async function openCommands(page: Page) {
   if (isPhone(page)) await page.getByRole('button', { name: 'More to send' }).click();
   await page.getByRole('button', { name: 'Commands' }).click();
 }
+/** What the user wrote to start it, and under it the rules that the dialog showed. */
+const withRules = (prompt: string) =>
+  expect.stringMatching(new RegExp(`^${prompt}\\n\\nHow to work:[^]*Do not push`));
 const agentIn = (page: Page) => new URL(page.url()).pathname.split('/').at(-1) ?? '';
 const agentPage = /\/agents\/[^/?]+(\?from=.+)?$/;
 
@@ -143,7 +146,7 @@ test('an agent is started, answered, told more, looked at and removed', async ({
   await expect(prompt).toHaveValue('');
   await expect(said(page)).toContainText('Cap it at five');
   expect(await github({ do: 'agent_told', id })).toMatchObject({
-    prompts: ['Retry refunds that time out', 'Cap it at five'],
+    prompts: [withRules('Retry refunds that time out'), 'Cap it at five'],
   });
 
   // Its changes open in the viewer for reviews, and comments go back as one prompt.
@@ -316,7 +319,7 @@ test('a prompt that would run in the shell is refused, and its text is kept', as
   await expect(prompt).toHaveValue('  !touch file');
   await expectAccessible(page);
   expect(await github({ do: 'agent_told', id })).toMatchObject({
-    prompts: ['Look at the refunds'],
+    prompts: [withRules('Look at the refunds')],
   });
 });
 
@@ -834,7 +837,7 @@ test('what is sent while it works waits, is sent now or taken back, and goes the
   await expectAccessible(page);
   await waiting.getByRole('button', { name: '3 messages wait' }).click();
   await expect(waiting.getByRole('listitem')).toHaveCount(3);
-  expect(await told()).toEqual(['Go']);
+  expect(await told()).toEqual([withRules('Go')]);
   await page.waitForTimeout(700);
 
   // A long one opens on a press. None passes the one before it, so only the first has a button.
@@ -864,19 +867,19 @@ test('what is sent while it works waits, is sent now or taken back, and goes the
       .click({ timeout: 2_000 })
       .catch(() => 'It was gone already');
   await Promise.all([press(page), press(other)]);
-  await expect.poll(told).toEqual(['Go', long]);
+  await expect.poll(told).toEqual([withRules('Go'), long]);
   await expect(waiting.getByRole('listitem')).toHaveCount(1);
   await other.close();
 
   // The rest goes by itself once the agent is done, and then it works on that.
   await github({ do: 'agent', id, seen: { activity: 'waiting' } });
-  await expect.poll(told).toEqual(['Go', long, 'second']);
+  await expect.poll(told).toEqual([withRules('Go'), long, 'second']);
   await expect(waiting).toBeHidden();
 
   // What is typed can go now too.
   await prompt.fill('right away');
   await page.getByRole('button', { name: 'Send now', exact: true }).click();
-  await expect.poll(told).toEqual(['Go', long, 'second', 'right away']);
+  await expect.poll(told).toEqual([withRules('Go'), long, 'second', 'right away']);
 
   // Nothing that waits answers a question, and sending now is not offered then.
   await queue('after the question');
@@ -927,7 +930,7 @@ test('Enter sends or queues with a keyboard, and makes a new line with a finger'
   await prompt.press('Enter');
   if (hasTouch) {
     await expect(prompt).toHaveValue('one\n');
-    expect(await told()).toEqual(['Go']);
+    expect(await told()).toEqual([withRules('Go')]);
     return;
   }
   await expect(waiting).toContainText('one');
@@ -936,7 +939,7 @@ test('Enter sends or queues with a keyboard, and makes a new line with a finger'
   await prompt.fill('two');
   await expect(page.getByText(/^Enter queues it until the agent is done/)).toBeVisible();
   await prompt.press('Control+Enter');
-  await expect.poll(told).toEqual(['Go', 'one', 'two']);
+  await expect.poll(told).toEqual([withRules('Go'), 'one', 'two']);
   await expect(waiting).toBeHidden();
   // With an empty box it sends what waits.
   await prompt.fill('later');
@@ -944,7 +947,7 @@ test('Enter sends or queues with a keyboard, and makes a new line with a finger'
   await expect(waiting).toContainText('later');
   await expect(prompt).toHaveValue('');
   await prompt.press('Control+Enter');
-  await expect.poll(told).toEqual(['Go', 'one', 'two', 'later']);
+  await expect.poll(told).toEqual([withRules('Go'), 'one', 'two', 'later']);
 
   // Held down it sends once.
   await github({ do: 'agent', id, seen: { activity: 'waiting' } });
@@ -956,7 +959,7 @@ test('Enter sends or queues with a keyboard, and makes a new line with a finger'
     await page.waitForTimeout(60);
   }
   await page.keyboard.up('Enter');
-  await expect.poll(told).toEqual(['Go', 'one', 'two', 'later', 'three']);
+  await expect.poll(told).toEqual([withRules('Go'), 'one', 'two', 'later', 'three']);
 
   // The box grows, and then scrolls.
   const height = async () => (await prompt.boundingBox())?.height ?? 0;
@@ -1025,7 +1028,9 @@ test('a command is found by typing, and what it opens is answered in the page', 
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('The hub knows no command /exi');
   await expect(prompt).toHaveValue('/exi');
-  expect(await github({ do: 'agent_told', id })).toMatchObject({ prompts: ['Go', '/theme'] });
+  expect(await github({ do: 'agent_told', id })).toMatchObject({
+    prompts: [withRules('Go'), '/theme'],
+  });
 });
 
 test('the mode and model of a session from elsewhere are shown and changed while it runs', async ({

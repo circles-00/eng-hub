@@ -1,4 +1,9 @@
-import type { Workspace, WorkspaceColour, WorkspaceExport } from '@eng/contracts';
+import {
+  defaultAgentDefaults,
+  type Workspace,
+  type WorkspaceColour,
+  type WorkspaceExport,
+} from '@eng/contracts';
 import { newId } from '../new-id';
 import type { Clock } from '../ports/clock';
 import type { StoredWorkspace, WorkspaceRepository } from '../ports/hub-repositories';
@@ -14,6 +19,7 @@ export function exportWorkspace(
   clock: Clock,
 ): WorkspaceExport {
   const settings = workspace.reviewSettings.find('settings');
+  const agentDefaults = workspace.agentSettings.find('settings');
   const bundle: WorkspaceExport = {
     version: 1,
     exportedAt: clock.now().toISOString(),
@@ -40,6 +46,27 @@ export function exportWorkspace(
     sharedItemsOn: workspace.sharedItemsOn.list().map(({ id }) => id),
     projectLibrary: workspace.projectLibrary.list(),
     reviewSettings: settings ? { tool: settings.tool, choices: settings.choices } : null,
+    agentSettings: agentDefaults
+      ? {
+          locationMode: agentDefaults.locationMode,
+          defaultDirectory: agentDefaults.defaultDirectory,
+          defaultWorktree: agentDefaults.defaultWorktree,
+          workMode: agentDefaults.workMode,
+          prPolicy: agentDefaults.prPolicy,
+          tool: agentDefaults.tool,
+          choices: agentDefaults.choices,
+        }
+      : null,
+    calendars: workspace.calendars
+      .list()
+      .map(({ id, provider, label, host, enabled, refreshMinutes }) => ({
+        id,
+        provider,
+        label,
+        host,
+        enabled,
+        refreshMinutes,
+      })),
     timeEntries: workspace.timeEntries.list().map((entry) =>
       entry.startedAt !== undefined
         ? {
@@ -122,6 +149,14 @@ export function importWorkspace(
     }
     if (input.bundle.reviewSettings) {
       context.reviewSettings.save({ id: 'settings', ...input.bundle.reviewSettings });
+    }
+    if (input.bundle.agentSettings) {
+      // Letting agents push is a choice of the user, and a file doesn't make it for them.
+      const { prPolicy } = defaultAgentDefaults;
+      context.agentSettings.save({ id: 'settings', ...input.bundle.agentSettings, prPolicy });
+    }
+    for (const calendar of input.bundle.calendars ?? []) {
+      context.calendars.save({ ...calendar, username: null, lastSync: null });
     }
     for (const entry of input.bundle.timeEntries) {
       if ('startedAt' in entry) {

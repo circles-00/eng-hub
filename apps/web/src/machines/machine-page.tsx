@@ -23,6 +23,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { RefreshCw, Send, SquareTerminal, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { FixWithAgentButton } from '../agents/fix-with-agent-button';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import { formatAgo } from '../shared/format-time';
@@ -94,7 +95,8 @@ function MachineDetails({ machine }: { machine: Machine }) {
   );
 }
 
-function ReadinessPanel({ machine: { id, check } }: { machine: Machine }) {
+function ReadinessPanel({ machine }: { machine: Machine }) {
+  const { id, check } = machine;
   const { id: workspaceId, archived } = useWorkspace();
   const run = useHubMutation(checkMachineRoute);
   const { mutate } = run;
@@ -140,6 +142,16 @@ function ReadinessPanel({ machine: { id, check } }: { machine: Machine }) {
                     <Command label={`the command that fixes ${partNames[part.part]}`}>
                       {part.command}
                     </Command>
+                  )}
+                  {part.part !== 'ssh' && part.part !== 'runner' && part.state !== 'signed_out' && (
+                    <div>
+                      <FixWithAgentButton
+                        machine={machine}
+                        toolName={partNames[part.part]}
+                        problem={part.problem}
+                        commandHint={part.command}
+                      />
+                    </div>
                   )}
                 </div>
               )}

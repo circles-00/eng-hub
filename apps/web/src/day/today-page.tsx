@@ -1,12 +1,7 @@
-import {
-  type AllWorkspacesTodayItem,
-  readAllWorkspacesTodayRoute,
-  readTodayRoute,
-} from '@eng/contracts';
+import { agentTools, readTodayRoute, refreshTodayRoute, type TodayResponse } from '@eng/contracts';
 import {
   Button,
   ButtonLink,
-  ColourSwatch,
   EmptyState,
   List,
   ListPlaceholder,
@@ -16,442 +11,426 @@ import {
   Panel,
   StatusMark,
   Switch,
+  Link as TextLink,
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { RefreshCw, Square } from 'lucide-react';
+import { ChevronRight, RefreshCw, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AgentStateMark } from '../agents/agent-words';
+import { StartAgentDialog } from '../agents/start-agent-dialog';
 import { Loaded } from '../hub/loaded';
-import { hubQuery } from '../hub/queries';
+import { hubQuery, useHubMutation } from '../hub/queries';
 import { formatAgo } from '../shared/format-time';
-import { useWorkspacePage } from '../shell/workspace';
+import { useWorkspace, useWorkspacePage } from '../shell/workspace';
+import { AllWorkspacesToday } from './all-workspaces-today';
 import styles from './day.module.css';
 import { useDayShell } from './day-shell-context';
-import { browserTimeZone, formatElapsed } from './format-duration';
+import { browserTimeZone, formatElapsed, formatTracked } from './format-duration';
 import { JiraFailure } from './jira-failure';
-import { useJiraTickets } from './jira-queries';
-import { LogTimeButton } from './log-time-button';
+import { sortTickets, useJiraTickets } from './jira-queries';
+import { whatNeedsYou } from './needs-you';
 import { NoteRow } from './note-row';
 import { ticketLink } from './ticket-link';
-import { TicketRow } from './ticket-row';
+import { type AgentToStart, EventRow, hasEnded, MyChangeRow, TodayTicketRow } from './today-rows';
+
+/** What the hub finds in the background shows up without a press. */
+const lookEveryMs = 60_000;
 
 export function TodayPage() {
-  const workspace = useWorkspacePage('Today');
+  useWorkspacePage('Today');
   const timeZone = browserTimeZone();
-  // DY-8: All workspaces Today view is strictly off by default and read-only.
-  const [allWorkspaces, setAllWorkspaces] = useState(false);
+  const [showsAll, setShowsAll] = useState(false);
+  const toggle = (
+    <Switch
+      label="All workspaces"
+      checked={showsAll}
+      onChange={(event) => setShowsAll(event.target.checked)}
+    />
+  );
+  if (!showsAll) return <WorkspaceToday timeZone={timeZone} toggle={toggle} />;
+  return (
+    <>
+      <PageHeader title="Today">{toggle}</PageHeader>
+      <AllWorkspacesToday timeZone={timeZone} />
+    </>
+  );
+}
+
+function WorkspaceToday({ timeZone, toggle }: { timeZone: string; toggle: React.ReactNode }) {
+  const workspace = useWorkspace();
+  const params = { workspaceId: workspace.id };
+  const query = useQuery({
+    ...hubQuery(readTodayRoute, { params, query: { tz: timeZone } }),
+    refetchInterval: lookEveryMs,
+  });
+  const refresh = useHubMutation(refreshTodayRoute);
+  const [agentToStart, setAgentToStart] = useState<AgentToStart>();
+  const today = query.data;
 
   return (
     <>
-      <PageHeader title="Today">
-        <Switch
-          label="All workspaces"
-          checked={allWorkspaces}
-          onChange={(event) => setAllWorkspaces(event.target.checked)}
-        />
+      <PageHeader
+        title="Today"
+        detail={
+          today && (
+            <>
+              {formatWeekday(today.date)} ·{' '}
+              <TextLink>
+                <Link to="/w/$workspaceId/time" params={params}>
+                  {formatTracked(today.todayLoggedSeconds)} logged
+                </Link>
+              </TextLink>
+            </>
+          )
+        }
+      >
+        {!workspace.archived && (
+          <Button
+            icon={RefreshCw}
+            pending={refresh.isPending}
+            onClick={() => refresh.mutate({ params })}
+          >
+            Refresh
+          </Button>
+        )}
+        {toggle}
       </PageHeader>
-      {allWorkspaces ? (
-        <AllWorkspacesTodayView timeZone={timeZone} />
-      ) : (
-        <WorkspaceTodayView workspaceId={workspace.id} timeZone={timeZone} />
+
+      {refresh.error && <Notice kind="error" title={refresh.error.message} />}
+      <Loaded query={query} label="Loading Today">
+        {(data) => <Sections today={data} timeZone={timeZone} onStartAgent={setAgentToStart} />}
+      </Loaded>
+
+      {agentToStart && (
+        <StartAgentDialog
+          source={agentToStart.source}
+          initialWorkMode={agentToStart.workMode}
+          onClose={() => setAgentToStart(undefined)}
+        />
       )}
     </>
   );
 }
 
-function WorkspaceTodayView({ workspaceId, timeZone }: { workspaceId: string; timeZone: string }) {
-  const { stopTimer, isBusy } = useDayShell();
-  const [now, setNow] = useState(Date.now);
-  const query = useQuery(
-    hubQuery(readTodayRoute, {
-      params: { workspaceId },
-      query: { tz: timeZone },
-    }),
-  );
+interface SectionsProps {
+  today: TodayResponse;
+  timeZone: string;
+  onStartAgent: (agent: AgentToStart) => void;
+}
 
+/** In the order of what needs the user first (DY-7). Sections with nothing to say stay away. */
+function Sections({ today, timeZone, onStartAgent }: SectionsProps) {
+  const { id: workspaceId, archived } = useWorkspace();
   const jira = useJiraTickets(workspaceId);
   const { inProgress, next } = sortTickets(jira);
+  const { needsYou, schedule, runningTimer, activeAgents, reviewsAwaiting } = today;
+
+  const { changes: myChanges, count: needsYouCount } = whatNeedsYou(today);
+  const dueIds = new Set([...needsYou.followUpsDue, ...needsYou.blockers].map(({ id }) => id));
+  const laterNotes = today.openNotes.filter(({ id }) => !dueIds.has(id));
+
+  const failedForges = today.forgeSources.filter(({ problem }) => problem);
   const isJiraKnown = Boolean(jira.connections.data) && jira.loading.length === 0;
-
-  useEffect(() => {
-    if (!query.data?.runningTimer) return;
-    const id = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(id);
-  }, [query.data?.runningTimer]);
-
-  return (
-    <Loaded query={query} label="Loading Today">
-      {(today) => {
-        const needsYouCount =
-          today.needsYou.agents.length +
-          today.needsYou.questions.length +
-          today.needsYou.followUpsDue.length +
-          today.needsYou.blockers.length;
-        const failedForges = today.forgeSources.filter((source) => source.problem !== null);
-
-        const isClear =
-          needsYouCount === 0 &&
-          today.runningTimer === null &&
-          inProgress.length === 0 &&
-          today.reviewsAwaiting.length === 0 &&
-          isJiraKnown &&
-          jira.failed.length === 0;
-
-        const needsYouIds = new Set([
-          ...today.needsYou.followUpsDue.map((n) => n.id),
-          ...today.needsYou.blockers.map((n) => n.id),
-        ]);
-        const otherOpenNotes = today.openNotes.filter((note) => !needsYouIds.has(note.id));
-
-        return (
-          <div className={styles.column}>
-            {isClear ? (
-              <Panel flush>
-                <EmptyState
-                  title="You are clear"
-                  action={
-                    next ? (
-                      <div className={styles.inlineRow}>
-                        <ButtonLink
-                          variant="main"
-                          link={<Link {...ticketLink(workspaceId, next.key, next.connectionId)} />}
-                        >
-                          Open {next.key}
-                        </ButtonLink>
-                        <LogTimeButton ticket={next} />
-                      </div>
-                    ) : jira.sites.length === 0 ? (
-                      <ButtonLink
-                        variant="main"
-                        link={<Link to="/w/$workspaceId/connections" params={{ workspaceId }} />}
-                      >
-                        Connect Jira
-                      </ButtonLink>
-                    ) : undefined
-                  }
-                >
-                  {next ? (
-                    <>
-                      Nothing needs you right now. Next assigned ticket:{' '}
-                      <code className={styles.mono}>{next.key}</code> — {next.summary}.
-                    </>
-                  ) : (
-                    'Nothing needs you right now. Use Quick add (⌘K) whenever a blocker, risk, or waiting-on item comes up.'
-                  )}
-                </EmptyState>
-              </Panel>
-            ) : (
-              <Panel flush>
-                {/* 1. What needs you now */}
-                <section className={styles.group}>
-                  <h2>
-                    Needs you <span className={styles.groupCount}>{needsYouCount}</span>
-                  </h2>
-                  {needsYouCount === 0 ? (
-                    <EmptyState title="You are clear">
-                      No agents, questions, due follow-ups, or open blockers need you right now.
-                    </EmptyState>
-                  ) : (
-                    <List label="Needs you">
-                      {today.needsYou.agents.map((agent) => (
-                        <ListRow
-                          key={agent.id}
-                          opener={
-                            <Link
-                              to="/w/$workspaceId/agents/$agentId"
-                              params={{ workspaceId, agentId: agent.id }}
-                            />
-                          }
-                          mark={<AgentStateMark state={agent.state} />}
-                          title={agent.title}
-                          detail={agent.why}
-                        />
-                      ))}
-                      {today.needsYou.questions.map(({ id, askedBy, text }) => (
-                        <ListRow
-                          key={id}
-                          opener={<Link to="/w/$workspaceId/agents" params={{ workspaceId }} />}
-                          mark={<StatusMark kind="attention">Asks you</StatusMark>}
-                          title={askedBy}
-                          detail={text}
-                        />
-                      ))}
-                      {today.needsYou.followUpsDue.map((note) => (
-                        <NoteRow key={note.id} note={note} todayDate={today.date} />
-                      ))}
-                      {today.needsYou.blockers.map((note) => (
-                        <NoteRow key={note.id} note={note} todayDate={today.date} />
-                      ))}
-                    </List>
-                  )}
-                </section>
-
-                {/* 2. Running timer */}
-                {today.runningTimer && (
-                  <section className={styles.group}>
-                    <h2>Running timer</h2>
-                    <List label="Running timer">
-                      <ListRow
-                        opener={
-                          <Link
-                            {...ticketLink(
-                              today.runningTimer.workspaceId,
-                              today.runningTimer.ticketKey,
-                              today.runningTimer.connectionId,
-                            )}
-                          />
-                        }
-                        mark={<StatusMark kind="progress">Running</StatusMark>}
-                        title={today.runningTimer.ticketSummary ?? today.runningTimer.ticketKey}
-                        detail={
-                          <>
-                            <code className={styles.mono}>{today.runningTimer.ticketKey}</code>
-                            {today.runningTimer.workspaceId !== workspaceId
-                              ? ` in ${today.runningTimer.workspaceName}`
-                              : ''}
-                          </>
-                        }
-                        meta={
-                          <span className={styles.tabular}>
-                            {formatElapsed(
-                              Math.floor((now - Date.parse(today.runningTimer.startedAt)) / 1_000),
-                            )}
-                          </span>
-                        }
-                        action={
-                          <Button
-                            icon={Square}
-                            disabled={isBusy}
-                            aria-label={`Stop running timer on ${today.runningTimer.ticketKey}`}
-                            onClick={stopTimer}
-                          >
-                            Stop timer
-                          </Button>
-                        }
-                      />
-                    </List>
-                  </section>
-                )}
-
-                {/* 3. Tickets in progress */}
-                <section className={styles.group}>
-                  <h2>
-                    Tickets in progress{' '}
-                    {isJiraKnown && <span className={styles.groupCount}>{inProgress.length}</span>}
-                  </h2>
-                  {jira.failed.map((failure) => (
-                    <div key={failure.connection.id} className={styles.groupNotice}>
-                      <JiraFailure failure={failure} />
-                    </div>
-                  ))}
-                  {inProgress.length > 0 && (
-                    <List label="Tickets in progress">
-                      {inProgress.map((ticket) => (
-                        <TicketRow
-                          key={`${ticket.connectionId}-${ticket.key}`}
-                          workspaceId={workspaceId}
-                          ticket={ticket}
-                          showSite={jira.sites.length > 1}
-                        />
-                      ))}
-                    </List>
-                  )}
-                  {jira.loading.map(({ connection, host }) => (
-                    <ListPlaceholder
-                      key={connection.id}
-                      label={`Loading tickets from ${host}`}
-                      rows={1}
-                    />
-                  ))}
-                  {inProgress.length === 0 && isJiraKnown && jira.failed.length === 0 && (
-                    <EmptyState
-                      title="No tickets in progress"
-                      action={
-                        next && (
-                          <ButtonLink
-                            link={
-                              <Link {...ticketLink(workspaceId, next.key, next.connectionId)} />
-                            }
-                          >
-                            Open {next.key}
-                          </ButtonLink>
-                        )
-                      }
-                    >
-                      {next
-                        ? `Next assigned ticket: ${next.key}, ${next.summary}.`
-                        : 'Assigned in-progress Jira tickets appear here.'}
-                    </EmptyState>
-                  )}
-                </section>
-
-                {/* 4. Changes awaiting review */}
-                <section className={styles.group}>
-                  <h2>
-                    Changes awaiting review{' '}
-                    <span className={styles.groupCount}>{today.reviewsAwaiting.length}</span>
-                  </h2>
-                  {failedForges.map((source) => (
-                    <div key={source.connectionId} className={styles.groupNotice}>
-                      <Notice kind="error" title={`${source.label} could not be refreshed`}>
-                        <p>{source.problem}</p>
-                        <Button icon={RefreshCw} onClick={() => query.refetch()}>
-                          Retry
-                        </Button>
-                      </Notice>
-                    </div>
-                  ))}
-                  {today.reviewsAwaiting.length === 0 ? (
-                    <EmptyState title="No changes awaiting your review" />
-                  ) : (
-                    <List label="Changes awaiting review">
-                      {today.reviewsAwaiting.map((review) => (
-                        <ListRow
-                          key={review.id}
-                          opener={<a href={`/w/${workspaceId}/reviews/${review.id}`} />}
-                          mark={
-                            <StatusMark
-                              kind={review.reviewState === 'updated' ? 'attention' : 'idle'}
-                            >
-                              {review.reviewState === 'updated' ? 'Updated' : 'New'}
-                            </StatusMark>
-                          }
-                          title={review.title}
-                          detail={`${review.repository} #${review.number}, by ${review.author}`}
-                          meta={formatAgo(review.requestedAt ?? review.updatedAt)}
-                        />
-                      ))}
-                    </List>
-                  )}
-                </section>
-              </Panel>
-            )}
-
-            {otherOpenNotes.length > 0 && (
-              <Panel title="Risks and upcoming follow-ups" flush>
-                <List label="Risks and upcoming follow-ups">
-                  {otherOpenNotes.map((note) => (
-                    <NoteRow key={note.id} note={note} todayDate={today.date} />
-                  ))}
-                </List>
-              </Panel>
-            )}
-          </div>
-        );
-      }}
-    </Loaded>
-  );
-}
-
-function sortTickets({ loaded }: Pick<ReturnType<typeof useJiraTickets>, 'loaded'>) {
-  const tickets = loaded.flatMap(({ data }) => data.tickets);
-  const toDo = tickets.filter(({ statusCategory }) => statusCategory === 'todo');
-  return {
-    inProgress: tickets.filter(({ statusCategory }) => statusCategory === 'in_progress'),
-    next: toDo.find(({ inCurrentSprint }) => inCurrentSprint) ?? toDo[0],
-  };
-}
-
-/** Strictly read-only overview showing ONLY counts and titles grouped by workspace (DY-8). */
-function AllWorkspacesTodayView({ timeZone }: { timeZone: string }) {
-  const query = useQuery(hubQuery(readAllWorkspacesTodayRoute, { query: { tz: timeZone } }));
+  const hasTickets = inProgress.length + jira.failed.length + jira.loading.length > 0;
+  const hasReviews = reviewsAwaiting.length + failedForges.length > 0;
+  const hasJira = jira.sites.length > 0;
+  const hasCalendar = schedule.calendarsCount > 0;
+  const isClear =
+    needsYouCount === 0 &&
+    !runningTimer &&
+    schedule.events.length === 0 &&
+    !schedule.syncProblem &&
+    activeAgents.length === 0 &&
+    !hasReviews &&
+    !hasTickets &&
+    isJiraKnown;
 
   return (
     <div className={styles.column}>
-      <Notice
-        kind="info"
-        title="Read-only overview across all workspaces. Open a workspace to take action."
-      />
-      <Loaded query={query} label="Loading all workspaces overview">
-        {({ workspaces }) =>
-          workspaces.length === 0 ? (
-            <Panel flush>
-              <EmptyState title="No active workspaces" />
-            </Panel>
-          ) : (
-            <div className={styles.column}>
-              {workspaces.map((item) => (
-                <ReadOnlyWorkspacePanel key={item.workspaceId} item={item} />
-              ))}
+      {needsYouCount > 0 && (
+        <Panel title={`Needs you (${needsYouCount})`} flush>
+          <List label="Needs you">
+            {needsYou.agents.map((agent) => (
+              <ListRow
+                key={agent.id}
+                opener={
+                  <Link
+                    to="/w/$workspaceId/agents/$agentId"
+                    params={{ workspaceId, agentId: agent.id }}
+                  />
+                }
+                mark={<AgentStateMark state={agent.state} />}
+                title={agent.title}
+                detail={agent.why}
+              />
+            ))}
+            {needsYou.questions.map(({ id, askedBy, text }) => (
+              <ListRow
+                key={id}
+                opener={<Link to="/w/$workspaceId/agents" params={{ workspaceId }} />}
+                mark={<StatusMark kind="attention">Asks you</StatusMark>}
+                title={askedBy}
+                detail={text}
+              />
+            ))}
+            {[...needsYou.followUpsDue, ...needsYou.blockers].map((note) => (
+              <NoteRow key={note.id} note={note} todayDate={today.date} />
+            ))}
+            {myChanges.map((item) => (
+              <MyChangeRow key={item.id} {...{ workspaceId, archived, item, onStartAgent }} />
+            ))}
+          </List>
+        </Panel>
+      )}
+
+      {isClear && (
+        <Panel flush>
+          <EmptyState
+            title="You are clear"
+            action={
+              !archived &&
+              !(hasJira && hasCalendar) && <ConnectLinks {...{ hasJira, hasCalendar }} />
+            }
+          >
+            Nothing needs you now. Quick add notes a blocker, a risk, or someone you wait for.
+          </EmptyState>
+        </Panel>
+      )}
+
+      {runningTimer && <TimerPanel timer={runningTimer} />}
+      <SchedulePanel schedule={schedule} timeZone={timeZone} />
+
+      {(hasTickets || next) && (
+        <Panel title={inProgress.length > 0 || !next ? 'Tickets in progress' : 'Next ticket'} flush>
+          {jira.failed.map((failure) => (
+            <div key={failure.connection.id} className={styles.groupNotice}>
+              <JiraFailure failure={failure} />
             </div>
-          )
-        }
-      </Loaded>
+          ))}
+          {inProgress.length > 0 ? (
+            <List label="Tickets in progress">
+              {inProgress.map((ticket) => (
+                <TodayTicketRow
+                  key={`${ticket.connectionId}-${ticket.key}`}
+                  showSite={jira.sites.length > 1}
+                  {...{ workspaceId, archived, ticket, onStartAgent }}
+                />
+              ))}
+            </List>
+          ) : (
+            next && (
+              <List label="Next ticket">
+                <TodayTicketRow
+                  ticket={next}
+                  showSite={jira.sites.length > 1}
+                  {...{ workspaceId, archived, onStartAgent }}
+                />
+              </List>
+            )
+          )}
+          {jira.loading.map(({ connection, host }) => (
+            <ListPlaceholder key={connection.id} label={`Loading tickets from ${host}`} rows={1} />
+          ))}
+        </Panel>
+      )}
+
+      {hasReviews && (
+        <Panel title="Changes awaiting review" flush>
+          {failedForges.map(({ connectionId, label, problem }) => (
+            <div key={connectionId} className={styles.groupNotice}>
+              <Notice kind="error" title={`${label} could not be refreshed`}>
+                <p>{problem}</p>
+              </Notice>
+            </div>
+          ))}
+          {reviewsAwaiting.length > 0 && (
+            <List label="Changes awaiting review">
+              {reviewsAwaiting.map((review) => (
+                <ListRow
+                  key={review.id}
+                  opener={
+                    <Link
+                      to="/w/$workspaceId/reviews/$changeId"
+                      params={{ workspaceId, changeId: review.id }}
+                    />
+                  }
+                  mark={
+                    <StatusMark kind={review.reviewState === 'updated' ? 'attention' : 'idle'}>
+                      {review.reviewState === 'updated' ? 'Updated' : 'New'}
+                    </StatusMark>
+                  }
+                  title={review.title}
+                  detail={
+                    <>
+                      <code className={styles.mono}>
+                        {review.repository} #{review.number}
+                      </code>{' '}
+                      by {review.author}
+                      {review.checks === 'failed' && ' · Checks failed'}
+                    </>
+                  }
+                  meta={formatAgo(review.requestedAt ?? review.updatedAt)}
+                />
+              ))}
+            </List>
+          )}
+        </Panel>
+      )}
+
+      {activeAgents.length > 0 && (
+        <Panel title="Agents at work" flush>
+          <List label="Agents at work">
+            {activeAgents.map((agent) => (
+              <ListRow
+                key={agent.id}
+                opener={
+                  <Link
+                    to="/w/$workspaceId/agents/$agentId"
+                    params={{ workspaceId, agentId: agent.id }}
+                  />
+                }
+                mark={<AgentStateMark state={agent.state} />}
+                title={agent.title}
+                detail={[
+                  `${agentTools[agent.tool].name} on ${agent.device}`,
+                  agent.repository ?? agent.folder,
+                  agent.doing,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                meta={formatAgo(agent.changedAt)}
+              />
+            ))}
+          </List>
+        </Panel>
+      )}
+
+      {laterNotes.length > 0 && (
+        <Panel title="Risks and later follow-ups" flush>
+          <List label="Risks and later follow-ups">
+            {laterNotes.map((note) => (
+              <NoteRow key={note.id} note={note} todayDate={today.date} />
+            ))}
+          </List>
+        </Panel>
+      )}
     </div>
   );
 }
 
-function ReadOnlyWorkspacePanel({ item }: { item: AllWorkspacesTodayItem }) {
-  const params = { workspaceId: item.workspaceId };
-  const jira = useJiraTickets(item.workspaceId);
-  const { inProgress } = sortTickets(jira);
+/** What Today could show that the workspace doesn't have yet. */
+function ConnectLinks({ hasJira, hasCalendar }: { hasJira: boolean; hasCalendar: boolean }) {
+  const params = { workspaceId: useWorkspace().id };
   return (
-    <Panel>
-      <div className={styles.column}>
-        <div className={styles.workspaceRowHeader}>
-          <div className={styles.workspaceIdentity}>
-            <ColourSwatch colour={item.workspaceColour} />
-            <strong>{item.workspaceName}</strong>
-            {item.counts.timerRunning && item.titles.timerTicket && (
-              <StatusMark kind="progress">{`Timer: ${item.titles.timerTicket}`}</StatusMark>
-            )}
-          </div>
-          <ButtonLink link={<Link to="/w/$workspaceId/today" params={params} />}>
-            Open workspace
-          </ButtonLink>
-        </div>
+    <div className={styles.inlineRow}>
+      {!hasJira && (
+        <ButtonLink link={<Link to="/w/$workspaceId/connections" params={params} />}>
+          Connect Jira
+        </ButtonLink>
+      )}
+      {!hasCalendar && (
+        <ButtonLink link={<Link to="/w/$workspaceId/settings/integrations" params={params} />}>
+          Connect calendar
+        </ButtonLink>
+      )}
+    </div>
+  );
+}
 
-        {item.problem && <Notice kind="error" title={item.problem} />}
-
-        {!item.damaged && (
-          <dl className={styles.facts}>
-            <dt>Needs you ({item.counts.needsYou})</dt>
-            <dd>
-              {item.titles.needsYou.length === 0 ? (
-                <span className={styles.muted}>None</span>
-              ) : (
-                <ul className={styles.readOnlyList}>
-                  {item.titles.needsYou.map((title) => (
-                    <li key={title}>{title}</li>
-                  ))}
-                </ul>
-              )}
-            </dd>
-            <dt>In progress{jira.loading.length === 0 && ` (${inProgress.length})`}</dt>
-            <dd>
-              {inProgress.length > 0 && (
-                <ul className={styles.readOnlyList}>
-                  {inProgress.map(({ connectionId, key, summary }) => (
-                    <li key={`${connectionId}-${key}`}>{`${key}: ${summary}`}</li>
-                  ))}
-                </ul>
-              )}
-              {jira.failed.map(({ connection, error }) => (
-                <StatusMark key={connection.id} kind="failure">
-                  {error.message}
-                </StatusMark>
-              ))}
-              {jira.loading.length > 0 && <span className={styles.muted}>Asking Jira</span>}
-              {inProgress.length + jira.failed.length + jira.loading.length === 0 && (
-                <span className={styles.muted}>None</span>
-              )}
-            </dd>
-            <dt>Awaiting review ({item.counts.reviewsAwaiting})</dt>
-            <dd>
-              {item.titles.reviewsAwaiting.length === 0 ? (
-                <span className={styles.muted}>None</span>
-              ) : (
-                <ul className={styles.readOnlyList}>
-                  {item.titles.reviewsAwaiting.map((title) => (
-                    <li key={title}>{title}</li>
-                  ))}
-                </ul>
-              )}
-            </dd>
-          </dl>
-        )}
-      </div>
+function TimerPanel({ timer }: { timer: NonNullable<TodayResponse['runningTimer']> }) {
+  const workspace = useWorkspace();
+  const { stopTimer, isBusy } = useDayShell();
+  const now = useNow(1_000);
+  const { workspaceId, workspaceName, ticketKey, ticketSummary, connectionId, startedAt } = timer;
+  return (
+    <Panel title="Running timer" flush>
+      <List label="Running timer">
+        <ListRow
+          opener={<Link {...ticketLink(workspaceId, ticketKey, connectionId)} />}
+          mark={<StatusMark kind="progress">Running</StatusMark>}
+          title={ticketSummary ?? ticketKey}
+          detail={
+            <>
+              <code className={styles.mono}>{ticketKey}</code>
+              {workspaceId !== workspace.id && ` in ${workspaceName}`}
+            </>
+          }
+          meta={formatElapsed(Math.floor((now - Date.parse(startedAt)) / 1_000))}
+          action={
+            <Button
+              icon={Square}
+              disabled={isBusy}
+              aria-label={`Stop running timer on ${ticketKey}`}
+              onClick={stopTimer}
+            >
+              Stop
+            </Button>
+          }
+        />
+      </List>
     </Panel>
   );
 }
+
+/** What is still ahead. Meetings that ended are folded away under it. */
+function SchedulePanel({
+  schedule,
+  timeZone,
+}: {
+  schedule: TodayResponse['schedule'];
+  timeZone: string;
+}) {
+  const now = useNow(30_000);
+  const { events, syncProblem } = schedule;
+  if (events.length === 0 && !syncProblem) return null;
+  const ended = events.filter((event) => hasEnded(event, now));
+  const ahead = events.filter((event) => !hasEnded(event, now));
+  return (
+    <Panel title="Schedule" flush>
+      {syncProblem && (
+        <div className={styles.groupNotice}>
+          <Notice kind="warning" title={syncProblem} />
+        </div>
+      )}
+      {ahead.length > 0 && (
+        <List label="Schedule">
+          {ahead.map((event) => (
+            <EventRow key={event.id} event={event} nowMs={now} timeZone={timeZone} />
+          ))}
+        </List>
+      )}
+      {ended.length > 0 && (
+        <details className={styles.ended}>
+          <summary>
+            <ChevronRight size={16} aria-hidden />
+            {ahead.length === 0 && 'No more meetings today. '}
+            {ended.length} ended
+          </summary>
+          <List label="Ended meetings">
+            {ended.map((event) => (
+              <EventRow key={event.id} event={event} nowMs={now} timeZone={timeZone} />
+            ))}
+          </List>
+        </details>
+      )}
+    </Panel>
+  );
+}
+
+function useNow(everyMs: number): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(id);
+  }, [everyMs]);
+  return now;
+}
+
+const formatWeekday = (date: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+  }).format(new Date(`${date}T00:00:00Z`));

@@ -6,13 +6,16 @@ import {
 } from '@eng/contracts';
 import { Button, EmptyState, List, ListRow, Notice, Panel, StatusMark } from '@eng/ui';
 import { RefreshCw } from 'lucide-react';
+import { FixWithAgentButton } from '../agents/fix-with-agent-button';
 import { useHubMutation } from '../hub/queries';
+import { canAgentFix, isKeyringOnly } from '../review/tool-state';
 import { formatAgo } from '../shared/format-time';
 import { useWorkspace } from '../shell/workspace';
 import styles from './machines.module.css';
 
 /** Which coding tools are installed on this machine and whether each can run AI reviews. */
-export function ReviewToolsPanel({ machine: { id, device, tools } }: { machine: Machine }) {
+export function ReviewToolsPanel({ machine }: { machine: Machine }) {
+  const { id, device, tools } = machine;
   const { id: workspaceId, archived } = useWorkspace();
   const find = useHubMutation(findReviewToolsRoute);
 
@@ -51,6 +54,15 @@ export function ReviewToolsPanel({ machine: { id, device, tools } }: { machine: 
                 {item.problem && (
                   <div className={styles.fix}>
                     <p>{item.problem}</p>
+                    {canAgentFix(item) && (
+                      <div>
+                        <FixWithAgentButton
+                          machine={machine}
+                          toolName={reviewToolNames[item.tool]}
+                          problem={item.problem}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </ListRow>
@@ -70,7 +82,10 @@ export function ReviewToolsPanel({ machine: { id, device, tools } }: { machine: 
 
 function ToolMark({ tool }: { tool: FoundTool }) {
   if (!tool.path) return <StatusMark kind="off">Not installed</StatusMark>;
-  if (!tool.canReview) return <StatusMark kind="attention">Can't review</StatusMark>;
+  if (isKeyringOnly(tool)) {
+    return <StatusMark kind="note">Agents ready · Keyring sign-in</StatusMark>;
+  }
+  if (!tool.canReview) return <StatusMark kind="attention">Can&apos;t review</StatusMark>;
   if (tool.signedIn === false) return <StatusMark kind="attention">Not signed in</StatusMark>;
   return <StatusMark kind="success">Ready</StatusMark>;
 }

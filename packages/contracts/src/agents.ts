@@ -238,6 +238,8 @@ export function unknownCommand(tool: AgentTool, prompt: string): string | undefi
 /** What an agent was started for. */
 export const agentSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('project'), projectId: z.string() }),
+  z.object({ kind: z.literal('directory'), directory: z.string() }),
+  z.object({ kind: z.literal('fix'), target: z.string() }),
   z.object({
     kind: z.literal('ticket'),
     ticketKey: ticketKeySchema,
@@ -331,8 +333,24 @@ const promptSchema = z
   .min(1, 'Write what it should do.')
   .max(longestPrompt, 'This prompt is too long.');
 
+export const agentWorkModeSchema = z.enum(['work', 'plan']);
+export type AgentWorkMode = z.infer<typeof agentWorkModeSchema>;
+
+export const agentPrPolicySchema = z.enum(['commit_only', 'pr_on_approve', 'auto_pr']);
+export type AgentPrPolicy = z.infer<typeof agentPrPolicySchema>;
+
+/** The hub adds the chosen one to the prompt, so it can't disagree with what was chosen. */
+const agentGuidelinesSchema = z.object({
+  plan: z.string(),
+  work: z.record(agentPrPolicySchema, z.string()),
+});
+
+export type AgentGuidelines = z.infer<typeof agentGuidelinesSchema>;
+
 const agentProposalSchema = z.object({
   prompt: z.string(),
+  /** Null when what it is for has rules of its own. */
+  guidelines: agentGuidelinesSchema.nullable(),
   /** Null when no project is known for it, so that the user has to choose. */
   projectId: z.string().nullable(),
   /** It can only be done in a worktree of its own. */
@@ -361,13 +379,23 @@ export const startAgentRoute = {
   path: '/api/w/:workspaceId/agents',
   body: z.object({
     source: agentSourceSchema,
-    projectId: z.string(),
+    projectId: z.string().nullable(),
+    directory: z
+      .string()
+      .trim()
+      .min(1, 'Choose a directory.')
+      .max(1_000, 'This directory path is too long.')
+      .refine((value) => !value.includes('\0') && !value.includes('\n'), 'Invalid directory path.')
+      .optional(),
     machineId: z.string(),
     worktree: z.boolean(),
     tool: agentToolSchema,
     model: modelSchema.nullable(),
     permissions: agentPermissionsSchema,
     prompt: promptSchema,
+    /** Without it, the agent is told nothing but the prompt. */
+    workMode: agentWorkModeSchema.optional(),
+    prPolicy: agentPrPolicySchema.optional(),
   }),
   response: agentSchema,
   slow: true,

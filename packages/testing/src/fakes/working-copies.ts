@@ -18,6 +18,7 @@ const base = 'b'.repeat(40);
 /** Worktrees in memory, by their full path. A checkout is there as soon as something asks for it. */
 export function createFakeWorkingCopies() {
   const works = new Map<string, FakeWork>();
+  const plainFolders = new Set<string>();
   let problem: string | undefined;
 
   function workIn(folder: string, branch: string | null = null): FakeWork {
@@ -56,7 +57,16 @@ export function createFakeWorkingCopies() {
         const folder = makeWorktree(place, branch);
         return { folder, commit: from.commit ?? base, stale: false };
       }),
-    head: async () => answer(() => base),
+    locate: async (_, folder, checkouts) =>
+      answer(() => {
+        const full = (path: string) => path.replace(/^~/, '/home/sam').replace(/\/$/, '');
+        const checkout = checkouts.find((each) => `${full(folder)}/`.startsWith(`${full(each)}/`));
+        return { isRepository: !plainFolders.has(folder), checkout: checkout ?? null };
+      }),
+    head: async (_, folder) =>
+      plainFolders.has(folder)
+        ? { ok: false, problem: { kind: 'git', message: 'fatal: not a git repository' } }
+        : answer(() => base),
     loss: async (_, { folder }) =>
       answer(() => {
         const { uncommitted, ignored, commits } = workIn(folder);
@@ -89,6 +99,8 @@ export function createFakeWorkingCopies() {
     ...createFakeBranches(answer, makeWorktree, (folder) => workIn(folder).uncommitted),
     work: workIn,
     has: (folder: string) => works.has(folder),
+    /** A folder that no repository is in. */
+    addPlainFolder: (folder: string) => void plainFolders.add(folder),
     /** Makes Git refuse everything, until it is called without a message. */
     refuse(message?: string) {
       problem = message;

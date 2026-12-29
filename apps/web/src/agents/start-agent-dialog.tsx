@@ -1,12 +1,19 @@
 import {
+  type AgentDefaults,
+  type AgentLocationMode,
   type AgentPermissions,
   type AgentProposal,
+  type AgentPrPolicy,
   type AgentSource,
+  type AgentTool,
+  type AgentWorkMode,
   agentToolSchema,
   agentTools,
+  defaultAgentDefaults,
   listMachinesRoute,
   listProjectsRoute,
   proposeAgentRoute,
+  readAgentDefaultsRoute,
   startAgentRoute,
 } from '@eng/contracts';
 import {
@@ -17,48 +24,84 @@ import {
   Notice,
   Select,
   TextArea,
+  TextField,
   Link as TextLink,
 } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { Bot } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { HubError } from '../hub/call-hub';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import { ModelFields } from '../review/model-fields';
-import { findToolOnMachine } from '../review/review-tools';
-import { setting } from '../shared/browser-memory';
+import { findToolOnMachine, validateModelInput } from '../review/review-tools';
 import { useDraft } from '../shared/use-draft';
-import { useSetting } from '../shared/use-setting';
 import { useWorkspace } from '../shell/workspace';
 import { modelChoice, PermissionsField, permissionsFor } from './agent-settings-dialog';
 import styles from './agents.module.css';
 import { ConflictPlace, ConflictRules, useConflictPlace } from './conflict-place';
 
-const lastTool = setting('agent.tool', agentToolSchema.options, 'claude');
-
 interface StartAgentDialogProps {
-  /** What it is for. Without it, the user picks a project. */
+  /** What it is for. Without it, the user starts in a directory (by default) or project. */
   source?: AgentSource;
+  initialMachineId?: string | undefined;
+  initialDirectory?: string | undefined;
+  initialPrompt?: string | undefined;
+  initialWorkMode?: AgentWorkMode | undefined;
   onClose: () => void;
 }
 
-const blank: AgentProposal = { prompt: '', projectId: null, needsWorktree: false, note: null };
-
-export function StartAgentDialog({ source, onClose }: StartAgentDialogProps) {
+export function StartAgentDialog({
+  source,
+  initialMachineId,
+  initialDirectory,
+  initialPrompt,
+  initialWorkMode,
+  onClose,
+}: StartAgentDialogProps) {
   const { id: workspaceId } = useWorkspace();
+  const params = { workspaceId };
+  const defaultsQuery = useQuery(hubQuery(readAgentDefaultsRoute, { params }));
+  const defaults = defaultsQuery.data;
+
   const proposal = useQuery({
     ...hubQuery(proposeAgentRoute, {
-      params: { workspaceId },
-      body: { source: source ?? { kind: 'project', projectId: '' } },
+      params,
+      body: { source: source ?? { kind: 'directory', directory: '~' } },
     }),
-    enabled: source !== undefined,
+    enabled: initialPrompt === undefined,
     gcTime: 0,
-    // The user may be changing it by now.
     staleTime: 'static',
   });
-  const known = source ? proposal.data : blank;
-  if (known) return <StartForm source={source} proposal={known} onClose={onClose} />;
+
+  const readyDefaults = defaults ?? (defaultsQuery.isError ? defaultAgentDefaults : undefined);
+  const knownProposal: AgentProposal | undefined =
+    initialPrompt === undefined
+      ? proposal.data
+      : {
+          prompt: initialPrompt,
+          guidelines: null,
+          projectId: null,
+          needsWorktree: false,
+          note: null,
+        };
+
+  if (readyDefaults && knownProposal) {
+    return (
+      <StartForm
+        source={source}
+        proposal={knownProposal}
+        defaults={readyDefaults}
+        initialMachineId={initialMachineId}
+        initialDirectory={initialDirectory}
+        initialWorkMode={initialWorkMode}
+        onClose={onClose}
+      />
+    );
+  }
+
+  const loadError = proposal.error ?? defaultsQuery.error;
+
   return (
     <Dialog
       title={titleFor(source)}
@@ -67,16 +110,22 @@ export function StartAgentDialog({ source, onClose }: StartAgentDialogProps) {
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          {proposal.error && !isFinal(proposal.error) && (
-            <Button pending={proposal.isFetching} onClick={() => proposal.refetch()}>
+          {loadError && !isFinal(loadError) && (
+            <Button
+              pending={proposal.isFetching || defaultsQuery.isFetching}
+              onClick={() => {
+                void defaultsQuery.refetch();
+                if (initialPrompt === undefined) void proposal.refetch();
+              }}
+            >
               Try again
             </Button>
           )}
         </>
       }
     >
-      {proposal.error ? (
-        <Notice kind="error" title={proposal.error.message} />
+      {loadError ? (
+        <Notice kind="error" title={loadError.message} />
       ) : (
         <ListPlaceholder label="Writing a prompt to start from" rows={2} />
       )}
@@ -88,32 +137,90 @@ export function StartAgentDialog({ source, onClose }: StartAgentDialogProps) {
 const isFinal = (error: Error) => error instanceof HubError && error.code === 'conflict';
 
 const titleFor = (source: AgentSource | undefined) =>
-  source?.kind === 'conflicts' ? 'Fix conflicts with an agent' : 'Start an agent';
+  source?.kind === 'conflicts'
+    ? 'Fix conflicts with an agent'
+    : source?.kind === 'fix'
+      ? `Fix ${source.target}`
+      : 'Start an agent';
 
 interface StartFormProps {
   source: AgentSource | undefined;
   proposal: AgentProposal;
+  defaults: AgentDefaults;
+  initialMachineId?: string | undefined;
+  initialDirectory?: string | undefined;
+  initialWorkMode?: AgentWorkMode | undefined;
   onClose: () => void;
 }
 
-function StartForm({ source, proposal, onClose }: StartFormProps) {
+function StartForm({
+  source,
+  proposal,
+  defaults,
+  initialMachineId,
+  initialDirectory,
+  initialWorkMode,
+  onClose,
+}: StartFormProps) {
   const { id: workspaceId } = useWorkspace();
   const params = { workspaceId };
   const navigate = useNavigate();
   const projects = useQuery(hubQuery(listProjectsRoute, { params }));
   const machines = useQuery(hubQuery(listMachinesRoute, { params }));
-  const [chosenProject, setProject] = useState(proposal.projectId ?? '');
-  const [chosenMachine, setMachine] = useState('');
-  const [wantsWorktree, setWorktree] = useState(true);
-  const [tool, setTool] = useSetting(lastTool);
-  const [model, setModel] = useState(() => modelChoice(null));
-  const [wanted, setPermissions] = useState<AgentPermissions>('manual');
+
   const isForConflicts = source?.kind === 'conflicts';
-  const permissions = permissionsFor(tool, isForConflicts).includes(wanted) ? wanted : 'manual';
+  const isLockedToProject =
+    isForConflicts || source?.kind === 'project' || source?.kind === 'findings';
+  const isForFix = source?.kind === 'fix';
+
+  const [locationMode, setLocationMode] = useState<AgentLocationMode>(() =>
+    isLockedToProject ? 'project' : isForFix ? 'directory' : defaults.locationMode,
+  );
+  const [workMode, setWorkMode] = useState<AgentWorkMode>(
+    () => initialWorkMode ?? defaults.workMode,
+  );
+  // The choice counts for this start. The saved one is for tickets, and other starts only commit.
+  const [prPolicy, setPrPolicy] = useState<AgentPrPolicy>(
+    (source?.kind === 'ticket' ? defaults : defaultAgentDefaults).prPolicy,
+  );
+  const [chosenProject, setProject] = useState(
+    source?.kind === 'project' ? source.projectId : (proposal.projectId ?? ''),
+  );
+  const [chosenMachine, setMachine] = useState(initialMachineId ?? '');
+  const [directoryInput, setDirectoryInput] = useState<string>(() => {
+    if (initialDirectory) return initialDirectory;
+    if (source?.kind === 'directory') return source.directory;
+    return defaults.defaultDirectory || '~';
+  });
+  const [directoryTouched, setDirectoryTouched] = useState(
+    Boolean(initialDirectory || source?.kind === 'directory' || defaults.defaultDirectory !== '~'),
+  );
+  const [wantsWorktree, setWorktree] = useState(() =>
+    isForFix || initialDirectory === '~' ? false : defaults.defaultWorktree,
+  );
+
+  const [tool, setTool] = useState<AgentTool>(defaults.tool);
+  const [model, setModel] = useState(() =>
+    modelChoice(defaults.choices[defaults.tool]?.model ?? null),
+  );
+  const [wanted, setPermissions] = useState<AgentPermissions>(() => {
+    const mode = initialWorkMode ?? defaults.workMode;
+    if (mode === 'plan' && agentTools[defaults.tool].permissions.includes('plan')) {
+      return 'plan';
+    }
+    return defaults.choices[defaults.tool]?.permissions ?? 'manual';
+  });
+
+  const allowedPermissions = permissionsFor(tool, isForConflicts);
+  const permissions = allowedPermissions.includes(wanted) ? wanted : 'manual';
+
+  // Only the user's own words are kept, and those for analysing apart from those for working.
+  const purpose = initialWorkMode === 'plan' ? '.plan' : '';
   const draft = useDraft(
-    `new-agent.${workspaceId}.${source ? JSON.stringify(source) : 'any'}`,
+    `new-agent.${workspaceId}.${source ? JSON.stringify(source) : 'any'}${purpose}`,
     proposal.prompt,
   );
+
   const returnTo = useLocation({ select: ({ href }) => href });
   const start = useHubMutation(startAgentRoute, (agent) => {
     draft.discard();
@@ -126,42 +233,137 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
   });
 
   const allProjects = projects.data?.projects ?? [];
-  const project =
+  const allKnownMachines = machines.data?.machines ?? [];
+  const matchedProject =
     allProjects.find(({ id }) => id === chosenProject) ??
     (allProjects.length === 1 && !isForConflicts ? allProjects[0] : undefined);
-  const allMachines = (machines.data?.machines ?? []).filter(({ id }) => project?.checkouts[id]);
-  const usable = allMachines.filter(({ online }) => online !== false);
-  const machine = usable.find(({ id }) => id === chosenMachine) ?? usable[0];
+
+  const eligibleMachines =
+    locationMode === 'project'
+      ? allKnownMachines.filter(({ id }) => matchedProject?.checkouts[id])
+      : allKnownMachines;
+  const usableMachines = eligibleMachines.filter(({ online }) => online !== false);
+  const machine = usableMachines.find(({ id }) => id === chosenMachine) ?? usableMachines[0];
+
+  // If the user has not typed or saved a custom default directory yet, pre-fill a matched project checkout when available on this machine.
+  useEffect(() => {
+    if (directoryTouched || locationMode !== 'directory' || !machine) return;
+    const suggested =
+      matchedProject?.checkouts[machine.id] ||
+      allProjects.map((p) => p.checkouts[machine.id]).find(Boolean);
+    if (suggested) {
+      setDirectoryInput(suggested);
+    }
+  }, [directoryTouched, locationMode, machine, matchedProject, allProjects]);
+
+  const knownFoldersOnMachine = machine
+    ? [
+        ...new Set(
+          [
+            defaults.defaultDirectory,
+            ...allProjects
+              .map((p) => p.checkouts[machine.id])
+              .filter((v): v is string => Boolean(v)),
+            '~',
+          ].filter(Boolean),
+        ),
+      ]
+    : [];
+
   const conflicts = source?.kind === 'conflicts' ? source : undefined;
   const place = useConflictPlace(conflicts?.changeId, machine?.id);
-  const worktree = proposal.needsWorktree || wantsWorktree;
+  const effectiveDirectory = directoryInput.trim();
+  const isBareHome = locationMode === 'directory' && effectiveDirectory === '~';
+  const worktree = proposal.needsWorktree || (wantsWorktree && !isBareHome);
   const isLoaded = projects.data !== undefined && machines.data !== undefined;
   const problem = start.error ?? projects.error ?? machines.error;
 
+  function handleWorkModeChange(nextMode: AgentWorkMode) {
+    setWorkMode(nextMode);
+    if (nextMode === 'plan' && agentTools[tool].permissions.includes('plan')) {
+      setPermissions('plan');
+    } else if (nextMode === 'work' && wanted === 'plan') {
+      setPermissions(defaults.choices[tool]?.permissions ?? 'manual');
+    }
+  }
+
+  function handleToolChange(nextTool: AgentTool) {
+    setTool(nextTool);
+    const saved = defaults.choices[nextTool];
+    setModel(modelChoice(saved?.model ?? null));
+    if (workMode === 'plan' && agentTools[nextTool].permissions.includes('plan')) {
+      setPermissions('plan');
+    } else if (saved && agentTools[nextTool].permissions.includes(saved.permissions)) {
+      setPermissions(saved.permissions);
+    }
+  }
+
   function submit() {
-    if (!project || !machine) return;
+    if (!machine) return;
+    const resolvedModel = model.customMode
+      ? validateModelInput(model.customText).value
+      : model.model;
+    const told = proposal.guidelines ? { workMode, prPolicy } : {};
+
+    if (locationMode === 'project') {
+      if (!matchedProject) return;
+      start.mutate({
+        params,
+        body: {
+          source: source ?? { kind: 'project', projectId: matchedProject.id },
+          projectId: matchedProject.id,
+          machineId: machine.id,
+          worktree,
+          tool,
+          model: resolvedModel,
+          permissions,
+          prompt: draft.text,
+          ...told,
+        },
+      });
+      return;
+    }
+
+    if (!effectiveDirectory) return;
     start.mutate({
       params,
       body: {
-        source: source ?? { kind: 'project', projectId: project.id },
-        projectId: project.id,
+        source:
+          source && source.kind !== 'project'
+            ? source
+            : { kind: 'directory', directory: effectiveDirectory },
+        projectId: null,
+        directory: effectiveDirectory,
         machineId: machine.id,
         worktree,
         tool,
-        model: model.model,
+        model: resolvedModel,
         permissions,
         prompt: draft.text,
+        ...told,
       },
     });
   }
 
+  const guidelines =
+    proposal.guidelines &&
+    (workMode === 'plan' ? proposal.guidelines.plan : proposal.guidelines.work[prPolicy]);
+
+  const canSubmit =
+    machine !== undefined &&
+    (locationMode === 'project' ? matchedProject !== undefined : effectiveDirectory !== '') &&
+    draft.text.trim() !== '' &&
+    model.modelError === undefined &&
+    (!conflicts || Boolean(place.data));
+
   const prompt = (
     <TextArea
       label="Prompt"
-      placeholder="What should it do?"
+      placeholder={
+        workMode === 'plan' ? 'What should it analyse and explain concisely?' : 'What should it do?'
+      }
       value={draft.text}
       onChange={(event) => draft.change(event.target.value)}
-      // Where it works comes first for conflicts.
       {...(!conflicts && { 'data-focus-first': true })}
     />
   );
@@ -177,13 +379,7 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
           <Button
             variant="main"
             icon={Bot}
-            disabled={
-              !project ||
-              !machine ||
-              draft.text.trim() === '' ||
-              model.modelError !== undefined ||
-              (conflicts && !place.data)
-            }
+            disabled={!canSubmit}
             pending={start.isPending}
             onClick={submit}
           >
@@ -194,83 +390,198 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
     >
       <div className={styles.start}>
         {proposal.note && <Notice kind="warning" title={proposal.note} />}
+
+        {guidelines && (
+          <div className={styles.row}>
+            <Select
+              label="Working mode"
+              value={workMode}
+              onChange={handleWorkModeChange}
+              options={[
+                { value: 'work', label: 'Work — implement directly' },
+                { value: 'plan', label: 'Analyse & plan — concise overview' },
+              ]}
+            />
+            {workMode === 'work' && (
+              <Select
+                label="Commit & PR"
+                hint={
+                  prPolicy === 'auto_pr'
+                    ? 'The agent will push and open a pull request without asking you.'
+                    : undefined
+                }
+                value={prPolicy}
+                onChange={setPrPolicy}
+                options={[
+                  { value: 'commit_only', label: 'Commit locally (no PR)' },
+                  { value: 'pr_on_approve', label: 'Ask before opening PR' },
+                  { value: 'auto_pr', label: 'Auto-open PR when done' },
+                ]}
+              />
+            )}
+          </div>
+        )}
+
         {!conflicts && prompt}
-        {isLoaded && allProjects.length === 0 && (
-          <p>
-            An agent works in a project.{' '}
-            <TextLink>
-              <Link to="/w/$workspaceId/projects" params={params}>
-                Add a project first
-              </Link>
-            </TextLink>
-          </p>
-        )}
-        {conflicts && allProjects.length > 0 && !project && (
-          <p>
-            Its repository is not one of your projects yet.{' '}
-            <TextLink>
-              <Link to="/w/$workspaceId/projects" params={params}>
-                Add it as a project first
-              </Link>
-            </TextLink>
-          </p>
-        )}
-        {allProjects.length > 0 && !conflicts && source?.kind !== 'project' && (
+        {guidelines && <p className={styles.guidelines}>{guidelines}</p>}
+
+        {!isLockedToProject && !isForFix && (
           <Select
-            label="Project"
+            label="Start under"
+            value={locationMode}
+            onChange={(next) => setLocationMode(next)}
             options={[
-              ...(project ? [] : [{ value: '', label: 'Choose a project', disabled: true }]),
-              ...allProjects.map(({ id, repository }) => ({ value: id, label: repository })),
+              { value: 'directory', label: 'Directory' },
+              { value: 'project', label: 'Project' },
             ]}
-            value={project?.id ?? ''}
-            onChange={setProject}
           />
         )}
-        {isLoaded && project && allMachines.length === 0 && (
-          <p>
-            The hub does not know where {project.repository} is on any machine.{' '}
-            <TextLink>
-              <Link to="/w/$workspaceId/machines" params={params}>
-                Set its folder on a machine
-              </Link>
-            </TextLink>
-          </p>
+
+        {locationMode === 'directory' ? (
+          <>
+            {isLoaded && allKnownMachines.length === 0 && (
+              <p>
+                Connect a machine to run agents on it.{' '}
+                <TextLink>
+                  <Link to="/w/$workspaceId/machines/add" params={params}>
+                    Add a machine first
+                  </Link>
+                </TextLink>
+              </p>
+            )}
+            {allKnownMachines.length > 0 && (
+              <Select
+                label="Machine"
+                options={[
+                  ...(machine
+                    ? []
+                    : [{ value: '', label: 'No machine is online', disabled: true }]),
+                  ...allKnownMachines.map(({ id, device, online }) => ({
+                    value: id,
+                    label: online === false ? `${device} (offline)` : device,
+                    disabled: online === false,
+                  })),
+                ]}
+                value={machine?.id ?? ''}
+                onChange={setMachine}
+              />
+            )}
+            <TextField
+              label="Directory"
+              hint="Folder on the machine where the agent starts. Supports ~ for your home folder."
+              placeholder="~/CodingProjects"
+              value={directoryInput}
+              onChange={(event) => {
+                setDirectoryTouched(true);
+                setDirectoryInput(event.target.value);
+              }}
+            />
+            {knownFoldersOnMachine.length > 1 && (
+              <div className={styles.quickDirs}>
+                <span>Quick pick:</span>
+                {knownFoldersOnMachine.slice(0, 4).map((folder) => (
+                  <Button
+                    key={folder}
+                    variant="quiet"
+                    onClick={() => {
+                      setDirectoryTouched(true);
+                      setDirectoryInput(folder);
+                    }}
+                  >
+                    {folder}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {isLoaded && allProjects.length === 0 && (
+              <p>
+                An agent in Project mode works in a project.{' '}
+                <TextLink>
+                  <Link to="/w/$workspaceId/projects" params={params}>
+                    Add a project first
+                  </Link>
+                </TextLink>
+              </p>
+            )}
+            {conflicts && allProjects.length > 0 && !matchedProject && (
+              <p>
+                Its repository is not one of your projects yet.{' '}
+                <TextLink>
+                  <Link to="/w/$workspaceId/projects" params={params}>
+                    Add it as a project first
+                  </Link>
+                </TextLink>
+              </p>
+            )}
+            {allProjects.length > 0 && !conflicts && source?.kind !== 'project' && (
+              <Select
+                label="Project"
+                options={[
+                  ...(matchedProject
+                    ? []
+                    : [{ value: '', label: 'Choose a project', disabled: true }]),
+                  ...allProjects.map(({ id, repository }) => ({ value: id, label: repository })),
+                ]}
+                value={matchedProject?.id ?? ''}
+                onChange={setProject}
+              />
+            )}
+            {isLoaded && matchedProject && eligibleMachines.length === 0 && (
+              <p>
+                The hub does not know where {matchedProject.repository} is on any machine.{' '}
+                <TextLink>
+                  <Link to="/w/$workspaceId/machines" params={params}>
+                    Set its folder on a machine
+                  </Link>
+                </TextLink>
+              </p>
+            )}
+            {eligibleMachines.length > 0 && (
+              <Select
+                label="Machine"
+                options={[
+                  ...(machine
+                    ? []
+                    : [{ value: '', label: 'No machine is online', disabled: true }]),
+                  ...eligibleMachines.map(({ id, device, online }) => ({
+                    value: id,
+                    label: online === false ? `${device} (offline)` : device,
+                    disabled: online === false,
+                  })),
+                ]}
+                value={machine?.id ?? ''}
+                onChange={setMachine}
+              />
+            )}
+          </>
         )}
-        {allMachines.length > 0 && (
-          <Select
-            label="Machine"
-            options={[
-              ...(machine ? [] : [{ value: '', label: 'No machine is online', disabled: true }]),
-              ...allMachines.map(({ id, device, online }) => ({
-                value: id,
-                label: online === false ? `${device} (offline)` : device,
-                disabled: online === false,
-              })),
-            ]}
-            value={machine?.id ?? ''}
-            onChange={setMachine}
-          />
-        )}
+
         {conflicts ? (
           <>
             {machine && <ConflictPlace place={place} device={machine.device} />}
             {problem && <Notice kind="error" title={problem.message} />}
-            {project && <ConflictRules projectId={project.id} />}
+            {matchedProject && <ConflictRules projectId={matchedProject.id} />}
             {prompt}
           </>
         ) : (
-          <Checkbox
-            label="Work in a new worktree"
-            hint={
-              proposal.needsWorktree
-                ? "It starts from the change's own branch, so your checkout stays as it is."
-                : 'Its own folder and branch, apart from yours. Otherwise it works in your checkout.'
-            }
-            checked={worktree}
-            disabled={proposal.needsWorktree}
-            onChange={(event) => setWorktree(event.target.checked)}
-          />
+          !isBareHome && (
+            <Checkbox
+              label="Work in a new worktree"
+              hint={
+                proposal.needsWorktree
+                  ? "It starts from the change's own branch, so your checkout stays as it is."
+                  : 'Its own folder and branch inside Git, apart from yours. In a folder without Git it works in the folder itself.'
+              }
+              checked={worktree}
+              disabled={proposal.needsWorktree}
+              onChange={(event) => setWorktree(event.target.checked)}
+            />
+          )
         )}
+
         <Select
           label="Tool"
           options={agentToolSchema.options.map((value) => {
@@ -279,12 +590,10 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
             return { value, label: isMissing ? `${name} (not on ${machine.device})` : name };
           })}
           value={tool}
-          onChange={(next) => {
-            setTool(next);
-            setModel(modelChoice(null));
-          }}
+          onChange={handleToolChange}
         />
         <ModelFields
+          key={`${tool}:${machine?.id ?? 'none'}`}
           workspaceId={workspaceId}
           machine={machine}
           tool={tool}

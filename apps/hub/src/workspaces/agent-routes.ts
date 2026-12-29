@@ -9,6 +9,7 @@ import {
   listCommandsRoute,
   proposeAgentRoute,
   readAgentChangesRoute,
+  readAgentDefaultsRoute,
   readAgentLinesRoute,
   readAgentLossRoute,
   readAgentPatchesRoute,
@@ -21,6 +22,7 @@ import {
   readSubagentRoute,
   removeAgentRoute,
   removeWaitingRoute,
+  saveAgentDefaultsRoute,
   sendPromptRoute,
   sendWaitingRoute,
   startAgentRoute,
@@ -34,6 +36,8 @@ import {
   done,
   type ProposalServices,
   proposeAgent,
+  readAgentDefaults,
+  saveAgentDefaults,
 } from '@eng/core';
 import { pictureRoute } from './picture-route';
 import { workspaceRoute } from './workspace-route';
@@ -48,6 +52,10 @@ export function agentRoutes({ agents, work, conflicts, ...services }: Options) {
   return [
     workspaceRoute(listAgentsRoute, async (workspace) =>
       done({ agents: await agents.listAll(workspace), unsent: agents.unsent(workspace) }),
+    ),
+    workspaceRoute(readAgentDefaultsRoute, (workspace) => done(readAgentDefaults(workspace))),
+    workspaceRoute(saveAgentDefaultsRoute, (workspace, { body }) =>
+      saveAgentDefaults(workspace, body),
     ),
     workspaceRoute(proposeAgentRoute, (workspace, { body }) =>
       proposeAgent(workspace, services, body.source),

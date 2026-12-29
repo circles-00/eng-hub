@@ -1,0 +1,81 @@
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.checkedMeta {
+  color: var(--text-muted);
+  font: var(--regular) var(--type-13) var(--sans);
+}
+
+.quotas {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.quotaRow {
+  display: grid;
+  gap: 4px;
+}
+
+.quotaHeader {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+  font: var(--regular) var(--type-13) var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.quotaLabel {
+  color: var(--text);
+  font-weight: var(--medium);
+}
+
+.quotaMeta {
+  color: var(--text-muted);
+}
+
+.meterTrack {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--corner);
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.meterFill {
+  height: 100%;
+  background: var(--accent);
+}
+
+.meterFill[data-state="warning"] {
+  background: var(--warn);
+}
+
+.meterFill[data-state="limit_reached"] {
+  background: var(--danger);
+}
+
+.itemDetails {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.problemBox {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.actionsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}

@@ -1,7 +1,14 @@
 import { listWorkspacesRoute, readTodayRoute, type Workspace } from '@eng/contracts';
 import { AppShell, applyTheme, applyWorkspaceColour, ButtonLink, MenuLink } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Link, Outlet, useMatches, useNavigate, useParams } from '@tanstack/react-router';
+import {
+  Link,
+  Outlet,
+  useLocation,
+  useMatches,
+  useNavigate,
+  useParams,
+} from '@tanstack/react-router';
 import {
   BookOpen,
   Bot,
@@ -25,6 +32,7 @@ import { useAgents } from '../agents/use-agents';
 import { useUserQuestions } from '../agents/user-questions';
 import { DayNotice, DayShellProvider, DayShellStatus } from '../day/day-shell-context';
 import { browserTimeZone } from '../day/format-duration';
+import { whatNeedsYou } from '../day/needs-you';
 import { HubNotice } from '../hub/hub-notice';
 import { Loaded } from '../hub/loaded';
 import { hubQuery } from '../hub/queries';
@@ -70,7 +78,17 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
   const navigate = useNavigate();
   const { dark, switchTheme } = useDarkTheme();
   const space = useMatches({ select: (matches) => matches.at(-1)?.staticData.space });
+  const pathname = useLocation({ select: (loc) => loc.pathname });
   const params = { workspaceId: workspace.id };
+  const wsPrefix = `/w/${workspace.id}/`;
+  const isInSetup =
+    pathname.startsWith(`${wsPrefix}projects`) ||
+    pathname.startsWith(`${wsPrefix}connections`) ||
+    pathname.startsWith(`${wsPrefix}machines`) ||
+    pathname.startsWith(`${wsPrefix}library`) ||
+    pathname.startsWith(`${wsPrefix}shared-library`);
+  const isInSettings = pathname.startsWith(`${wsPrefix}settings`);
+  const isInWorkspaceGroup = isInSettings || pathname.startsWith(`${wsPrefix}audit`);
   const options = workspaces
     .filter(({ id, archived }) => !archived || id === workspace.id)
     .map(({ id, name }) => ({ value: id, label: name }));
@@ -86,12 +104,7 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
     }),
     enabled: !workspace.damaged,
   });
-  const needsYouCount = todayQuery.data
-    ? todayQuery.data.needsYou.agents.length +
-      todayQuery.data.needsYou.questions.length +
-      todayQuery.data.needsYou.followUpsDue.length +
-      todayQuery.data.needsYou.blockers.length
-    : 0;
+  const needsYouCount = todayQuery.data ? whatNeedsYou(todayQuery.data).count : 0;
 
   useEffect(() => applyWorkspaceColour(workspace.colour), [workspace.colour]);
   useLive(workspace.id, !workspace.damaged);
@@ -157,6 +170,8 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
             },
             {
               label: 'Setup',
+              collapsible: true,
+              active: isInSetup,
               items: [
                 {
                   label: 'Projects',
@@ -182,6 +197,8 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
             },
             {
               label: 'Workspace',
+              collapsible: true,
+              active: isInWorkspaceGroup,
               items: [
                 {
                   label: 'Audit log',
@@ -191,7 +208,42 @@ function Shell({ workspace, workspaces }: { workspace: Workspace; workspaces: Wo
                 {
                   label: 'Settings',
                   icon: Settings,
-                  link: <Link to="/w/$workspaceId/settings" params={params} />,
+                  active: isInSettings,
+                  link: (
+                    <Link
+                      to="/w/$workspaceId/settings"
+                      params={params}
+                      activeOptions={{ exact: true }}
+                    />
+                  ),
+                  children: [
+                    {
+                      label: 'General',
+                      link: (
+                        <Link
+                          to="/w/$workspaceId/settings"
+                          params={params}
+                          activeOptions={{ exact: true }}
+                        />
+                      ),
+                    },
+                    {
+                      label: 'Agent defaults',
+                      link: <Link to="/w/$workspaceId/settings/agents" params={params} />,
+                    },
+                    {
+                      label: 'AI reviews',
+                      link: <Link to="/w/$workspaceId/settings/reviews" params={params} />,
+                    },
+                    {
+                      label: 'Tool usage',
+                      link: <Link to="/w/$workspaceId/settings/usage" params={params} />,
+                    },
+                    {
+                      label: 'Integrations',
+                      link: <Link to="/w/$workspaceId/settings/integrations" params={params} />,
+                    },
+                  ],
                 },
               ],
             },

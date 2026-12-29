@@ -1,0 +1,12 @@
+{
+  "name": "@eng/calendar",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@eng/core": "workspace:*"
+  }
+}

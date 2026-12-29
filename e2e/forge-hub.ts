@@ -4,6 +4,7 @@ import { createLiveSockets } from '../apps/hub/src/live/live-sockets';
 import { createLogger } from '../apps/hub/src/logger';
 import { openStorage } from '../apps/hub/src/open-storage';
 import { serve } from '../apps/hub/src/serve';
+import { createCalendarFeeds } from '../packages/calendar/src/index';
 import type {
   AgentCommand,
   AgentQuestion,
@@ -169,6 +170,25 @@ const reviewTools: ReviewTools = {
     if (failed) return { ok: false, problem: { kind: 'failed', message: failed } };
     return { ok: true, value: modelsByTool.get(tool) ?? [] };
   },
+  async probeUsage() {
+    return {
+      ok: true,
+      value: [
+        '===AGY===',
+        JSON.stringify({
+          plan: 'Google AI Pro',
+          quotas: [{ label: 'Gemini Pro', usedPercent: 35, resetsAt: '2026-12-29T18:00:00Z' }],
+        }),
+        '===AGY_EXIT:0===',
+        '===CODEX===',
+        'SESSIONS:12',
+        '"rate_limits":{"plan_type":"pro","primary":{"used_percent":28,"window_minutes":300,"resets_at":1798560000}}',
+        '===CLAUDE===',
+        'SESSIONS:8',
+        '===END===',
+      ].join('\n'),
+    };
+  },
 };
 
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
@@ -187,6 +207,7 @@ const app = createApp({
   live,
   isOnline: (machine) => device(machine.device).awake,
   hubUser: 'sam',
+  calendarFeeds: createCalendarFeeds({ allowLocal: true }),
   mcpAddresses() {
     const address = `${server.url.origin}/mcp`;
     return { here: address, elsewhere: address };

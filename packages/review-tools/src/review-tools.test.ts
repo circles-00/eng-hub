@@ -17,6 +17,7 @@ import type { MachineAccess, MachineExecutor, ReviewRequest } from '@eng/core';
 import { testReviewEngine } from '@eng/testing';
 import { boxCommand, boxHome, readerCommand } from './box';
 import { createReviewEngine } from './engine';
+import { addShellPath, limited, loadUserShellPath } from './limited';
 import { createLocalExecutor, git } from './local-machine';
 import { createReviewTools } from './survey';
 import { agy } from './tools/agy';
@@ -764,6 +765,115 @@ JSON`,
         message: 'Codex listed its models in a way that the hub does not understand.',
       },
     });
+  });
+
+  test('detects keyring-backed Antigravity sign-in and shims that require real HOME', async () => {
+    await putBin(
+      'agy',
+      `if [ "$1" = "login" ] && [ "$2" = "--status" ]; then echo "Signed in via keyring"; exit 0; fi
+echo "1.6.5"`,
+    );
+    await putBin('bwrap', 'echo "1.6.5"');
+    // Simulate a mise/volta shim that only works when HOME points at the user home.
+    await Bun.write(join(home, '.shim-ok'), '1');
+    await putBin('opencode', '[ -f "$HOME/.shim-ok" ] && echo "2.6.6" || exit 1');
+    await Bun.write(join(home, '.local/share/opencode/auth.json'), '{"ok":true}');
+
+    const survey = createReviewTools(makeExecutor());
+    const found = await survey.find(machine, { claudeFolder: null });
+    expect(found.ok).toBe(true);
+    if (!found.ok) return;
+
+    const agyFound = found.value.find((item) => item.tool === 'agy');
+    expect(agyFound).toMatchObject({
+      version: '1.6.5',
+      signedIn: true,
+      canReview: false,
+    });
+    expect(agyFound?.problem).toContain('signed in through the system keyring');
+    expect(agyFound?.problem).toContain('DBUS_SESSION_BUS_ADDRESS= agy login');
+
+    const opencodeFound = found.value.find((item) => item.tool === 'opencode');
+    expect(opencodeFound).toMatchObject({
+      version: '2.6.6',
+      signedIn: true,
+    });
+  });
+
+  const isRunning = async (pidFile: string) => {
+    const pid = Number(await readFile(pidFile, 'utf8'));
+    const { stdout } = Bun.spawnSync(['ps', '-o', 'stat=', '-p', String(pid)]);
+    return stdout.toString().trim() !== '' && !stdout.toString().startsWith('Z');
+  };
+
+  test('one tool that hangs is ended with what it started, and the others are still found', async () => {
+    const child = join(root, 'child');
+    await putBin('agy', `sleep 60 & echo $! > ${child}; wait`);
+    await putBin('claude', 'echo "2.1.358 (Claude Code)"');
+    await Bun.write(join(home, '.claude/.credentials.json'), '{}');
+    const executor = makeExecutor();
+    const survey = createReviewTools({
+      run: (on, command) =>
+        // Only looking for the tools matters here, and not the sandbox that is tried afterwards.
+        command.args?.[1]?.includes('look_for')
+          ? executor.run(on, command)
+          : Promise.resolve({ ok: false as const, problem: 'no_answer' as const }),
+    });
+    const found = await survey.find(machine, { claudeFolder: null });
+    if (!found.ok) throw new Error(found.problem);
+    const byTool = new Map(found.value.map((item) => [item.tool, item]));
+    expect(byTool.get('claude')).toMatchObject({ version: '2.1.358', canReview: true });
+    expect(byTool.get('agy')).toMatchObject({ signedIn: null, version: null, canReview: false });
+    expect(await isRunning(child)).toBe(false);
+  }, 20_000);
+
+  test('a startup file that hangs is ended with the programs it started', async () => {
+    const [child, left] = [join(root, 'child'), join(root, 'left')];
+    await putBin(
+      'my-shell',
+      `(sleep 60 & echo $! > ${left}); sleep 60 & echo $! > ${child}; echo "PATH=/from/startup"; wait`,
+    );
+    const ran = await makeExecutor().run(machine, {
+      program: '/bin/sh',
+      args: ['-c', `${limited}${addShellPath}echo "$PATH"`],
+      env: { SHELL: join(binDir, 'my-shell') },
+      timeoutMs: 15_000,
+    });
+    if (!ran.ok) throw new Error(ran.problem);
+    expect(new TextDecoder().decode(ran.value.output)).toStartWith('/from/startup:');
+    expect(await isRunning(child)).toBe(false);
+    expect(await isRunning(left)).toBe(false);
+  }, 20_000);
+
+  test('the startup files of the user are left alone in another home', async () => {
+    const trace = join(root, 'trace');
+    await putBin('my-shell', `echo ran > ${trace}`);
+    const ran = await makeExecutor().run(machine, {
+      program: '/bin/sh',
+      args: ['-c', loadUserShellPath],
+      env: { SHELL: join(binDir, 'my-shell') },
+      timeoutMs: 15_000,
+    });
+    expect(ran).toMatchObject({ ok: true });
+    expect(await exists(trace)).toBe(false);
+  });
+
+  test('tells how asking a tool for its usage ended, and finds the last limits of Codex', async () => {
+    await putBin('agy', 'echo "agy: backend unavailable" >&2; exit 3');
+    const sessions = join(home, '.codex/sessions/2026/12/29');
+    await mkdir(sessions, { recursive: true });
+    await writeFile(
+      join(sessions, 'a.jsonl'),
+      '{"timestamp":"2026-12-20T10:00:00.000Z","payload":{"rate_limits":{"plan_type":"pro","primary":{"used_percent":91,"window_minutes":300,"resets_at":1}}}}\n',
+    );
+    const probed = await createReviewTools(makeExecutor()).probeUsage?.(machine, {
+      claudeFolder: null,
+    });
+    if (!probed?.ok) throw new Error('not probed');
+    expect(probed.value).toContain('agy: backend unavailable');
+    expect(probed.value).toContain('===AGY_EXIT:3===');
+    expect(probed.value).toContain('LIMITS_AT:2026-12-20T10:00:00.000Z');
+    expect(probed.value).toContain('"used_percent":91');
   });
 });
 

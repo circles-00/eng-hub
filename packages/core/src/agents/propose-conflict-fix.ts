@@ -40,6 +40,7 @@ export async function proposeConflictFix(
   ];
   return done({
     prompt: prompt.filter(Boolean).join('\n\n'),
+    guidelines: null,
     projectId: findProjectForChange(workspace, found.value)?.id ?? null,
     needsWorktree: true,
     note: notes.find((note) => note !== false) ?? null,

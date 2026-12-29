@@ -98,3 +98,13 @@ function sortAnswers<Data>(sites: Connection[], answers: Answer<Data>[]) {
 function hostOf({ address, label }: Connection): string {
   return address ? new URL(address).host : label;
 }
+
+/** For Today: what the user works on, and what comes after it. */
+export function sortTickets({ loaded }: Pick<ReturnType<typeof useJiraTickets>, 'loaded'>) {
+  const tickets = loaded.flatMap(({ data }) => data.tickets);
+  const toDo = tickets.filter(({ statusCategory }) => statusCategory === 'todo');
+  return {
+    inProgress: tickets.filter(({ statusCategory }) => statusCategory === 'in_progress'),
+    next: toDo.find(({ inCurrentSprint }) => inCurrentSprint) ?? toDo[0],
+  };
+}

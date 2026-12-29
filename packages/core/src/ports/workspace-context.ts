@@ -4,11 +4,15 @@ import type {
   Records,
   ReviewStores,
   StoredAgent,
+  StoredAgentSettings,
+  StoredCalendar,
+  StoredCalendarEvent,
   StoredItem,
   StoredMachine,
   StoredMcpConnection,
   StoredProjectItem,
   StoredPrompt,
+  StoredToolUsageRecord,
   StoredUserQuestion,
 } from './records';
 
@@ -58,6 +62,10 @@ export interface WorkspaceContext extends ReviewStores, DayStores {
   readonly mcpConnections: Records<StoredMcpConnection>;
   /** What the hub's tools were used to ask the user. */
   readonly userQuestions: Records<StoredUserQuestion>;
+  readonly agentSettings: Records<StoredAgentSettings>;
+  readonly toolUsage: Records<StoredToolUsageRecord>;
+  readonly calendars: Records<StoredCalendar>;
+  readonly calendarEvents: Records<StoredCalendarEvent>;
   readonly secrets: SecretStore;
   readonly audit: AuditLog;
   /** Either everything `work` changes is kept or, when it throws, nothing. */

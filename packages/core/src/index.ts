@@ -1,9 +1,24 @@
+export { readAgentDefaults, saveAgentDefaults } from './agents/agent-settings';
 export { type AgentWork, createAgentWork } from './agents/agent-work';
 export { type AgentServices, type Agents, createAgents } from './agents/agents';
 export { type ConflictFixes, createConflictFixes } from './agents/conflict-fixes';
-export { type ProposalServices, proposeAgent } from './agents/propose-agent';
+export {
+  type ProposalServices,
+  proposeAgent,
+} from './agents/propose-agent';
 export { createTerminals, type Terminals } from './agents/terminals';
+export {
+  addCalendar,
+  type CalendarServices,
+  listCalendars,
+  removeCalendar,
+  syncCalendars,
+  syncDueCalendars,
+  updateCalendar,
+} from './day/calendars';
 export { findTicket, findTickets } from './day/find-tickets';
+export { readIcsFeed } from './day/ics';
+export { findMeetingUrl } from './day/meeting-link';
 export { addDayNote, changeDayNote, listDayNotes, removeDayNote } from './day/notes';
 export { readStandup } from './day/standup';
 export { createTicketReader } from './day/ticket-reader';
@@ -36,7 +51,7 @@ export {
   stopRunningTimer,
   type TimerServices,
 } from './day/timer';
-export { readAllWorkspacesToday, readToday, type TodayServices } from './day/today';
+export { readAllWorkspacesToday, readToday, refreshToday, type TodayServices } from './day/today';
 export { createWorkflows, type Workflows } from './day/workflows';
 export { changeDefaultRule, defaultRules } from './library/default-rules';
 export {
@@ -83,6 +98,13 @@ export {
   trustMachine,
 } from './machines/machines';
 export { machineProblemText, noSuchMachine, refusedByMachine } from './machines/problems';
+export {
+  readToolUsage,
+  refreshDueToolUsage,
+  refreshToolUsage,
+  saveToolUsageSettings,
+  type ToolUsageServices,
+} from './machines/tool-usage';
 export {
   addMcpConnection,
   listMcpConnections,
@@ -134,6 +156,7 @@ export type {
   UnknownConflicts,
   WantedBranch,
 } from './ports/branches';
+export type { CalendarFeedRead, CalendarFeeds } from './ports/calendar-feeds';
 export type { Clock } from './ports/clock';
 export type {
   ChangeRef,
@@ -219,7 +242,10 @@ export type {
   Records,
   ReviewStores,
   StoredAgent,
+  StoredAgentSettings,
   StoredAiReview,
+  StoredCalendar,
+  StoredCalendarEvent,
   StoredChange,
   StoredDayNote,
   StoredDetail,
@@ -236,6 +262,7 @@ export type {
   StoredReviewSettings,
   StoredSubmission,
   StoredTimeEntry,
+  StoredToolUsageRecord,
   StoredUserQuestion,
   StoredViewedFile,
 } from './ports/records';

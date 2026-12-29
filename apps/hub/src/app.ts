@@ -8,10 +8,12 @@ import {
 } from '@eng/contracts';
 import {
   type AgentRuntime,
+  type CalendarFeeds,
   createAgents,
   createAgentWork,
   createAiReviewRunner,
   createConflictFixes,
+  createReviewInbox,
   createTerminals,
   createTicketReader,
   createUserQuestions,
@@ -28,9 +30,11 @@ import {
   type ReviewTools,
   type RunningTimerRepository,
   readFindings,
+  refreshDueToolUsage,
   refused,
   type StoredItem,
   sharedLibrary,
+  syncDueCalendars,
   type TicketReader,
   type WorkspaceContext,
   type WorkspaceContexts,
@@ -56,6 +60,7 @@ import { webApp } from './web-app';
 import { agentRoutes } from './workspaces/agent-routes';
 import { aiReviewRoutes } from './workspaces/ai-review-routes';
 import { auditRoutes } from './workspaces/audit-routes';
+import { calendarRoutes } from './workspaces/calendar-routes';
 import { changeRoutes } from './workspaces/change-routes';
 import { connectionRoutes } from './workspaces/connection-routes';
 import { addHubDayRoutes, dayRoutes } from './workspaces/day-routes';
@@ -70,6 +75,7 @@ import { questionRoutes } from './workspaces/question-routes';
 import { reviewRoutes } from './workspaces/review-routes';
 import { reviewToolRoutes } from './workspaces/review-tool-routes';
 import { terminalRoutes } from './workspaces/terminal-routes';
+import { toolUsageRoutes } from './workspaces/tool-usage-routes';
 import { enterWorkspace, workspacePath } from './workspaces/workspace-route';
 
 const largestBody = 256 * 1024;
@@ -99,6 +105,7 @@ export interface AppOptions extends LoginOptions {
   webRoot: string;
   /** Known once the hub is listening. */
   mcpAddresses: () => McpAddresses;
+  calendarFeeds: CalendarFeeds;
 }
 
 export function createApp(options: AppOptions): Hono<HubEnv> {
@@ -184,6 +191,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   const { openPages, tellUser } = createNews({ ...options, notifier, agents, questions });
   const services = {
     ...libraryServices,
+    inbox: createReviewInbox(options),
     ...{ agents, listAgents: agents.list },
     ...{ questions, listQuestions: questions.list },
   };
@@ -203,7 +211,27 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     agents.settle(workspace.value);
     questions.endOrphans(workspace.value);
   }
-  options.stopping.addEventListener('abort', agents.close);
+  const backgroundTimer = setInterval(() => {
+    for (const ws of options.workspaces.list()) {
+      if (ws.archived) continue;
+      const opened = openWorkspace(options.contexts, ws.id);
+      if (!opened.ok) continue;
+      void syncDueCalendars(opened.value, options).catch((err) =>
+        logger.warn({ err }, 'calendar sync failed'),
+      );
+      void services.inbox
+        .refresh(opened.value, { isUrgent: false })
+        .catch((err) => logger.warn({ err }, 'reading changes failed'));
+      void refreshDueToolUsage(opened.value, options).catch((err) =>
+        logger.warn({ err }, 'tool usage refresh failed'),
+      );
+    }
+  }, 60_000);
+  backgroundTimer.unref?.();
+  options.stopping.addEventListener('abort', () => {
+    clearInterval(backgroundTimer);
+    agents.close();
+  });
   addSharedLibraryRoutes(app, services);
   addHubDayRoutes(app, services);
   addHubPushRoutes(app, options);
@@ -216,13 +244,15 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...exportRoutes(options),
     ...notificationRoutes({ notifications: options.notifications, notifier }),
     ...projectRoutes(options),
-    ...changeRoutes(options),
+    ...changeRoutes(services),
     ...machineRoutes(services),
     ...libraryRoutes(services),
     ...projectLibraryRoutes(services),
     ...reviewRoutes(options),
     ...aiReviewRoutes(aiReviews),
     ...reviewToolRoutes(options),
+    ...toolUsageRoutes(options),
+    ...calendarRoutes(options),
     ...dayRoutes(services),
     ...terminalRoutes(terminals),
     ...agentRoutes({

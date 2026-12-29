@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
+import { fakeFingerprint } from '../packages/testing/src/fakes/machines';
 import { test as appTest, createWorkspace, expectAccessible, openSection } from './app';
 import type { DayCommand } from './day-hub';
 
@@ -739,4 +740,183 @@ test('Quick add and the actions of a row cover nothing (DY-6)', async ({ app: { 
     .getByRole('button', { name: /^Delete/ })
     .boundingBox();
   expect(done?.y).toBe(remove?.y);
+});
+
+test('ticket page Analyse and Start agent open in Directory mode by default with tailored Work vs Analyse & plan prompts', async ({
+  app: { page },
+  act,
+}) => {
+  const workspaceId = workspaceOf(page);
+  const origin = new URL(page.url()).origin;
+  const machineRes = await page.request.post(`/api/w/${workspaceId}/machines`, {
+    headers: { origin },
+    data: {
+      device: 'laptop',
+      login: { user: 'sam', fingerprint: fakeFingerprint('laptop') },
+    },
+  });
+  expect(machineRes.ok()).toBe(true);
+
+  const settingsRes = await page.request.put(`/api/w/${workspaceId}/agent-settings`, {
+    headers: { origin },
+    data: {
+      locationMode: 'directory',
+      defaultDirectory: '~/CodingProjects/cogniveil',
+      defaultWorktree: true,
+      workMode: 'work',
+      prPolicy: 'commit_only',
+      tool: 'claude',
+      choices: {},
+    },
+  });
+  expect(settingsRes.ok()).toBe(true);
+
+  await act({
+    do: 'seedProject',
+    workspaceId,
+    repository: 'acme/cogniveil',
+    jiraKeys: ['COG'],
+  });
+  await act({
+    do: 'addTicket',
+    site: 'acme',
+    key: 'COG-2570',
+    summary: 'Harden role-based export guard',
+    status: 'In Progress',
+    statusCategory: 'in_progress',
+    description: 'Only workspace owners may export compliance reports.',
+  });
+  await connectJira(page, 'Acme Jira', acmeSite);
+
+  await page.goto(`/w/${workspaceId}/tickets/COG-2570`);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Harden role-based export guard' }),
+  ).toBeVisible();
+
+  // 1. Clicking Analyse opens StartAgentDialog in Directory mode + Analyse & plan + Plan only permissions
+  await page.getByRole('button', { name: 'Analyse' }).click();
+  const planDialog = page.getByRole('dialog', { name: 'Start an agent' });
+  await expect(planDialog.getByLabel('Start under')).toHaveValue('directory');
+  await expect(planDialog.getByLabel('Directory')).toHaveValue('~/CodingProjects/cogniveil');
+  await expect(planDialog.getByLabel('Working mode')).toHaveValue('plan');
+  await expect(planDialog.getByLabel('What it may do')).toHaveValue('plan');
+  await expect(planDialog).toContainText('Do not edit files or commit anything yet');
+  await planDialog.getByLabel('Prompt').fill('What about exports of archived workspaces?');
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+  await expect(planDialog).toBeHidden();
+
+  // 2. Clicking Start agent opens StartAgentDialog in Directory mode + Work mode with AGENTS.md, comment cleanup, and commit-without-PR instructions
+  await page.getByRole('button', { name: 'Start agent' }).click();
+  const workDialog = page.getByRole('dialog', { name: 'Start an agent' });
+  await expect(workDialog.getByLabel('Start under')).toHaveValue('directory');
+  await expect(workDialog.getByLabel('Directory')).toHaveValue('~/CodingProjects/cogniveil');
+  await expect(workDialog.getByLabel('Working mode')).toHaveValue('work');
+  // What was written for analysing is not here.
+  const prompt = workDialog.getByLabel('Prompt');
+  await expect(prompt).toHaveValue(/^COG-2570: Harden role-based export guard/);
+  await expect(workDialog).toContainText('AGENTS.md');
+  await expect(workDialog).toContainText('remove unnecessary or redundant code comments');
+  await expect(workDialog).toContainText('Do not push, and do not open a pull or merge request');
+
+  // 3. The rules follow what is chosen, also after closing it and after changing the prompt.
+  const commits = workDialog.getByLabel('Commit & PR');
+  await commits.selectOption('auto_pr');
+  await expect(workDialog).toContainText('push the branch, and open a pull or merge request');
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Start agent' }).click();
+  await expect(commits).toHaveValue('commit_only');
+  await expect(workDialog).toContainText('Do not push');
+  await expect(workDialog).not.toContainText('push the branch');
+  await prompt.fill('Only the export, please.');
+  await commits.selectOption('auto_pr');
+  await expect(prompt).toHaveValue('Only the export, please.');
+  await expect(workDialog).toContainText('push the branch');
+  await workDialog.getByRole('button', { name: 'Start agent' }).click();
+  await expect(page).toHaveURL(/\/agents\/[^/]+/);
+  const agentId = new URL(page.url()).pathname.split('/').at(-1);
+  await expect
+    .poll(async () => {
+      const read = await page.request.get(`/api/w/${workspaceId}/agents/${agentId}`);
+      return (await read.json()).folder;
+    })
+    .not.toBeNull();
+});
+
+test('only an explicit choice lets an agent push, and the dialog shows what it is told', async ({
+  app: { page },
+  act,
+}) => {
+  const inside = `/api/w/${workspaceOf(page)}`;
+  const headers = { origin: new URL(page.url()).origin };
+  const machine = await page.request.post(`${inside}/machines`, {
+    headers,
+    data: { device: 'laptop', login: { user: 'sam', fingerprint: fakeFingerprint('laptop') } },
+  });
+  expect(machine.ok()).toBe(true);
+  await act({ do: 'addTicket', site: 'acme', key: 'WEB-9', summary: 'Guard the export' });
+  await connectJira(page, 'Acme Jira', acmeSite);
+
+  const rules = {
+    commit_only: 'Do not push, and do not open a pull or merge request.',
+    pr_on_approve: 'Ask for my approval before you push or open a pull or merge request.',
+    auto_pr: 'push the branch, and open a pull or merge request.',
+  };
+  const policies = ['commit_only', 'pr_on_approve', 'auto_pr'] as const;
+  const dialog = page.getByRole('dialog', { name: 'Start an agent' });
+  const commits = dialog.getByLabel('Commit & PR');
+  const mode = dialog.getByLabel('Working mode');
+  const warning = dialog.getByText(
+    'The agent will push and open a pull request without asking you.',
+  );
+  const open = () => page.getByRole('button', { name: 'Start agent' }).click();
+  const expectShown = async (policy: (typeof policies)[number]) => {
+    await expect(commits).toHaveValue(policy);
+    for (const each of policies) {
+      await expect(dialog.getByText(rules[each])).toHaveCount(each === policy ? 1 : 0);
+    }
+    await expect(warning).toHaveCount(policy === 'auto_pr' ? 1 : 0);
+  };
+
+  for (const saved of policies) {
+    const settings = await (await page.request.get(`${inside}/agent-settings`)).json();
+    const put = await page.request.put(`${inside}/agent-settings`, {
+      headers,
+      data: { ...settings, prPolicy: saved },
+    });
+    expect(put.ok()).toBe(true);
+    await page.goto(`/w/${workspaceOf(page)}/tickets/WEB-9`);
+    await open();
+    await expectShown(saved);
+
+    // Another choice is for this start only, and analysing has none.
+    const other = saved === 'auto_pr' ? 'commit_only' : 'auto_pr';
+    await commits.selectOption(other);
+    await expectShown(other);
+    await mode.selectOption('plan');
+    await expect(commits).toHaveCount(0);
+    await expect(warning).toHaveCount(0);
+    await expect(dialog.getByText('Do not edit files or commit anything yet.')).toBeVisible();
+    for (const each of policies) await expect(dialog.getByText(rules[each])).toHaveCount(0);
+    await mode.selectOption('work');
+    await expectShown(other);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await open();
+    await expectShown(saved);
+
+    // The hub is asked for what the dialog shows, and adds that text to the prompt.
+    const asked = page.waitForRequest(
+      (request) => request.method() === 'POST' && request.url().endsWith(`${inside}/agents`),
+    );
+    await dialog.getByRole('button', { name: 'Start agent' }).click();
+    expect((await asked).postDataJSON()).toMatchObject({ workMode: 'work', prPolicy: saved });
+    await expect(page).toHaveURL(/\/agents\/[^/]+/);
+  }
+
+  // The saved choice is for tickets. Other agents only commit.
+  await page.goto(`/w/${workspaceOf(page)}/agents`);
+  await open();
+  await expectShown('commit_only');
 });

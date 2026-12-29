@@ -93,7 +93,7 @@ function changeOfAgent(
   if (source.kind === 'findings' || source.kind === 'conflicts') {
     return findChange(workspace, source.changeId);
   }
-  return worktree ? onBranch(workspace, repository, worktree.branch) : undefined;
+  return worktree && repository ? onBranch(workspace, repository, worktree.branch) : undefined;
 }
 
 function onBranch(

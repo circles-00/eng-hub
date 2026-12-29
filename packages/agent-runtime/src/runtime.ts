@@ -545,7 +545,7 @@ export function createAgentRuntime(
   }
 
   async function startNew(host: AgentHost, launch: AgentLaunch): Promise<AgentResult<void>> {
-    const { agentId, tool, folder } = launch;
+    const { agentId, tool } = launch;
     const prepared = await prepare(machines, host, launch);
     if (!prepared.ok) return prepared;
     const running = await find(host, agentId);
@@ -556,17 +556,24 @@ export function createAgentRuntime(
     // What is left of it from an earlier time.
     const cleared = await end(host, agentId);
     if (!cleared.ok) return cleared;
-    const { program, path, claudeFolder } = prepared.value;
+    const { program, path, claudeFolder, xdgRuntimeDir, dbusAddress, resolvedFolder } =
+      prepared.value;
+    const effectiveLaunch = { ...launch, folder: resolvedFolder };
     const started = await ask(
       host,
       'terminal.run',
       {
-        argv: [program, ...argumentsOf[tool](launch, prepared.value, trust(folder))],
-        cwd: folder,
+        argv: [
+          program,
+          ...argumentsOf[tool](effectiveLaunch, prepared.value, trust(resolvedFolder)),
+        ],
+        cwd: resolvedFolder,
         env: {
           PATH: path,
           COLORTERM: 'truecolor',
           ...(claudeFolder && { CLAUDE_CONFIG_DIR: claudeFolder }),
+          ...(xdgRuntimeDir && { XDG_RUNTIME_DIR: xdgRuntimeDir }),
+          ...(dbusAddress && { DBUS_SESSION_BUS_ADDRESS: dbusAddress }),
         },
         labels: { [ownLabels.agent]: agentId, [ownLabels.tool]: tool },
         no_parent: true,

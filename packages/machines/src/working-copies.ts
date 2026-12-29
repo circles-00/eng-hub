@@ -12,15 +12,20 @@ const mostCommits = 200;
 
 const addWorktree = `${start}
 folder=$HOME/.local/share/eng-system/$1 branch=$2 base=$3 commit=$4 stale=no
-git fetch --quiet --no-tags origin "+refs/heads/$base:refs/remotes/origin/$base" 2>/dev/null || stale=yes
-if [ -n "$commit" ]; then
-  stale=no
-  git cat-file -e "$commit^{commit}" 2>/dev/null ||
-    git fetch --quiet --no-tags origin "$commit" || exit 1
+if [ "$base" = "HEAD" ]; then
+  commit=$(git rev-parse --verify --quiet "HEAD^{commit}") ||
+    { echo "This repository has no commits yet." >&2; exit 1; }
 else
-  commit=$(git rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}") ||
-    commit=$(git rev-parse --verify --quiet "refs/heads/$base^{commit}") ||
-    { echo "It has no branch called $base." >&2; exit 1; }
+  git fetch --quiet --no-tags origin "+refs/heads/$base:refs/remotes/origin/$base" 2>/dev/null || stale=yes
+  if [ -n "$commit" ]; then
+    stale=no
+    git cat-file -e "$commit^{commit}" 2>/dev/null ||
+      git fetch --quiet --no-tags origin "$commit" || exit 1
+  else
+    commit=$(git rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}") ||
+      commit=$(git rev-parse --verify --quiet "refs/heads/$base^{commit}") ||
+      { echo "It has no branch called $base." >&2; exit 1; }
+  fi
 fi
 (umask 077 && mkdir -p -- "$(dirname -- "$folder")") || exit 1
 git worktree add --quiet --no-track -b "$branch" -- "$folder" "$commit" >&2 || exit 1
@@ -64,6 +69,21 @@ GIT_INDEX_FILE=$index git add --all -- ':/' 2>/dev/null || { echo "Git could not
 version=$(GIT_INDEX_FILE=$index git write-tree) || exit 1
 base=$(git merge-base HEAD "$1" 2>/dev/null) || base=$1
 git rev-parse "$version" "$base" HEAD 'HEAD^{tree}'
+`;
+
+/** Prints whether the folder is in a repository, and which of the checkouts that is. */
+const locateFolder = `${start}
+top=$(git rev-parse --show-toplevel 2>/dev/null)
+printf '%s\\0' "\${top:+yes}"
+for checkout; do
+  case "$checkout" in
+    "~") path=$HOME ;;
+    "~/"*) path=$HOME/\${checkout#"~/"} ;;
+    *) path=$checkout ;;
+  esac
+  [ -n "$top" ] && [ "$top" -ef "$path" ] && { printf '%s' "$checkout"; exit 0; }
+done
+exit 0
 `;
 
 export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): WorkingCopies {
@@ -114,6 +134,16 @@ export function createWorkingCopies({ run }: Pick<MachineExecutor, 'run'>): Work
       if (!added.ok) return added;
       const [stale, commit = '', folder = ''] = added.value.split('\n');
       return { ok: true, value: { folder, commit, stale: stale === 'yes' } };
+    },
+
+    async locate(machine, folder, checkouts) {
+      const located = await read(machine, locateFolder, [folder, ...checkouts]);
+      if (!located.ok) return located;
+      const [isRepository, checkout] = located.value.split('\0');
+      return {
+        ok: true,
+        value: { isRepository: isRepository === 'yes', checkout: checkout || null },
+      };
     },
 
     async head(machine, folder) {

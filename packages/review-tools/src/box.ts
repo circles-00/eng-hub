@@ -29,7 +29,23 @@ umask 077
 program=$1 package=$2 sign_in=$3 state=$4 from=$5 files=$6 checkout=$7 library=$8
 shift 8
 command -v bwrap >/dev/null && [ -x /usr/bin/perl ] || exit ${boxExits.noBox}
-found=$(command -v "$program") || exit 127
+real_home=$(eval printf '%s' ~ 2>/dev/null)
+if [ "$HOME" = "$real_home" ] && ! command -v "$program" >/dev/null 2>&1; then
+  list=$(mktemp) && {
+    "\${SHELL:-/bin/sh}" -lic env </dev/null >"$list" 2>/dev/null &
+    shell=$! waited=0
+    while kill -0 "$shell" 2>/dev/null && [ "$waited" -lt 30 ]; do sleep 0.1; waited=$((waited + 1)); done
+    kill -9 "$shell" 2>/dev/null
+    own_path=$(sed -n 's/^PATH=//p' "$list" | tail -n 1)
+    rm -f "$list"
+    PATH=\${own_path:+$own_path:}$PATH
+    export PATH
+  }
+fi
+case "$program" in
+  /*) [ -x "$program" ] && found=$program || exit 127 ;;
+  *) found=$(command -v "$program") || exit 127 ;;
+esac
 found=$(readlink -f "$found")
 owned=$found
 [ -z "$package" ] || [ ! -f "\${found%/*/*}/$package" ] || owned=\${found%/*/*}

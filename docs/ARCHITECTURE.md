@@ -46,6 +46,7 @@ packages/
   claude/         Headless Claude runs for reviews and follow-ups.
   forge/          GitHub and GitLab behind one interface.
   jira/           Jira Cloud.
+  calendar/       Reading calendar feeds from the internet, and from nowhere else.
   diff/           Diff parsing, word changes, line anchoring. Pure, runs in browser too.
   ui/             Design tokens and components. Knows nothing about the domain.
   testing/        Fakes for every port, plus fixtures.
@@ -55,14 +56,14 @@ packages/
 
 - `contracts` and `diff` import no other package of ours.
 - `core` imports only `contracts` and `diff`.
-- Adapters (`db`, `machines`, `agent-runtime`, `claude`, `forge`, `jira`) import `core` and `contracts`, never each other. If one needs another's ability, it takes a port as an argument.
+- Adapters (`db`, `machines`, `agent-runtime`, `claude`, `forge`, `jira`, `calendar`) import `core` and `contracts`, never each other. If one needs another's ability, it takes a port as an argument.
 - Only `apps/hub` knows which adapter is behind a port.
 - `apps/web` imports `contracts`, `diff` and `ui` only.
 - No cycles. No deep imports; each package exports through its `index.ts`.
 
 ### Ports in `core`
 
-`MachineDirectory` (discover), `MachineExecutor` (run, stream), `Branches` (find, open, read a merge), `AgentRuntime` (start, stop, prompt, steer, interrupt, attach a file, read and answer a question, read and change settings, list commands, watch, follow a conversation, open terminal), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `SecretStore`, `Notifier`, `Clock`, and repositories.
+`MachineDirectory` (discover), `MachineExecutor` (run, stream), `Branches` (find, open, read a merge), `AgentRuntime` (start, stop, prompt, steer, interrupt, attach a file, read and answer a question, read and change settings, list commands, watch, follow a conversation, open terminal), `ReviewEngine` (review, follow up, cancel), `Forge` (list, read, submit review), `IssueTracker`, `CalendarFeeds`, `SecretStore`, `Notifier`, `Clock`, and repositories.
 
 Each port has one contract test suite, run against both its fake and its real adapter. A fake that drifts from reality therefore fails.
 
