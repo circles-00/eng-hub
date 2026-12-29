@@ -4,19 +4,15 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** nothing here. agy's S20 (multi-page settings with collapsible sidebar, per-tool tabs, keyring/PATH detection & Fix with an agent CTA, directory-default agents with Work vs Analyse & plan modes, tool usage, Outlook/ICS calendars, reworked Today, and review horizontal scroll fix; workspace migration `0014`) and Claude's S8 part 1 (`9d0b0b2`) are merged. Next: S8 part 2, which starts with what part 1 had to leave because agy had changed the files:
-- `onWorkspaceChange` in `shell.tsx`: go to the list of the same kind when the page is of one item.
-- `addWorktree` in `working-copies.ts`: when the commit can't be fetched, fetch `refs/pull/<n>/head` or `refs/merge-requests/<n>/head` and check that it has the commit.
-- `contracts/src/export.ts` and `export-import.ts`: check IDs, paths and names at import, before the workspace folder is made.
-- The places marked `<!-- After the new settings pages are merged` in `docs/guide/`.
+**Now running:** S8 part 2a, in `.claude/worktrees/s8-final` (`task/S8-final`): what part 1 had to leave, and the small points that the S20 check found.
+- `onWorkspaceChange` in `shell.tsx`, the ref of a pull or merge request in `addWorktree`, checks of IDs, paths and names at import, and the marked places in `docs/guide/`.
 - For the user to decide: the setup command and the machine check print the install line of `herdr-core`, so the hidden name reaches the user.
 
-S20, S8 part 1 (`9d0b0b2`), S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. The next free workspace migration is `0015`. **Last pass:** 2026-12-29.
+Then part 2b, the final audit: all checks and browser tests, failure drills, accessibility, speed and size, security, and a fresh verifier from a clean clone.
 
-**Two orchestrators at once (2026-12-29).** An `agy` session of the user works in this project too. Neither touches the other's area, worktrees, branches or uncommitted files.
-- **agy:** settings (tabs for each tool, more pages, the collapsible navigation on the left), finding out which tools are installed and signed in, the start agent dialog (directory, defaults, work or planning mode, its prompt), and the horizontal scroll on the review page. A workspace migration there is `0014`.
-- **Claude:** S8 part 1 (leftovers and guides, no migration). S18 and S13 are merged.
-- **Both:** work in a worktree of your own, not in the main checkout. Merge into `build` only when it is clean, after merging `build` into your branch, and one at a time. Migrations are merged in the order of their numbers.
+S20 (`f39894c`), S8 part 1 (`9d0b0b2`), S13 (`7563e64`), S18 part 2 (`225bc39`), S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. The next free workspace migration is `0015`. **Last pass:** 2026-12-29.
+
+**agy** finished its part of S20 at 11:37 and is idle. The user asked Claude to take over from there. If it works here again: a worktree of its own, and merge into `build` one at a time.
 
 ## Handover
 
@@ -26,7 +22,7 @@ For whoever continues, with any tool. Read `CLAUDE.md`, `docs/BUILD.md`, `docs/A
 
 - **Never stop, restart, type into or touch the user's own herdr sessions**, on this computer (session `default`) or on their laptop. Tests use sessions of their own and stop only those.
 - Never `git push`, and never use `gh` or `glab`. No contact with the user's real GitHub, GitLab or Jira, and no use of their tokens.
-- Only the user edits `docs/SPEC.md`. S17 isn't in it yet.
+- Only the user edits `docs/SPEC.md`. The exception in SY-10 for agents that push was added at their request on 2026-12-29. S17 isn't in it yet.
 - Run only the tests that cover the change, also for unit tests, with lint, types and package rules. The user finds full runs too slow. Say what was not run. All of them only in S8.
 - Large steps, one check by somebody other than the builder, one round of fixes, then merge. Tell the user each time something new is in their app.
 - The user has real data in `data/`. Before merging a migration: stop the app, copy `data/`, try the migration on the copy with a throwaway key, and only then merge and restart.
@@ -272,3 +268,4 @@ Newest first, one line per pass: what merged, what failed and why, what was deci
 - 2026-12-29: Antigravity resumed. Rechecked S17 (`70813e6`): all faults A–G, ignored-file overwrite protection, shared `Branches` contract tests, and 390/360/1440 px UI checks passed. Merged S17 into `build` (`134a04f`): `bun run check` 1288/1288 pass, `e2e/reviews.e2e.ts` + `e2e/review.e2e.ts` + `e2e/gallery.e2e.ts` 99/99 pass. Restarted `bun dev`. S15 fix round and S7 build running in parallel.
 - 2026-12-29: S15 fix round finished (`1626dc7`), merged `build` into S15 (resolved 6 import/contract conflicts), dry-ran workspace migration `0010_old_golden_guardian.sql` on a copy of `data/` (both workspaces migrated `10→11`, `integrity_check: ok`, all 21 tables preserved), and merged S15 into `build` (`5b5784e`): `bun run check` 1343/1343 pass, `e2e/agents.e2e.ts` + `e2e/agent-scroll.e2e.ts` + `e2e/gallery.e2e.ts` 93/93 pass. Restarted `bun dev`. Started S16 in parallel with S7.
 - 2026-12-29: S7 verified independently (3 blockers: Docker Compose env/bridge, approval push payload, `ImportWorkspaceDialog` raw file input & mobile clipping), fixed in its one fix round (`fa481e2`), hub migration `0003_notifications.sql` dry-run on `data/hub.sqlite` (integrity ok, all rows preserved), and merged into `build` (`b6052ab`): S7 unit/contract/isolation suites 301/301 pass, `e2e/pwa-export.e2e.ts` + `e2e/workspaces.e2e.ts` 45/45 pass. Also shipped user UX fixes on `build` (Opening flash, full-width review tables, conflict header + local changes + Back return-to, header spacing + HTML comments/emojis, full-screen local changes, inline `[Image #N]` paste/drop + wide viewer, exact resume command in About, plain-HTTP `randomId()` Send fix, DB-safe conflict rules, cached-by-default forge lists/changes with Refresh button). Started S10 alongside S16's fix round.
+- 2026-12-29: S20, built by agy, failed its independent check with 9 blockers (pull request rule in the prompt, calendar addresses that reach private services, a feed that freezes the hub, wrong recurring meetings, missing comments on Today, usage that shows failures as active, Today on a phone, a side stripe, three failing browser tests). All were fixed in one round on `task/S20-check` (`0643574`), and it was merged (`f39894c`). The orchestrator reran types, lint, deps, 51 agents-on-machine, 22 other hub tests, 73 calendar and Today tests and 32 browser tests (review, login), and tried the calendar protection directly. Migration `0014` was tried on fresh copies of both workspaces: integrity ok, all rows unchanged. There was no second independent check after the fixes; the final audit covers it. Not tried: a signed-in `agy usage`, a real calendar, a real forge.
