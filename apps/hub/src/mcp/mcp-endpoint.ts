@@ -1,3 +1,4 @@
+import { isIPv4 } from 'node:net';
 import { mcpPath } from '@eng/contracts';
 import {
   type Clock,
@@ -82,8 +83,11 @@ export function addMcpEndpoint(app: Hono<HubEnv>, options: Options): void {
     const origin = c.req.header('origin');
     if (!host || !URL.canParse(`http://${host}`)) return false;
     const { here, elsewhere } = options.mcpAddresses();
+    const { hostname } = new URL(`http://${host}`);
+    // Nobody can point a number at another computer, as they can a name.
     const isOwnHost =
-      isThisComputer(new URL(`http://${host}`).hostname) ||
+      isThisComputer(hostname) ||
+      isIPv4(hostname) ||
       [here, elsewhere].some((address) => address && new URL(address).host === host);
     return isOwnHost && (origin === undefined || isHub(publicOrigin, origin, host));
   }

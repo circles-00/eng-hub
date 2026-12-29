@@ -4,7 +4,12 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** S18 part 2, findings as a to-do list and asking the user (`task/S18-mcp-part-2`), and S13 (`task/S13-terminals`). S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
+**Now running:** the fix round of S18 part 2, findings as a to-do list and asking the user (failed at `4329550`: a problem found again after an accepted fix stayed hidden, and the message box covered the answer button; `task/S18-mcp-part-2`; its migration `0013` was tried on private copies of both workspaces, all rows unchanged), and S13 (`task/S13-terminals`). S18 part 1 (`9e81c8d`), S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
+
+**Two orchestrators at once (2026-12-29).** An `agy` session of the user works in this project too. Neither touches the other's area, worktrees, branches or uncommitted files.
+- **agy:** settings (tabs for each tool, more pages, the collapsible navigation on the left), finding out which tools are installed and signed in, the start agent dialog (directory, defaults, work or planning mode, its prompt), and the horizontal scroll on the review page. A workspace migration there is `0014`.
+- **Claude:** S18 part 2 (MCP tools, questions, marks on findings; workspace migration `0013`) and S13 (terminal controls, notifications in the app; hub migration `0004`).
+- **Both:** work in a worktree of your own, not in the main checkout. Merge into `build` only when it is clean, after merging `build` into your branch, and one at a time. Migrations are merged in the order of their numbers.
 
 ## Handover
 
