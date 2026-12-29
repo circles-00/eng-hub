@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useHubMutation } from '../hub/queries';
+import { randomId } from '../shared/random-id';
 import { useDraft } from '../shared/use-draft';
 import { useMedia } from '../shared/use-media';
 import { AgentSettingsDialog } from './agent-settings-dialog';
@@ -132,7 +133,7 @@ export function Composer({
     }
     const text = expandInlineAttachments(typed, files);
     const [triedId = '', triedText] = tried.text.split(/ ([\s\S]*)/, 2);
-    const promptId = triedText === text ? triedId : crypto.randomUUID();
+    const promptId = triedText === text ? triedId : randomId();
     tried.change(`${promptId} ${text}`);
     if (isCommand(text)) onCommand();
     send.mutate(
@@ -153,7 +154,7 @@ export function Composer({
     onCommand();
     const text = '/model';
     send.mutate(
-      { params, body: { text, when: 'in_turn', promptId: crypto.randomUUID() } },
+      { params, body: { text, when: 'in_turn', promptId: randomId() } },
       { onSuccess: (answer) => onSent({ text, ...answer }) },
     );
   }

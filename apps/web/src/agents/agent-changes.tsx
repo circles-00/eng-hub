@@ -24,6 +24,7 @@ import { type Typing, useNewTyping } from '../review/typing-context';
 import { useLinesFrom } from '../review/use-file-lines';
 import { useRows } from '../review/use-rows';
 import { placeKey, type TypedPlace, typedPlaces } from '../review/use-typed';
+import { randomId } from '../shared/random-id';
 import styles from './agent-changes.module.css';
 import { writeComments } from './write-comments';
 
@@ -270,7 +271,7 @@ interface SendDialogProps {
 
 function SendDialog({ prompt, params, onClose, onSent }: SendDialogProps) {
   const [text, setText] = useState(prompt);
-  const [promptId] = useState(() => crypto.randomUUID());
+  const [promptId] = useState(() => randomId());
   const send = useHubMutation(sendPromptRoute, onSent);
   return (
     <Dialog
