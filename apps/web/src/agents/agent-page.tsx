@@ -44,6 +44,7 @@ import { Composer, ComposerPlaceholder } from './composer';
 import { ConversationPlaceholder, ConversationView } from './conversation-view';
 import { RemoveAgentDialog, StopAgentDialog } from './end-dialogs';
 import { KeyBar } from './key-bar';
+import { SessionDetails } from './session-details';
 import { useTerminalLink } from './terminal-link';
 import { UnsentPrompts } from './unsent-prompts';
 import { useAgents } from './use-agents';
@@ -294,12 +295,20 @@ function OpenAgent({ agent }: { agent: Agent }) {
               <EmptyState title="Starting">{doing}</EmptyState>
             </div>
           ) : (
-            <ConversationView
-              agent={agent}
-              conversation={conversation}
-              sending={sending}
-              onShowTerminal={showTerminal}
-            />
+            <>
+              <SessionDetails
+                workspaceId={workspaceId}
+                agent={agent}
+                details={conversation.details}
+                canEdit={canEdit}
+              />
+              <ConversationView
+                agent={agent}
+                conversation={conversation}
+                sending={sending}
+                onShowTerminal={showTerminal}
+              />
+            </>
           )}
           {isStopped && (
             <div className={styles.controls}>

@@ -171,6 +171,23 @@ const placeholderAnswers = [
   ['88%', '95%', '90%', '34%'],
 ];
 
+/** Renders a list of conversation items, shared by the main agent view and subagent transcripts. */
+export function ConversationItems({
+  items,
+  prefix,
+}: {
+  items: readonly ConversationItem[];
+  prefix: string;
+}) {
+  return (
+    <div className={styles.items}>
+      {items.map((item) => (
+        <Item key={item.id} item={item} part={`${prefix}/${item.id}`} />
+      ))}
+    </div>
+  );
+}
+
 const Item = memo(
   function Item({ item, part }: { item: ConversationItem; part: string }) {
     switch (item.kind) {

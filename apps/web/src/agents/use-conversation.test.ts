@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
-import type { ConversationItem } from '@eng/contracts';
+import { type ConversationItem, emptySessionDetails } from '@eng/contracts';
 import { type Conversation, takeOutput } from './use-conversation';
 
 const item = (id: string, text = id): ConversationItem => ({ id, kind: 'answer', text });
 const ids = ({ items }: Conversation) => items?.map(({ id }) => id).join('');
 
 test('a conversation is put together from its parts', () => {
-  const empty = {
-    ...{ items: undefined, start: 0, unreadable: undefined },
+  const empty: Conversation = {
+    ...{ items: undefined, details: undefined, start: 0, unreadable: undefined },
     ...{ isLive: false, isAway: false },
   };
   const latest = takeOutput(empty, {
@@ -32,8 +32,22 @@ test('a conversation is put together from its parts', () => {
   expect(ids(changed)).toBe('abcde');
   expect(changed.items?.[3]).toEqual(item('d', 'longer'));
 
-  const away = takeOutput(changed, { type: 'waiting', isAway: true });
-  expect([ids(away), away.isLive]).toEqual(['abcde', false]);
+  const withDetails = takeOutput(changed, {
+    type: 'details',
+    details: {
+      ...emptySessionDetails,
+      telemetry: { ...emptySessionDetails.telemetry, lastTurnMs: 4200 },
+    },
+  });
+  expect(withDetails.details?.telemetry.lastTurnMs).toBe(4200);
+  expect(ids(withDetails)).toBe('abcde');
+
+  const away = takeOutput(withDetails, { type: 'waiting', isAway: true });
+  expect([ids(away), away.isLive, away.details?.telemetry.lastTurnMs]).toEqual([
+    'abcde',
+    false,
+    4200,
+  ]);
   expect(takeOutput(empty, { type: 'waiting', isAway: true })).toMatchObject({
     items: undefined,
     isAway: true,

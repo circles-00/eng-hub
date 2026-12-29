@@ -3,6 +3,7 @@ import {
   type ConversationOutput,
   conversationOutputSchema,
   conversationPath,
+  type SessionDetails,
 } from '@eng/contracts';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef } from 'react';
@@ -11,6 +12,8 @@ import { keepSocket } from '../hub/keep-socket';
 export interface Conversation {
   /** Undefined until the first ones arrive. */
   items: ConversationItem[] | undefined;
+  /** Live session details: background shells, subagents, turn time, tokens and context. */
+  details: SessionDetails | undefined;
   /** How many came before these. */
   start: number;
   /** Why it can't be shown. */
@@ -22,7 +25,7 @@ export interface Conversation {
 }
 
 const nothing: Conversation = {
-  ...{ items: undefined, start: 0, unreadable: undefined },
+  ...{ items: undefined, details: undefined, start: 0, unreadable: undefined },
   ...{ isLive: false, isAway: false },
 };
 
@@ -32,9 +35,12 @@ export function takeOutput(before: Conversation, output: ConversationOutput): Co
     return { ...before, items: before.items ?? (isAway ? undefined : []), isLive: false, isAway };
   }
   if (output.type === 'unreadable') return { ...nothing, unreadable: output.message };
+  if (output.type === 'details') {
+    return { ...before, details: output.details };
+  }
   const { start, items, replaces } = output;
   const known = before.items ?? [];
-  const now = { unreadable: undefined, isLive: true, isAway: false };
+  const now = { details: before.details, unreadable: undefined, isLive: true, isAway: false };
   if (replaces === 'all') return { ...now, start, items };
   if (replaces === 'older') return { ...now, start, items: [...items, ...known] };
   return {
