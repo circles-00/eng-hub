@@ -205,10 +205,11 @@ test.each(['claude', 'codex', 'agy'] as const)(
       return args as string[];
     };
     const given = (args: string[]) => {
-      const optionOf = (name: string) => args[args.indexOf(name) + 1] ?? '';
+      const option = tool === 'claude' ? '--plugin-dir' : '--add-dir';
+      const folders = args.filter((_, index) => args[index - 1] === option);
       const instructions = args.find((arg) => arg.startsWith('developer_instructions='));
       if (tool === 'codex') return marksIn(instructions ?? '');
-      return marksIn(readAll(optionOf(tool === 'claude' ? '--plugin-dir' : '--add-dir')));
+      return marksIn(folders.map(readAll).join('\n'));
     };
     const web = await start('web');
     expect(given(web)).toEqual(forWeb);
