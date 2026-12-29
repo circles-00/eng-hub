@@ -4,7 +4,9 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** everything is built and merged. What is left needs the user's real accounts and devices.
 
-**Now running:** nothing. The final audit found 3 blockers and faults in backups and on a full disk. All are fixed and merged (`c666371`). Left for the user:
+**Now running:** S21, the user's request of 2026-12-29 (`docs/briefs/S21-fix-comments.md`), on `task/S21-fix-comments`.
+
+The final audit found 3 blockers and faults in backups and on a full disk. All are fixed and merged (`c666371`). Left for the user:
 - One real agent and one real review with each of Claude, Codex and Antigravity, also planning first and then "implement it" (SK-3, AG-1, AG-3, AG-10, RV-2, RV-6, RV-19). It isn't proven that agy gets the rule about pushing after `/clear`.
 - Real GitHub, GitLab and Jira (RV-1, RV-10, RV-15, DY-1), and a real calendar.
 - HTTPS in Tailscale, then the phone: install, passkey, one notification (U4, U5; SY-2, SY-3, AG-7).
@@ -138,6 +140,7 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
 | S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | merged |
 | S19 | User's requests: conflicted files first in an agent's local changes, and images that stay after a reload (`docs/briefs/S19-conflict-files-and-images.md`) | new, not in SPEC yet | S10 S16 | merged |
+| S21 | User's request: unresolved comments on my changes, "Fix with AI" in the branch of the change, approved label, link to the forge, sidebar hover (`docs/briefs/S21-fix-comments.md`) | RV-7 RV-9 AG-1 (new, not in SPEC yet) | S20 | building |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | done, user checks left |
 
 ## Later
