@@ -497,7 +497,9 @@ function OpenAgent({ agent }: { agent: Agent }) {
             {folder && (
               <div className={styles.aboutCommand}>
                 <p>Open its folder on {device}:</p>
-                <Command label="the folder command">{openCommand(folder, agent.tool)}</Command>
+                <Command label="the folder command">
+                  {openCommand(folder, agent.tool, agent.conversation ?? null)}
+                </Command>
               </div>
             )}
           </div>
@@ -526,8 +528,20 @@ function OpenAgent({ agent }: { agent: Agent }) {
 const quotePath = (path: string) =>
   /^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`;
 
-const openCommand = (folder: string, tool: Agent['tool']) => {
-  const resume = { claude: 'claude --resume', codex: 'codex resume', agy: 'agy' }[tool];
+const openCommand = (folder: string, tool: Agent['tool'], conversation: string | null) => {
+  const id = conversation ? quotePath(conversation) : null;
+  const resume =
+    tool === 'claude'
+      ? id
+        ? `claude --resume ${id}`
+        : 'claude --resume'
+      : tool === 'codex'
+        ? id
+          ? `codex resume ${id}`
+          : 'codex resume'
+        : id
+          ? `agy --conversation ${id}`
+          : 'agy';
   return `cd ${quotePath(folder)} && ${resume}`;
 };
 

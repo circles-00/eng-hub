@@ -55,6 +55,53 @@ export function clipboardFiles(data: DataTransfer | null, now = Date.now()): Fil
   });
 }
 
+/**
+ * Expands inline `[Image #N]` tokens into `[Image #N: <remotePath>]` right where they appear in the
+ * prompt, and appends any remaining unreferenced attachments under `Attached:`.
+ */
+export function expandInlineAttachments(text: string, files: readonly string[]): string {
+  if (files.length === 0) return text;
+  const used = new Set<number>();
+  const expanded = text.replace(/\[Image #(\d+)\]/g, (match, raw: string) => {
+    const index = Number(raw) - 1;
+    const path = files[index];
+    if (!path) return match;
+    used.add(index);
+    return `[Image #${raw}: ${path}]`;
+  });
+  const rest = files.filter((_, index) => !used.has(index));
+  return [expanded, rest.length > 0 && `Attached:\n${rest.join('\n')}`]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+export type PromptSegment =
+  { kind: 'text'; value: string } | { kind: 'image'; label: string; path: string };
+
+const inlineImageToken = /\[(Image #\d+):\s*([^\]]+)\]/g;
+
+/** Splits a user prompt into inline text/image segments plus any trailing `Attached:` files. */
+export function parsePromptSegments(text: string): {
+  segments: PromptSegment[];
+  attachments: string[];
+} {
+  const { body, attachments } = splitPromptAttachments(text);
+  const segments: PromptSegment[] = [];
+  let last = 0;
+  for (const match of body.matchAll(inlineImageToken)) {
+    const start = match.index;
+    if (start > last) segments.push({ kind: 'text', value: body.slice(last, start) });
+    segments.push({
+      kind: 'image',
+      label: match[1] ?? 'Image',
+      path: (match[2] ?? '').trim(),
+    });
+    last = start + match[0].length;
+  }
+  if (last < body.length) segments.push({ kind: 'text', value: body.slice(last) });
+  return { segments, attachments };
+}
+
 /** Splits a user prompt into its main text and any `Attached:\n...` file lines. */
 export function splitPromptAttachments(text: string): { body: string; attachments: string[] } {
   const marker = /(?:^|\n\n)Attached:\n([\s\S]+)$/;

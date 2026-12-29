@@ -59,6 +59,32 @@
   overflow-wrap: anywhere;
 }
 
+.inlineImage,
+.inlineImageStatic {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  margin-inline: 2px;
+  padding: 2px var(--space-2) 2px 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--panel);
+  color: var(--text);
+  font: var(--medium) var(--type-13) var(--sans);
+  vertical-align: middle;
+}
+
+.inlineImage {
+  cursor: pointer;
+}
+
+.inlineThumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
 .attachments {
   display: flex;
   flex-wrap: wrap;

@@ -27,6 +27,7 @@ import { AgentSettingsDialog } from './agent-settings-dialog';
 import { permissionText } from './agent-words';
 import {
   clipboardFiles,
+  expandInlineAttachments,
   isImageFile,
   isImagePath,
   previewOf,
@@ -129,9 +130,7 @@ export function Composer({
       setDialog('settings');
       return;
     }
-    const text = [typed, files.length > 0 && `Attached:\n${files.join('\n')}`]
-      .filter(Boolean)
-      .join('\n\n');
+    const text = expandInlineAttachments(typed, files);
     const [triedId = '', triedText] = tried.text.split(/ ([\s\S]*)/, 2);
     const promptId = triedText === text ? triedId : crypto.randomUUID();
     tried.change(`${promptId} ${text}`);
@@ -205,9 +204,30 @@ export function Composer({
     }
   }
 
+  function insertTokenAtCursor(token: string) {
+    const textarea = box.current?.querySelector('textarea');
+    const current = draft.text;
+    const start = textarea?.selectionStart ?? current.length;
+    const end = textarea?.selectionEnd ?? current.length;
+    const before = current.slice(0, start);
+    const after = current.slice(end);
+    const padBefore = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+    const padAfter = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
+    const inserted = `${padBefore}${token}${padAfter}`;
+    draft.change(`${before}${inserted}${after}`);
+    const nextPos = start + inserted.length;
+    setTimeout(() => {
+      if (textarea) {
+        textarea.focus();
+        textarea.setSelectionRange(nextPos, nextPos);
+      }
+    });
+  }
+
   async function putFiles(chosen: FileList | readonly File[] | null) {
     setTooLarge(undefined);
     let paths = attached.text;
+    let count = paths.split('\n').filter(Boolean).length;
     for (const file of chosen ?? []) {
       if (file.size > largestAttachment) {
         setTooLarge(`${file.name} is larger than 5 MB.`);
@@ -219,7 +239,11 @@ export function Composer({
         .mutateAsync({ params, body: { name: file.name, content } })
         .catch(() => undefined);
       if (!put) return;
-      if (isImageFile(file)) rememberPreview(put.path, dataUrl);
+      count += 1;
+      if (isImageFile(file)) {
+        rememberPreview(put.path, dataUrl);
+        insertTokenAtCursor(`[Image #${count}]`);
+      }
       paths = `${paths}\n${put.path}`.trim();
       attached.change(paths);
     }
@@ -290,7 +314,8 @@ export function Composer({
       />
       {files.length > 0 && (
         <ul className={styles.files} aria-label="Attached files">
-          {files.map((path) => {
+          {files.map((path, index) => {
+            const label = isImagePath(path) ? `Image #${index + 1}` : nameOf(path);
             const src = isImagePath(path) ? previewOf(path) : undefined;
             return (
               <li key={path} className={src ? styles.imageChip : undefined}>
@@ -300,16 +325,26 @@ export function Composer({
                     className={styles.thumbButton}
                     onClick={() => setViewing({ path, src })}
                   >
-                    <img src={src} alt={nameOf(path)} className={styles.thumb} />
-                    <span>{nameOf(path)}</span>
+                    <img src={src} alt={label} className={styles.thumb} />
+                    <span>{label}</span>
                   </button>
                 ) : (
-                  <span>{nameOf(path)}</span>
+                  <span>{label}</span>
                 )}
                 <IconButton
-                  label={`Leave out ${nameOf(path)}`}
+                  label={`Leave out ${label}`}
                   icon={X}
-                  onClick={() => attached.change(files.filter((each) => each !== path).join('\n'))}
+                  onClick={() => {
+                    attached.change(files.filter((each) => each !== path).join('\n'));
+                    if (isImagePath(path)) {
+                      draft.change(
+                        draft.text
+                          .replaceAll(`[Image #${index + 1}]`, '')
+                          .replace(/[ \t]{2,}/g, ' ')
+                          .trim(),
+                      );
+                    }
+                  }}
                 />
               </li>
             );
@@ -455,7 +490,12 @@ export function Composer({
         />
       )}
       {viewing && (
-        <Dialog title={nameOf(viewing.path)} open onOpenChange={() => setViewing(undefined)}>
+        <Dialog
+          title={nameOf(viewing.path)}
+          size="full"
+          open
+          onOpenChange={() => setViewing(undefined)}
+        >
           <img src={viewing.src} alt={nameOf(viewing.path)} className={styles.lightboxImage} />
         </Dialog>
       )}

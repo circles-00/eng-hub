@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Fragment, memo, type ReactNode, useEffect, useState } from 'react';
 import { Markdown } from '../review/markdown';
-import { isImagePath, previewOf, splitPromptAttachments } from './attached-images';
+import { isImagePath, parsePromptSegments, previewOf } from './attached-images';
 import type { SentPrompt } from './composer';
 import styles from './conversation.module.css';
 import { countLines, StepDiff } from './step-diff';
@@ -199,13 +199,45 @@ const Item = memo(
   (before, after) => JSON.stringify(before.item) === JSON.stringify(after.item),
 );
 
-/** User prompt bubble, rendering any attached images as clickable inline chips with a viewer dialog. */
+/** User prompt bubble, rendering any attached images inline with the text and clickable to view. */
 function PromptBubble({ text }: { text: string }) {
-  const { body, attachments } = splitPromptAttachments(text);
-  const [viewing, setViewing] = useState<{ path: string; src: string }>();
+  const { segments, attachments } = parsePromptSegments(text);
+  const [viewing, setViewing] = useState<{ label: string; src: string }>();
   return (
     <section className={styles.prompt} aria-label="You">
-      {body && <div className={styles.promptText}>{body}</div>}
+      {segments.length > 0 && (
+        <div className={styles.promptText}>
+          {segments.map((segment, index) => {
+            if (segment.kind === 'text') {
+              // biome-ignore lint/suspicious/noArrayIndexKey: ordered prompt text segments.
+              return <Fragment key={index}>{segment.value}</Fragment>;
+            }
+            const src = previewOf(segment.path);
+            return src ? (
+              <button
+                // biome-ignore lint/suspicious/noArrayIndexKey: ordered inline image tokens.
+                key={index}
+                type="button"
+                className={styles.inlineImage}
+                onClick={() => setViewing({ label: segment.label, src })}
+              >
+                <img src={src} alt={segment.label} className={styles.inlineThumb} />
+                <span>{segment.label}</span>
+              </button>
+            ) : (
+              <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: ordered inline image tokens.
+                key={index}
+                className={styles.inlineImageStatic}
+                title={segment.path}
+              >
+                <ImageIcon size={14} aria-hidden="true" />
+                <span>{segment.label}</span>
+              </span>
+            );
+          })}
+        </div>
+      )}
       {attachments.length > 0 && (
         <ul className={styles.attachments} aria-label="Attached files">
           {attachments.map((path) => {
@@ -218,7 +250,7 @@ function PromptBubble({ text }: { text: string }) {
                   <button
                     type="button"
                     className={styles.attachmentButton}
-                    onClick={() => setViewing({ path, src })}
+                    onClick={() => setViewing({ label: name, src })}
                   >
                     <img src={src} alt={name} className={styles.attachmentThumb} />
                     <span>{name}</span>
@@ -240,16 +272,8 @@ function PromptBubble({ text }: { text: string }) {
         </ul>
       )}
       {viewing && (
-        <Dialog
-          title={viewing.path.split('/').at(-1) ?? viewing.path}
-          open
-          onOpenChange={() => setViewing(undefined)}
-        >
-          <img
-            src={viewing.src}
-            alt={viewing.path.split('/').at(-1) ?? viewing.path}
-            className={styles.lightboxImage}
-          />
+        <Dialog title={viewing.label} size="full" open onOpenChange={() => setViewing(undefined)}>
+          <img src={viewing.src} alt={viewing.label} className={styles.lightboxImage} />
         </Dialog>
       )}
     </section>
