@@ -18,7 +18,7 @@ Workspaces on one machine have separate folders, but run as the same user. An ag
 
 ## Each day
 
-- **Today** shows what needs you: agents that wait, follow-ups that are due, blockers, and your own changes with new comments, conflicts or failed checks. Under it are the meetings of the day, your tickets in progress, and the changes that wait for your review.
+- **Today** shows what needs you: agents that wait, follow-ups that are due, blockers, and your own changes with unresolved comments, conflicts or failed checks. Under it are the meetings of the day, your tickets in progress, and the changes that wait for your review.
 - **Reviews** lists the changes that wait for you, and those of your projects. Open one to read it, comment on lines, and run an AI review. Its findings are suggestions until you accept them. Nothing is posted before you have seen all of it and confirmed.
 - **Agents**: start one for a ticket, for a change, or with a prompt. It works in a folder of its own on the machine you choose. Answer its questions, read what it changed, and comment on it as on any other change. It goes on when you close the browser.
 - **Tickets** lists your Jira tickets. From a ticket you can start a timer, log time, note a blocker, and start an agent.
@@ -28,6 +28,14 @@ Workspaces on one machine have separate folders, but run as the same user. An ag
 Press ⌘K, or Ctrl+K, to add a blocker, a risk, or something you wait on, from any page.
 
 The hub writes nothing to GitHub, GitLab or Jira, and deletes or stops nothing, without asking you first. An agent works with the Git access that its machine has. What it is told about pushing is [your choice](#agent-defaults).
+
+## Comments on your changes
+
+**Mine**, under Reviews, shows on each of your open changes how many comments are unresolved, and can list only those. A comment is unresolved while nothing answered it: the thread is not resolved, somebody else has the last word in it, and you wrote no commit since. Merges and commits that only fix conflicts don't count as an answer, and neither does a rebase.
+
+- Open the change to see them first, each with its place in the code. **Mark as handled** puts one away that needs no code. Only you see that, and a newer comment opens it again.
+- **Fix with AI** gives one comment, or those you choose, to an agent that works on the branch of the change itself: in the folder that has it, or in a new worktree. If an agent is on that branch already, it gets the comments. Nothing starts where work could be lost, and the dialog says why.
+- It commits and doesn't push, unless you choose otherwise in the dialog. The page of the change then shows what it did and the command that pushes it. The comments count as answered once you press Refresh after that.
 
 ## Settings
 

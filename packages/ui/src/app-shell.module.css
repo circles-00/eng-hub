@@ -42,7 +42,6 @@
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--corner);
-  background: transparent;
   color: inherit;
   text-align: left;
   text-decoration: none;
@@ -57,25 +56,6 @@
 .item {
   position: relative;
   font-weight: var(--medium);
-}
-
-@media (hover: hover) {
-  .switcher:hover,
-  .item:hover {
-    background: rgb(255 255 255 / 0.12);
-  }
-}
-
-.switcher:active,
-.item:active {
-  background: rgb(255 255 255 / 0.18);
-}
-
-/* Darker than the bar, where a hovered item is lighter. */
-.item[aria-current="page"],
-.switcher[aria-expanded="true"],
-.item[aria-expanded="true"] {
-  background: rgb(0 0 0 / 0.3);
 }
 
 .switcher > span {
@@ -155,7 +135,6 @@
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--corner);
-  background: transparent;
   color: inherit;
   font: var(--strong) var(--type-13) var(--sans);
   text-align: left;
@@ -187,7 +166,6 @@
   padding: 0;
   border: 0;
   border-radius: var(--corner);
-  background: transparent;
   color: inherit;
   cursor: pointer;
 }
@@ -207,30 +185,58 @@
   min-height: 36px;
   padding: 0 var(--space-3);
   border-radius: var(--corner);
-  background: transparent;
   color: inherit;
   font: var(--regular) var(--type-13) var(--sans);
   text-decoration: none;
   cursor: pointer;
 }
 
-.subItem[aria-current="page"] {
-  background: rgb(0 0 0 / 0.3);
-  font-weight: var(--strong);
+/* Everything that can be pressed here answers in the same way. */
+.switcher,
+.item,
+.groupToggle,
+.expandButton,
+.subItem {
+  --rest: transparent;
+  --hovered: rgb(255 255 255 / 0.12);
+  --pressed: rgb(255 255 255 / 0.18);
+
+  background: var(--rest);
+  /* The bar scrolls, and would cut off a ring around them. */
+  outline-offset: -2px;
+  transition: background-color var(--motion-fast);
+}
+
+/* Darker than the bar, where the others get lighter. It lightens too, and stays darker. */
+.item[aria-current="page"],
+.subItem[aria-current="page"],
+.switcher[aria-expanded="true"],
+.item[aria-expanded="true"] {
+  --rest: rgb(0 0 0 / 0.36);
+  --hovered: rgb(0 0 0 / 0.24);
+  --pressed: rgb(0 0 0 / 0.14);
 }
 
 @media (hover: hover) {
+  .switcher:hover,
+  .item:hover,
   .groupToggle:hover,
   .expandButton:hover,
   .subItem:hover {
-    background: rgb(255 255 255 / 0.12);
+    background: var(--hovered);
   }
 }
 
+.switcher:active,
+.item:active,
 .groupToggle:active,
 .expandButton:active,
 .subItem:active {
-  background: rgb(255 255 255 / 0.18);
+  background: var(--pressed);
+}
+
+.subItem[aria-current="page"] {
+  font-weight: var(--strong);
 }
 
 @media (pointer: coarse) {

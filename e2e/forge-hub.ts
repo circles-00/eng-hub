@@ -226,7 +226,7 @@ const app = createApp({
 type Service = keyof typeof worlds;
 type MergeChanges = Parameters<typeof copies.setMerge>[0];
 type Request = { at: string; reviewer?: string };
-type Note = { place: Place; body: string; author?: string };
+type Note = Parameters<typeof addNote>[1] & { place: Place; body: string };
 
 export type Command = { service: Service } & (
   | { do: 'add'; change: Partial<WorldChange>; request?: Request; notes?: Note[] }
@@ -291,6 +291,8 @@ export type Command = { service: Service } & (
       name: string;
       folder?: string;
       blocked?: BranchProblem;
+      /** Commits that are not on the remote. */
+      ahead?: number;
       merge?: MergeChanges;
       conflicts?: ConflictedFiles;
     }
@@ -421,6 +423,7 @@ function run(command: Command): unknown {
     case 'branch':
       if (command.folder) copies.folders.set(command.name, command.folder);
       copies.block(command.blocked);
+      copies.setAhead(command.ahead ?? 0);
       copies.setMerge(command.merge ?? {});
       if (command.conflicts) copies.setConflicts(command.conflicts);
       return undefined;
