@@ -13,6 +13,8 @@ const actions: Record<AuditAction, string> = {
   workspace_recoloured: 'Changed the colour',
   workspace_archived: 'Archived the workspace',
   workspace_restored: 'Restored the workspace',
+  workspace_exported: 'Exported the workspace',
+  workspace_imported: 'Imported the workspace',
   connection_saved: 'Added a connection',
   connection_replaced: 'Replaced a token',
   connection_removed: 'Removed a connection',

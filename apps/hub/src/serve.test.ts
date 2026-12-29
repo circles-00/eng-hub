@@ -60,3 +60,40 @@ test('a failure outside the app is a logged failure', async () => {
   });
   await expectLoggedInternalError('/', 'disk on fire');
 });
+
+test('serves HTTPS when a TLS certificate and key are configured', async () => {
+  const cert = join(folder, 'tls.crt');
+  const key = join(folder, 'tls.key');
+  const gen = Bun.spawnSync([
+    'openssl',
+    'req',
+    '-x509',
+    '-newkey',
+    'ec',
+    '-pkeyopt',
+    'ec_paramgen_curve:prime256v1',
+    '-keyout',
+    key,
+    '-out',
+    cert,
+    '-days',
+    '1',
+    '-nodes',
+    '-subj',
+    '/CN=localhost',
+  ]);
+  expect(gen.exitCode).toBe(0);
+  server = serve({
+    host: '127.0.0.1',
+    port: 0,
+    tls: { cert, key },
+    logger,
+    fetch: () => Response.json({ status: 'ok' }),
+  });
+  expect(server.url.protocol).toBe('https:');
+  const response = await fetch(new URL('/api/health', server.url), {
+    tls: { rejectUnauthorized: false },
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ status: 'ok' });
+});

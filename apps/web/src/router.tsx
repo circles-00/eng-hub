@@ -76,7 +76,15 @@ const reviewSearch = reviewsSearch.extend({
   file: z.string().optional().catch(undefined),
 });
 
-const agentSearch = z.object({ show: z.literal('changes').optional().catch(undefined) });
+const agentSearch = z.object({
+  show: z.literal('changes').optional().catch(undefined),
+  /** Where the user came from, so Back returns there instead of the agents list. */
+  from: z
+    .string()
+    .refine((path) => path.startsWith('/w/') && !path.startsWith('//'))
+    .optional()
+    .catch(undefined),
+});
 
 const workspaceRoute = createRoute({
   ...outside,

@@ -8,10 +8,12 @@ import { openIssueTracker } from '@eng/jira';
 import { openMachines } from '@eng/machines';
 import { createReviewEngine, createReviewTools } from '@eng/review-tools';
 import { createApp } from './app';
+import { startBackupScheduler } from './backup-scheduler';
 import { readConfig } from './config';
 import { createLiveSockets } from './live/live-sockets';
 import { watchMachines } from './live/machine-presence';
 import { createLogger } from './logger';
+import { createWebPushNotifier } from './notifications/web-push-notifier';
 import { openStorage } from './open-storage';
 import { serve } from './serve';
 import { stopServer } from './stop-server';
@@ -31,6 +33,7 @@ const {
   host,
   port,
   publicOrigin,
+  tls,
   dataFolder,
   keyFile,
   tailscale,
@@ -63,9 +66,16 @@ const machines = await openMachines({
 });
 const live = createLiveSockets({ sessions: storage.login.sessions, clock });
 const presence = watchMachines({ machines, contexts: storage.contexts, live, logger });
+const backups = startBackupScheduler({ dataFolder, clock, logger });
+const notifier = await createWebPushNotifier({
+  store: storage.notifications,
+  subject: publicOrigin ?? 'mailto:hub@eng-system.local',
+  logger,
+});
 const stopping = new AbortController();
 const app = createApp({
   ...storage,
+  notifier,
   machines,
   reviewEngine: createReviewEngine(machines.executor),
   reviewTools: createReviewTools(machines.executor),
@@ -93,7 +103,7 @@ if (storage.login.passwords.read() === undefined) {
 
 function listen() {
   try {
-    return serve({ host, port, logger, live, fetch: app.fetch });
+    return serve({ host, port, tls, logger, live, fetch: app.fetch });
   } catch (error) {
     logger.error({ err: error, host, port }, 'could not listen');
     process.exit(1);
@@ -103,6 +113,7 @@ function listen() {
 async function shutDown(signal: NodeJS.Signals) {
   logger.info({ signal }, 'hub stopping');
   stopping.abort();
+  backups.stop();
   presence.stop();
   live.close();
   if (!(await stopServer(server, shutdownGraceMs))) {

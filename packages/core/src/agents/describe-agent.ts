@@ -31,6 +31,7 @@ export function describeAgent(
     permissions,
     folder: work?.folder ?? null,
     branch: worktree?.branch ?? null,
+    conversation: agent.conversation,
     waiting,
     startedAt,
     changedAt,

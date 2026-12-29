@@ -4,9 +4,12 @@ import { join } from 'node:path';
 import {
   changeWorkspaceRoute,
   createWorkspaceRoute,
+  exportWorkspaceRoute,
+  importWorkspaceRoute,
   listAuditRoute,
   listConnectionsRoute,
   listWorkspacesRoute,
+  readReviewSettingsRoute,
   type Workspace,
 } from '@eng/contracts';
 import { createTestHub, messageFrom, readAs, type TestHub } from '../test-hub';
@@ -166,4 +169,67 @@ test('the audit log comes in pages', async () => {
   expect(second.entries).toHaveLength(10);
   expect(second.older).toBeNull();
   expect((await send('GET', `/api/w/${id}/audit?before=x`)).status).toBe(400);
+});
+
+test('exports a workspace without credentials and imports it onto a fresh hub', async () => {
+  const { id } = await createWorkspace('Work');
+  const secretToken = 'glpat-never-exported-token';
+  await send('POST', `/api/w/${id}/connections`, {
+    service: 'gitlab',
+    label: 'Work GitLab',
+    token: secretToken,
+  });
+  await send('PUT', `/api/w/${id}/review-settings`, {
+    tool: 'codex',
+    choices: { codex: { model: 'gpt-5', effort: 'low' } },
+  });
+  await send('POST', `/api/w/${id}/library`, {
+    kind: 'rule',
+    name: 'naming',
+    description: 'Use clear names.',
+  });
+
+  const exportedResponse = await send('GET', `/api/w/${id}/export`);
+  expect(exportedResponse.status).toBe(200);
+  const exportedText = await exportedResponse.clone().text();
+  expect(exportedText).not.toContain(secretToken);
+  const bundle = await readAs(exportWorkspaceRoute, exportedResponse);
+  expect(bundle.reviewSettings).toEqual({
+    tool: 'codex',
+    choices: { codex: { model: 'gpt-5', effort: 'low' } },
+  });
+
+  // Import onto a completely fresh hub.
+  const freshHub = await createTestHub();
+  try {
+    const freshSession = await freshHub.setUp();
+    const importedResponse = await freshHub.request('POST', '/api/workspaces/import', {
+      session: freshSession,
+      body: { bundle },
+    });
+    expect(importedResponse.status).toBe(200);
+    const imported = await readAs(importWorkspaceRoute, importedResponse);
+    expect(imported).toMatchObject({ name: 'Work', colour: 'teal', archived: false });
+
+    const connections = await readAs(
+      listConnectionsRoute,
+      await freshHub.request('GET', `/api/w/${imported.id}/connections`, { session: freshSession }),
+    );
+    expect(connections.connections).toEqual([
+      expect.objectContaining({ label: 'Work GitLab', status: 'unreadable' }),
+    ]);
+
+    const settings = await readAs(
+      readReviewSettingsRoute,
+      await freshHub.request('GET', `/api/w/${imported.id}/review-settings`, {
+        session: freshSession,
+      }),
+    );
+    expect(settings).toEqual({
+      tool: 'codex',
+      choices: { codex: { model: 'gpt-5', effort: 'low' } },
+    });
+  } finally {
+    await freshHub.close();
+  }
 });

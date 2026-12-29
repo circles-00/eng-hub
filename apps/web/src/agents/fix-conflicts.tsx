@@ -1,6 +1,6 @@
 import type { Agent, AgentState, Change } from '@eng/contracts';
 import { Button, ButtonLink } from '@eng/ui';
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import { Bot, GitMerge } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -33,13 +33,18 @@ interface FixConflictsProps {
 /** Leads to the agent that is on the conflicts of a change, or starts one. */
 export function FixConflicts({ change }: FixConflictsProps) {
   const { id: workspaceId } = useWorkspace();
+  const returnTo = useLocation({ select: ({ href }) => href });
   const agent = useConflictAgent(change.id);
   if (!agent || agent.state === 'stopped') return <StartConflictFix change={change} />;
   return (
     <ButtonLink
       icon={Bot}
       link={
-        <Link to="/w/$workspaceId/agents/$agentId" params={{ workspaceId, agentId: agent.id }} />
+        <Link
+          to="/w/$workspaceId/agents/$agentId"
+          params={{ workspaceId, agentId: agent.id }}
+          search={{ from: returnTo }}
+        />
       }
     >
       {words[agent.state]}

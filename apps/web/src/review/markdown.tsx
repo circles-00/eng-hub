@@ -2,6 +2,7 @@ import { ExternalLink } from '@eng/ui';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import styles from './markdown.module.css';
+import { cleanMarkdown } from './markdown-text';
 
 const plugins = [remarkGfm];
 
@@ -49,7 +50,7 @@ export function Markdown({ children, wide }: { children: string; wide?: boolean 
   return (
     <div className={styles.markdown} data-wide={wide || undefined}>
       <ReactMarkdown remarkPlugins={plugins} components={components}>
-        {children}
+        {cleanMarkdown(children)}
       </ReactMarkdown>
     </div>
   );

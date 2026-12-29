@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type {
   Clock,
   LoginStore,
+  NotificationStore,
   PasskeyRepository,
   PasswordRepository,
   RunningTimerRepository,
@@ -16,9 +17,12 @@ import {
   owedStops,
   passkeys,
   passwords,
+  pushSubscriptions,
   runningTimer,
   sessions,
   sharedItems,
+  vapidKeys,
+  workspaceNotificationSettings,
   workspaces,
 } from './schema';
 
@@ -44,8 +48,60 @@ export function openHubDatabase({ dataFolder, clock }: { dataFolder: string; clo
     workspaces: workspaceRepository(db),
     sharedItems: openRecords(db, sharedItems),
     runningTimer: runningTimerRepository(db),
+    notifications: notificationStore(db),
     login,
     close: () => closeDatabase(db),
+  };
+}
+
+function notificationStore(db: OpenDatabase): NotificationStore {
+  return {
+    readSettings: (workspaceId) =>
+      db
+        .select()
+        .from(workspaceNotificationSettings)
+        .where(eq(workspaceNotificationSettings.workspaceId, workspaceId))
+        .get()?.settings,
+    saveSettings: (workspaceId, settings) =>
+      void db
+        .insert(workspaceNotificationSettings)
+        .values({ workspaceId, settings })
+        .onConflictDoUpdate({
+          target: workspaceNotificationSettings.workspaceId,
+          set: { settings },
+        })
+        .run(),
+    listSubscriptions: () => db.select().from(pushSubscriptions).all(),
+    saveSubscription: (subscription) =>
+      void db
+        .insert(pushSubscriptions)
+        .values(subscription)
+        .onConflictDoUpdate({
+          target: pushSubscriptions.endpoint,
+          set: {
+            id: subscription.id,
+            p256dh: subscription.p256dh,
+            auth: subscription.auth,
+            createdAt: subscription.createdAt,
+          },
+        })
+        .run(),
+    removeSubscriptionByEndpoint: (endpoint) =>
+      db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)).returning().all()
+        .length > 0,
+    readVapidKeys() {
+      const row = db.select().from(vapidKeys).where(eq(vapidKeys.id, 1)).get();
+      return row ? { publicKey: row.publicKey, privateKeyJwk: row.privateKeyJwk } : undefined;
+    },
+    saveVapidKeys: ({ publicKey, privateKeyJwk }) =>
+      void db
+        .insert(vapidKeys)
+        .values({ id: 1, publicKey, privateKeyJwk })
+        .onConflictDoUpdate({
+          target: vapidKeys.id,
+          set: { publicKey, privateKeyJwk },
+        })
+        .run(),
   };
 }
 

@@ -33,7 +33,8 @@ How to solve each conflict
 
 Before you commit
 - Read the project's AGENTS.md, CLAUDE.md and similar files, including those in the folders you changed, and check that the result follows them.
-- Make sure no conflict markers are left, and run the project's type check, lint and the tests for what you touched. Report what fails and whether it failed before the merge.
+- Make sure no conflict markers are left, and run the project's type check, lint and the unit tests for what you touched. Report what fails and whether it failed before the merge.
+- Never run integration or database tests against a shared or local development database, cache, queue or external service. Before running any test that connects to a database or service, check its config and fixtures to verify it uses an isolated throwaway database, port or mock. If a test could touch a local dev database or you cannot verify isolation, skip it and say so in your summary.
 - Commit the merge locally. Never push, and never change anything on GitHub or GitLab.
 
 When you are done, write a summary

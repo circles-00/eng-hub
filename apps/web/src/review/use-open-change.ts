@@ -4,21 +4,21 @@ import { useCallback, useEffect, useState } from 'react';
 import { callHub } from '../hub/call-hub';
 import { hubQuery, slowMs } from '../hub/queries';
 
-const refreshMs = 60_000;
-const freshMs = 20_000;
-/** Live updates are quicker. This is for those that got lost. */
+/** Live updates are quicker. This is for those that got lost while an AI review runs. */
 const workingMs = 5_000;
 
 /**
- * The change as the user sees it. It is read again every minute, but the code never changes under
- * the user's eyes: new commits wait in `arrived` until they are asked for.
+ * The change as the user sees it, cached by default so opening or switching tabs never hammers
+ * GitHub/GitLab. Calling `refresh()` fetches the latest from the forge on demand; new commits wait
+ * in `arrived` until the user asks to view them.
  */
 export function useOpenChange(workspaceId: string, changeId: string) {
   const queryClient = useQueryClient();
   const params = { workspaceId, changeId };
   const [arrived, setArrived] = useState<OpenChange>();
+  const [isRefreshing, setRefreshing] = useState(false);
   const options = hubQuery(openChangeRoute, { params, query: { saved: 'yes' } }, slowMs);
-  const query = useQuery({ ...options, staleTime: 'static' });
+  const query = useQuery({ ...options, staleTime: 'static', refetchOnWindowFocus: false });
   const key = JSON.stringify(options.queryKey);
 
   const show = useCallback(
@@ -45,7 +45,15 @@ export function useOpenChange(workspaceId: string, changeId: string) {
     },
     [queryClient, key, show, workspaceId, changeId],
   );
-  const refresh = useCallback(() => read({}), [read]);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await read({});
+    } finally {
+      setRefreshing(false);
+    }
+  }, [read]);
 
   const isWorking =
     query.data?.aiReview?.state === 'running' ||
@@ -55,23 +63,6 @@ export function useOpenChange(workspaceId: string, changeId: string) {
     const timer = setInterval(() => void read({ saved: 'yes' }), workingMs);
     return () => clearInterval(timer);
   }, [isWorking, read]);
-
-  const isLoaded = query.data !== undefined;
-  useEffect(() => {
-    if (!isLoaded) return;
-    const refreshIfSeen = () => {
-      const shown = queryClient.getQueryData<OpenChange>(JSON.parse(key));
-      const age = shown ? Date.now() - Date.parse(shown.readAt) : 0;
-      if (!document.hidden && age > freshMs) void refresh();
-    };
-    refreshIfSeen();
-    const timer = setInterval(refreshIfSeen, refreshMs);
-    document.addEventListener('visibilitychange', refreshIfSeen);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', refreshIfSeen);
-    };
-  }, [isLoaded, queryClient, key, refresh]);
 
   return {
     query,
@@ -84,5 +75,6 @@ export function useOpenChange(workspaceId: string, changeId: string) {
     /** Changes what is shown at once, before the hub has answered. */
     edit: show,
     refresh,
+    isRefreshing,
   };
 }

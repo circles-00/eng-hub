@@ -10,6 +10,7 @@ test('listens on loopback and keeps its data in the project unless told otherwis
       host: '127.0.0.1',
       port: 4400,
       publicOrigin: undefined,
+      tls: undefined,
       dataFolder: resolve(import.meta.dir, '../../..', 'data'),
       keyFile: join(homedir(), '.config/eng-system/hub.key'),
       tailscale: 'tailscale',
@@ -27,6 +28,8 @@ test('reads every setting', () => {
       HUB_HOST: '::1',
       HUB_PORT: '0',
       HUB_ORIGIN: 'https://hub.example.ts.net',
+      HUB_TLS_CERT: '/srv/hub/tls.crt',
+      HUB_TLS_KEY: '/srv/hub/tls.key',
       HUB_DATA_DIR: '/srv/hub/data',
       HUB_KEY_FILE: '/srv/hub/key',
       HUB_TAILSCALE: '/opt/tailscale',
@@ -41,6 +44,7 @@ test('reads every setting', () => {
       host: '::1',
       port: 0,
       publicOrigin: 'https://hub.example.ts.net',
+      tls: { cert: '/srv/hub/tls.crt', key: '/srv/hub/tls.key' },
       dataFolder: '/srv/hub/data',
       keyFile: '/srv/hub/key',
       tailscale: '/opt/tailscale',
@@ -90,4 +94,62 @@ test('the key is never kept with the data', () => {
   const result = readConfig({ HUB_DATA_DIR: '/srv/data', HUB_KEY_FILE: '/srv/data/deep/hub.key' });
   expect(result).toEqual({ ok: false, problems: [expect.stringContaining('HUB_KEY_FILE')] });
   expect(readConfig({ HUB_DATA_DIR: '/srv/data', HUB_KEY_FILE: '/srv/data-key' }).ok).toBe(true);
+});
+
+test.each([
+  '127.0.0.1',
+  '127.0.1.1',
+  '::1',
+  'localhost',
+  '100.64.0.1',
+  '100.100.50.2',
+  '100.127.255.254',
+  'fd7a:115c:a1e0::1',
+])('allows loopback and Tailscale host %p', (host) => {
+  expect(readConfig({ HUB_HOST: host }).ok).toBe(true);
+});
+
+test.each([
+  '0.0.0.0',
+  '::',
+  '192.168.1.10',
+  '10.0.0.1',
+  '172.16.0.1',
+  '100.63.255.255',
+  '100.128.0.0',
+  '8.8.8.8',
+  'fe80::1',
+])('refuses public, wildcard, or LAN host %p', (host) => {
+  const result = readConfig({ HUB_HOST: host });
+  expect(result.ok).toBe(false);
+  if (!result.ok) {
+    expect(result.problems[0]).toContain('HUB_HOST');
+  }
+});
+
+test('refuses TLS cert without key or key without cert', () => {
+  expect(readConfig({ HUB_TLS_CERT: '/srv/tls.crt' }).ok).toBe(false);
+  expect(readConfig({ HUB_TLS_KEY: '/srv/tls.key' }).ok).toBe(false);
+  expect(readConfig({ HUB_TLS_CERT: '/srv/tls.crt', HUB_TLS_KEY: '/srv/tls.key' }).ok).toBe(true);
+});
+
+test('accepts the default docker-compose environment including empty optional variables', () => {
+  const result = readConfig({
+    HUB_IN_CONTAINER: 'yes',
+    HUB_HOST: '127.0.0.1',
+    HUB_PORT: '4400',
+    HUB_DATA_DIR: '/srv/eng-system/data',
+    HUB_KEY_FILE: '/srv/eng-system/secrets/hub.key',
+    HUB_ORIGIN: '',
+    HUB_TLS_CERT: '',
+    HUB_TLS_KEY: '',
+    HUB_LOCAL_NETWORK: 'auto',
+    LOG_LEVEL: 'info',
+  });
+  expect(result.ok).toBe(true);
+  if (result.ok) {
+    expect(result.config.publicOrigin).toBeUndefined();
+    expect(result.config.tls).toBeUndefined();
+    expect(result.config.inContainer).toBe(true);
+  }
 });
