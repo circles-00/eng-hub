@@ -2,6 +2,8 @@
 
 A private, self-hosted dashboard for one engineer. `docs/SPEC.md` says what it must do.
 
+**To install and use it, read the [guide](docs/guide/README.md)**: setup, phone, daily use, terminals, backups, and what to do when something fails. This page is for working on the code.
+
 ## Requirements
 
 - Bun 1.3.14 or newer
@@ -18,6 +20,8 @@ Run from the root, after `bun install`.
 | `bun run gallery` | A sample app built from the shared components, with invented data, for design work. Open the address Vite prints. |
 | `bun run build` | Builds the web app into `apps/web/dist` |
 | `bun run start` | Runs the hub, serving that build at http://127.0.0.1:4400 |
+| `bun run backup` | Saves a copy of all databases in `data/backups`, as the hub does each day |
+| `bun run restore` | Lists the backups. With the folder of one, puts it back |
 | `bun run reset-password` | For a lost password: sets a new one, prints it and signs every device out |
 | `bun run check` | Format, lint, types, dependency rules, unit and contract tests |
 | `bun run format` | Fixes formatting, import order and simple lint problems |
