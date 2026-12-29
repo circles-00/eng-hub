@@ -4,7 +4,7 @@ Kept by the orchestrator. Rules are in `BUILD.md`.
 
 **State:** building
 
-**Now running:** the fix round of S19 (failed at `cd20cfa`: files of the agent's own could hide in the folded group; the composer can send the wrong picture; `task/S19-conflict-files-and-images`) and the fix round of S18 part 1, the MCP server (failed at `48e94cf`, `task/S18-mcp-server`). Decided there: agents started with agy get no hub tools and keep refusing every MCP server, because agy reads servers from more places than the hub can list. The user's own agy terminal can still be connected. Also in this round: the hub's address must stay the same across restarts of `bun dev`, which picks a new port each time today. The user wants it before S13. S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
+**Now running:** the fix round of S18 part 1, the MCP server (failed at `48e94cf`, `task/S18-mcp-server`). Decided there: agents started with agy get no hub tools and keep refusing every MCP server, because agy reads servers from more places than the hub can list. The user's own agy terminal can still be connected. Also in this round: the hub's address must stay the same across restarts of `bun dev`, which picks a new port each time today. The user wants it before S13. S19 (`1b40e8b`), S10 (`f155ef9`), S16, S17, S15 and S7 are merged on `build`, and the user's app was restarted with them. **Last pass:** 2026-12-29.
 
 ## Handover
 
@@ -126,13 +126,14 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 | S16 | User's request: background shells, subagents and the other live details of a session show in the page as in the terminal | AG-9 AG-10 | S15 | merged |
 | S17 | User's request: "Fix conflicts" with AI, from the list and from the change, with rules the user can edit and a summary at the end (`docs/briefs/S17-fix-conflicts.md`) | RV-7 SK-1 (new, not in SPEC yet) | S14 | merged |
 | S18 | User's request: an MCP server for eng-system, so agents started here and any ordinary terminal can use its functions, such as logging time (see "User requests") | new, not in SPEC yet | S10 | building |
-| S19 | User's requests: conflicted files first in an agent's local changes, and images that stay after a reload (`docs/briefs/S19-conflict-files-and-images.md`) | new, not in SPEC yet | S10 S16 | building |
+| S19 | User's requests: conflicted files first in an agent's local changes, and images that stay after a reload (`docs/briefs/S19-conflict-files-and-images.md`) | new, not in SPEC yet | S10 S16 | merged |
 | S8 | "Later" list, failure drills, accessibility, performance, security, guides, final audit | SY-7 to SY-9 and all | S7 | waiting |
 
 ## Later
 
 Small things that didn't block a merge.
 
+- S19: after a rebase of the merge there is one list with the reason; attachments are never removed on a machine where `~/.local` is a link; not tested: closing the page during an upload, macOS, Git older than 2.38, and a real Claude, Codex or agy opening a picture from the new folder.
 - S18: refusing a token takes 0.05 ms longer for a workspace that exists.
 - S18: agents on another machine get no tools of the hub until it has an address that they can reach (`HUB_ORIGIN` or Tailscale). The user's laptop is such a machine.
 - Project library (S10): going back to the workspace's version deletes a newer edit from another tab without saying so, and deleting a workspace item does the same (`DESIGN.md` wants a confirmation to notice); in the dialog of a long default rule an error shows below the text, out of sight (`read-dialog.tsx`); `switchInProject` gives the wrong advice for an item only the project has; the machine page can say "Changed here since they were sent" for the workspace's copy long after a project's was sent (`describeCopies`); files of removed projects stay on machines; `project-library-on-machine.test.ts` leaves a socket file.
