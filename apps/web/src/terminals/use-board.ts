@@ -202,7 +202,7 @@ function isKnown(
   { terminal }: Partial<Place>,
 ): data is MachineTerminals {
   if (!data) return false;
-  return agent?.id !== terminal || data.terminals.some(({ id }) => id === terminal);
+  return !agent || agent.id !== terminal || data.terminals.some(({ id }) => id === terminal);
 }
 
 const onlyOf = ({ id, title }: Agent): MachineTerminals => ({

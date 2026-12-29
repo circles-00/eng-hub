@@ -7,7 +7,10 @@ const isShell = (program: string) =>
 
 interface Shell {
   pid: number;
-  foreground?: { name?: string | null; pid?: number | null } | null | undefined;
+  foreground?:
+    | { name?: string | null | undefined; pid?: number | null | undefined }
+    | null
+    | undefined;
 }
 
 /** The program that a shell waits for. The shell itself may have become another program. */
