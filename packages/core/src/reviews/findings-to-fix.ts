@@ -1,4 +1,5 @@
 import { type ClaimedFix, isClosed, type Remark } from '@eng/contracts';
+import { isOnBranch } from '../agents/change-branch';
 import { readRemote } from '../machines/checkouts';
 import type { McpAccess } from '../mcp/connections';
 import { plainText } from '../plain-text';
@@ -90,7 +91,7 @@ function changeOfAgent(
   const agent = agentId === null ? undefined : workspace.agents.find(agentId);
   if (!agent) return undefined;
   const { source, worktree, repository } = agent;
-  if (source.kind === 'findings' || source.kind === 'conflicts') {
+  if (source.kind === 'findings' || isOnBranch(source)) {
     return findChange(workspace, source.changeId);
   }
   return worktree && repository ? onBranch(workspace, repository, worktree.branch) : undefined;

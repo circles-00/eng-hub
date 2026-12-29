@@ -288,6 +288,8 @@ export interface StoredAgent {
   projectId?: string | null;
   /** What it may do with its commits. Agents that were started before this was kept don't have it. */
   prPolicy?: AgentPrPolicy;
+  /** Set once it got comments later. It has them all then. */
+  comments?: StoredComments;
   /** The copy of the rules and skills that it was started with, from the home folder. */
   library?: string;
   /** The user's own checkout, as a full path. */
@@ -326,6 +328,12 @@ export interface StoredAgent {
   changedAt: string;
   /** It finished something, and the user has not looked at it since. */
   unread: boolean;
+}
+
+/** Threads on the change whose branch an agent is on. */
+export interface StoredComments {
+  changeId: string;
+  threadIds: string[];
 }
 
 /** What the user sent to an agent, until it is there. */

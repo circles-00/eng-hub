@@ -10,6 +10,7 @@ import {
 } from '@eng/contracts';
 import { newId, type OpenForge, type OpenIssueTracker } from '@eng/core';
 import {
+  addNote,
   addWorldChange,
   addWorldTicket,
   createFakeAgentRuntime,
@@ -22,7 +23,6 @@ import {
   createForgeWorld,
   createJiraWorld,
   fakeFingerprint,
-  requestReview,
 } from '@eng/testing';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createTestHub } from '../test-hub';
@@ -104,6 +104,16 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
   'PATCH /api/w/:workspaceId/projects/:projectId': () => ({ baseBranch: 'develop' }),
   'POST /api/w/:workspaceId/changes/hide': ({ changeId }) => ({ changeIds: [changeId] }),
   'POST /api/w/:workspaceId/changes/unhide': ({ changeId }) => ({ changeIds: [changeId] }),
+  [`PUT ${change}/handled`]: ({ noteThreadId, noteCommentId }) => ({
+    threadId: noteThreadId,
+    commentId: noteCommentId,
+  }),
+  [`POST ${change}/send-comments`]: ({ talkingId, noteThreadId }) => ({
+    agentId: talkingId,
+    threadIds: [noteThreadId],
+    text: 'Added by the test',
+    promptId: crypto.randomUUID(),
+  }),
   'POST /api/w/:workspaceId/machines': () => ({
     device: 'spare',
     login: { user: 'sam', fingerprint: fakeFingerprint('spare') },
@@ -262,7 +272,7 @@ const queries: Record<string, string> = {
   'GET /api/w/:workspaceId/machines/:machineId/skills': 'folder=~/skills',
   'GET /api/w/:workspaceId/machines/:machineId/repositories': 'folder=~/',
   [`GET ${change}/patches`]: `commit=${commit}`,
-  [`GET ${change}/conflict-place`]: 'machineId=MACHINE',
+  [`GET ${change}/branch-place`]: 'machineId=MACHINE&for=conflicts',
   [`GET ${agent}/patches`]: 'commit=VERSION',
   [`GET ${agent}/lines`]: 'commit=VERSION&path=a.txt&start=1&end=1',
   [`GET ${change}/lines`]: `commit=${commit}&path=src/total.ts&start=1&end=2`,
@@ -284,8 +294,10 @@ async function createFull(mark: string) {
     (await send('POST', '/api/workspaces', { name: mark, colour: 'teal' })).text,
   );
   const world = createForgeWorld();
-  const listed = addWorldChange(world, { title: mark, headCommit: commit, conflicts: true });
-  requestReview(listed, 'sam', '2026-01-03T09:00:00.000Z');
+  const listed = addWorldChange(world, {
+    ...{ author: 'sam', title: mark, headCommit: commit, conflicts: true },
+  });
+  const note = addNote(listed, { body: mark });
   world.repositories.get('acme/web')?.files.set(`${commit}:src/total.ts`, `${mark}\n${mark}\n`);
   forges.set(`token-${mark}`, createFakeForge(world));
 
@@ -315,7 +327,7 @@ async function createFull(mark: string) {
     connectionId: used.id,
     repository: 'acme/web',
   });
-  const { groups } = await make('GET', '/changes');
+  const { groups } = await make('GET', '/changes?list=mine');
   const changeId = groups[0].changes[0].id;
   await make('GET', `/changes/${changeId}`);
   const review = { commit, verdict: 'comment', summary: mark, comments: [] };
@@ -528,6 +540,8 @@ async function createFull(mark: string) {
     projectId: project.id,
     changeId,
     remarkId: remark.id,
+    noteThreadId: `thread-${note.id}`,
+    noteCommentId: `${note.id}`,
     submissionId: submission.id,
     machineId: machine.id,
     reviewId: aiReview.id,

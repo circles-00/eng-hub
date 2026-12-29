@@ -42,19 +42,22 @@ import type {
   TerminalSize,
 } from '../ports/agent-runtime';
 import type { MachineAccess } from '../ports/machine-access';
-import type { StoredAgent, StoredMachine } from '../ports/records';
+import type { StoredAgent, StoredComments, StoredMachine } from '../ports/records';
 import type { GitProblem, WorktreeStart } from '../ports/working-copies';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { findChange } from '../reviews/change-state';
 import { noSuchProject } from '../reviews/projects';
 import {
+  type BranchSource,
+  commentsOf,
   type FolderInUse,
-  findConflict,
+  findBranchChange,
+  isOnBranch,
   refusedByBranch,
   refuseSecond,
   wantedBranch,
-} from './conflict-branch';
+} from './change-branch';
 import { agentProblemText, describeAgent, findAgent, noSuchAgent } from './describe-agent';
 import { chosenGuidelines, guidelinesFor, standingRuleFor } from './guidelines';
 import {
@@ -288,9 +291,8 @@ export function createAgents(services: AgentServices) {
     if (!brought.ok) return brought;
 
     if (!agent.work) {
-      const isForConflicts = agent.source.kind === 'conflicts';
       agent = step(
-        isForConflicts
+        isOnBranch(agent.source)
           ? 'Opening the branch'
           : agent.worktree
             ? 'Making its worktree'
@@ -298,8 +300,8 @@ export function createAgents(services: AgentServices) {
       );
       if (!agent) return stopped;
       const { checkout, worktree } = agent;
-      if (agent.source.kind === 'conflicts') {
-        const opened = await openBranch(workspace, machine, agent, agent.source.changeId);
+      if (isOnBranch(agent.source)) {
+        const opened = await openBranch(workspace, machine, agent, agent.source);
         if (!opened.ok) return opened;
         change(workspace, id, opened.value);
       } else if (worktree) {
@@ -356,7 +358,9 @@ export function createAgents(services: AgentServices) {
       workspaceFolder,
       library,
       claudeFolder,
-      staysLocal: agent.source.kind === 'conflicts',
+      staysLocal:
+        agent.source.kind === 'conflicts' ||
+        (agent.source.kind === 'comments' && agent.prPolicy === 'commit_only'),
       standingRule: standingRuleFor(agent),
       hubTools:
         address === null ? null : { address, token: renewAgentToken(workspace, clock, agent) },
@@ -409,13 +413,13 @@ export function createAgents(services: AgentServices) {
     workspace: WorkspaceContext,
     machine: StoredMachine,
     { checkout, worktree }: StoredAgent,
-    changeId: string,
+    source: BranchSource,
   ): Promise<Result<Pick<StoredAgent, 'work' | 'worktree'>>> {
-    const found = findConflict(workspace, changeId);
+    const found = findBranchChange(workspace, source);
     if (!found.ok) return found;
-    if (!worktree) throw new Error('An agent for conflicts begins with a place for a worktree');
+    if (!worktree) throw new Error('An agent on a branch begins with a place for a worktree');
     const inUse = await foldersInUse(workspace, machine);
-    const wanted = wantedBranch(found.value.listed, checkout, inUse);
+    const wanted = wantedBranch(source, found.value.listed, checkout, inUse);
     const { place } = worktree;
     const opened = await machines.branches.open(machine, { ...wanted, place });
     if (!opened.ok) return refusedByGit(opened.problem, machine);
@@ -423,13 +427,13 @@ export function createAgents(services: AgentServices) {
     const { folder, commit, targetCommit, isNew } = opened.value;
     // Without a worktree of its own, removing the agent touches no folder.
     return done({
-      work: { folder, base: commit, targetCommit },
+      work: { folder, base: commit, ...(targetCommit && { targetCommit }) },
       worktree: isNew ? worktree : null,
     });
   }
 
   /**
-   * An agent for conflicts goes on in a folder of the user. Since it stopped, somebody else may work
+   * An agent on the branch of a change goes on in a folder of the user. Since it stopped, somebody else may work
    * there, or have put another branch there.
    */
   async function checkBranch(
@@ -437,7 +441,7 @@ export function createAgents(services: AgentServices) {
     machine: StoredMachine,
     { id, checkout, work, source }: StoredAgent,
   ): Promise<Result<void>> {
-    if (!work || source.kind !== 'conflicts') return done(undefined);
+    if (!work || !isOnBranch(source)) return done(undefined);
     const change = findChange(workspace, source.changeId);
     if (!change.ok) return change;
     const { sourceBranch: branch, targetBranch: target } = change.value.listed;
@@ -461,7 +465,9 @@ export function createAgents(services: AgentServices) {
       agents
         .list()
         .filter((agent) => agent.machineId === machineId && agent.phase !== 'stopped')
-        .flatMap(({ id, work, title }) => (work && id !== exceptId ? [{ ...work, title }] : []));
+        .flatMap(({ id, work, title }) =>
+          work && id !== exceptId ? [{ ...work, title, id }] : [],
+        );
     const others = (services.otherWorkspaces(workspace.id) ?? []).flatMap((other) =>
       other.machines
         .list()
@@ -469,7 +475,9 @@ export function createAgents(services: AgentServices) {
         .flatMap((each) => openOn(other, each.id)),
     );
     return [
-      ...openOn(workspace, machine.id).map(({ folder, title }) => ({ folder, title })),
+      ...openOn(workspace, machine.id).map(({ folder, title, id }) => ({
+        ...{ folder, title, agentId: id },
+      })),
       ...others.map(({ folder }) => ({ folder, title: null })),
       ...elsewhere.map((folder) => ({ folder, title: null })),
     ];
@@ -698,14 +706,15 @@ export function createAgents(services: AgentServices) {
         const { sourceBranch, headCommit, number } = found.value.change.listed;
         from = { branch: sourceBranch, commit: headCommit, number };
       }
-      const isForConflicts = source.kind === 'conflicts';
-      if (isForConflicts) {
+      const staysOnBranch = isOnBranch(source);
+      if (staysOnBranch) {
         if (!project) return noSuchProject();
-        const found = findConflict(workspace, source.changeId);
+        const found = findBranchChange(workspace, source);
         if (!found.ok) return found;
-        const second = refuseSecond(workspace, source.changeId);
+        const second = refuseSecond(workspace, source);
         if (!second.ok) return second;
-        if (agentTools[tool].cannotCommit.includes(permissions)) return cannotCommit(tool);
+        if (wanted.workMode !== 'plan' && agentTools[tool].cannotCommit.includes(permissions))
+          return cannotCommit(tool);
         const { sourceBranch, headCommit } = found.value.listed;
         from = { branch: sourceBranch, commit: headCommit };
       }
@@ -713,8 +722,8 @@ export function createAgents(services: AgentServices) {
       const title = titleOf(prompt);
       const name = `${slugOf(title)}-${id.slice(0, 6)}`;
       const place = `${workspace.id}/worktrees/${name}`;
-      const isApart = wanted.worktree || source.kind === 'findings' || isForConflicts;
-      const branch = isForConflicts ? from.branch : `agent/${name}`;
+      const isApart = wanted.worktree || source.kind === 'findings' || staysOnBranch;
+      const branch = staysOnBranch ? from.branch : `agent/${name}`;
       const at = now();
       const agent: StoredAgent = {
         id,
@@ -730,7 +739,7 @@ export function createAgents(services: AgentServices) {
         repository,
         projectId: project?.id ?? null,
         checkout,
-        worktree: isApart ? { branch, place, from, keepsBranch: isForConflicts } : null,
+        worktree: isApart ? { branch, place, from, keepsBranch: staysOnBranch } : null,
         work: null,
         // Claude lets the hub name it, and then an agent that never answered can still go on.
         conversation: tool === 'claude' ? crypto.randomUUID() : null,
@@ -757,8 +766,8 @@ export function createAgents(services: AgentServices) {
       if (agent.phase !== 'stopped' || starting.has(id)) {
         return refused('conflict', 'This agent is running already.');
       }
-      if (agent.source.kind === 'conflicts') {
-        const second = refuseSecond(workspace, agent.source.changeId);
+      if (isOnBranch(agent.source)) {
+        const second = refuseSecond(workspace, agent.source);
         if (!second.ok) return second;
       }
       change(workspace, id, { phase: 'starting', problem: null, seen: null, unread: false });
@@ -782,10 +791,7 @@ export function createAgents(services: AgentServices) {
       if (!reached.ok) return reached;
       const { agent, machine, host } = reached.value;
       if (!agentTools[agent.tool].permissions.includes(permissions)) return notOffered(agent.tool);
-      if (
-        agent.source.kind === 'conflicts' &&
-        agentTools[agent.tool].cannotCommit.includes(permissions)
-      ) {
+      if (isOnBranch(agent.source) && agentTools[agent.tool].cannotCommit.includes(permissions)) {
         return cannotCommit(agent.tool);
       }
       const isRunning = agent.phase === 'running';
@@ -853,6 +859,27 @@ export function createAgents(services: AgentServices) {
         }
       }
       return waiting.send(workspace, id, { ...wanted, text });
+    },
+    /** Comments on a change, for one that is on its branch already. */
+    async sendComments(
+      workspace: WorkspaceContext,
+      id: string,
+      { text, promptId, ...comments }: StoredComments & { text: string; promptId: string },
+    ): Promise<Result<{ done: true }>> {
+      const { changeId } = comments;
+      const found = findBranchChange(workspace, { kind: 'comments', changeId });
+      if (!found.ok) return found;
+      const own = findAgent(workspace, id);
+      if (!own.ok) return own;
+      const sent = await agents.prompt(workspace, id, { text, promptId, when: 'in_turn' });
+      if (!sent.ok) return sent;
+      const now = workspace.agents.find(id);
+      if (!now) return noSuchAgent();
+      const before = commentsOf(now);
+      const isSame = before?.changeId === changeId;
+      const threadIds = [...new Set([...(isSame ? before.threadIds : []), ...comments.threadIds])];
+      change(workspace, id, { comments: { changeId, threadIds } });
+      return done({ done: true });
     },
     async sendWaiting(workspace: WorkspaceContext, id: string, promptId: string | null) {
       const sent = await waiting.sendWaiting(workspace, id, promptId);
@@ -1174,7 +1201,7 @@ function notOffered(tool: AgentTool) {
 function cannotCommit(tool: AgentTool) {
   return refused(
     'invalid',
-    `When ${agentTools[tool].name} decides by itself, it can’t commit, and the merge has to be committed. Choose another mode.`,
+    `When ${agentTools[tool].name} decides by itself, it can’t commit, and here its work has to be committed. Choose another mode.`,
   );
 }
 

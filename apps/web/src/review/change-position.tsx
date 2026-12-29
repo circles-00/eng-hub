@@ -16,12 +16,14 @@ interface Neighbours {
 export function useNeighbours({ changeId, list = 'to_review' }: Neighbours) {
   const { id: workspaceId } = useWorkspace();
   const groups = useChangeLists(workspaceId, list).data?.groups ?? [];
-  const arrangement = readArrangement(workspaceId);
+  const arrangement = readArrangement(workspaceId, list);
   const chosen = allChanges(arrange(groups, arrangement));
   // A link can lead to one that the user's filters leave out.
   const changes = chosen.some(({ id }) => id === changeId)
     ? chosen
-    : allChanges(arrange(groups, { ...arrangement, author: '', drafts: 'yes' }));
+    : allChanges(
+        arrange(groups, { ...arrangement, author: '', drafts: 'yes', onlyUnresolved: 'no' }),
+      );
   const index = changes.findIndex(({ id }) => id === changeId);
   return {
     index,

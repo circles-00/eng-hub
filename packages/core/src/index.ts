@@ -1,7 +1,8 @@
 export { readAgentDefaults, saveAgentDefaults } from './agents/agent-settings';
 export { type AgentWork, createAgentWork } from './agents/agent-work';
 export { type AgentServices, type Agents, createAgents } from './agents/agents';
-export { type ConflictFixes, createConflictFixes } from './agents/conflict-fixes';
+export { type BranchFixes, createBranchFixes } from './agents/branch-fixes';
+export { isOnBranch } from './agents/change-branch';
 export {
   type ProposalServices,
   proposeAgent,

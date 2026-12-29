@@ -291,5 +291,5 @@ export const markHandledRoute = {
     /** The newest one the user saw there, or null to take it back. */
     commentId: z.string().nullable(),
   }),
-  response: doneSchema,
+  response: z.object({ unresolved: z.array(z.string()), handled: z.array(z.string()) }),
 } as const satisfies RouteContract;

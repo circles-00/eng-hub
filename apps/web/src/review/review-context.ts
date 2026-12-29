@@ -1,5 +1,6 @@
 import type { OpenChange, Place, Remark } from '@eng/contracts';
 import { createContext, use } from 'react';
+import type { Note } from './rows';
 import type { AiReviewActions } from './use-ai-review';
 import type { Remarks } from './use-remarks';
 
@@ -25,6 +26,11 @@ export interface Review {
   checkFix: (finding: Remark, fix: 'accepted' | 'rejected') => void;
   startComment: (place: Place) => void;
   openFollowUp: (target: FollowUpTarget) => void;
+  /** Goes to its place in the code. */
+  openNote: (note: Pick<Note, 'id' | 'place'>) => void;
+  /** The unresolved comments that one agent is to fix. Kept here, as with the description. */
+  chosenThreads: ReadonlySet<string>;
+  setChosenThreads: (ids: ReadonlySet<string>) => void;
 }
 
 export const ReviewContext = createContext<Review | undefined>(undefined);

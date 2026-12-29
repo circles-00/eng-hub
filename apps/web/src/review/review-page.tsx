@@ -7,6 +7,7 @@ import {
 } from '@eng/contracts';
 import {
   Button,
+  ExternalIconLink,
   IconButton,
   Menu,
   MenuChoices,
@@ -24,7 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FixConflicts } from '../agents/fix-conflicts';
 import { Loaded } from '../hub/loaded';
 import { ChangeLabels, explainLabels, hasLabels } from '../reviews/change-labels';
-import { describeSize, markOf } from '../reviews/change-list';
+import { describeSize, forgeNames, markOf } from '../reviews/change-list';
 import { useMedia } from '../shared/use-media';
 import { useWorkspacePage } from '../shell/workspace';
 import { ChangePosition } from './change-position';
@@ -117,6 +118,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
   const ai = useAiReview(workspaceId, changeId, change.edit);
   const typing = useNewTyping(changeId);
   const [activeId, setActive] = useState<string>();
+  const [chosenThreads, setChosenThreads] = useState<ReadonlySet<string>>(new Set());
   const [followUp, setFollowUp] = useState<FollowUpTarget>();
   const [selection, setSelection] = useState<Selection>();
   const [jump, setJump] = useState<Jump | undefined>(
@@ -301,6 +303,12 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
     checkFix,
     startComment,
     openFollowUp,
+    openNote(note) {
+      setActive(note.id);
+      reveal(note);
+    },
+    chosenThreads,
+    setChosenThreads,
   };
 
   const problem = remarks.problem ?? lines.problem;
@@ -365,8 +373,9 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
       back={backToList(workspaceId, list)}
     >
       <ChangePosition changeId={changeId} list={list} />
+      <ExternalIconLink label={`Open on ${forgeNames[service]}`} href={open.change.url} />
       <IconButton
-        label={`Refresh from ${service === 'github' ? 'GitHub' : 'GitLab'}`}
+        label={`Refresh from ${forgeNames[service]}`}
         icon={RefreshCw}
         disabled={change.isRefreshing}
         onClick={() => void change.refresh()}
@@ -446,10 +455,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
       closed={ordered.filter(isClosedNote)}
       followUps={open.followUps}
       activeId={activeId}
-      onOpen={(note) => {
-        setActive(note.id);
-        reveal(note);
-      }}
+      onOpen={review.openNote}
       onOpenFollowUp={(thread) => openFollowUp({ kind: 'thread', threadId: thread.id })}
     />
   );

@@ -1,4 +1,4 @@
-import type { Agent, ConflictFix, ConversationItem } from '@eng/contracts';
+import type { Agent, BranchPlace, CommentFix, ConflictFix, ConversationItem } from '@eng/contracts';
 import { defaultRule } from '../library/default-rules';
 import type { Library } from '../library/items';
 import { noSuchMachine } from '../machines/problems';
@@ -10,12 +10,15 @@ import { done, type Result, refused } from '../result';
 import { findChange, findProjectForChange } from '../reviews/change-state';
 import { type Agents, noCheckout, refusedByGit, type WantedAgent } from './agents';
 import {
-  findConflict,
+  agentOnBranch,
+  type BranchSource,
+  findBranchChange,
+  lastCommentAgent,
   lastConflictAgent,
   refusedByBranch,
   refuseSecond,
   wantedBranch,
-} from './conflict-branch';
+} from './change-branch';
 import { summaryHeading } from './propose-conflict-fix';
 
 const readingMs = 20_000;
@@ -26,21 +29,16 @@ interface Services {
   agents: Agents;
 }
 
-interface Place {
-  projectId: string;
-  folder: string | null;
-  branch: string;
-  behind: number;
-}
+type Place = BranchPlace & { projectId: string };
 
-/** Agents that solve the conflicts of a change on its own branch, and what came of it. */
-export function createConflictFixes({ machines, shared, agents }: Services) {
+/** Agents that work on a change in its own branch, and what came of it. */
+export function createBranchFixes({ machines, shared, agents }: Services) {
   async function findPlace(
     workspace: WorkspaceContext,
-    changeId: string,
+    source: Pick<BranchSource, 'kind' | 'changeId'>,
     machineId: string,
   ): Promise<Result<Place>> {
-    const change = findConflict(workspace, changeId);
+    const change = findBranchChange(workspace, source);
     if (!change.ok) return change;
     const { listed } = change.value;
     const project = findProjectForChange(workspace, change.value);
@@ -49,15 +47,57 @@ export function createConflictFixes({ machines, shared, agents }: Services) {
     }
     const machine = workspace.machines.find(machineId);
     if (!machine) return noSuchMachine();
+    const place = { projectId: project.id, branch: listed.sourceBranch, behind: 0, ahead: 0 };
+    const isForComments = source.kind === 'comments';
+    const busy = isForComments ? agentOnBranch(workspace, source.changeId) : undefined;
+    if (busy) {
+      const { id, title, work } = busy;
+      return done({ ...place, folder: work?.folder ?? null, agent: { id, title } });
+    }
     const checkout = project.checkouts[machineId];
     if (!checkout) return noCheckout(project, machine);
     const inUse = await agents.foldersInUse(workspace, machine);
-    const wanted = wantedBranch(listed, checkout, inUse);
+    const wanted = wantedBranch(source, listed, checkout, inUse);
     const found = await machines.branches.find(machine, wanted);
     if (!found.ok) return refusedByGit(found.problem, machine);
-    if (!found.value.ok) return refusedByBranch(found.value.problem, wanted, machine, inUse);
-    const { folder, behind } = found.value;
-    return done({ projectId: project.id, folder, behind, branch: wanted.branch });
+    if (!found.value.ok) {
+      const { problem } = found.value;
+      const user = problem.kind === 'in_use' ? inUse[problem.user] : undefined;
+      if (isForComments && user?.agentId && problem.kind === 'in_use') {
+        const agent = { id: user.agentId, title: user.title ?? 'An agent' };
+        return done({ ...place, folder: problem.folder, agent });
+      }
+      return refusedByBranch(problem, wanted, machine, inUse);
+    }
+    const { folder, behind, ahead } = found.value;
+    return done({ ...place, folder, behind, ahead, agent: null });
+  }
+
+  async function readWork(
+    workspace: WorkspaceContext,
+    { work, machineId }: StoredAgent,
+    branch: string,
+  ): Promise<Result<CommentFix['work']>> {
+    if (!work) return done(null);
+    const machine = workspace.machines.find(machineId);
+    if (!machine) return noSuchMachine();
+    const { folder, base } = work;
+    const [read, head] = await Promise.all([
+      // Nothing is merged, and the rest of what it tells is the same.
+      machines.branches.readMerge(machine, { folder, base, targetCommit: base, branch }),
+      machines.workingCopies.head(machine, folder),
+    ]);
+    if (!read.ok) return refusedByGit(read.problem, machine);
+    if (!head.ok) return refusedByGit(head.problem, machine);
+    const { isPushed, uncommitted, hasUpstream } = read.value;
+    const isElsewhere = read.value.branch !== branch;
+    return done({
+      hasCommits: head.value !== base,
+      isPushed,
+      pushCommand: isPushed || isElsewhere ? null : pushCommand(folder, branch, hasUpstream),
+      isElsewhere,
+      uncommitted,
+    });
   }
 
   async function readMerge(
@@ -74,14 +114,11 @@ export function createConflictFixes({ machines, shared, agents }: Services) {
     const { value: state } = read;
     const isElsewhere = state.branch !== branch;
     const isCommitted = state.isMerged && !state.isUnfinished && !isElsewhere;
-    const upstream = state.hasUpstream ? '' : '-u ';
     return done({
       isCommitted,
       isUnderWay: state.isUnfinished,
       pushCommand:
-        isCommitted && !state.isPushed
-          ? `git -C ${forShell(folder)} push ${upstream}origin ${branch}`
-          : null,
+        isCommitted && !state.isPushed ? pushCommand(folder, branch, state.hasUpstream) : null,
       isPushed: state.isPushed,
       isRewritten: !state.keepsCommits,
       isElsewhere,
@@ -111,17 +148,40 @@ export function createConflictFixes({ machines, shared, agents }: Services) {
     /** Looks at the branch before there is an agent, so that a refusal leaves nothing behind. */
     async start(
       workspace: WorkspaceContext,
-      changeId: string,
+      source: BranchSource,
       wanted: WantedAgent,
     ): Promise<Result<Agent>> {
-      const second = refuseSecond(workspace, changeId);
+      const second = refuseSecond(workspace, source);
       if (!second.ok) return second;
-      const place = await findPlace(workspace, changeId, wanted.machineId);
+      const place = await findPlace(workspace, source, wanted.machineId);
       if (!place.ok) return place;
+      const { projectId, agent } = place.value;
+      if (agent) {
+        return refused('conflict', `“${agent.title}” is on the branch of this change already.`);
+      }
+      if (source.kind === 'comments') return agents.start(workspace, { ...wanted, projectId });
       // Those of the project or its workspace reach every tool with the other rules.
-      const rules = defaultRule(workspace, shared, place.value.projectId, 'conflicts');
+      const rules = defaultRule(workspace, shared, projectId, 'conflicts');
       const prompt = rules ? `${wanted.prompt}\n\n${rules}` : wanted.prompt;
-      return agents.start(workspace, { ...wanted, projectId: place.value.projectId, prompt });
+      return agents.start(workspace, { ...wanted, projectId, prompt });
+    },
+
+    async readComments(
+      workspace: WorkspaceContext,
+      changeId: string,
+    ): Promise<Result<CommentFix | null>> {
+      const change = findChange(workspace, changeId);
+      if (!change.ok) return change;
+      const agent = lastCommentAgent(workspace, changeId);
+      if (!agent) return done(null);
+      const branch = change.value.listed.sourceBranch;
+      const work = await readWork(workspace, agent, branch);
+      return done({
+        agentId: agent.id,
+        branch,
+        work: work.ok ? work.value : null,
+        problem: work.ok ? null : work.problem.message,
+      });
     },
 
     async read(workspace: WorkspaceContext, changeId: string): Promise<Result<ConflictFix | null>> {
@@ -149,11 +209,14 @@ export function createConflictFixes({ machines, shared, agents }: Services) {
   };
 }
 
+const pushCommand = (folder: string, branch: string, hasUpstream: boolean) =>
+  `git -C ${forShell(folder)} push ${hasUpstream ? '' : '-u '}origin ${branch}`;
+
 /** The branch needs none of this, as others are refused. */
 const forShell = (text: string) =>
   /^[\w./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
 
-export type ConflictFixes = ReturnType<typeof createConflictFixes>;
+export type BranchFixes = ReturnType<typeof createBranchFixes>;
 
 /** The last one it wrote. It may have said more since, when it was asked something. */
 function findSummary(items: readonly ConversationItem[]): string | null {

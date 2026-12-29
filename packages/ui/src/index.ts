@@ -14,7 +14,7 @@ export { copyText } from './copy-text';
 export { Dialog } from './dialog';
 export { Disclosure } from './disclosure';
 export { EmptyState } from './empty-state';
-export { IconButton } from './icon-button';
+export { ExternalIconLink, IconButton } from './icon-button';
 export { ExternalLink, Link } from './link';
 export { List, ListGroup, ListPlaceholder, ListRow } from './list';
 export { Menu, MenuChoices, MenuItem, MenuLink, MenuSeparator } from './menu';

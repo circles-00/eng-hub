@@ -29,6 +29,7 @@ import { InlineCode, Markdown } from './markdown';
 import styles from './notes.module.css';
 import { isBeingPosted, useReview } from './review-context';
 import type { Note } from './rows';
+import { ThreadState } from './thread-actions';
 import { useTyping } from './typing-context';
 import type { Remarks } from './use-remarks';
 
@@ -447,6 +448,7 @@ function ThreadCard({ thread }: { thread: Thread }) {
           ))}
         </ol>
       )}
+      <ThreadState thread={thread} />
     </div>
   );
 }

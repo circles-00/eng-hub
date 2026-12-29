@@ -75,6 +75,13 @@ const find = async (more?: Partial<WantedBranch>) =>
   unwrap(await branches.find(machine, wanted(more)));
 const open = async (more?: Partial<WantedBranch>) =>
   unwrap(await branches.open(machine, { ...wanted(more), place: `acme/worktrees/fix-${count}` }));
+async function openToMerge() {
+  const opened = await open();
+  if (!opened.ok) throw new Error(opened.problem.kind);
+  const { targetCommit } = opened;
+  if (!targetCommit) throw new Error('It has a target');
+  return { ...opened, targetCommit };
+}
 
 /** All that could be lost: branches, stashes, what is checked out, and every file. */
 async function everything() {
@@ -153,7 +160,7 @@ testBranches(async () => {
 
 describe('A branch that can be worked on', () => {
   test('only on the remote: it gets a worktree on the same branch, which follows the remote', async () => {
-    expect(await find()).toEqual({ ok: true, folder: null, behind: 0 });
+    expect(await find()).toEqual({ ok: true, folder: null, behind: 0, ahead: 0 });
     expect(git(checkout, 'branch', '--list', branch)).toBe('');
     const opened = await open();
     if (!opened.ok) throw new Error(opened.problem.kind);
@@ -173,7 +180,7 @@ describe('A branch that can be worked on', () => {
     git(checkout, 'branch', '--quiet', branch, `origin/${branch}`);
     const newest = await commit(colleague, 'b.txt', 'new\n');
     publish(colleague, branch);
-    expect(await find()).toEqual({ ok: true, folder: null, behind: 1 });
+    expect(await find()).toEqual({ ok: true, folder: null, behind: 1, ahead: 0 });
     expect(git(checkout, 'rev-parse', branch)).toBe(head);
     expect(await open()).toMatchObject({ ok: true, isNew: true, commit: newest });
     expect(git(checkout, 'rev-parse', branch)).toBe(newest);
@@ -185,7 +192,7 @@ describe('A branch that can be worked on', () => {
     expect(await open()).toMatchObject({ ok: true, folder, isNew: false, commit: head });
     const newest = await commit(colleague, 'b.txt', 'new\n');
     publish(colleague, branch);
-    expect(await find()).toEqual({ ok: true, folder, behind: 1 });
+    expect(await find()).toEqual({ ok: true, folder, behind: 1, ahead: 0 });
     expect(await open()).toMatchObject({ ok: true, folder, isNew: false, commit: newest });
     expect(await readFile(join(folder, '.env'), 'utf8')).toBe('secret\n');
   });
@@ -205,7 +212,51 @@ describe('A branch that can be worked on', () => {
   test('a branch whose name only ends the same is another one', async () => {
     git(checkout, 'branch', '--quiet', `other/${branch}`);
     git(checkout, 'worktree', 'add', '--quiet', join(home, `other-${count}`), `other/${branch}`);
-    expect(await find()).toEqual({ ok: true, folder: null, behind: 0 });
+    expect(await find()).toEqual({ ok: true, folder: null, behind: 0, ahead: 0 });
+  });
+});
+
+describe('A branch that nothing is merged into', () => {
+  const alone = { target: null };
+
+  test('its commits that are not pushed stay, wherever it is', async () => {
+    const folder = await addWorktree();
+    const own = await commit(folder, 'mine.txt', 'mine\n');
+    expect(await find(alone)).toEqual({ ok: true, folder, behind: 0, ahead: 1 });
+    const opened = { ok: true, commit: own, targetCommit: null };
+    expect(await open(alone)).toEqual({ ...opened, folder, isNew: false } as never);
+    git(checkout, 'worktree', 'remove', folder);
+    expect(await find(alone)).toEqual({ ok: true, folder: null, behind: 0, ahead: 1 });
+    expect(await open(alone)).toMatchObject({ ...opened, isNew: true });
+  });
+
+  test('in the checkout itself, and behind: it gets the newest commits', async () => {
+    git(checkout, 'fetch', '--quiet', 'origin');
+    git(checkout, 'checkout', '--quiet', branch);
+    const newest = await commit(colleague, 'b.txt', 'new\n');
+    publish(colleague, branch);
+    expect(await find(alone)).toEqual({ ok: true, folder: checkout, behind: 1, ahead: 0 });
+    expect(await open(alone)).toMatchObject({ folder: checkout, isNew: false, commit: newest });
+  });
+
+  test('it needs no worktree yet, and may have all of the target', async () => {
+    git(colleague, 'merge', '--quiet', '--strategy=ours', '--no-edit', 'main');
+    publish(colleague, branch);
+    expect(await find()).toMatchObject({ problem: { kind: 'nothing_to_merge' } });
+    expect(await find(alone)).toEqual({ ok: true, folder: null, behind: 0, ahead: 0 });
+    expect(await open(alone)).toMatchObject({ ok: true, isNew: true, targetCommit: null });
+  });
+
+  test('nothing is lost: not with changes, two sides, or somebody at work', async () => {
+    const folder = await addWorktree();
+    await expectRefused({ kind: 'in_use', folder, user: 0 }, { ...alone, inUse: [folder] });
+    await commit(folder, 'mine.txt', 'mine\n');
+    await commit(colleague, 'b.txt', 'new\n');
+    publish(colleague, branch);
+    await expectRefused({ kind: 'not_pushed', folder, ahead: 1, behind: 1 }, alone);
+    await writeFile(join(folder, 'new.txt'), 'x');
+    const changed = { count: 1, files: ['new.txt'] };
+    await expectRefused({ kind: 'uncommitted', folder, ...changed }, alone);
   });
 });
 
@@ -341,7 +392,7 @@ describe('Nothing is started or changed', () => {
   });
 
   test('with a name that git would take for something else', async () => {
-    for (const name of ['--upload-pack=touch no', '-b', '@{-1}', 'a..b', 'a b', '']) {
+    for (const name of ['--upload-pack=touch no', '-b', '@{-1}', 'a..b', 'a b']) {
       await expectRefused({ kind: 'bad_name', branch: name }, { branch: name });
       await expectRefused({ kind: 'bad_name', branch: name }, { target: name });
     }
@@ -357,9 +408,7 @@ describe('Nothing is started or changed', () => {
 });
 
 test('how far a merge is comes from git', async () => {
-  const opened = await open();
-  if (!opened.ok) throw new Error(opened.problem.kind);
-  const { folder, commit: base, targetCommit } = opened;
+  const { folder, commit: base, targetCommit } = await openToMerge();
   const read = async () =>
     unwrap(await branches.readMerge(machine, { folder, branch, base, targetCommit }));
   expect(await read()).toEqual({
@@ -391,9 +440,7 @@ test('a file that always had such markers does not count', async () => {
   const text = '<<<<<<< a\n=======\n>>>>>>> b\n';
   head = await commit(colleague, 'how-to.md', text);
   publish(colleague, branch);
-  const opened = await open();
-  if (!opened.ok) throw new Error(opened.problem.kind);
-  const { folder, commit: base, targetCommit } = opened;
+  const { folder, commit: base, targetCommit } = await openToMerge();
   const read = async () =>
     unwrap(await branches.readMerge(machine, { folder, branch, base, targetCommit }));
   expect(await read()).toMatchObject({ withMarkers: [] });
@@ -435,9 +482,7 @@ describe('Which files of a merge had conflicts', () => {
     git(colleague, 'checkout', '--quiet', 'main');
     await put(colleague, { 'other.txt': 'of the target\n', ...ours });
     publish(colleague, 'main');
-    const opened = await open();
-    if (!opened.ok) throw new Error(opened.problem.kind);
-    ({ folder, commit: base, targetCommit } = opened);
+    ({ folder, commit: base, targetCommit } = await openToMerge());
   }
 
   async function read() {

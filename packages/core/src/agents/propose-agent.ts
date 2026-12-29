@@ -1,5 +1,5 @@
-import type { AgentProposal, AgentSource, Place } from '@eng/contracts';
-import { isClosed, longestPrompt } from '@eng/contracts';
+import type { AgentProposal, AgentSource } from '@eng/contracts';
+import { isClosed } from '@eng/contracts';
 import { readTicket, readTicketRecord } from '../day/tickets';
 import { projectForTicket } from '../day/time-math';
 import type { TodayServices } from '../day/today';
@@ -11,8 +11,9 @@ import { done, type Result, refused } from '../result';
 import { findChange } from '../reviews/change-state';
 import { noSuchProject } from '../reviews/projects';
 import { guidelinesFor, longestGuidelines } from './guidelines';
+import { proposeCommentFix } from './propose-comment-fix';
 import { proposeConflictFix } from './propose-conflict-fix';
-import { oneLine, quoted } from './quote';
+import { describePlace, fitted, oneLine, quoted } from './quote';
 
 export interface ProposalServices extends TodayServices {
   openForge: OpenForge;
@@ -47,6 +48,8 @@ export async function proposeAgent(
       return proposeFix(workspace, source);
     case 'conflicts':
       return proposeConflictFix(workspace, services, source.changeId);
+    case 'comments':
+      return proposeCommentFix(workspace, services, source);
   }
 }
 
@@ -151,22 +154,4 @@ function describeFinding({ text, explanation, suggestion }: StoredRemark): strin
     .split('\n')
     .map((line) => (line ? `   ${line}` : ''))
     .join('\n');
-}
-
-function describePlace(place: Place): string {
-  if (place.kind === 'change') return 'The whole change';
-  if (place.kind === 'file') return place.path;
-  const { path, side, start, end } = place;
-  const lines = start === end ? `line ${start}` : `lines ${start} to ${end}`;
-  return `${path}, ${lines}${side === 'old' ? ' before the change' : ''}`;
-}
-
-/** Leaves room for the rules that come after it, which must never be what is cut. */
-function fitted(text: string, rules: number): Pick<AgentProposal, 'prompt' | 'note'> {
-  const longest = longestPrompt - rules - 2;
-  if (text.length <= longest) return { prompt: text, note: null };
-  return {
-    prompt: text.slice(0, longest),
-    note: 'This is longer than a prompt can be, so its end is missing.',
-  };
 }

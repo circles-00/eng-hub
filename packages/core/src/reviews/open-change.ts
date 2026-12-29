@@ -8,6 +8,7 @@ import type {
   ForgeDiff,
   ForgeFile,
   ForgeResult,
+  ForgeThread,
   OpenForge,
 } from '../ports/forge';
 import type { StoredChange, StoredDetail, StoredDiff } from '../ports/records';
@@ -157,8 +158,7 @@ function show(
     files: showFiles(workspace, diff, earlier),
     complete: diff.complete,
     threads,
-    unresolved: (readUnresolved(workspace, change) ?? []).map(({ threadId }) => threadId),
-    handled: findHandled({ threads, handled: change.handled }),
+    ...waitingThreads(workspace, change, threads),
     remarks: workspace.remarks.listFor(id).map(toRemark),
     aiReview: ai ? toAiReview(ai) : null,
     followUps: workspace.followUps.listFor(id),
@@ -324,18 +324,28 @@ export function markHandled(
   workspace: WorkspaceContext,
   changeId: string,
   { threadId, commentId }: { threadId: string; commentId: string | null },
-): Result<{ done: true }> {
+): Result<ReturnType<typeof waitingThreads>> {
   const change = findChange(workspace, changeId);
   if (!change.ok) return change;
+  const threads = workspace.details.find(changeId)?.threads ?? [];
   const { [threadId]: _, ...handled } = change.value.handled ?? {};
   if (commentId !== null) {
-    const comment = workspace.details
-      .find(changeId)
-      ?.threads.find(({ id }) => id === threadId)
+    const comment = threads
+      .find(({ id }) => id === threadId)
       ?.comments.find(({ id }) => id === commentId);
     if (!comment) return refused('not_found', 'This comment is not there any more.');
     handled[threadId] = comment.at;
   }
-  workspace.changes.save({ ...change.value, handled });
-  return done({ done: true });
+  const saved = { ...change.value, handled };
+  workspace.changes.save(saved);
+  return done(waitingThreads(workspace, saved, threads));
 }
+
+const waitingThreads = (
+  workspace: WorkspaceContext,
+  change: StoredChange,
+  threads: readonly ForgeThread[],
+) => ({
+  unresolved: (readUnresolved(workspace, change) ?? []).map(({ threadId }) => threadId),
+  handled: findHandled({ threads, handled: change.handled }),
+});

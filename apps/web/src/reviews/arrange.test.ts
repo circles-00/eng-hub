@@ -19,9 +19,13 @@ const groups = [
 ] as ChangeGroup[];
 
 const shown = (wanted: Partial<Arrangement> = {}) =>
-  arrange(groups, { order: 'newest', author: '', drafts: 'yes', ...wanted }).map(
-    ({ repository, changes }) => `${repository}: ${changes.map(({ id }) => id).join(' ')}`,
-  );
+  arrange(groups, {
+    order: 'newest',
+    author: '',
+    drafts: 'yes',
+    onlyUnresolved: 'no',
+    ...wanted,
+  }).map(({ repository, changes }) => `${repository}: ${changes.map(({ id }) => id).join(' ')}`);
 
 test('changes and their projects follow the chosen order', () => {
   expect(shown()).toEqual(['api: new mid', 'web: draft old']);

@@ -1,5 +1,14 @@
 import type { Change, ChangeListName } from '@eng/contracts';
-import { Badge, Button, Checkbox, List, ListGroup, ListRow, StatusMark } from '@eng/ui';
+import {
+  Badge,
+  Button,
+  Checkbox,
+  ExternalIconLink,
+  List,
+  ListGroup,
+  ListRow,
+  StatusMark,
+} from '@eng/ui';
 import { Link } from '@tanstack/react-router';
 import { FolderPlus } from 'lucide-react';
 import { type PointerEvent, useId, useRef } from 'react';
@@ -19,6 +28,8 @@ const checks = {
 };
 
 const reviews = { new: 'New', updated: 'Updated', waiting: 'Waiting on author' };
+
+export const forgeNames = { github: 'GitHub', gitlab: 'GitLab' };
 
 export const markOf = (service: Change['service']) => (service === 'github' ? '#' : '!');
 
@@ -95,7 +106,7 @@ function ChangeRow({ change, list, selection }: ChangeRowProps) {
   const { id: workspaceId } = useWorkspace();
   const checkboxId = useId();
   const withShift = useRef(false);
-  const { id, title, size } = change;
+  const { id, title, size, service } = change;
   const notePointer = (event: PointerEvent) => {
     withShift.current = event.shiftKey;
   };
@@ -133,7 +144,14 @@ function ChangeRow({ change, list, selection }: ChangeRowProps) {
       title={title}
       detail={describe(change)}
       flows
-      action={change.conflicts && !selection && <FixConflicts change={change} />}
+      action={
+        !selection && (
+          <>
+            {change.conflicts && <FixConflicts change={change} />}
+            <ExternalIconLink label={`Open on ${forgeNames[service]}`} href={change.url} />
+          </>
+        )
+      }
       meta={
         <span className={styles.facts}>
           <span className={styles.state}>

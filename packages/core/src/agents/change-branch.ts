@@ -1,3 +1,4 @@
+import type { Agent, AgentSource } from '@eng/contracts';
 import type { BranchProblem, WantedBranch } from '../ports/branches';
 import type { StoredAgent, StoredChange, StoredMachine } from '../ports/records';
 import type { WorkspaceContext } from '../ports/workspace-context';
@@ -8,6 +9,7 @@ import { findChange } from '../reviews/change-state';
 export interface FolderInUse {
   folder: string;
   title: string | null;
+  agentId?: string;
 }
 
 /**
@@ -16,22 +18,38 @@ export interface FolderInUse {
  */
 const plainName = /^(?!@)[\p{L}\p{N}._/@%+=,#-]+$/u;
 
-/** A change whose conflicts an agent can solve. */
-export function findConflict(workspace: WorkspaceContext, changeId: string): Result<StoredChange> {
+/** What an agent does on the branch of a change itself. */
+export type BranchSource = AgentSource & { kind: 'conflicts' | 'comments' };
+
+export const isOnBranch = (source: AgentSource): source is BranchSource =>
+  source.kind === 'conflicts' || source.kind === 'comments';
+
+/** A change that an agent can work on in its own branch. */
+export function findBranchChange(
+  workspace: WorkspaceContext,
+  { kind, changeId }: Pick<BranchSource, 'kind' | 'changeId'>,
+): Result<StoredChange> {
   const change = findChange(workspace, changeId);
   if (!change.ok) return change;
   const { listed } = change.value;
+  const isForConflicts = kind === 'conflicts';
   if (workspace.details.find(changeId)?.detail.open === false) {
     return refused('conflict', 'This change is no longer open.');
   }
-  if (!listed.conflicts) return refused('conflict', 'This change has no conflicts any more.');
+  if (isForConflicts && !listed.conflicts) {
+    return refused('conflict', 'This change has no conflicts any more.');
+  }
+  if (!isForConflicts && !listed.mine) {
+    return refused('conflict', 'Agents only fix comments on your own changes.');
+  }
   if (listed.fromFork) {
     return refused(
       'conflict',
-      `The branch ${listed.sourceBranch} is in a fork, and the hub only works in ${listed.repository} itself. Solve these conflicts in a checkout of the fork.`,
+      `The branch ${listed.sourceBranch} is in a fork, and the hub only works in ${listed.repository} itself. ${isForConflicts ? 'Solve these conflicts' : 'Fix these comments'} in a checkout of the fork.`,
     );
   }
-  const odd = [listed.sourceBranch, listed.targetBranch].find((name) => !plainName.test(name));
+  const names = [listed.sourceBranch, ...(isForConflicts ? [listed.targetBranch] : [])];
+  const odd = names.find((name) => !plainName.test(name));
   if (odd !== undefined) {
     return refused(
       'conflict',
@@ -41,23 +59,46 @@ export function findConflict(workspace: WorkspaceContext, changeId: string): Res
   return change;
 }
 
-const isForConflicts = ({ source }: StoredAgent, changeId: string) =>
-  source.kind === 'conflicts' && source.changeId === changeId;
-
 export const lastConflictAgent = ({ agents }: WorkspaceContext, changeId: string) =>
-  agents.list().findLast((agent) => isForConflicts(agent, changeId));
-
-/** There is one at a time for a change. One that waits counts too, because it can go on. */
-export function refuseSecond({ agents }: WorkspaceContext, changeId: string): Result<void> {
-  const other = agents
+  agents
     .list()
-    .find((agent) => isForConflicts(agent, changeId) && agent.phase !== 'stopped');
-  return other
-    ? refused('conflict', `“${other.title}” is on these conflicts already.`)
-    : done(undefined);
+    .findLast(({ source }) => source.kind === 'conflicts' && source.changeId === changeId);
+
+export const lastCommentAgent = ({ agents }: WorkspaceContext, changeId: string) =>
+  agents.list().findLast((agent) => commentsOf(agent)?.changeId === changeId);
+
+/** The comments that an agent was started for or got later. */
+export function commentsOf({ source, comments }: StoredAgent): Agent['comments'] {
+  if (comments) return comments;
+  if (source.kind !== 'comments') return null;
+  const { changeId, threadIds } = source;
+  return { changeId, threadIds };
+}
+
+/** There is one at a time for a branch. One that waits counts too, because it can go on. */
+export const agentOnBranch = ({ agents }: WorkspaceContext, changeId: string) =>
+  agents
+    .list()
+    .find(
+      ({ source, phase }) =>
+        isOnBranch(source) && source.changeId === changeId && phase !== 'stopped',
+    );
+
+export function refuseSecond(
+  workspace: WorkspaceContext,
+  { kind, changeId }: Pick<BranchSource, 'kind' | 'changeId'>,
+): Result<void> {
+  const other = agentOnBranch(workspace, changeId);
+  if (!other) return done(undefined);
+  const where =
+    kind === 'conflicts' && other.source.kind === kind
+      ? 'on these conflicts already'
+      : 'on the branch of this change already';
+  return refused('conflict', `“${other.title}” is ${where}.`);
 }
 
 export function wantedBranch(
+  { kind }: Pick<BranchSource, 'kind'>,
   { sourceBranch, targetBranch, headCommit }: StoredChange['listed'],
   checkout: string,
   inUse: readonly FolderInUse[],
@@ -65,7 +106,7 @@ export function wantedBranch(
   return {
     checkout,
     branch: sourceBranch,
-    target: targetBranch,
+    target: kind === 'conflicts' ? targetBranch : null,
     headCommit,
     inUse: inUse.map(({ folder }) => folder),
   };

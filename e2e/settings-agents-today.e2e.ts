@@ -235,7 +235,7 @@ test('collapsible navigation, tabbed agent settings, Fix with an agent CTA, tool
     const change = needsYou
       .getByRole('listitem')
       .filter({ hasText: 'chore(deps): bump production-minor-patch group' });
-    await expect(change).toContainText('1 new comment');
+    await expect(change).toContainText('1 unresolved comment');
     await expect(change).toContainText('ana-reviewer');
     await expect(change.getByRole('button', { name: 'Fix conflicts' })).toBeVisible();
     await expect(page.getByText('You are clear')).toBeHidden();

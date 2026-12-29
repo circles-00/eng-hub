@@ -23,6 +23,7 @@ export function createFakeBranches(
   /** By the name of the branch: where it is checked out. */
   const folders = new Map<string, string>();
   let problem: BranchProblem | undefined;
+  let ahead = 0;
   let state: Partial<MergeState> = {};
   let conflicted: ConflictedFiles = { ok: false, reason: 'no_merge' };
 
@@ -43,21 +44,27 @@ export function createFakeBranches(
   };
 
   const branches: Branches = {
-    find: async (_, { branch, inUse }) =>
+    find: async (_, { branch, target, inUse }) =>
       answer(() => {
         const found = findProblem(branch, inUse);
         return found
           ? { ok: false, problem: found }
-          : { ok: true, folder: folders.get(branch) ?? null, behind: 0 };
+          : { ok: true, folder: folders.get(branch) ?? null, behind: 0, ahead: target ? 0 : ahead };
       }),
-    open: async (_, { branch, headCommit, place, inUse }) =>
+    open: async (_, { branch, target, headCommit, place, inUse }) =>
       answer(() => {
         const found = findProblem(branch, inUse);
         if (found) return { ok: false, problem: found };
         const known = folders.get(branch);
         const folder = known ?? makeWorktree(place, branch);
         folders.set(branch, folder);
-        return { ok: true, folder, isNew: !known, commit: headCommit, targetCommit };
+        return {
+          ok: true,
+          folder,
+          isNew: !known,
+          commit: headCommit,
+          targetCommit: target && targetCommit,
+        };
       }),
     check: async (_, { folder, branch, inUse }) =>
       answer(
@@ -75,6 +82,10 @@ export function createFakeBranches(
     /** Keeps everybody off all branches, until it is called without one. */
     block(reason?: BranchProblem) {
       problem = reason;
+    },
+    /** So many commits of the user are only there. */
+    setAhead(count: number) {
+      ahead = count;
     },
     /** What is different from a merge that is done and not pushed. */
     setMerge(changes: Partial<MergeState>) {

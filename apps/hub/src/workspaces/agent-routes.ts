@@ -15,14 +15,16 @@ import {
   readAgentPatchesRoute,
   readAgentRoute,
   readAgentSettingsRoute,
+  readBranchPlaceRoute,
+  readCommentFixRoute,
   readConflictFixRoute,
-  readConflictPlaceRoute,
   readQuestionRoute,
   readShellOutputRoute,
   readSubagentRoute,
   removeAgentRoute,
   removeWaitingRoute,
   saveAgentDefaultsRoute,
+  sendCommentsRoute,
   sendPromptRoute,
   sendWaitingRoute,
   startAgentRoute,
@@ -32,8 +34,9 @@ import {
 import {
   type Agents,
   type AgentWork,
-  type ConflictFixes,
+  type BranchFixes,
   done,
+  isOnBranch,
   type ProposalServices,
   proposeAgent,
   readAgentDefaults,
@@ -45,10 +48,10 @@ import { workspaceRoute } from './workspace-route';
 interface Options extends ProposalServices {
   agents: Agents;
   work: AgentWork;
-  conflicts: ConflictFixes;
+  fixes: BranchFixes;
 }
 
-export function agentRoutes({ agents, work, conflicts, ...services }: Options) {
+export function agentRoutes({ agents, work, fixes, ...services }: Options) {
   return [
     workspaceRoute(listAgentsRoute, async (workspace) =>
       done({ agents: await agents.listAll(workspace), unsent: agents.unsent(workspace) }),
@@ -61,18 +64,30 @@ export function agentRoutes({ agents, work, conflicts, ...services }: Options) {
       proposeAgent(workspace, services, body.source),
     ),
     workspaceRoute(startAgentRoute, (workspace, { body }) =>
-      body.source.kind === 'conflicts'
-        ? conflicts.start(workspace, body.source.changeId, body)
+      isOnBranch(body.source)
+        ? fixes.start(workspace, body.source, body)
         : agents.start(workspace, body),
     ),
-    workspaceRoute(readConflictPlaceRoute, async (workspace, { params, query }) => {
-      const place = await conflicts.findPlace(workspace, params.changeId, query.machineId);
+    workspaceRoute(readBranchPlaceRoute, async (workspace, { params, query }) => {
+      const place = await fixes.findPlace(
+        workspace,
+        { kind: query.for, changeId: params.changeId },
+        query.machineId,
+      );
       if (!place.ok) return place;
-      const { folder, branch, behind } = place.value;
-      return done({ folder, branch, behind });
+      const { projectId: _, ...found } = place.value;
+      return done(found);
+    }),
+    workspaceRoute(readCommentFixRoute, async (workspace, { params }) => {
+      const fix = await fixes.readComments(workspace, params.changeId);
+      return fix.ok ? done({ fix: fix.value }) : fix;
+    }),
+    workspaceRoute(sendCommentsRoute, (workspace, { params: { changeId }, body }) => {
+      const { agentId, ...comments } = body;
+      return agents.sendComments(workspace, agentId, { ...comments, changeId });
     }),
     workspaceRoute(readConflictFixRoute, async (workspace, { params }) => {
-      const fix = await conflicts.read(workspace, params.changeId);
+      const fix = await fixes.read(workspace, params.changeId);
       return fix.ok ? done({ fix: fix.value }) : fix;
     }),
     workspaceRoute(readAgentRoute, (workspace, { params }) =>

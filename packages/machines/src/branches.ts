@@ -51,13 +51,13 @@ shift 4
 ref=refs/heads/$branch own=
 [ -z "$place" ] || own=$HOME/.local/share/eng-system/$place
 
-for name in "$branch" "$target"; do
+for name in "$branch" \${target:+"$target"}; do
   [ -n "$name" ] && [ "$(git check-ref-format --branch "$name" 2>/dev/null)" = "$name" ] ||
     say bad_name "$name"
 done
 said=$(git fetch --quiet --no-tags origin "+$ref:refs/remotes/origin/$branch" \\
-  "+refs/heads/$target:refs/remotes/origin/$target" 2>&1) || {
-  for name in "$branch" "$target"; do
+  \${target:+"+refs/heads/$target:refs/remotes/origin/$target"} 2>&1) || {
+  for name in "$branch" \${target:+"$target"}; do
     git ls-remote --exit-code origin "refs/heads/$name" >/dev/null 2>&1
     [ $? = 2 ] && say not_on_remote "$name"
   done
@@ -65,10 +65,13 @@ said=$(git fetch --quiet --no-tags origin "+$ref:refs/remotes/origin/$branch" \\
   exit 1
 }
 remote=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}") || exit 1
-goal=$(git rev-parse --verify --quiet "refs/remotes/origin/$target^{commit}") || exit 1
+goal=
+if [ -n "$target" ]; then
+  goal=$(git rev-parse --verify --quiet "refs/remotes/origin/$target^{commit}") || exit 1
+fi
 case "$head" in ''|*[!0-9a-f]*) say other_branch ;; esac
 git merge-base --is-ancestor "$head" "$remote" 2>/dev/null || say other_branch
-git merge-base --is-ancestor "$goal" "$remote" && say nothing_to_merge
+[ -n "$goal" ] && git merge-base --is-ancestor "$goal" "$remote" && say nothing_to_merge
 
 folder= unfinished=
 while IFS= read -r line; do
@@ -103,12 +106,14 @@ ahead=0 behind=0
 if here=$(git rev-parse --verify --quiet "$ref^{commit}"); then
   ahead=$(git rev-list --count "$remote..$here") && behind=$(git rev-list --count "$here..$remote") || exit 1
 fi
-[ "$ahead" = 0 ] || say not_pushed "$folder" "$ahead" "$behind"
+[ "$ahead" = 0 ] || { [ -z "$target" ] && [ "$behind" = 0 ]; } ||
+  say not_pushed "$folder" "$ahead" "$behind"
 
 if [ -n "$folder" ]; then
   # Git replaces files that it ignores without a word. All others would show as uncommitted.
   lost=$(
-    git -c core.quotePath=false diff --name-only --no-renames --diff-filter=A "$here" "$goal"
+    [ -z "$goal" ] ||
+      git -c core.quotePath=false diff --name-only --no-renames --diff-filter=A "$here" "$goal"
     git -c core.quotePath=false diff --name-only --no-renames --diff-filter=A "$here" "$remote"
   ) || exit 1
   lost=$(printf '%s\\n' "$lost" | sort -u | while IFS= read -r path; do
@@ -126,7 +131,7 @@ if [ -n "$folder" ]; then
   [ -z "$lost" ] || say would_replace "$folder" "$(printf '%s\\n' "$lost" | wc -l)" \\
     "$(printf '%s\\n' "$lost" | head -n ${filesNamed})"
 fi
-[ -n "$own" ] || say found "$folder" "$behind"
+[ -n "$own" ] || say found "$folder" "$behind" "$ahead"
 
 if [ -z "$folder" ]; then
   (umask 077 && mkdir -p -- "$(dirname -- "$own")") || exit 1
@@ -266,7 +271,14 @@ export function createBranches({ run }: Pick<MachineExecutor, 'run'>): Branches 
     read(
       machine,
       findBranch,
-      [wanted.checkout, place, wanted.branch, wanted.target, wanted.headCommit, ...wanted.inUse],
+      [
+        wanted.checkout,
+        place,
+        wanted.branch,
+        wanted.target ?? '',
+        wanted.headCommit,
+        ...wanted.inUse,
+      ],
       { timeoutMs: networkMs },
     );
 
@@ -294,10 +306,10 @@ export function createBranches({ run }: Pick<MachineExecutor, 'run'>): Branches 
       const said = await look(machine, wanted, '');
       if (!said.ok) return said;
       const [kind = '', ...details] = said.value.split('\n');
-      const [folder = '', behind] = details;
+      const [folder = '', behind, ahead] = details;
       const value: FoundBranch =
         kind === 'found'
-          ? { ok: true, folder: folder || null, behind: Number(behind) }
+          ? { ok: true, folder: folder || null, behind: Number(behind), ahead: Number(ahead) }
           : { ok: false, problem: problemFrom(kind, details) };
       return { ok: true, value };
     },
@@ -309,8 +321,11 @@ export function createBranches({ run }: Pick<MachineExecutor, 'run'>): Branches 
       if (kind !== 'opened') {
         return { ok: true, value: { ok: false, problem: problemFrom(kind, details) } };
       }
-      const [folder = '', isNew, commit = '', targetCommit = ''] = details;
-      const value = { ok: true as const, folder, isNew: isNew === 'yes', commit, targetCommit };
+      const [folder = '', isNew, commit = '', goal] = details;
+      const value = {
+        ...{ ok: true as const, folder, isNew: isNew === 'yes', commit },
+        targetCommit: goal || null,
+      };
       return { ok: true, value };
     },
 

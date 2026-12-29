@@ -35,6 +35,7 @@ import {
   type Arrangement,
   arrange,
   authorOptions,
+  hasUnresolved,
   orders,
   readArrangement,
   rememberArrangement,
@@ -98,7 +99,7 @@ function Changes({ list }: { list: ChangeListName }) {
   const params = { workspaceId };
   const query = useChangeLists(workspaceId, list);
   const refresh = useRefresh(workspaceId, list);
-  const [arrangement, setArrangement] = useState(() => readArrangement(workspaceId));
+  const [arrangement, setArrangement] = useState(() => readArrangement(workspaceId, list));
   const [selected, setSelected] = useState<ReadonlySet<string>>();
   const lastPressed = useRef<string>(undefined);
   const [moved, setMoved] = useState<{ ids: string[]; to: 'hidden' | 'shown' }>();
@@ -115,7 +116,7 @@ function Changes({ list }: { list: ChangeListName }) {
 
   function rearrange(change: Partial<Arrangement>) {
     const next = { ...arrangement, ...change };
-    rememberArrangement(workspaceId, next);
+    rememberArrangement(workspaceId, list, next);
     setArrangement(next);
   }
 
@@ -142,6 +143,8 @@ function Changes({ list }: { list: ChangeListName }) {
         // A change can leave the list while it is selected.
         const chosen = selected && ids.filter((id) => selected.has(id));
         const drafts = allChanges(all).filter(({ draft }) => draft).length;
+        const unresolved = allChanges(all).filter(hasUnresolved).length;
+        const isOnlyUnresolved = arrangement.onlyUnresolved === 'yes';
         const problem = hide.error ?? unhide.error ?? addProject.error;
         const target = list === 'hidden' ? 'shown' : 'hidden';
 
@@ -175,6 +178,15 @@ function Changes({ list }: { list: ChangeListName }) {
                     onChange={(event) => rearrange({ drafts: event.target.checked ? 'yes' : 'no' })}
                   />
                 )}
+                {list === 'mine' && (unresolved > 0 || isOnlyUnresolved) && (
+                  <Switch
+                    label={`Only with unresolved comments (${unresolved})`}
+                    checked={isOnlyUnresolved}
+                    onChange={(event) =>
+                      rearrange({ onlyUnresolved: event.target.checked ? 'yes' : 'no' })
+                    }
+                  />
+                )}
                 <div className={styles.controls}>
                   <Updated sources={sources} />
                   <IconButton
@@ -198,7 +210,16 @@ function Changes({ list }: { list: ChangeListName }) {
                 </div>
               </div>
             )}
-            {changes.length === 0 ? (
+            {changes.length === 0 && all.length > 0 && isOnlyUnresolved ? (
+              <EmptyState
+                title="No unresolved comments"
+                action={
+                  <Button onClick={() => rearrange({ onlyUnresolved: 'no' })}>
+                    Show all your changes
+                  </Button>
+                }
+              />
+            ) : changes.length === 0 ? (
               <NothingHere
                 list={list}
                 connected={sources.length > 0}

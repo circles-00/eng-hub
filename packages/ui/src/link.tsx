@@ -32,7 +32,7 @@ export function ExternalLink({ standalone = false, children, ...props }: Externa
   );
 }
 
-function isWebUrl(href: string): boolean {
+export function isWebUrl(href: string): boolean {
   try {
     const { protocol } = new URL(href);
     return protocol === 'http:' || protocol === 'https:';

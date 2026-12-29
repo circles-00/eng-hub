@@ -614,7 +614,7 @@ function SourceLink({ workspaceId, agent }: { workspaceId: string; agent: Agent 
     const { ticketKey, connectionId } = source;
     return <Link {...ticketLink(workspaceId, ticketKey, connectionId)}>{ticketKey}</Link>;
   }
-  if (source?.kind === 'findings' || source?.kind === 'conflicts') {
+  if (source?.kind === 'findings' || source?.kind === 'conflicts' || source?.kind === 'comments') {
     return (
       <Link
         to="/w/$workspaceId/reviews/$changeId"

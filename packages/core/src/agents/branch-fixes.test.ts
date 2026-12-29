@@ -18,11 +18,12 @@ import type { WorkspaceContext } from '../ports/workspace-context';
 import { saveConnection } from '../workspace/connections';
 import { createAgentWork } from './agent-work';
 import { createAgents, type WantedAgent } from './agents';
-import { createConflictFixes } from './conflict-fixes';
+import { createBranchFixes } from './branch-fixes';
 import { proposeAgent } from './propose-agent';
 
 const folder = '/home/sam/web-retry';
 const branch = 'feature/retry';
+const conflicts = { kind: 'conflicts', changeId: 'c7' } as const;
 
 async function setUp() {
   const day = setUpDay();
@@ -83,8 +84,8 @@ async function setUp() {
     ...{ projectId: 'web', machineId, worktree: true, tool: 'claude', model: null },
     ...{ permissions: 'manual', prompt: 'Fix the conflicts' },
   };
-  const fixes = createConflictFixes({ machines, shared, agents });
-  const start = () => fixes.start(workspace, 'c7', wanted);
+  const fixes = createBranchFixes({ machines, shared, agents });
+  const start = () => fixes.start(workspace, conflicts, wanted);
   async function started() {
     const agent = await start();
     if (!agent.ok) throw new Error(agent.problem.message);
@@ -92,7 +93,7 @@ async function setUp() {
     return agent.value.id;
   }
   const place = async () => {
-    const found = await fixes.findPlace(workspace, 'c7', machineId);
+    const found = await fixes.findPlace(workspace, conflicts, machineId);
     return found.ok ? found.value : found.problem.message;
   };
   const work = createAgentWork({ machines, clock, agents });
@@ -294,9 +295,9 @@ test('a tool that could not commit in a mode does not get that mode', async () =
   const { workspace, agents, wanted, fixes } = await setUp();
   const codex = { ...wanted, tool: 'codex', permissions: 'auto' } as const;
   const refused = { problem: { message: expect.stringContaining('it can’t commit') } };
-  expect(await fixes.start(workspace, 'c7', codex)).toMatchObject(refused);
+  expect(await fixes.start(workspace, conflicts, codex)).toMatchObject(refused);
   expect(workspace.agents.list()).toEqual([]);
-  const agent = await fixes.start(workspace, 'c7', { ...codex, permissions: 'acceptEdits' });
+  const agent = await fixes.start(workspace, conflicts, { ...codex, permissions: 'acceptEdits' });
   if (!agent.ok) throw new Error(agent.problem.message);
   const auto = { model: null, permissions: 'auto' } as const;
   expect(await agents.configure(workspace, agent.value.id, auto)).toMatchObject(refused);
