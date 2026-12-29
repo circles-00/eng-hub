@@ -6,7 +6,7 @@ import { daysAgo, type Forge, setupProjectAndMachine, test } from './forges';
 
 const said = (page: Page) => page.getByRole('region', { name: 'Conversation' });
 const agentIn = (page: Page) => new URL(page.url()).pathname.split('/').at(-1) ?? '';
-const agentPage = /\/agents\/[^/?]+$/;
+const agentPage = /\/agents\/[^/?]+(\?from=.+)?$/;
 
 async function addChange(github: Forge): Promise<void> {
   const patch = '@@ -1 +1 @@\n-await sendRefund(id);\n+await retry(id);';

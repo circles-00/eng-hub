@@ -70,7 +70,7 @@ const changesShown = setting('agent.changes', ['yes', 'no'], 'yes');
 const changesWidth = size('agent.changes-width', 560);
 
 const backTo = (workspaceId: string, returnTo?: string) =>
-  returnTo
+  returnTo && returnTo !== `/w/${workspaceId}/agents`
     ? { label: 'Back', link: <Link to={returnTo} /> }
     : {
         label: 'Back to agents',
