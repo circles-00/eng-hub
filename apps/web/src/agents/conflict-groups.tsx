@@ -68,13 +68,14 @@ export function useChangeRows({ changes, lines, notes, collapsed }: Options) {
     }
     if (group === 'others') {
       const detail = count(parts.others.length, 'file');
-      return <Heading title="Changed beyond the merge" detail={detail} />;
+      return <Heading title="Changed beyond the merge" detail={detail} isLater />;
     }
     const Chevron = isOpen ? ChevronDown : ChevronRight;
     return (
       <button
         type="button"
         className={styles.group}
+        data-later
         aria-expanded={isOpen}
         onClick={() => setOpen(!isOpen)}
       >
@@ -88,10 +89,14 @@ export function useChangeRows({ changes, lines, notes, collapsed }: Options) {
   function drawState({ path }: ChangedFile) {
     const isLeft = left.get(path);
     if (isLeft === undefined) return null;
-    return isLeft ? (
-      <StatusMark kind="attention">Conflicts left</StatusMark>
-    ) : (
-      <StatusMark kind="success">Solved</StatusMark>
+    return (
+      <span className={styles.state} data-file-state>
+        {isLeft ? (
+          <StatusMark kind="attention">Conflicts left</StatusMark>
+        ) : (
+          <StatusMark kind="success">Solved</StatusMark>
+        )}
+      </span>
     );
   }
 
@@ -104,9 +109,15 @@ const heading = (group: string): Row => ({
   ...{ type: 'group', key: `group:${group}`, path: undefined, group },
 });
 
-function Heading({ title, detail }: { title: string; detail: string }) {
+interface HeadingProps {
+  title: string;
+  detail: string;
+  isLater?: boolean;
+}
+
+function Heading({ title, detail, isLater }: HeadingProps) {
   return (
-    <h2 className={styles.group}>
+    <h2 className={styles.group} data-later={isLater}>
       {title}
       <span className={styles.detail}>{detail}</span>
     </h2>
