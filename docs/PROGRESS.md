@@ -43,7 +43,7 @@ Not tried yet: live runs with Claude (haiku), Codex (`gpt-6-luna`), and agy in o
    - Not tried: Stop and live output in the page with a real Claude session, and Stop on a Mac (`lsof`).
    - Fixed with it: review lists ignored Hide and "Add as project" since `e67976e`; an agent's live update could be undone by an older answer, so it stayed "Idle"; "Back to agents" was lost; the browser tests that `09f1da6` broke.
 2. **S7:** merged (`b6052ab`).
-3. **S10:** rules, skills and profiles per project. Built on `task/S10-project-library` (`4703aad`, with `build` merged in at `de35380`), now with an independent verifier. Brief in `docs/briefs/S10-project-library.md`, choices in decision 0019.
+3. **S10:** rules, skills and profiles per project. Built on `task/S10-project-library` (`4703aad`, with `build` merged in at `de35380`), passed by an independent verifier without blockers. Ready to merge. Brief in `docs/briefs/S10-project-library.md`, choices in decision 0019.
    - Migration `0011` was tried on private copies of both of the user's workspaces: integrity ok, all 22 existing tables unchanged, one new table. The copies are deleted.
    - Before merging: the user's `bun dev` has to be stopped, because it could migrate the real data in the middle of the merge. Then merge and start it again.
 4. **S13:** full terminal controls, notifications in the app with sound and mute.
@@ -133,6 +133,8 @@ Status: `ready`, `waiting`, `building`, `verifying`, `parked`, `paused`, `merged
 
 Small things that didn't block a merge.
 
+- Project library (S10): going back to the workspace's version deletes a newer edit from another tab without saying so, and deleting a workspace item does the same (`DESIGN.md` wants a confirmation to notice); in the dialog of a long default rule an error shows below the text, out of sight (`read-dialog.tsx`); `switchInProject` gives the wrong advice for an item only the project has; the machine page can say "Changed here since they were sent" for the workspace's copy long after a project's was sent (`describeCopies`); files of removed projects stay on machines; `project-library-on-machine.test.ts` leaves a socket file.
+- Not tested in S10: removing a project while its review or agent runs, and an import file with a hostile project ID.
 - `scripts/check-references.ts`: check "allowed" before "deeper" so the advice is right.
 - `HUB_HOST` accepts any address (S7 must enforce SY-2).
 - HEAD responses report content-length 0.
