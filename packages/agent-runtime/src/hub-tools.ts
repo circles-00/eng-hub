@@ -62,5 +62,5 @@ export function readAgyServers(printed: string): string[] | undefined {
       names.push(name, ...(plugin ? [`${plugin}_${name}`] : []));
     }
   }
-  return names.every((name) => /^[\w.-]+$/.test(name)) ? names : undefined;
+  return names.every((name) => /^[\w.-]+$/.test(name)) ? [...new Set(names)] : undefined;
 }
