@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { workspaceExportSchema } from '@eng/contracts';
 import { createFakeClock, createFakeWorkspaceContexts, createFakeWorkspaces } from '@eng/testing';
 import { listConnections, saveConnection } from './connections';
 import { exportWorkspace, importWorkspace } from './export-import';
@@ -50,6 +51,11 @@ test('exports a workspace without credentials and imports it cleanly on a fresh 
     changedAt: '2026-01-10T08:00:00.000Z',
   });
   source.sharedItemsOn.save({ id: 'shared-1' });
+  source.projectLibrary.save({
+    ...{ id: 'own-1', projectId: 'proj-1', kind: 'rule', name: 'code-style' },
+    files: [{ path: 'code-style.md', content: 'Prefer speed.', encoding: 'utf8' }],
+    ...{ changedAt: '2026-01-10T08:00:00.000Z', isOff: false, replaces: true },
+  });
   source.reviewSettings.save({
     id: 'settings',
     tool: 'codex',
@@ -117,6 +123,11 @@ test('exports a workspace without credentials and imports it cleanly on a fresh 
   });
   expect(dest.library.list()).toEqual(source.library.list());
   expect(dest.sharedItemsOn.list()).toEqual([{ id: 'shared-1' }]);
+  expect(dest.projectLibrary.list()).toEqual(source.projectLibrary.list());
+  expect(dest.projectLibrary.list()).toHaveLength(1);
+  // One from before projects could differ is still taken.
+  const { projectLibrary: _, ...older } = JSON.parse(serialized);
+  expect(workspaceExportSchema.parse(older).projectLibrary).toEqual([]);
   expect(dest.reviewSettings.find('settings')).toEqual({
     id: 'settings',
     tool: 'codex',

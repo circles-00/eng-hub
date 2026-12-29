@@ -15,8 +15,8 @@ export interface MachineServices {
   clock: Clock;
   /** Null while it isn't known. */
   isOnline: (machine: Pick<StoredMachine, 'device' | 'login'>) => boolean | null;
-  /** Identifies the rules and skills that this workspace uses now. */
-  currentLibrary: (workspace: WorkspaceContext) => string;
+  /** Identifies the rules and skills that a project uses now, or without one the workspace. */
+  currentLibrary: (workspace: WorkspaceContext, projectId: string | null) => string;
 }
 
 /** What belongs to this workspace on a machine. Folders are relative to the home folder. */
@@ -39,7 +39,7 @@ export function describeMachine(
   { isOnline, currentLibrary }: Pick<MachineServices, 'isOnline' | 'currentLibrary'>,
   machine: StoredMachine,
 ): Machine {
-  const { id, device, system, login, check, tools = null, library } = machine;
+  const { id, device, system, login, check, tools = null } = machine;
   const { folder, claudeFolder } = placeOnMachine(workspace, machine);
   return {
     id,
@@ -51,11 +51,28 @@ export function describeMachine(
     claudeFolder: claudeFolder ? `~/${claudeFolder}` : '~/.claude',
     check,
     tools,
-    library: library && {
-      at: library.at,
-      current: library.fingerprint === currentLibrary(workspace),
-    },
+    library: describeCopies(workspace, currentLibrary, machine),
   };
+}
+
+/** A machine is behind when any copy there is. */
+function describeCopies(
+  workspace: WorkspaceContext,
+  currentLibrary: MachineServices['currentLibrary'],
+  { library, projectLibraries = {} }: StoredMachine,
+): Machine['library'] {
+  const copies = [
+    ...(library ? [{ ...library, projectId: null }] : []),
+    ...Object.entries(projectLibraries).map(([projectId, sent]) => ({ ...sent, projectId })),
+  ];
+  const at = copies
+    .map((copy) => copy.at)
+    .sort()
+    .at(-1);
+  if (at === undefined) return null;
+  const isCurrent = ({ projectId, fingerprint }: (typeof copies)[number]) =>
+    fingerprint === currentLibrary(workspace, projectId);
+  return { at, current: copies.every(isCurrent) };
 }
 
 /** Whether both are the same device and the same user on it, however the hub reaches them. */

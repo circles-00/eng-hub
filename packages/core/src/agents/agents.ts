@@ -17,8 +17,8 @@ import {
   unknownCommand,
   whyLeftOut,
 } from '@eng/contracts';
-import { type LibraryServices, notGiven, syncLibrary } from '../library/sync';
-import { describeMachine, isSameAccount, placeOnMachine } from '../machines/machines';
+import { bringLibrary, type LibraryServices, libraryFolder, notGiven } from '../library/sync';
+import { isSameAccount, placeOnMachine } from '../machines/machines';
 import { noSuchMachine } from '../machines/problems';
 import { newId } from '../new-id';
 import type {
@@ -56,6 +56,7 @@ import {
   type OtherWorkspaces,
   type ViewedConversation,
 } from './outside-agents';
+import { findProjectOfAgent } from './project-of-agent';
 import { findFindings } from './propose-agent';
 import { createWaitingPrompts } from './waiting-prompts';
 
@@ -264,10 +265,9 @@ export function createAgents(services: AgentServices) {
     if (!agent) return stopped;
     const machine = workspace.machines.find(agent.machineId);
     if (!machine) return noSuchMachine();
-    if (!describeMachine(workspace, services, machine).library?.current) {
-      const synced = await syncLibrary(workspace, services, machine.id);
-      if (!synced.ok) return synced;
-    }
+    const projectId = findProjectOfAgent(workspace, agent)?.id ?? null;
+    const brought = await bringLibrary(workspace, services, machine.id, projectId);
+    if (!brought.ok) return brought;
 
     if (!agent.work) {
       const isForConflicts = agent.source.kind === 'conflicts';
@@ -313,6 +313,8 @@ export function createAgents(services: AgentServices) {
       change(workspace, id, { startedEarlier: false });
     }
     const { folder: workspaceFolder, claudeFolder } = placeOnMachine(workspace, machine);
+    const library = `${workspaceFolder}/${libraryFolder(projectId)}`;
+    change(workspace, id, { library });
     const started = await runtime.start(host, {
       agentId: id,
       tool: agent.tool,
@@ -322,7 +324,7 @@ export function createAgents(services: AgentServices) {
       model: agent.model,
       folder: agent.work.folder,
       workspaceFolder,
-      library: `${workspaceFolder}/library`,
+      library,
       claudeFolder,
       staysLocal: agent.source.kind === 'conflicts',
     });
@@ -331,7 +333,7 @@ export function createAgents(services: AgentServices) {
       await runtime.stop(host, id);
       return stopped;
     }
-    const missing = notGiven(workspace, services.shared, agent.tool);
+    const missing = notGiven(workspace, services.shared, projectId, agent.tool);
     const problem = [agent.problem, missing].filter(Boolean).join(' ') || null;
     change(workspace, id, { phase: 'running', step: null, seen: null, problem });
     return done(undefined);
@@ -499,7 +501,9 @@ export function createAgents(services: AgentServices) {
         ? {
             ...{ tool, folder, conversation: place?.id ?? null },
             claudeFolder: isOutside ? (place?.claudeFolder ?? null) : own.claudeFolder,
-            library: isOutside ? null : `${own.folder}/library`,
+            library: isOutside
+              ? null
+              : (workspace.agents.find(id)?.library ?? `${own.folder}/library`),
           }
         : null,
     });
@@ -628,6 +632,7 @@ export function createAgents(services: AgentServices) {
         machineId,
         device: machine.device,
         repository: project.repository,
+        projectId: project.id,
         checkout,
         worktree: isApart ? { branch, place, from, keepsBranch: isForConflicts } : null,
         work: null,

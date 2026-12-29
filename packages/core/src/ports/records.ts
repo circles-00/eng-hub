@@ -131,7 +131,14 @@ export interface StoredMachine {
   /** The coding tools that were last found there. */
   tools?: MachineTools | undefined;
   /** Identifies the rules and skills that were last sent there. */
-  library: { at: string; fingerprint: string } | null;
+  library: SentLibrary | null;
+  /** The same for each project that was worked on there, by project ID. */
+  projectLibraries?: Record<string, SentLibrary>;
+}
+
+export interface SentLibrary {
+  at: string;
+  fingerprint: string;
 }
 
 export interface StoredItemFile {
@@ -147,6 +154,15 @@ export interface StoredItem {
   name: string;
   files: StoredItemFile[];
   changedAt: string;
+}
+
+/** How a project differs from its workspace in one item, which it finds by kind and name. */
+export interface StoredProjectItem extends StoredItem {
+  projectId: string;
+  /** The project goes without the workspace's item. It has no files then. */
+  isOff: boolean;
+  /** There was something of this name to take the place of when it was made. */
+  replaces: boolean;
 }
 
 /** There is one, under the ID `settings`, once the user has saved it. */
@@ -221,6 +237,10 @@ export interface StoredAgent {
   machineId: string;
   device: string;
   repository: string;
+  /** Agents that were started before projects had rules and skills of their own don't have it. */
+  projectId?: string;
+  /** The copy of the rules and skills that it was started with, from the home folder. */
+  library?: string;
   /** The user's own checkout, as a full path. */
   checkout: string;
   /** Set when the hub made a worktree for it, or is about to. */

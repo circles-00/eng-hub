@@ -34,8 +34,12 @@ export interface LibraryServices extends MachineServices {
  * plugins, so they are in `rules.md`, for its system prompt. `AGENTS.md` says the same to the other
  * tools, and which skills there are.
  */
-function libraryFiles(workspace: WorkspaceContext, shared: Library): FolderFile[] {
-  const items = itemsInUse(workspace, shared);
+function libraryFiles(
+  workspace: WorkspaceContext,
+  shared: Library,
+  projectId: string | null,
+): FolderFile[] {
+  const items = itemsInUse(workspace, shared, projectId);
   const encode = (text: string) => new Uint8Array(Buffer.from(text));
   const manifest = {
     name: 'eng-system',
@@ -78,17 +82,18 @@ function instructionsOf(items: readonly StoredItem[]): string {
 /** Codex gets them as one argument, and Antigravity cuts off what is longer. */
 const longestInstructions = { codex: 90_000, agy: 24_000 };
 
-/** What of the workspace's library an agent with this tool goes without, for the user to know. */
+/** What of its library an agent with this tool goes without, for the user to know. */
 export function notGiven(
   workspace: WorkspaceContext,
   shared: Library,
+  projectId: string | null,
   tool: AgentTool,
 ): string | null {
   if (tool === 'claude') return null;
-  const items = itemsInUse(workspace, shared);
+  const items = itemsInUse(workspace, shared, projectId);
   const { name } = agentTools[tool];
   if (Buffer.byteLength(instructionsOf(items)) > longestInstructions[tool]) {
-    return `The rules and skills of this workspace are too long for ${name}, so it does not follow all of them.`;
+    return `The rules and skills are too long for ${name}, so it does not follow all of them.`;
   }
   const profiles = items.filter(({ kind }) => kind === 'agent').map((item) => item.name);
   return profiles.length > 0
@@ -100,11 +105,12 @@ export function notGiven(
 export function reviewLibrary(
   workspace: WorkspaceContext,
   shared: Library,
-  folder: string,
+  projectId: string | null,
+  workspaceFolder: string,
 ): ReviewLibrary {
-  const items = itemsInUse(workspace, shared);
+  const items = itemsInUse(workspace, shared, projectId);
   return {
-    folder,
+    folder: `${workspaceFolder}/${libraryFolder(projectId)}`,
     rules: rulesOf(items),
     skills: items
       .filter(({ kind }) => kind === 'skill')
@@ -118,6 +124,13 @@ export function reviewLibrary(
       })),
   };
 }
+
+/**
+ * In the workspace's folder on a machine. Each project has a copy of its own, so that sending one
+ * leaves alone what an agent of another project reads.
+ */
+export const libraryFolder = (projectId: string | null) =>
+  projectId === null ? 'library' : `library-${projectId}`;
 
 const skillPath = (name: string, path: string) => `skills/${name}/${path}`;
 
@@ -145,39 +158,81 @@ async function oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function syncLibrary(
+/** Makes the copy for one project, or for work outside of projects, what it is now. */
+export async function sendLibrary(
   workspace: WorkspaceContext,
   services: LibraryServices,
   machineId: string,
+  projectId: string | null,
 ): Promise<Result<Machine>> {
   return oneAtATime(`${workspace.id}\0${machineId}`, async () => {
     const machine = workspace.machines.find(machineId);
     if (!machine) return noSuchMachine();
-    const files = libraryFiles(workspace, services.shared);
+    const project = projectId === null ? undefined : workspace.projects.find(projectId);
+    const subject = project ? `${machine.device}, for ${project.repository}` : machine.device;
+    const files = libraryFiles(workspace, services.shared, projectId);
     const written = await services.machines.executor.writeFolder(
       machine,
-      `${workspace.id}/library`,
+      `${workspace.id}/${libraryFolder(projectId)}`,
       files,
     );
     if (!written.ok) {
-      workspace.audit.record('library_not_synced', machine.device);
+      workspace.audit.record('library_not_synced', subject);
       return refusedByMachine(written.problem, machine);
     }
     const now = workspace.machines.find(machineId);
     if (!now) return noSuchMachine();
-    const library = { at: services.clock.now().toISOString(), fingerprint: fingerprintOf(files) };
-    const after: StoredMachine = { ...now, library };
+    const sent = { at: services.clock.now().toISOString(), fingerprint: fingerprintOf(files) };
+    const after: StoredMachine =
+      projectId === null
+        ? { ...now, library: sent }
+        : { ...now, projectLibraries: { ...now.projectLibraries, [projectId]: sent } };
     workspace.atomically(() => {
       workspace.machines.save(after);
-      workspace.audit.record('library_synced', now.device);
+      workspace.audit.record('library_synced', subject);
     });
     return done(describeMachine(workspace, services, after));
   });
 }
 
+/** Sends it only when the machine has none or an older one. */
+export async function bringLibrary(
+  workspace: WorkspaceContext,
+  services: LibraryServices,
+  machineId: string,
+  projectId: string | null,
+): Promise<Result<void>> {
+  const machine = workspace.machines.find(machineId);
+  if (!machine) return noSuchMachine();
+  const sent = projectId === null ? machine.library : machine.projectLibraries?.[projectId];
+  if (sent?.fingerprint === currentLibrary(workspace, services.shared, projectId)) {
+    return done(undefined);
+  }
+  const result = await sendLibrary(workspace, services, machineId, projectId);
+  return result.ok ? done(undefined) : result;
+}
+
+/** Makes every copy that a machine has of this workspace's rules and skills what it is now. */
+export async function syncLibrary(
+  workspace: WorkspaceContext,
+  services: LibraryServices,
+  machineId: string,
+): Promise<Result<Machine>> {
+  const copies = workspace.machines.find(machineId)?.projectLibraries ?? {};
+  for (const projectId of Object.keys(copies)) {
+    const sent = await sendLibrary(workspace, services, machineId, projectId);
+    if (!sent.ok) return sent;
+  }
+  return sendLibrary(workspace, services, machineId, null);
+}
+
 /** Identifies what a machine would get now, to compare with what it has. */
-export function currentLibrary(workspace: WorkspaceContext, shared: Library): string {
-  return fingerprintOf(libraryFiles(workspace, shared));
+export function currentLibrary(
+  workspace: WorkspaceContext,
+  shared: Library,
+  projectId: string | null,
+): string {
+  return fingerprintOf(libraryFiles(workspace, shared, projectId));
 }
 
 export async function importSkill(

@@ -29,6 +29,11 @@ const LibraryPage = lazyRouteComponent(() => import('./library/library-page'), '
 const LoginPage = lazyRouteComponent(() => import('./login/login-page'), 'LoginPage');
 const MachinePage = lazyRouteComponent(() => import('./machines/machine-page'), 'MachinePage');
 const MachinesPage = lazyRouteComponent(() => import('./machines/machines-page'), 'MachinesPage');
+const ProjectItemPage = lazyRouteComponent(
+  () => import('./library/project-item-page'),
+  'ProjectItemPage',
+);
+const ProjectPage = lazyRouteComponent(() => import('./library/project-page'), 'ProjectPage');
 const ProjectsPage = lazyRouteComponent(() => import('./projects/projects-page'), 'ProjectsPage');
 const ReviewPage = lazyRouteComponent(() => import('./review/review-page'), 'ReviewPage');
 const ReviewsPage = lazyRouteComponent(() => import('./reviews/reviews-page'), 'ReviewsPage');
@@ -60,9 +65,13 @@ const loginSearch = z.object({ back: z.string().startsWith('/w/').optional().cat
 
 const librarySearch = z.object({
   shared: z.literal(true).optional().catch(undefined),
+  projects: z.literal(true).optional().catch(undefined),
   /** One of the hub's own rules, to read. */
   rule: z.enum(defaultRuleNames).optional().catch(undefined),
 });
+
+/** The kind and name of something that the project takes from its workspace, to read. */
+const projectSearch = z.object({ read: z.string().optional().catch(undefined) });
 
 /** The device to add. */
 const addMachineSearch = z.object({ device: deviceNameSchema.optional().catch(undefined) });
@@ -156,6 +165,17 @@ const routeTree = rootRoute.addChildren([
         staticData: { space: 'screen' },
       }),
       createRoute({ ...insideData, path: 'projects', component: ProjectsPage }),
+      createRoute({
+        ...insideData,
+        path: 'projects/$projectId',
+        component: ProjectPage,
+        validateSearch: projectSearch,
+      }),
+      createRoute({
+        ...insideData,
+        path: 'projects/$projectId/library/$itemId',
+        component: ProjectItemPage,
+      }),
       createRoute({ ...insideData, path: 'machines', component: MachinesPage }),
       createRoute({
         ...insideData,

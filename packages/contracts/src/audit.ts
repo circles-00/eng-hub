@@ -27,6 +27,8 @@ const auditActionSchema = z.enum([
   'item_removed',
   'shared_item_on',
   'shared_item_off',
+  'project_item_on',
+  'project_item_off',
   'skill_imported',
   'skill_not_imported',
   'library_synced',

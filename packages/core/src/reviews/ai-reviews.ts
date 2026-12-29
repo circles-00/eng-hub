@@ -9,7 +9,7 @@ import type {
 } from '@eng/contracts';
 import { parseHunks } from '@eng/diff';
 import { defaultRule } from '../library/default-rules';
-import { type LibraryServices, reviewLibrary, syncLibrary } from '../library/sync';
+import { bringLibrary, type LibraryServices, reviewLibrary, sendLibrary } from '../library/sync';
 import { placeOnMachine } from '../machines/machines';
 import { machineProblemText, noSuchMachine } from '../machines/problems';
 import { newId } from '../new-id';
@@ -130,6 +130,7 @@ export function createAiReviewRunner(services: AiReviewServices) {
   ): ReviewRun {
     const { folder, claudeFolder } = placeOnMachine(workspace, machine);
     const { tool, model, effort } = review;
+    const projectId = projectIdOf(workspace, review);
     return {
       ...{ tool, model, effort },
       reviewId: review.id,
@@ -137,9 +138,15 @@ export function createAiReviewRunner(services: AiReviewServices) {
       machine,
       checkoutFolder: review.checkoutFolder,
       claudeFolder,
-      library: reviewLibrary(workspace, library.shared, `${folder}/library`),
+      library: reviewLibrary(workspace, library.shared, projectId, folder),
       headCommit: review.commit,
     };
+  }
+
+  /** Null when the project was removed since. */
+  function projectIdOf(workspace: WorkspaceContext, { changeId }: StoredAiReview): string | null {
+    const change = workspace.changes.find(changeId);
+    return (change && findProjectForChange(workspace, change)?.id) ?? null;
   }
 
   /** Waits until few enough reviews run on this machine, for whichever workspace. */
@@ -318,7 +325,12 @@ export function createAiReviewRunner(services: AiReviewServices) {
       return;
     }
 
-    const synced = await syncLibrary(workspace, library, machine.id);
+    const synced = await sendLibrary(
+      workspace,
+      library,
+      machine.id,
+      projectIdOf(workspace, review),
+    );
     if (cancelledReviews.has(id)) return;
     if (!synced.ok) {
       failReview(workspace, review, synced.problem.message, subject);
@@ -357,7 +369,12 @@ export function createAiReviewRunner(services: AiReviewServices) {
     let latest = running;
     const result = await engine.review({
       ...runOf(workspace, running, machine),
-      reviewRules: defaultRule(workspace, library.shared, 'review'),
+      reviewRules: defaultRule(
+        workspace,
+        library.shared,
+        projectIdOf(workspace, running),
+        'review',
+      ),
       baseBranch: project.baseBranch,
       change: {
         title: detail.detail.title,
@@ -663,6 +680,24 @@ export function createAiReviewRunner(services: AiReviewServices) {
         const updatedAt = clock.now().toISOString();
         current = saveThread(workspace, { ...current, streaming: streamed, updatedAt });
       };
+      // Rules may have changed since the review.
+      const brought = await bringLibrary(
+        workspace,
+        library,
+        machine.id,
+        projectIdOf(workspace, review),
+      );
+      if (cancelledTurns.has(turnId)) return;
+      if (!brought.ok) {
+        saveThread(workspace, {
+          ...current,
+          state: 'failed',
+          streaming: null,
+          problem: brought.problem.message,
+          updatedAt: clock.now().toISOString(),
+        });
+        return;
+      }
       const result = await engine
         .followUp({
           ...runOf(workspace, review, machine),

@@ -95,13 +95,20 @@ export function changeProject(
 
 /** Its changes stay when they ask for the user's review, and so do unsent comments. */
 export function removeProject(
-  { projects, changeLists, audit, atomically }: WorkspaceContext,
+  { projects, projectLibrary, machines, changeLists, audit, atomically }: WorkspaceContext,
   id: string,
 ): Result<{ done: true }> {
   const project = projects.find(id);
   if (!project) return noSuchProject();
   atomically(() => {
     projects.remove(id);
+    for (const item of projectLibrary.list()) {
+      if (item.projectId === id) projectLibrary.remove(item.id);
+    }
+    for (const machine of machines.list()) {
+      const { [id]: sent, ...projectLibraries } = machine.projectLibraries ?? {};
+      if (sent) machines.save({ ...machine, projectLibraries });
+    }
     const lists = changeLists.find(project.connectionId);
     if (lists) {
       const { [id]: _, ...open } = lists.open;

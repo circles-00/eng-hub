@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { cp, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { StoredProjectItem } from '@eng/core';
 import {
   createFakeClock,
   testPasskeyRepository,
@@ -302,4 +303,33 @@ test('0009_agent_tools keeps every agent, and says which may still run out of si
     ...{ phase: 'stopped', startedEarlier: true, seen: null, unread: false },
     problem: expect.stringContaining('may still be at work'),
   });
+});
+
+test('0011_project_library keeps what a workspace has, and lets its projects differ', async () => {
+  const oldDb = await openBefore('0011_project_library');
+  const rule = { id: 'r', kind: 'rule', name: 'style', changedAt: '2026-01-01T00:00:00.000Z' };
+  const rows = {
+    library: { ...rule, files: [{ path: 'style.md', content: 'Be brief', encoding: 'utf8' }] },
+    projects: { id: 'web', repository: 'acme/web', checkouts: { m: '/home/sam/web' } },
+    machines: { id: 'm', device: 'laptop', library: { at: rule.changedAt, fingerprint: 'f' } },
+    agents: { id: 'a', title: 'Fix it', repository: 'acme/web', phase: 'running' },
+    shared_items_on: { id: 'shared' },
+  };
+  for (const [table, item] of Object.entries(rows)) {
+    const values = [item.id, JSON.stringify(item)];
+    oldDb.$client.run(`INSERT INTO ${table} (id, item) VALUES (?, ?)`, values);
+  }
+  oldDb.$client.close();
+
+  const workspace = openWorkspaces().open('acme');
+  const { library, projects, machines, agents, sharedItemsOn, projectLibrary } = workspace;
+  const kept = [library, projects, machines, agents, sharedItemsOn].map((each) => each.list());
+  expect(kept as unknown[]).toEqual(Object.values(rows).map((item) => [item]));
+  expect(projectLibrary.list()).toEqual([]);
+  const own: StoredProjectItem = {
+    ...{ ...rule, kind: 'rule', projectId: 'web' },
+    ...{ files: [], isOff: true, replaces: true },
+  };
+  projectLibrary.save(own);
+  expect(projectLibrary.find('r')).toEqual(own);
 });

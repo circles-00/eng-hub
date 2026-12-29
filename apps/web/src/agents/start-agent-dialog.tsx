@@ -255,7 +255,7 @@ function StartForm({ source, proposal, onClose }: StartFormProps) {
           <>
             {machine && <ConflictPlace place={place} device={machine.device} />}
             {problem && <Notice kind="error" title={problem.message} />}
-            <ConflictRules />
+            {project && <ConflictRules projectId={project.id} />}
             {prompt}
           </>
         ) : (

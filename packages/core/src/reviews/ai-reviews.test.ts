@@ -14,7 +14,14 @@ import {
   requestReview,
 } from '@eng/testing';
 import { changeDefaultRule, defaultRule } from '../library/default-rules';
-import { createItem, sharedLibrary, workspaceLibrary } from '../library/items';
+import {
+  createItem,
+  removeItem,
+  saveItemFile,
+  sharedLibrary,
+  workspaceLibrary,
+} from '../library/items';
+import { projectLibrary, switchInProject } from '../library/project-library';
 import { currentLibrary } from '../library/sync';
 import { addMachine } from '../machines/machines';
 import type { WorkspaceContext } from '../ports/workspace-context';
@@ -60,12 +67,12 @@ test('the default review rules hold until the workspace has its own copy of them
     name: 'style',
     description: 'Prefer plain functions.',
   });
-  const rules = defaultRule(workspace, shared, 'review');
+  const rules = defaultRule(workspace, shared, null, 'review');
   expect(rules).toContain('Never repeat, rephrase or build on existing comments.');
 
   const own = changeDefaultRule(workspace, clock, 'review');
   expect(own.ok && own.value.files[0]?.text).toBe(rules);
-  expect(defaultRule(workspace, shared, 'review')).toBeNull();
+  expect(defaultRule(workspace, shared, null, 'review')).toBeNull();
   expect(changeDefaultRule(workspace, clock, 'review').ok).toBe(false);
 });
 
@@ -106,7 +113,8 @@ async function setupWorkspace({ others = 0 } = {}) {
     clock,
     shared,
     isOnline: () => true,
-    currentLibrary: (ws: typeof workspace) => currentLibrary(ws, shared),
+    currentLibrary: (ws: typeof workspace, project: string | null) =>
+      currentLibrary(ws, shared, project),
   };
   const addedMachine = await addMachine(
     workspace,
@@ -194,6 +202,7 @@ async function setupWorkspace({ others = 0 } = {}) {
     fakeEngine,
     runner,
     openForge,
+    shared,
   };
 }
 
@@ -227,7 +236,10 @@ test('runs an AI review, syncs library, passes linked ticket, saves findings, an
   await runner.whenIdle();
 
   // Library was synced to the machine (SK-3).
-  expect(device('laptop').files.has('.local/share/eng-system/acme/library/rules.md')).toBe(true);
+  const projectId = workspace.projects.list()[0]?.id;
+  const place = `.local/share/eng-system/acme/library-${projectId}`;
+  expect(device('laptop').files.has(`${place}/rules.md`)).toBe(true);
+  expect(fakeEngine.reviewRequests[0]?.library.folder).toBe(place);
   // Linked Jira ticket was passed (RV-3).
   expect(fakeEngine.reviewRequests[0]?.ticket?.key).toBe('WEB-42');
   // Live events emitted for progress and finish.
@@ -345,6 +357,48 @@ test('streams follow-up answers and records errors when session is unavailable',
     question: 'One more thing?',
   });
   expect(again.ok).toBe(false);
+});
+
+test('a review and its follow-ups use what their project changes, also when that changes later', async () => {
+  const { workspace, machineId, changeId, fakeEngine, runner, clock, shared, device } =
+    await setupWorkspace();
+  const project = workspace.projects.list()[0];
+  if (!project) throw new Error('It was just added');
+  const rule = (description: string) => ({ kind: 'rule' as const, name: 'review', description });
+  createItem(workspaceLibrary(workspace), clock, rule('The rules of the workspace'));
+  const other = { ...project, id: 'other', repository: 'acme/other' };
+  workspace.projects.save(other);
+  createItem(projectLibrary(workspace, shared, other), clock, rule('The rules of another'));
+  const own = createItem(projectLibrary(workspace, shared, project), clock, rule('Its own rules'));
+  if (!own.ok) throw new Error(own.problem.message);
+
+  const started = await runner.start(workspace, changeId, withClaude(machineId));
+  await runner.whenIdle();
+  const [review] = fakeEngine.reviewRequests;
+  expect(review?.library.rules).toBe('# Rule: review\n\nIts own rules\n');
+  expect(review?.reviewRules).toBeNull();
+
+  saveItemFile(projectLibrary(workspace, shared, project), clock, own.value.id, {
+    ...{ path: 'review.md', text: 'Its newer rules', basedOn: own.value.changedAt },
+  });
+  fakeEngine.setFollowUp({ chunks: ['Yes.'] });
+  await runner.askFollowUp(workspace, changeId, {
+    ...{ reviewId: started.ok ? started.value.id : '', question: 'Sure?' },
+    place: { kind: 'change' },
+  });
+  await runner.whenIdle();
+  const asked = fakeEngine.followUpRequests[0]?.library;
+  expect(asked?.rules).toContain('Its newer rules');
+  const sent = device('laptop').files.get(`${asked?.folder}/rules.md`);
+  expect(new TextDecoder().decode(sent)).toContain('Its newer rules');
+
+  // Without its rule and the one of the workspace, it is the default again.
+  removeItem(projectLibrary(workspace, shared, project), own.value.id);
+  switchInProject(workspace, shared, clock, project, { kind: 'rule', name: 'review', on: false });
+  await runner.start(workspace, changeId, withClaude(machineId));
+  await runner.whenIdle();
+  expect(fakeEngine.reviewRequests[1]?.library.rules).toBe('');
+  expect(fakeEngine.reviewRequests[1]?.reviewRules).toContain('Rules for AI reviews');
 });
 
 const states = (workspace: WorkspaceContext) =>

@@ -10,6 +10,7 @@ import {
 } from '@eng/testing';
 import { changeDefaultRule } from '../library/default-rules';
 import { sharedLibrary } from '../library/items';
+import { switchInProject } from '../library/project-library';
 import { currentLibrary } from '../library/sync';
 import { addMachine } from '../machines/machines';
 import type { ForgeChange } from '../ports/forge';
@@ -33,7 +34,8 @@ async function setUp() {
   const shared = sharedLibrary(contexts.create('shared').library);
   const library = {
     ...{ machines, clock, shared, isOnline: () => true, hubUser: 'sam' },
-    currentLibrary: () => currentLibrary(workspace, shared),
+    currentLibrary: (_: unknown, project: string | null) =>
+      currentLibrary(workspace, shared, project),
   };
   const agents = createAgents({
     ...library,
@@ -339,6 +341,16 @@ test('the rules of the workspace take the place of the default ones', async () =
   expect(changeDefaultRule(workspace, clock, 'conflicts')).toMatchObject({ ok: true });
   const id = await started();
   expect(fake.agent(id).prompts).toEqual(['Fix the conflicts']);
+});
+
+test('the conflict rules of a project take the place of those of its workspace', async () => {
+  const { started, workspace, clock, fake, shared, project } = await setUp();
+  changeDefaultRule(workspace, clock, 'conflicts');
+  const named = { kind: 'rule', name: 'conflicts' } as const;
+  switchInProject(workspace, shared, clock, project, { ...named, on: false });
+  const first = await started();
+  expect(fake.agent(first).prompts[0]).toContain('Rules for fixing merge conflicts');
+  expect(fake.agent(first).launch?.library).toEndWith('/library-web');
 });
 
 test('the prompt has the words of others as a quote that names no files', async () => {

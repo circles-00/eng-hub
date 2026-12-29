@@ -3,3 +3,11 @@
   flex-wrap: wrap;
   gap: 0 var(--space-3);
 }
+
+/* The whole row opens the project, except this. */
+.detail a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}

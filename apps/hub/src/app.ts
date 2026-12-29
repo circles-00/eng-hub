@@ -57,6 +57,7 @@ import { addSharedLibraryRoutes, libraryRoutes } from './workspaces/library-rout
 import { addWorkspaceListRoutes, exportRoutes } from './workspaces/list-routes';
 import { machineRoutes } from './workspaces/machine-routes';
 import { addHubPushRoutes, notificationRoutes } from './workspaces/notification-routes';
+import { projectLibraryRoutes } from './workspaces/project-library-routes';
 import { projectRoutes } from './workspaces/project-routes';
 import { reviewRoutes } from './workspaces/review-routes';
 import { reviewToolRoutes } from './workspaces/review-tool-routes';
@@ -139,7 +140,8 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   const libraryServices = {
     ...options,
     shared,
-    currentLibrary: (workspace: WorkspaceContext) => currentLibrary(workspace, shared),
+    currentLibrary: (workspace: WorkspaceContext, projectId: string | null) =>
+      currentLibrary(workspace, shared, projectId),
   };
   const notifier: Notifier = options.notifier ?? {
     publicKey: null,
@@ -253,6 +255,7 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
     ...changeRoutes(options),
     ...machineRoutes(services),
     ...libraryRoutes(services),
+    ...projectLibraryRoutes(services),
     ...reviewRoutes(options),
     ...aiReviewRoutes(aiReviews),
     ...reviewToolRoutes(options),

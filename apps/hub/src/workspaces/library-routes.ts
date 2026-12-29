@@ -38,7 +38,7 @@ export function libraryRoutes(services: LibraryServices) {
     workspaceRoute(listLibraryRoute, (workspace) =>
       done({
         ...listLibrary(workspace, shared),
-        defaults: defaultRules(workspace, shared),
+        defaults: defaultRules(workspace, shared, null),
       }),
     ),
     workspaceRoute(own.create, (workspace, { body }) =>

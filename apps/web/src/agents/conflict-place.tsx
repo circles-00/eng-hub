@@ -1,4 +1,4 @@
-import { listLibraryRoute, readConflictPlaceRoute } from '@eng/contracts';
+import { listProjectLibraryRoute, readConflictPlaceRoute } from '@eng/contracts';
 import { Button, Notice, StatusMark, Link as TextLink } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -64,12 +64,12 @@ export function ConflictPlace({ place, device }: ConflictPlaceProps) {
 }
 
 /** Which rules it gets, and the way to them. */
-export function ConflictRules() {
+export function ConflictRules({ projectId }: { projectId: string }) {
   const { id: workspaceId } = useWorkspace();
-  const params = { workspaceId };
-  const library = useQuery(hubQuery(listLibraryRoute, { params }));
+  const params = { workspaceId, projectId };
+  const library = useQuery(hubQuery(listProjectLibraryRoute, { params }));
   if (!library.data) return null;
-  const { items, shared, defaults } = library.data;
+  const { changes, inherited, defaults } = library.data;
   if (defaults.some(({ name }) => name === 'conflicts')) {
     return (
       <p>
@@ -85,20 +85,26 @@ export function ConflictRules() {
   }
   const isIt = ({ kind, name }: { kind: string; name: string }) =>
     kind === 'rule' && name === 'conflicts';
-  const own = items.find(isIt);
-  const itemId = (own ?? shared.find((item) => item.on && isIt(item)))?.id ?? '';
+  const own = changes.find(isIt);
+  const above = inherited.find(isIt);
   return (
     <p>
       It follows{' '}
       <TextLink>
         <Link
-          to={own ? '/w/$workspaceId/library/$itemId' : '/w/$workspaceId/shared-library/$itemId'}
-          params={{ workspaceId, itemId }}
+          to={
+            own
+              ? '/w/$workspaceId/projects/$projectId/library/$itemId'
+              : above?.shared
+                ? '/w/$workspaceId/shared-library/$itemId'
+                : '/w/$workspaceId/library/$itemId'
+          }
+          params={{ ...params, itemId: (own ?? above)?.id ?? '' }}
         >
           your own conflict rules
         </Link>
       </TextLink>
-      .
+      {own && ' for this project'}.
     </p>
   );
 }

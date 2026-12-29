@@ -48,6 +48,12 @@ export {
   switchSharedItem,
   workspaceLibrary,
 } from './library/items';
+export {
+  listProjectLibrary,
+  projectLibrary,
+  replaceInProject,
+  switchInProject,
+} from './library/project-library';
 export { currentLibrary, importSkill, type LibraryServices, syncLibrary } from './library/sync';
 export { createPasswordLogin } from './login/password-login';
 export {
@@ -199,6 +205,7 @@ export type {
   StoredItemFile,
   StoredLists,
   StoredMachine,
+  StoredProjectItem,
   StoredPrompt,
   StoredRemark,
   StoredReviewSettings,
@@ -258,7 +265,13 @@ export {
   readLines,
   readPatches,
 } from './reviews/open-change';
-export { addProject, changeProject, listRepositories, removeProject } from './reviews/projects';
+export {
+  addProject,
+  changeProject,
+  listRepositories,
+  noSuchProject,
+  removeProject,
+} from './reviews/projects';
 export {
   addFindings,
   addRemark,

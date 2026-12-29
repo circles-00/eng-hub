@@ -67,6 +67,7 @@ const commit = 'a'.repeat(40);
 const place = { kind: 'change' };
 const change = '/api/w/:workspaceId/changes/:changeId';
 const agent = '/api/w/:workspaceId/agents/:agentId';
+const ofProject = '/api/w/:workspaceId/projects/:projectId';
 
 /** Something valid to send, for each route that takes a body. */
 const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
@@ -101,6 +102,18 @@ const bodies: Record<string, (ids: Ids, mark: string) => unknown> = {
     text: 'Changed by the test',
     basedOn: changedAt,
   }),
+  [`POST ${ofProject}/library`]: (_, mark) => ({
+    kind: 'rule',
+    name: `added-by-${mark}`,
+    description: 'Added by the test',
+  }),
+  [`PUT ${ofProject}/library/:itemId/file`]: ({ changedAt }) => ({
+    path: 'SKILL.md',
+    text: 'Changed by the test',
+    basedOn: changedAt,
+  }),
+  [`POST ${ofProject}/replaced-items`]: (_, mark) => ({ kind: 'skill', name: mark }),
+  [`PUT ${ofProject}/switched-items`]: (_, mark) => ({ kind: 'skill', name: mark, on: false }),
   'POST /api/w/:workspaceId/default-rules': () => ({ name: 'conflicts' }),
   // The same item for both, because the shared library belongs to no workspace.
   'PUT /api/w/:workspaceId/shared-library': () => ({ itemId: sharedItemId, on: true }),
@@ -194,6 +207,7 @@ const queries: Record<string, string> = {
   'GET /api/w/:workspaceId/devices': 'search=yes',
   'GET /api/w/:workspaceId/device-identity': 'device=spare',
   'DELETE /api/w/:workspaceId/library/:itemId/file': 'path=notes.md',
+  [`DELETE ${ofProject}/library/:itemId/file`]: 'path=notes.md',
   'GET /api/w/:workspaceId/machines/:machineId/skills': 'folder=~/skills',
   'GET /api/w/:workspaceId/machines/:machineId/repositories': 'folder=~/',
   [`GET ${change}/patches`]: `commit=${commit}`,
@@ -289,6 +303,13 @@ async function createFull(mark: string) {
     path: 'notes.md',
     text: mark,
     basedOn: item.changedAt,
+  });
+  const inProject = `/projects/${project.id}/library`;
+  const ownItem = await make('POST', inProject, {
+    ...{ kind: 'skill', name: `own-${mark}`, description: mark },
+  });
+  const ownNotes = await make('PUT', `${inProject}/${ownItem.id}/file`, {
+    ...{ path: 'notes.md', text: mark, basedOn: ownItem.changedAt },
   });
   const timeEntry = await make('POST', '/time/entries', {
     entryId: newId(),
@@ -396,6 +417,8 @@ async function createFull(mark: string) {
     unusedMachineId: unused.id,
     itemId: item.id,
     changedAt,
+    projectItemId: ownItem.id,
+    projectItemChangedAt: ownNotes.changedAt,
     workspaceId: workspace.id,
     // Nothing uses this one, so it can be removed.
     connectionId: (await connect()).id,
@@ -449,6 +472,10 @@ async function suited(
   name: string,
 ): Promise<{ mark: string; ids: Ids }> {
   const { talkingId = '', busyId = '', unusedMachineId = '' } = ids;
+  if (name.includes(`${ofProject}/library/`)) {
+    const { projectItemId: itemId = '', projectItemChangedAt: changedAt = '' } = ids;
+    return { mark, ids: { ...ids, itemId, changedAt } };
+  }
   if (name.endsWith('/continue')) fakeAgents.end(talkingId);
   if (/\/(prompt|continue|settings)$/.test(name))
     return { mark, ids: { ...ids, agentId: talkingId } };

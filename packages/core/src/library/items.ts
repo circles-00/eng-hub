@@ -59,8 +59,26 @@ export function listLibrary(
   };
 }
 
-/** The items that reach agents: the workspace's own, and shared ones that it switched on. */
-export function itemsInUse(workspace: WorkspaceContext, shared: Library): StoredItem[] {
+/**
+ * The items that reach reviews and agents: those of the project they work in, and those of the
+ * workspace that the project neither replaces nor switched off.
+ */
+export function itemsInUse(
+  workspace: WorkspaceContext,
+  shared: Library,
+  projectId: string | null,
+): StoredItem[] {
+  const inherited = workspaceItems(workspace, shared);
+  if (projectId === null) return inherited;
+  const changes = workspace.projectLibrary.list().filter((item) => item.projectId === projectId);
+  return [
+    ...changes.filter(({ isOff }) => !isOff),
+    ...inherited.filter((item) => !changes.some((change) => isSameName(change, item))),
+  ].sort(byName);
+}
+
+/** The workspace's own, and shared ones that it switched on. */
+export function workspaceItems(workspace: WorkspaceContext, shared: Library): StoredItem[] {
   const own = workspace.library.list();
   const on = new Set(workspace.sharedItemsOn.list().map(({ id }) => id));
   const others = shared.items
@@ -279,11 +297,13 @@ export function sizeOf(files: readonly StoredItemFile[]): number {
   return files.reduce((size, file) => size + bytesOf(file).length, 0);
 }
 
-const isSameName = (a: Pick<StoredItem, 'kind' | 'name'>, b: Pick<StoredItem, 'kind' | 'name'>) =>
-  a.kind === b.kind && a.name === b.name;
+export const isSameName = (
+  a: Pick<StoredItem, 'kind' | 'name'>,
+  b: Pick<StoredItem, 'kind' | 'name'>,
+) => a.kind === b.kind && a.name === b.name;
 
-const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1);
+export const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1);
 
-function noSuchItem() {
+export function noSuchItem() {
   return refused('not_found', 'This does not exist here any more.');
 }

@@ -57,6 +57,13 @@ const exportedLibraryItemSchema = z.object({
   changedAt: z.iso.datetime(),
 });
 
+/** How a project differs from its workspace in one item. */
+const exportedProjectItemSchema = exportedLibraryItemSchema.extend({
+  projectId: z.string(),
+  isOff: z.boolean(),
+  replaces: z.boolean(),
+});
+
 const exportedTimeEntrySchema = z.union([
   z.object({
     id: z.string(),
@@ -104,6 +111,8 @@ export const workspaceExportSchema = z.object({
   machines: z.array(exportedMachineSchema),
   library: z.array(exportedLibraryItemSchema),
   sharedItemsOn: z.array(z.string()),
+  /** Exports from before projects could differ don't have it. */
+  projectLibrary: z.array(exportedProjectItemSchema).default([]),
   reviewSettings: reviewSettingsSchema.nullable(),
   timeEntries: z.array(exportedTimeEntrySchema),
   dayNotes: z.array(exportedDayNoteSchema),

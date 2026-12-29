@@ -2,6 +2,7 @@ import {
   type LibraryItem,
   libraryKinds,
   listLibraryRoute,
+  listProjectsRoute,
   type SharedLibraryItem,
   switchSharedItemRoute,
 } from '@eng/contracts';
@@ -33,7 +34,9 @@ import { NewItemDialog } from './new-item-dialog';
 export function LibraryPage() {
   const workspace = useWorkspacePage('Rules and skills');
   const params = { workspaceId: workspace.id };
-  const { shared: isShared = false } = useSearch({ from: '/w/$workspaceId/data/library' });
+  const { shared: isShared = false, projects: isProjects = false } = useSearch({
+    from: '/w/$workspaceId/data/library',
+  });
   const navigate = useNavigate();
   const query = useQuery(hubQuery(listLibraryRoute, { params }));
   const [open, setOpen] = useState<'new' | 'copy'>();
@@ -46,7 +49,7 @@ export function LibraryPage() {
   return (
     <>
       <PageHeader title="Rules and skills">
-        {!workspace.archived && (
+        {!workspace.archived && !isProjects && (
           <div className={layout.actions}>
             <Button icon={Import} onClick={() => setOpen('copy')}>
               Copy from a machine
@@ -59,12 +62,12 @@ export function LibraryPage() {
       </PageHeader>
       <Tabs
         label="Libraries"
-        value={isShared ? 'shared' : 'workspace'}
+        value={isProjects ? 'projects' : isShared ? 'shared' : 'workspace'}
         onChange={(tab) =>
           navigate({
             to: '/w/$workspaceId/library',
             params,
-            search: tab === 'shared' ? { shared: true } : {},
+            search: tab === 'workspace' ? {} : { [tab]: true },
             replace: true,
           })
         }
@@ -122,11 +125,46 @@ export function LibraryPage() {
               </Loaded>
             ),
           },
+          { value: 'projects', label: 'Projects', content: <Projects /> },
         ]}
       />
       {open === 'new' && <NewItemDialog {...dialog} />}
       {open === 'copy' && <CopySkillDialog {...dialog} />}
     </>
+  );
+}
+
+/** Each can differ from the workspace, on a page of its own. */
+function Projects() {
+  const { id: workspaceId } = useWorkspace();
+  const query = useQuery(hubQuery(listProjectsRoute, { params: { workspaceId } }));
+  return (
+    <Panel flush>
+      <Loaded query={query} label="Loading projects">
+        {({ projects }) =>
+          projects.length === 0 ? (
+            <EmptyState title="No projects yet">
+              A project follows its workspace, and can change what it needs to.
+            </EmptyState>
+          ) : (
+            <List label="Projects">
+              {projects.map(({ id, repository }) => (
+                <ListRow
+                  key={id}
+                  title={repository}
+                  opener={
+                    <Link
+                      to="/w/$workspaceId/projects/$projectId"
+                      params={{ workspaceId, projectId: id }}
+                    />
+                  }
+                />
+              ))}
+            </List>
+          )
+        }
+      </Loaded>
+    </Panel>
   );
 }
 

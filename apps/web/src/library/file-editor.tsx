@@ -6,7 +6,7 @@ import { formatAgo } from '../shared/format-time';
 import layout from '../shared/layout.module.css';
 import { useDraft } from '../shared/use-draft';
 import { useWorkspace } from '../shell/workspace';
-import type { ItemRoutes } from './item-routes';
+import { type ItemRoutes, useItemParams } from './item-routes';
 import styles from './library.module.css';
 
 interface FileEditorProps {
@@ -33,7 +33,8 @@ interface TextEditorProps extends Pick<FileEditorProps, 'item' | 'routes'> {
 }
 
 function TextEditor({ item, path, saved, routes }: TextEditorProps) {
-  const { id: workspaceId, archived } = useWorkspace();
+  const { archived } = useWorkspace();
+  const params = useItemParams(item.id);
   const draft = useDraft(`${item.id}/${path}`, saved);
   const save = useHubMutation(routes.saveFile);
   const checked = routes.saveFile.body.shape.text.safeParse(draft.text);
@@ -43,7 +44,7 @@ function TextEditor({ item, path, saved, routes }: TextEditorProps) {
     event.preventDefault();
     if (tooLong) return;
     save.mutate({
-      params: { workspaceId, itemId: item.id },
+      params,
       body: { path, text: draft.text, basedOn: item.changedAt },
     });
   }

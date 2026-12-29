@@ -118,8 +118,8 @@ export function createConflictFixes({ machines, shared, agents }: Services) {
       if (!second.ok) return second;
       const place = await findPlace(workspace, changeId, wanted.machineId);
       if (!place.ok) return place;
-      // Those of the workspace itself reach every tool with its other rules.
-      const rules = defaultRule(workspace, shared, 'conflicts');
+      // Those of the project or its workspace reach every tool with the other rules.
+      const rules = defaultRule(workspace, shared, place.value.projectId, 'conflicts');
       const prompt = rules ? `${wanted.prompt}\n\n${rules}` : wanted.prompt;
       return agents.start(workspace, { ...wanted, projectId: place.value.projectId, prompt });
     },
