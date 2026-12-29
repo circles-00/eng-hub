@@ -72,13 +72,16 @@ test('Jira project keys can be edited and validated on the Projects page', async
   await expect(page.getByRole('list', { name: 'Projects' })).toContainText('API');
 });
 
-test('AI review shows live progress, survives reload, cancels, displays ticket coverage, suppresses dismissed findings, and streams follow-ups', async ({
-  app: { page },
-  github,
-  connected,
-  call,
-  hasTouch,
-}) => {
+type Fixtures = Parameters<typeof setupProjectAndMachine>[0] & { app: { page: Page } };
+
+const inDiff = (page: Page) => page.getByRole('region', { name: /^Changes/ });
+const refundFinding = (page: Page) =>
+  inDiff(page).getByRole('button', {
+    name: /A refund can be paid twice when a request times out\./,
+  });
+
+/** Opens a change with a ticket, on a machine that can review it. */
+async function openRefunds({ app: { page }, github, call, connected }: Fixtures) {
   await github({
     do: 'add',
     change: {
@@ -107,37 +110,16 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
   await expect(
     page.getByRole('heading', { level: 1, name: 'WEB-42 Retry failed refunds' }),
   ).toBeVisible();
+  return page.getByRole('region', { name: 'AI review' });
+}
 
-  // Start a held AI review via the pre-filled start dialog: one more press starts it.
-  await github({ do: 'ai_plan', review: { hold: true, steps: ['Reading src/refunds/retry.ts'] } });
-  const aiSection = page.getByRole('region', { name: 'AI review' });
-  await aiSection.getByRole('button', { name: 'Start AI review' }).click();
-  const startDialog = page.getByRole('dialog', { name: 'Start AI review' });
-  await expect(startDialog.getByLabel('Coding tool')).toHaveValue('claude');
-  await expectAccessible(page);
-  await startDialog.getByRole('button', { name: 'Start AI review' }).click();
-  await expect(startDialog).toBeHidden();
-
-  await expect(aiSection.getByText('Reading src/refunds/retry.ts').first()).toBeVisible();
-  await expect(aiSection.getByRole('button', { name: 'Stop review' })).toBeVisible();
-
-  // Reloading keeps the running progress visible.
-  await page.reload();
-  await expect(aiSection.getByRole('button', { name: 'Stop review' })).toBeVisible();
-  await aiSection.getByRole('button', { name: 'Stop review' }).click();
-  const stopReview = page.getByRole('dialog', { name: 'Stop this AI review?' });
-  await expect(stopReview).toContainText('northwind/storefront #1284 on laptop');
-  await expect(stopReview.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await expectAccessible(page);
-  await page.keyboard.press('Escape');
-  await expect(aiSection.getByText('Running')).toBeVisible();
-  await aiSection.getByRole('button', { name: 'Stop review' }).click();
-  await stopReview.getByRole('button', { name: 'Stop review' }).click();
-  await expect(stopReview).toBeHidden();
-  await expect(aiSection.getByText('Stopped')).toBeVisible();
-  await github({ do: 'ai_release' });
-
-  // Run again to completion with full structured findings and ticket coverage.
+/** The same with a review that found two things. */
+async function openReviewed(fixtures: Fixtures) {
+  const {
+    app: { page },
+    github,
+  } = fixtures;
+  const aiSection = await openRefunds(fixtures);
   await github({
     do: 'ai_plan',
     review: {
@@ -196,13 +178,62 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
     },
   });
 
-  await aiSection.getByRole('button', { name: 'Run AI review again' }).click();
-  const rerunDialog = page.getByRole('dialog', { name: 'Run AI review again' });
-  await rerunDialog.getByRole('button', { name: 'Start AI review' }).click();
-  await expect(rerunDialog).toBeHidden();
+  await aiSection.getByRole('button', { name: 'Start AI review' }).click();
+  const startDialog = page.getByRole('dialog', { name: 'Start AI review' });
+  await startDialog.getByRole('button', { name: 'Start AI review' }).click();
+  await expect(startDialog).toBeHidden();
   await expect(
     aiSection.getByText('Retry loop needs an idempotency key before shipping.'),
   ).toBeVisible();
+  return aiSection;
+}
+
+test('AI review shows live progress, survives reload and is stopped after asking', async ({
+  app,
+  github,
+  connected,
+  call,
+}) => {
+  const { page } = app;
+  const aiSection = await openRefunds({ app, github, connected, call });
+  // Start a held AI review via the pre-filled start dialog: one more press starts it.
+  await github({ do: 'ai_plan', review: { hold: true, steps: ['Reading src/refunds/retry.ts'] } });
+  await aiSection.getByRole('button', { name: 'Start AI review' }).click();
+  const startDialog = page.getByRole('dialog', { name: 'Start AI review' });
+  await expect(startDialog.getByLabel('Coding tool')).toHaveValue('claude');
+  await expectAccessible(page);
+  await startDialog.getByRole('button', { name: 'Start AI review' }).click();
+  await expect(startDialog).toBeHidden();
+
+  await expect(aiSection.getByText('Reading src/refunds/retry.ts').first()).toBeVisible();
+  await expect(aiSection.getByRole('button', { name: 'Stop review' })).toBeVisible();
+
+  // Reloading keeps the running progress visible.
+  await page.reload();
+  await expect(aiSection.getByRole('button', { name: 'Stop review' })).toBeVisible();
+  await aiSection.getByRole('button', { name: 'Stop review' }).click();
+  const stopReview = page.getByRole('dialog', { name: 'Stop this AI review?' });
+  await expect(stopReview).toContainText('northwind/storefront #1284 on laptop');
+  await expect(stopReview.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+  await expect(aiSection.getByText('Running')).toBeVisible();
+  await aiSection.getByRole('button', { name: 'Stop review' }).click();
+  await stopReview.getByRole('button', { name: 'Stop review' }).click();
+  await expect(stopReview).toBeHidden();
+  await expect(aiSection.getByText('Stopped')).toBeVisible();
+  await github({ do: 'ai_release' });
+});
+
+test('a finished AI review shows the ticket coverage, and answers follow-ups', async ({
+  app,
+  github,
+  connected,
+  call,
+  hasTouch,
+}) => {
+  const { page } = app;
+  const aiSection = await openReviewed({ app, github, connected, call });
   await expect(aiSection).toContainText('Claude Code');
   await expect(aiSection).toContainText('claude-sonnet-4-6');
   const coverage = page.getByRole('region', { name: 'Ticket coverage for WEB-42' });
@@ -214,10 +245,8 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
 
   // Compact finding expands in place on click.
   if (isNarrow(page)) await openFile(page, 'retry.ts');
-  const diffRegion = page.getByRole('region', { name: /^Changes/ });
-  const firstFinding = diffRegion.getByRole('button', {
-    name: /A refund can be paid twice when a request times out\./,
-  });
+  const diffRegion = inDiff(page);
+  const firstFinding = refundFinding(page);
   await expect(firstFinding).toHaveAttribute('aria-expanded', 'false');
   await firstFinding.click();
   await expect(firstFinding).toHaveAttribute('aria-expanded', 'true');
@@ -267,6 +296,30 @@ test('AI review shows live progress, survives reload, cancels, displays ticket c
   await page.getByRole('button', { name: 'Ask', exact: true }).click();
   await expect(page.getByText(/no longer available/i)).toBeVisible();
   await expect(page.getByLabel('Follow-up question')).toBeDisabled();
+  if (isNarrow(page)) {
+    await page
+      .getByRole('dialog', { name: 'Follow-up' })
+      .getByRole('button', { name: 'Done' })
+      .click();
+  }
+});
+
+test('a dismissed finding stays away after another review, and a conversation goes on', async ({
+  app,
+  github,
+  connected,
+  call,
+}) => {
+  const { page } = app;
+  const aiSection = await openReviewed({ app, github, connected, call });
+  if (isNarrow(page)) await openFile(page, 'retry.ts');
+  const diffRegion = inDiff(page);
+  const firstFinding = refundFinding(page);
+  await firstFinding.click();
+  await diffRegion.getByRole('button', { name: 'Ask follow-up' }).click();
+  await page.getByLabel('Follow-up question').fill('Should we key on order.id?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByText('prevents duplicate charges.')).toBeVisible();
   if (isNarrow(page)) {
     await page
       .getByRole('dialog', { name: 'Follow-up' })
