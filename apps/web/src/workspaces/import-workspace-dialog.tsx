@@ -7,10 +7,11 @@ import {
 } from '@eng/contracts';
 import { Button, Dialog, Notice } from '@eng/ui';
 import { useNavigate } from '@tanstack/react-router';
-import { Upload } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, useId, useState } from 'react';
+import { FileUp, Upload } from 'lucide-react';
+import { type ChangeEvent, type FormEvent, useId, useRef, useState } from 'react';
 import { useHubMutation } from '../hub/queries';
 import layout from '../shared/layout.module.css';
+import styles from './import-workspace-dialog.module.css';
 import { WorkspaceFields } from './workspace-fields';
 
 const formId = 'import-workspace';
@@ -26,6 +27,8 @@ export function ImportWorkspaceDialog({
 }) {
   const navigate = useNavigate();
   const fileInputId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [fileName, setFileName] = useState<string>();
   const [bundle, setBundle] = useState<WorkspaceExport>();
   const [fileError, setFileError] = useState<string>();
   const [nameError, setNameError] = useState<string>();
@@ -40,9 +43,11 @@ export function ImportWorkspaceDialog({
   });
 
   function reset() {
+    setFileName(undefined);
     setBundle(undefined);
     setFileError(undefined);
     setNameError(undefined);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     importMutation.reset();
   }
 
@@ -52,9 +57,11 @@ export function ImportWorkspaceDialog({
     importMutation.reset();
     const file = event.target.files?.[0];
     if (!file) {
+      setFileName(undefined);
       setBundle(undefined);
       return;
     }
+    setFileName(file.name);
     try {
       const text = await file.text();
       const parsed = workspaceExportSchema.safeParse(JSON.parse(text));
@@ -113,14 +120,25 @@ export function ImportWorkspaceDialog({
       }
     >
       <form id={formId} className={layout.form} onSubmit={handleSubmit} noValidate>
-        <div>
-          <label htmlFor={fileInputId}>Export file</label>
+        <div className={styles.fileField}>
+          <label className={styles.label} htmlFor={fileInputId}>
+            Export file
+          </label>
           <input
+            ref={fileInputRef}
             id={fileInputId}
+            className={styles.hiddenInput}
             type="file"
+            tabIndex={-1}
             accept="application/json,.json"
             onChange={handleFileChange}
           />
+          <div className={styles.fileRow}>
+            <Button icon={FileUp} onClick={() => fileInputRef.current?.click()}>
+              {fileName ? 'Choose another file' : 'Choose export file'}
+            </Button>
+            {fileName && <span className={styles.fileName}>{fileName}</span>}
+          </div>
         </div>
         {fileError && <Notice kind="error" title={fileError} />}
         {bundle && (
@@ -130,7 +148,7 @@ export function ImportWorkspaceDialog({
               initial={bundle.workspace}
               nameError={nameError}
             />
-            <p>
+            <p className={styles.summary}>
               Includes {bundle.projects.length} project(s), {bundle.library.length} rule/skill
               item(s), {bundle.machines.length} machine(s), and {bundle.connections.length}{' '}
               connection(s). Saved connections will need new tokens after import.

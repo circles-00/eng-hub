@@ -1,6 +1,8 @@
 # Multi-stage build for the eng-system hub (SY-4).
 # Persistent data lives in /srv/eng-system/data; the encryption key lives outside it in /srv/eng-system/secrets.
 
+FROM tailscale/tailscale:stable AS tailscale-cli
+
 FROM oven/bun:1.3.14-slim AS builder
 WORKDIR /app
 
@@ -33,6 +35,9 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
   && rm -rf /var/lib/apt/lists/*
 
+# Tailscale CLI for discovering devices via the mounted host tailscaled.sock (MA-1).
+COPY --from=tailscale-cli /usr/local/bin/tailscale /usr/local/bin/tailscale
+
 COPY --from=builder /app/package.json /app/bun.lock ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/apps ./apps
@@ -51,6 +56,6 @@ ENV HUB_KEY_FILE=/srv/eng-system/secrets/hub.key
 EXPOSE 4400
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD bun -e "fetch('http://127.0.0.1:' + (process.env.HUB_PORT || '4400') + '/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD bun -e "const h = process.env.HUB_HOST || '127.0.0.1'; const host = h.includes(':') ? '[' + h + ']' : h; const port = process.env.HUB_PORT || '4400'; const proto = process.env.HUB_TLS_CERT ? 'https' : 'http'; fetch(proto + '://' + host + ':' + port + '/api/health', { tls: { rejectUnauthorized: false } }).then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 CMD ["bun", "apps/hub/src/main.ts"]

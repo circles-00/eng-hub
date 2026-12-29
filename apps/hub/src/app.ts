@@ -154,15 +154,38 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
   const publish: Pick<LiveSockets, 'send'>['send'] = (workspaceId, event) => {
     options.live?.send(workspaceId, event);
     if (event.type === 'agent' && event.news === 'needs_you') {
-      void notificationDispatcher.dispatch({
-        workspaceId,
-        kind: 'agent_needs_you',
-        title: `${event.agent.title} needs you`,
-        body: event.agent.doing ?? 'Waiting for your approval or input.',
-        url: `/w/${workspaceId}/agents/${event.agent.id}`,
-        tag: `agent-${event.agent.id}`,
-        agentId: event.agent.id,
-      });
+      void (async () => {
+        let questionId: string | undefined;
+        let actions: { action: string; title: string }[] | undefined;
+        let body = event.agent.doing ?? 'Waiting for your approval or input.';
+        const opened = openWorkspace(options.contexts, workspaceId);
+        if (opened.ok) {
+          const asked = await agents.question(opened.value, event.agent.id);
+          if (asked.ok && asked.value) {
+            questionId = asked.value.id;
+            body = asked.value.text || body;
+            // Browsers display at most 2 action buttons reliably on a notification.
+            const choices = asked.value.options.slice(0, 2);
+            if (choices.length > 0) {
+              actions = choices.map(({ key, label }) => ({
+                action: `answer:${key}`,
+                title: label,
+              }));
+            }
+          }
+        }
+        await notificationDispatcher.dispatch({
+          workspaceId,
+          kind: 'agent_needs_you',
+          title: `${event.agent.title} needs you`,
+          body,
+          url: `/w/${workspaceId}/agents/${event.agent.id}`,
+          tag: `agent-${event.agent.id}`,
+          agentId: event.agent.id,
+          questionId,
+          actions,
+        });
+      })();
     } else if (event.type === 'agent' && event.news === 'finished') {
       const failed = event.agent.problem !== null;
       void notificationDispatcher.dispatch({

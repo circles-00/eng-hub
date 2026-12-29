@@ -72,10 +72,41 @@ test('workspace export excludes secrets and imports cleanly with review settings
   await openSection(page, 'Workspaces');
   await page.getByRole('button', { name: 'Import workspace' }).click();
   const importDialog = page.getByRole('dialog', { name: 'Import workspace' });
-  await importDialog.getByLabel('Export file').setInputFiles(downloadPath);
+  await expect(importDialog).toBeVisible();
+  await importDialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+
+  // Verify the file picker button is styled, does not overlap its label, and meets touch target size.
+  const fileLabel = importDialog.locator('label', { hasText: 'Export file' });
+  const chooseButton = importDialog.getByRole('button', { name: 'Choose export file' });
+  const labelBox = await fileLabel.boundingBox();
+  const buttonBox = await chooseButton.boundingBox();
+  if (!labelBox || !buttonBox) throw new Error('Expected export file label and button');
+  expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(buttonBox.y);
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error('Expected viewport size');
+  expect(buttonBox.height).toBeGreaterThanOrEqual(viewport.width < 640 ? 44 : 36);
+
+  await importDialog.getByLabel('Export file').setInputFiles({
+    name: download.suggestedFilename(),
+    mimeType: 'application/json',
+    buffer: Buffer.from(rawJson),
+  });
   await expect(importDialog.getByText(/will need new tokens after import/i)).toBeVisible();
+  await expect(importDialog.getByText('acme-workspace.json')).toBeVisible();
+
+  // Verify action buttons stay completely inside the viewport (not clipped on 390x844 mobile).
+  for (const label of ['Cancel', 'Import workspace']) {
+    const box = await importDialog.getByRole('button', { name: label }).boundingBox();
+    if (!box) throw new Error(`Expected ${label} button to be visible`);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  }
+
   await importDialog.getByLabel('Name').fill('Acme Imported');
   await expectAccessible(page);
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  await expectAccessible(page);
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
   await importDialog.getByRole('button', { name: 'Import workspace' }).click();
 
   await expect(page).toHaveTitle('Today · Acme Imported · eng-system');

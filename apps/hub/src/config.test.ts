@@ -132,3 +132,24 @@ test('refuses TLS cert without key or key without cert', () => {
   expect(readConfig({ HUB_TLS_KEY: '/srv/tls.key' }).ok).toBe(false);
   expect(readConfig({ HUB_TLS_CERT: '/srv/tls.crt', HUB_TLS_KEY: '/srv/tls.key' }).ok).toBe(true);
 });
+
+test('accepts the default docker-compose environment including empty optional variables', () => {
+  const result = readConfig({
+    HUB_IN_CONTAINER: 'yes',
+    HUB_HOST: '127.0.0.1',
+    HUB_PORT: '4400',
+    HUB_DATA_DIR: '/srv/eng-system/data',
+    HUB_KEY_FILE: '/srv/eng-system/secrets/hub.key',
+    HUB_ORIGIN: '',
+    HUB_TLS_CERT: '',
+    HUB_TLS_KEY: '',
+    HUB_LOCAL_NETWORK: 'auto',
+    LOG_LEVEL: 'info',
+  });
+  expect(result.ok).toBe(true);
+  if (result.ok) {
+    expect(result.config.publicOrigin).toBeUndefined();
+    expect(result.config.tls).toBeUndefined();
+    expect(result.config.inContainer).toBe(true);
+  }
+});

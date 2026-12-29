@@ -12,6 +12,9 @@ const folder = z
 /** What the hub asks one by one in a search. */
 const mostAddresses = 512;
 
+const optionalEnv = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
 const environmentSchema = z
   .object({
     HUB_HOST: z
@@ -27,12 +30,11 @@ const environmentSchema = z
       .transform(Number)
       .pipe(z.number().max(65535))
       .default(4400),
-    HUB_ORIGIN: z
-      .string()
-      .refine(isHttpsOrigin, 'Expected an address such as https://hub.example.ts.net')
-      .optional(),
-    HUB_TLS_CERT: folder.optional(),
-    HUB_TLS_KEY: folder.optional(),
+    HUB_ORIGIN: optionalEnv(
+      z.string().refine(isHttpsOrigin, 'Expected an address such as https://hub.example.ts.net'),
+    ),
+    HUB_TLS_CERT: optionalEnv(folder),
+    HUB_TLS_KEY: optionalEnv(folder),
     HUB_DATA_DIR: folder.default(defaultDataFolder),
     HUB_KEY_FILE: folder.default(join(homedir(), '.config/eng-system/hub.key')),
     HUB_TAILSCALE: z.string().min(1, 'Expected a program').default('tailscale'),
