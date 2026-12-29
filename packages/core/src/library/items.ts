@@ -193,9 +193,15 @@ export function removeItemFile(
   );
 }
 
-export function removeItem(library: Library, id: string): Result<{ done: true }> {
+export function removeItem(library: Library, id: string, basedOn: string): Result<{ done: true }> {
   const item = library.items.find(id);
   if (!item) return noSuchItem();
+  if (item.changedAt !== basedOn) {
+    return refused(
+      'conflict',
+      'This was changed elsewhere since you opened it. Nothing was deleted.',
+    );
+  }
   library.change('item_removed', item.name, () => library.items.remove(id));
   return done({ done: true });
 }

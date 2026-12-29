@@ -53,8 +53,8 @@ export function libraryRoutes(services: LibraryServices) {
     workspaceRoute(own.removeFile, (workspace, { params, query }) =>
       removeItemFile(workspaceLibrary(workspace), clock, params.itemId, query.path),
     ),
-    workspaceRoute(own.remove, (workspace, { params }) =>
-      removeItem(workspaceLibrary(workspace), params.itemId),
+    workspaceRoute(own.remove, (workspace, { params, query }) =>
+      removeItem(workspaceLibrary(workspace), params.itemId, query.basedOn),
     ),
     workspaceRoute(switchSharedItemRoute, (workspace, { body }) =>
       switchSharedItem(workspace, shared, body),
@@ -92,5 +92,7 @@ export function addSharedLibraryRoutes(
   addRoute(app, routes.removeFile, ({ params, query }) =>
     removeItemFile(shared, clock, params.itemId, query.path),
   );
-  addRoute(app, routes.remove, ({ params }) => removeItem(shared, params.itemId));
+  addRoute(app, routes.remove, ({ params, query }) =>
+    removeItem(shared, params.itemId, query.basedOn),
+  );
 }

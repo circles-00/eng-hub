@@ -32,7 +32,8 @@ test('switching keeps the section and changes colour, title and address', async 
   await page.goto(address);
   await expect(page).toHaveTitle('Audit log · Side projects · eng-system');
   await page.goto('/');
-  await expect(page).toHaveTitle('Today · Side projects · eng-system');
+  // Nothing is connected here yet, so that comes first.
+  await expect(page).toHaveTitle('Connections · Side projects · eng-system');
 });
 
 async function addWorkspace(page: Page, name: string) {
@@ -239,7 +240,21 @@ test('opening the app without the hub waits for it', async ({ app: { page } }) =
   await page.goto('/');
   await expect(page.getByText("Can't reach the hub")).toBeVisible();
   await page.unroute('**/api/**');
-  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible({
+    timeout: 10_000,
+  });
+});
+
+test('opening the app leads to Today once something is connected', async ({ app: { page } }) => {
+  await openSection(page, 'Connections');
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  const add = page.getByRole('dialog', { name: 'Add connection' });
+  await add.getByLabel('Label').fill('Work account');
+  await add.getByLabel('Token').fill('test-token');
+  await add.getByRole('button', { name: 'Save connection' }).click();
+  await expect(page.getByRole('list', { name: 'Connections' })).toContainText('Work account');
+  await page.goto('/');
+  await expect(page).toHaveTitle('Today · Acme · eng-system');
 });
 
 test('unknown addresses lead back', async ({ app: { page } }) => {
@@ -248,7 +263,7 @@ test('unknown addresses lead back', async ({ app: { page } }) => {
   await page.goto('/no/such/page');
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await page.getByRole('link', { name: 'Go to the start page' }).click();
-  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible();
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {

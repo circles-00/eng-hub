@@ -45,6 +45,9 @@ async function create(library: string, kind: LibraryKind, name: string) {
 const save = (library: string, item: LibraryItemDetail, path: string, text: string) =>
   send('PUT', `${library}/${item.id}/file`, { path, text, basedOn: item.changedAt });
 
+const remove = (library: string, { id, changedAt }: LibraryItemDetail) =>
+  send('DELETE', `${library}/${id}?basedOn=${encodeURIComponent(changedAt)}`);
+
 const switchOn = (itemId: string, on = true, workspace = work) =>
   send('PUT', `${workspace}/shared-library`, { itemId, on });
 
@@ -113,6 +116,10 @@ test('a change based on an old version is refused, so nothing is lost', async ()
   expect(changed.files.map(({ path }) => path)).toEqual(['SKILL.md', 'notes/a.md']);
   expect((await save(library, skill, 'notes/a.md', 'second')).status).toBe(409);
   expect((await save(library, changed, 'notes/a.md', 'second')).status).toBe(200);
+  const refused = await remove(library, changed);
+  expect(refused.status).toBe(409);
+  expect(await messageFrom(refused)).toContain('Nothing was deleted');
+  expect((await list()).items).toHaveLength(1);
 });
 
 test('the main file stays, and only skills have others', async () => {
@@ -161,7 +168,8 @@ test('a machine gets a plugin folder, and shows when it is behind', async () => 
     'rules.md',
     'skills/review/SKILL.md',
   ]);
-  await send('DELETE', `${library}/${skill.id}`);
+  expect((await send('DELETE', `${library}/${skill.id}`)).status).toBe(400);
+  await remove(library, skill);
   const listed = JSON.parse(await (await send('GET', `${work}/machines`)).text());
   expect(listed.machines[0].library.current).toBe(false);
   await sync(machine);

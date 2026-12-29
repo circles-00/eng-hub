@@ -21,7 +21,8 @@ const isBackground = ({ meta }: Query) => meta?.isBackground === true;
 
 /**
  * A change. Whatever is on the screen is read again before it counts as done, except what is marked
- * as background, because that waits for a service that may be slow.
+ * as background, because that waits for a service that may be slow. A conflict means that the screen
+ * shows something old, so that is read again too.
  */
 export function useHubMutation<Route extends RouteContract>(
   route: Route,
@@ -35,6 +36,10 @@ export function useHubMutation<Route extends RouteContract>(
       void queryClient.invalidateQueries({ predicate: isBackground });
       await queryClient.invalidateQueries({ predicate: (query) => !isBackground(query) });
       onDone?.(answer);
+    },
+    onError: (error) => {
+      if (error.code !== 'conflict') return;
+      void queryClient.invalidateQueries({ predicate: (query) => !isBackground(query) });
     },
   });
 }

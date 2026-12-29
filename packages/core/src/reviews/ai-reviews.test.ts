@@ -378,7 +378,7 @@ test('a review and its follow-ups use what their project changes, also when that
   expect(review?.library.rules).toBe('# Rule: review\n\nIts own rules\n');
   expect(review?.reviewRules).toBeNull();
 
-  saveItemFile(projectLibrary(workspace, shared, project), clock, own.value.id, {
+  const changed = saveItemFile(projectLibrary(workspace, shared, project), clock, own.value.id, {
     ...{ path: 'review.md', text: 'Its newer rules', basedOn: own.value.changedAt },
   });
   fakeEngine.setFollowUp({ chunks: ['Yes.'] });
@@ -393,7 +393,8 @@ test('a review and its follow-ups use what their project changes, also when that
   expect(new TextDecoder().decode(sent)).toContain('Its newer rules');
 
   // Without its rule and the one of the workspace, it is the default again.
-  removeItem(projectLibrary(workspace, shared, project), own.value.id);
+  if (!changed.ok) throw new Error(changed.problem.message);
+  removeItem(projectLibrary(workspace, shared, project), own.value.id, changed.value.changedAt);
   switchInProject(workspace, shared, clock, project, { kind: 'rule', name: 'review', on: false });
   await runner.start(workspace, changeId, withClaude(machineId));
   await runner.whenIdle();

@@ -115,9 +115,12 @@ export function switchInProject(
   const { projectLibrary: all, audit, atomically } = workspace;
   const change = findChange(workspace, projectId, { kind, name });
   if (change && !change.isOff) {
+    const before = insteadOf(workspace, shared, { kind, name });
     return refused(
       'conflict',
-      `This project has its own version of ${name}. Go back to the workspace's first.`,
+      before
+        ? `This project has its own version of ${name}. Go back to ${before === 'default' ? 'the default' : "the workspace's"} first.`
+        : `Only this project has ${name}. Delete it there instead.`,
     );
   }
   if (Boolean(change) !== on) return done({ done: true });
