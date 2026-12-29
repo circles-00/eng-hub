@@ -108,7 +108,7 @@ export function ProjectsPage() {
                     }
                     action={
                       !workspace.archived && (
-                        <div className={layout.actions}>
+                        <div className={styles.actions}>
                           <Button
                             icon={Bot}
                             aria-label={`Start agent in ${project.repository}`}

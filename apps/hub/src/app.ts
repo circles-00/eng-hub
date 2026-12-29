@@ -44,7 +44,8 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { createAgentConversations } from './agents/agent-conversations';
 import { createShownTerminals } from './agents/shown-terminals';
-import { refuse } from './http/add-route';
+import type { BackupProblem } from './backup-scheduler';
+import { refuse, whyNotSaved } from './http/add-route';
 import { checkOrigin } from './http/check-origin';
 import type { HubEnv } from './http/hub-env';
 import { requireSession } from './http/session-cookie';
@@ -106,6 +107,7 @@ export interface AppOptions extends LoginOptions {
   /** Known once the hub is listening. */
   mcpAddresses: () => McpAddresses;
   calendarFeeds: CalendarFeeds;
+  backupProblem: () => BackupProblem;
 }
 
 export function createApp(options: AppOptions): Hono<HubEnv> {
@@ -284,6 +286,8 @@ export function createApp(options: AppOptions): Hono<HubEnv> {
 
   app.onError((error, c) => {
     logger.error({ err: error, method: c.req.method, path: c.req.path }, 'request failed');
+    const problem = whyNotSaved(error);
+    if (problem) return refuse(c, problem);
     return c.json(internalError, 500);
   });
 

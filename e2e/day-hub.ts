@@ -92,6 +92,7 @@ const fakeMachines = createFakeMachines(['laptop']);
 const fakeReviewTools = createFakeReviewTools();
 
 const app = createApp({
+  backupProblem: () => null,
   ...storage,
   machines: fakeMachines.machines,
   agentRuntime: createFakeAgentRuntime().runtime,

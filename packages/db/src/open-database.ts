@@ -42,11 +42,20 @@ export function openDatabase(options: DatabaseOptions) {
 
 /** Whether it failed because another program is writing, or holds the database. */
 export function isDatabaseLocked(error: unknown): boolean {
+  return hasCode(error, /^SQLITE_(BUSY|LOCKED)/);
+}
+
+export function isDiskFull(error: unknown): boolean {
+  return hasCode(error, /^(SQLITE_FULL|ENOSPC|EDQUOT)$/);
+}
+
+export function isDatabaseDamaged(error: unknown): boolean {
+  return hasCode(error, /^SQLITE_(CORRUPT|NOTADB)/);
+}
+
+function hasCode(error: unknown, codes: RegExp): boolean {
   if (!(error instanceof Error)) return false;
-  return (
-    ('code' in error && /^SQLITE_(BUSY|LOCKED)/.test(String(error.code))) ||
-    isDatabaseLocked(error.cause)
-  );
+  return ('code' in error && codes.test(String(error.code))) || hasCode(error.cause, codes);
 }
 
 export type OpenDatabase = ReturnType<typeof openDatabase>;

@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import { useWorkspacePage } from '../shell/workspace';
+import { BackupNotice } from './backup-notice';
 import { ImportWorkspaceDialog } from './import-workspace-dialog';
 import { NewWorkspaceForm } from './new-workspace-form';
 
@@ -38,6 +39,7 @@ export function WorkspacesPage() {
           New workspace
         </Button>
       </PageHeader>
+      <BackupNotice />
       <Loaded query={query} label="Loading workspaces">
         {({ workspaces }) => {
           const active = workspaces.filter(({ archived }) => !archived);

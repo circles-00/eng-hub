@@ -181,6 +181,16 @@
   padding: var(--space-2) var(--space-4) var(--space-4);
 }
 
+/* What is in `meta` leaves little room for the title. */
+.flows .title,
+.flows .title > :is(a, button, label) {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 /* Beside wide buttons one line would hold only a few words. */
 @container (max-width: 800px) {
   .title,
@@ -256,6 +266,12 @@
     order: 2;
     margin-left: auto;
     padding: 0;
+  }
+
+  /* Lines up with the title, as nothing is beside it. */
+  .line:not(:has(.mark, .meta, .select)) > .action {
+    grid-column: 1 / -1;
+    padding-left: 0;
   }
 
   .detail {

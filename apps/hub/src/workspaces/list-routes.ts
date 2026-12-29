@@ -4,6 +4,7 @@ import {
   exportWorkspaceRoute,
   importWorkspaceRoute,
   listWorkspacesRoute,
+  readBackupProblemRoute,
 } from '@eng/contracts';
 import {
   type Clock,
@@ -18,6 +19,7 @@ import {
   type WorkspaceRepository,
 } from '@eng/core';
 import type { Hono } from 'hono';
+import type { BackupProblem } from '../backup-scheduler';
 import { addRoute } from '../http/add-route';
 import type { HubEnv } from '../http/hub-env';
 import { workspaceRoute } from './workspace-route';
@@ -25,7 +27,14 @@ import { workspaceRoute } from './workspace-route';
 /** The list of workspaces itself, which is the hub's and not any workspace's. */
 export function addWorkspaceListRoutes(
   app: Hono<HubEnv>,
-  stores: { workspaces: WorkspaceRepository; contexts: WorkspaceContexts },
+  {
+    backupProblem,
+    ...stores
+  }: {
+    workspaces: WorkspaceRepository;
+    contexts: WorkspaceContexts;
+    backupProblem: () => BackupProblem;
+  },
 ): void {
   addRoute(app, listWorkspacesRoute, () => done({ workspaces: listWorkspaces(stores) }));
   addRoute(app, createWorkspaceRoute, ({ body }) => createWorkspace(stores, body));
@@ -33,6 +42,12 @@ export function addWorkspaceListRoutes(
   addRoute(app, changeWorkspaceRoute, ({ params, body }) =>
     changeWorkspace(stores, params.workspaceId, body),
   );
+  addRoute(app, readBackupProblemRoute, () => {
+    const problem = backupProblem();
+    if (problem?.kind !== 'without') return done({ problem });
+    const names = problem.ids.map((id) => stores.workspaces.find(id)?.name ?? id);
+    return done({ problem: { kind: 'without' as const, workspaces: names } });
+  });
 }
 
 export function exportRoutes(stores: { workspaces: WorkspaceRepository; clock: Clock }) {

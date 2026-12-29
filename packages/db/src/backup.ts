@@ -9,9 +9,10 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Clock } from '@eng/core';
-import { makePrivateFolder } from './open-database';
+import { holdData } from './hold-data';
+import { isDatabaseDamaged, isDiskFull, makePrivateFolder } from './open-database';
 
 const snapshotPrefix = 'snapshot-';
 const defaultKeepDays = 14;
@@ -21,29 +22,45 @@ export interface BackupManifest {
   version: 1;
   createdAt: string;
   workspaces: string[];
+  /** Those that could not be copied. Backups from before this was kept don't have it. */
+  failed?: string[];
   /** Secrets are encrypted with HUB_KEY_FILE outside the data folder; backups never include it. */
   secretKeyExcluded: true;
+}
+
+interface FailedCopy {
+  workspace: string;
+  error: unknown;
 }
 
 export interface BackupResult {
   folder: string;
   createdAt: string;
   workspaces: string[];
+  failed: FailedCopy[];
   pruned: string[];
 }
 
 export interface BackupEntry {
   name: string;
   folder: string;
+  /** Null for one that was never finished. */
   createdAt: string | null;
   workspaces: string[];
+  failed: string[];
 }
 
 export interface RestoreResult {
   restoredWorkspaces: string[];
+  /** Those that the backup is without, because they could not be copied. */
+  missingWorkspaces: string[];
 }
 
-/** Takes a safe online SQLite snapshot of the hub and every workspace into `data/backups/`. */
+/**
+ * Takes a safe online SQLite snapshot of the hub and every workspace into `data/backups/`. A
+ * workspace that can't be read is left out and named. Without the hub itself, or room for all, no
+ * snapshot is left behind.
+ */
 export function backUpAll({
   dataFolder,
   clock,
@@ -61,42 +78,103 @@ export function backUpAll({
   const now = clock.now();
   const createdAt = now.toISOString();
   const stamp = createdAt.replaceAll(':', '-');
-  const backupsFolder = join(dataFolder, 'backups');
-  const snapshotFolder = join(backupsFolder, `${snapshotPrefix}${stamp}`);
-  makePrivateFolder(snapshotFolder);
+  const folder = join(dataFolder, 'backups', `${snapshotPrefix}${stamp}`);
+  makePrivateFolder(folder);
+  try {
+    vacuumInto(hubFile, join(folder, 'hub.sqlite'));
+    const { workspaces, failed } = copyWorkspaces(
+      dataFolder,
+      folder,
+      workspacesOf(dataFolder, folder),
+    );
+    writeManifest(folder, createdAt, workspaces, failed);
+    const pruned = pruneSnapshots({ dataFolder, now, keepDays, failed });
+    return { folder, createdAt, workspaces, failed, pruned };
+  } catch (error) {
+    rmSync(folder, { recursive: true, force: true });
+    throw error;
+  }
+}
 
-  vacuumInto(hubFile, join(snapshotFolder, 'hub.sqlite'));
+/** Tries again to copy what a snapshot is without, and adds it there. */
+export function completeBackup({
+  dataFolder,
+  backup,
+}: {
+  dataFolder: string;
+  backup: BackupEntry & { createdAt: string };
+}): Pick<BackupResult, 'workspaces' | 'failed'> {
+  const { folder, createdAt } = backup;
+  const { workspaces: added, failed } = copyWorkspaces(dataFolder, folder, backup.failed);
+  const workspaces = [...backup.workspaces, ...added].sort();
+  if (added.length > 0) writeManifest(folder, createdAt, workspaces, failed);
+  return { workspaces, failed };
+}
 
-  const workspaces: string[] = [];
-  const workspacesRoot = join(dataFolder, 'workspaces');
-  if (existsSync(workspacesRoot)) {
-    for (const entry of readdirSync(workspacesRoot, { withFileTypes: true })) {
-      if (!entry.isDirectory() || !/^[a-z0-9]+$/.test(entry.name)) continue;
-      const source = join(workspacesRoot, entry.name, 'workspace.sqlite');
-      if (!existsSync(source)) continue;
-      const destFolder = join(snapshotFolder, 'workspaces', entry.name);
-      makePrivateFolder(destFolder);
-      vacuumInto(source, join(destFolder, 'workspace.sqlite'));
-      workspaces.push(entry.name);
+/** Those that the copied hub knows, whose file may be gone, and any other with a file. */
+function workspacesOf(dataFolder: string, snapshotFolder: string): string[] {
+  const hub = new Database(join(snapshotFolder, 'hub.sqlite'), { readonly: true, strict: true });
+  const ids = new Set<string>();
+  try {
+    using stmt = hub.prepare<{ id: string }, []>('SELECT id FROM workspaces');
+    for (const { id } of stmt.all()) ids.add(id);
+  } finally {
+    hub.close();
+  }
+  const root = join(dataFolder, 'workspaces');
+  if (existsSync(root)) {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (entry.isDirectory() && existsSync(workspaceFile(dataFolder, entry.name)))
+        ids.add(entry.name);
     }
   }
-  workspaces.sort();
+  return [...ids].filter((id) => /^[a-z0-9]+$/.test(id)).sort();
+}
 
+function copyWorkspaces(
+  dataFolder: string,
+  snapshotFolder: string,
+  ids: readonly string[],
+): Pick<BackupResult, 'workspaces' | 'failed'> {
+  const workspaces: string[] = [];
+  const failed: FailedCopy[] = [];
+  for (const id of ids) {
+    const copy = workspaceFile(snapshotFolder, id);
+    makePrivateFolder(dirname(copy));
+    try {
+      vacuumInto(workspaceFile(dataFolder, id), copy);
+      workspaces.push(id);
+    } catch (error) {
+      rmSync(dirname(copy), { recursive: true, force: true });
+      if (isDiskFull(error)) throw error;
+      failed.push({ workspace: id, error });
+    }
+  }
+  return { workspaces, failed };
+}
+
+const workspaceFile = (folder: string, id: string) =>
+  join(folder, 'workspaces', id, 'workspace.sqlite');
+
+function writeManifest(
+  folder: string,
+  createdAt: string,
+  workspaces: string[],
+  failed: readonly FailedCopy[],
+): void {
   const manifest: BackupManifest = {
     version: 1,
     createdAt,
     workspaces,
+    failed: failed.map(({ workspace }) => workspace),
     secretKeyExcluded: true,
   };
-  writeFileSync(join(snapshotFolder, 'manifest.json'), JSON.stringify(manifest, null, 2), {
-    mode: 0o600,
-  });
-
-  const pruned = pruneSnapshots(backupsFolder, now, keepDays, `${snapshotPrefix}${stamp}`);
-  return { folder: snapshotFolder, createdAt, workspaces, pruned };
+  const file = join(folder, 'manifest.json');
+  writeFileSync(`${file}.new`, JSON.stringify(manifest, null, 2), { mode: 0o600 });
+  renameSync(`${file}.new`, file);
 }
 
-/** Lists daily backup snapshots in `data/backups/`, newest first. */
+/** Lists backup snapshots in `data/backups/`, newest first. */
 export function listBackups(dataFolder: string): BackupEntry[] {
   const backupsFolder = join(dataFolder, 'backups');
   if (!existsSync(backupsFolder)) return [];
@@ -110,14 +188,15 @@ export function listBackups(dataFolder: string): BackupEntry[] {
         folder,
         createdAt: manifest?.createdAt ?? null,
         workspaces: manifest?.workspaces ?? [],
+        failed: manifest?.failed ?? [],
       };
     })
     .sort((a, b) => b.name.localeCompare(a.name));
 }
 
 /**
- * Verifies every SQLite file in a snapshot and restores it into `dataFolder`.
- * Stop the hub before restoring so no open connection overwrites the restored files.
+ * Verifies every SQLite file in a snapshot and restores it into `dataFolder`. It is refused while a
+ * hub runs, whose open connections would write over the restored files.
  */
 export function restoreBackup({
   backupFolder,
@@ -137,7 +216,7 @@ export function restoreBackup({
   if (existsSync(backupWorkspacesRoot)) {
     for (const entry of readdirSync(backupWorkspacesRoot, { withFileTypes: true })) {
       if (!entry.isDirectory() || !/^[a-z0-9]+$/.test(entry.name)) continue;
-      const file = join(backupWorkspacesRoot, entry.name, 'workspace.sqlite');
+      const file = workspaceFile(backupFolder, entry.name);
       if (!existsSync(file)) continue;
       verifySqlite(file);
       workspaceIds.push(entry.name);
@@ -145,19 +224,22 @@ export function restoreBackup({
   }
   workspaceIds.sort();
 
-  makePrivateFolder(dataFolder);
-  replaceSqliteFile(backupHub, join(dataFolder, 'hub.sqlite'));
-
-  for (const id of workspaceIds) {
-    const destFolder = join(dataFolder, 'workspaces', id);
-    makePrivateFolder(destFolder);
-    replaceSqliteFile(
-      join(backupWorkspacesRoot, id, 'workspace.sqlite'),
-      join(destFolder, 'workspace.sqlite'),
-    );
+  const held = holdData(dataFolder, 0);
+  try {
+    replaceSqliteFile(backupHub, join(dataFolder, 'hub.sqlite'));
+    for (const id of workspaceIds) {
+      const destination = workspaceFile(dataFolder, id);
+      makePrivateFolder(dirname(destination));
+      replaceSqliteFile(workspaceFile(backupFolder, id), destination);
+    }
+  } finally {
+    held.release();
   }
 
-  return { restoredWorkspaces: workspaceIds };
+  return {
+    restoredWorkspaces: workspaceIds,
+    missingWorkspaces: readManifest(backupFolder)?.failed ?? [],
+  };
 }
 
 function vacuumInto(sourceFile: string, destinationFile: string): void {
@@ -172,13 +254,13 @@ function vacuumInto(sourceFile: string, destinationFile: string): void {
 }
 
 function verifySqlite(file: string): void {
+  const problem = `${file} is damaged, so nothing was restored. Choose another backup.`;
   const db = new Database(file, { readonly: true, strict: true });
   try {
     using stmt = db.prepare<{ integrity_check: string }, []>('PRAGMA integrity_check');
-    const row = stmt.get();
-    if (row?.integrity_check !== 'ok') {
-      throw new Error(`SQLite integrity check failed for ${file}`);
-    }
+    if (stmt.get()?.integrity_check !== 'ok') throw new Error(problem);
+  } catch (error) {
+    throw isDatabaseDamaged(error) ? new Error(problem, { cause: error }) : error;
   } finally {
     db.close();
   }
@@ -205,23 +287,27 @@ function readManifest(folder: string): BackupManifest | null {
   }
 }
 
-function pruneSnapshots(
-  backupsFolder: string,
-  now: Date,
-  keepDays: number,
-  currentName: string,
-): string[] {
+/** The last good copies of a workspace that can't be read now stay, however old they are. */
+function pruneSnapshots({
+  dataFolder,
+  now,
+  keepDays,
+  failed,
+}: {
+  dataFolder: string;
+  now: Date;
+  keepDays: number;
+  failed: readonly FailedCopy[];
+}): string[] {
   if (keepDays <= 0) return [];
   const cutoffMs = now.getTime() - keepDays * dayMs;
   const pruned: string[] = [];
-  for (const entry of readdirSync(backupsFolder, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !entry.name.startsWith(snapshotPrefix)) continue;
-    if (entry.name === currentName) continue;
-    const timestamp = parseSnapshotTime(entry.name);
-    if (timestamp !== null && timestamp < cutoffMs) {
-      rmSync(join(backupsFolder, entry.name), { recursive: true, force: true });
-      pruned.push(entry.name);
-    }
+  for (const { name, folder } of listBackups(dataFolder)) {
+    const timestamp = parseSnapshotTime(name);
+    if (timestamp === null || timestamp >= cutoffMs) continue;
+    if (failed.some(({ workspace }) => existsSync(workspaceFile(folder, workspace)))) continue;
+    rmSync(folder, { recursive: true, force: true });
+    pruned.push(name);
   }
   return pruned.sort();
 }

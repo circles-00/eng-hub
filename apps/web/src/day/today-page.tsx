@@ -23,6 +23,7 @@ import { Loaded } from '../hub/loaded';
 import { hubQuery, useHubMutation } from '../hub/queries';
 import { formatAgo } from '../shared/format-time';
 import { useWorkspace, useWorkspacePage } from '../shell/workspace';
+import { BackupNotice } from '../workspaces/backup-notice';
 import { AllWorkspacesToday } from './all-workspaces-today';
 import styles from './day.module.css';
 import { useDayShell } from './day-shell-context';
@@ -98,6 +99,7 @@ function WorkspaceToday({ timeZone, toggle }: { timeZone: string; toggle: React.
       </PageHeader>
 
       {refresh.error && <Notice kind="error" title={refresh.error.message} />}
+      <BackupNotice />
       <Loaded query={query} label="Loading Today">
         {(data) => <Sections today={data} timeZone={timeZone} onStartAgent={setAgentToStart} />}
       </Loaded>
