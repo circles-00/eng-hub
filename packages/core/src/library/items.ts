@@ -193,10 +193,14 @@ export function removeItemFile(
   );
 }
 
-export function removeItem(library: Library, id: string, basedOn: string): Result<{ done: true }> {
+export function removeItem(
+  library: Library,
+  id: string,
+  basedOn: string | undefined,
+): Result<{ done: true }> {
   const item = library.items.find(id);
   if (!item) return noSuchItem();
-  if (item.changedAt !== basedOn) {
+  if (basedOn !== undefined && item.changedAt !== basedOn) {
     return refused(
       'conflict',
       'This was changed elsewhere since you opened it. Nothing was deleted.',

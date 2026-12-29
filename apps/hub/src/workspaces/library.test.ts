@@ -188,7 +188,6 @@ test('a machine gets a plugin folder, and shows when it is behind', async () => 
     'rules.md',
     'skills/review/SKILL.md',
   ]);
-  expect((await send('DELETE', `${library}/${skill.id}`)).status).toBe(400);
   await remove(library, skill);
   const listed = JSON.parse(await (await send('GET', `${work}/machines`)).text());
   expect(listed.machines[0].library.current).toBe(false);
