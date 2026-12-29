@@ -1,5 +1,10 @@
 import { expect, test } from 'bun:test';
-import type { AgentEvent, AgentQuestion } from '@eng/contracts';
+import {
+  type AgentEvent,
+  type AgentQuestion,
+  agentPrPolicySchema,
+  defaultAgentDefaults,
+} from '@eng/contracts';
 import {
   addWorldChange,
   addWorldTicket,
@@ -18,6 +23,7 @@ import type { Machines } from '../ports/machines';
 import type { StoredRemark } from '../ports/records';
 import { removeProject } from '../reviews/projects';
 import { changeWorkspace } from '../workspace/workspaces';
+import { saveAgentDefaults } from './agent-settings';
 import { createAgentWork } from './agent-work';
 import { createAgents, type WantedAgent } from './agents';
 import { proposeAgent } from './propose-agent';
@@ -368,10 +374,16 @@ test('a long ticket is cut, never the rules, and the rules are always those that
     workspace.agents.find(await start({ source, prompt, ...more }))?.prompt;
   const { plan, work } = guidelines ?? {};
   expect(await toldTo({ workMode: 'work' })).toBe(`${prompt}\n\n${work?.commit_only}`);
-  expect(await toldTo({ workMode: 'work', prPolicy: 'auto_pr' })).toBe(
-    `${prompt}\n\n${work?.auto_pr}`,
-  );
-  expect(await toldTo({ workMode: 'plan', prPolicy: 'auto_pr' })).toBe(`${prompt}\n\n${plan}`);
+  for (const prPolicy of agentPrPolicySchema.options) {
+    const working = await toldTo({ workMode: 'work', prPolicy });
+    expect(working).toBe(`${prompt}\n\n${work?.[prPolicy]}`);
+    // Analysing never pushes.
+    expect(await toldTo({ workMode: 'plan', prPolicy })).toBe(`${prompt}\n\n${plan}`);
+  }
+  expect(plan).not.toMatch(/push|pull request/);
+  // The saved choice is for the dialog to offer. One that isn't sent is not guessed.
+  saveAgentDefaults(workspace, { ...defaultAgentDefaults, prPolicy: 'auto_pr' });
+  expect(await toldTo({ workMode: 'work' })).toBe(`${prompt}\n\n${work?.commit_only}`);
   expect(work?.commit_only).toMatch(/AGENTS\.md[\s\S]*code comments[\s\S]*Do not push/);
   expect(work?.auto_pr).toMatch(/AGENTS\.md[\s\S]*code comments[\s\S]*push the branch/);
   expect(plan).toContain('Do not edit files');

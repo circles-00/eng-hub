@@ -1,4 +1,9 @@
-import type { Workspace, WorkspaceColour, WorkspaceExport } from '@eng/contracts';
+import {
+  defaultAgentDefaults,
+  type Workspace,
+  type WorkspaceColour,
+  type WorkspaceExport,
+} from '@eng/contracts';
 import { newId } from '../new-id';
 import type { Clock } from '../ports/clock';
 import type { StoredWorkspace, WorkspaceRepository } from '../ports/hub-repositories';
@@ -146,7 +151,9 @@ export function importWorkspace(
       context.reviewSettings.save({ id: 'settings', ...input.bundle.reviewSettings });
     }
     if (input.bundle.agentSettings) {
-      context.agentSettings.save({ id: 'settings', ...input.bundle.agentSettings });
+      // Letting agents push is a choice of the user, and a file doesn't make it for them.
+      const { prPolicy } = defaultAgentDefaults;
+      context.agentSettings.save({ id: 'settings', ...input.bundle.agentSettings, prPolicy });
     }
     for (const calendar of input.bundle.calendars ?? []) {
       context.calendars.save({ ...calendar, username: null, lastSync: null });

@@ -179,7 +179,10 @@ function StartForm({
   const [workMode, setWorkMode] = useState<AgentWorkMode>(
     () => initialWorkMode ?? defaults.workMode,
   );
-  const [prPolicy, setPrPolicy] = useState<AgentPrPolicy>(defaults.prPolicy);
+  // The choice counts for this start. The saved one is for tickets, and other starts only commit.
+  const [prPolicy, setPrPolicy] = useState<AgentPrPolicy>(
+    (source?.kind === 'ticket' ? defaults : defaultAgentDefaults).prPolicy,
+  );
   const [chosenProject, setProject] = useState(
     source?.kind === 'project' ? source.projectId : (proposal.projectId ?? ''),
   );
@@ -402,6 +405,11 @@ function StartForm({
             {workMode === 'work' && (
               <Select
                 label="Commit & PR"
+                hint={
+                  prPolicy === 'auto_pr'
+                    ? 'The agent will push and open a pull request without asking you.'
+                    : undefined
+                }
                 value={prPolicy}
                 onChange={setPrPolicy}
                 options={[

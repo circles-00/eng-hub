@@ -1,6 +1,7 @@
 import {
   type AgentDefaults,
   type AgentTool,
+  agentPrPolicySchema,
   agentToolSchema,
   agentTools,
   defaultAgentDefaults,
@@ -18,7 +19,8 @@ export function readAgentDefaults({ agentSettings }: WorkspaceContext): AgentDef
     defaultDirectory: stored.defaultDirectory,
     defaultWorktree: stored.defaultWorktree,
     workMode: stored.workMode,
-    prPolicy: stored.prPolicy,
+    // Pushing is only for who chose it, so anything unclear means that it isn't allowed.
+    prPolicy: agentPrPolicySchema.catch(defaultAgentDefaults.prPolicy).parse(stored.prPolicy),
     tool: stored.tool,
     choices: stored.choices,
   };

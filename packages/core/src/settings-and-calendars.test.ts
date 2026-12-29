@@ -46,6 +46,12 @@ describe('agent defaults, modes, prompts, and standalone directory start', () =>
       },
     });
     expect(saved.ok).toBe(true);
+    expect(readAgentDefaults(workspace).prPolicy).toBe('pr_on_approve');
+    // One that can't be read never lets an agent push.
+    const [stored] = workspace.agentSettings.list();
+    if (!stored) throw new Error('expected settings');
+    workspace.agentSettings.save({ ...stored, prPolicy: 'always' as 'auto_pr' });
+    expect(readAgentDefaults(workspace).prPolicy).toBe('commit_only');
 
     // Start an agent in a standalone directory without any projectId!
     const { machines } = createFakeMachines();

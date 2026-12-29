@@ -243,7 +243,7 @@ function AgentSettingsForm({
 
           <Select
             label="Commits and pull requests in Work mode"
-            hint="Controls what ticket prompts instruct the agent to do after checks pass."
+            hint="For agents started from a ticket. Others only commit, unless you choose otherwise when you start one."
             value={prPolicy}
             onChange={(value) => {
               save.reset();

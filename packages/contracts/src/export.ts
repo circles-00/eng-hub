@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { agentDefaultsSchema } from './agent-settings';
+import { agentPrPolicySchema } from './agents';
 import { calendarProviderSchema, calendarRefreshMinutesSchema } from './calendars';
 import { connectionServices } from './connections';
 import { dayNoteKindSchema } from './day';
@@ -125,7 +126,10 @@ export const workspaceExportSchema = z.object({
   /** Exports from before projects could differ don't have it. */
   projectLibrary: z.array(exportedProjectItemSchema).default([]),
   reviewSettings: reviewSettingsSchema.nullable(),
-  agentSettings: agentDefaultsSchema.nullable().optional(),
+  agentSettings: agentDefaultsSchema
+    .extend({ prPolicy: agentPrPolicySchema.catch('commit_only') })
+    .nullable()
+    .optional(),
   calendars: z.array(exportedCalendarSchema).optional(),
   timeEntries: z.array(exportedTimeEntrySchema),
   dayNotes: z.array(exportedDayNoteSchema),
