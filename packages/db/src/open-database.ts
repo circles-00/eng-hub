@@ -46,7 +46,8 @@ export function isDatabaseLocked(error: unknown): boolean {
 }
 
 export function isDiskFull(error: unknown): boolean {
-  return hasCode(error, /^(SQLITE_FULL|ENOSPC|EDQUOT)$/);
+  // `SHMSIZE` is a database that nobody had open, and that found no room to be opened.
+  return hasCode(error, /^(SQLITE_FULL|ENOSPC|EDQUOT|SQLITE_IOERR_SHMSIZE)$/);
 }
 
 export function isDatabaseDamaged(error: unknown): boolean {

@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { healthRoute } from '@eng/contracts';
+import { done } from '@eng/core';
 import { Hono } from 'hono';
 import { messageFrom } from '../test-hub';
 import { addRoute } from './add-route';
@@ -23,7 +24,7 @@ test.each([
   const app = new Hono<HubEnv>();
   addRoute(app, healthRoute, () => {
     save();
-    return { ok: true, value: { status: 'ok' } };
+    return done({ status: 'ok' as const });
   });
   const response = await app.request(healthRoute.path);
   expect(response.status).toBe(502);

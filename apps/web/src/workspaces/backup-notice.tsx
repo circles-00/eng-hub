@@ -24,7 +24,7 @@ export function BackupNotice() {
     );
   }
   const { workspaces } = problem;
-  const names = new Intl.ListFormat('en').format(workspaces);
+  const names = new Intl.ListFormat('en').format(workspaces.map((name) => `“${name}”`));
   const them = workspaces.length === 1 ? 'it' : 'them';
   return (
     <Notice kind="warning" title={`The last backup is without ${names}`}>

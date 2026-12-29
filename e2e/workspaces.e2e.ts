@@ -149,7 +149,7 @@ test('a backup that is without a workspace says so, until it is whole again', as
 }) => {
   const id = new URL(page.url()).pathname.split('/')[2] ?? '';
   const file = join(hub.environment.HUB_DATA_DIR ?? '', 'workspaces', id, 'workspace.sqlite');
-  const notice = page.getByRole('status').filter({ hasText: 'The last backup is without Acme' });
+  const notice = page.getByRole('status').filter({ hasText: 'The last backup is without “Acme”' });
   const backUp = () =>
     spawnSync('bun', [fileURLToPath(new URL('../apps/hub/src/backup.ts', import.meta.url))], {
       env: { ...process.env, ...hub.environment },
