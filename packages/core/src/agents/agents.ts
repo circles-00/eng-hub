@@ -11,6 +11,7 @@ import {
   agentTools,
   type ConversationItem,
   detailIdPattern,
+  largestAttachment,
   type Project,
   type SessionTelemetry,
   typedText,
@@ -18,7 +19,7 @@ import {
   whyLeftOut,
 } from '@eng/contracts';
 import { bringLibrary, type LibraryServices, libraryFolder, notGiven } from '../library/sync';
-import { isSameAccount, placeOnMachine } from '../machines/machines';
+import { folderOnMachine, isSameAccount, placeOnMachine } from '../machines/machines';
 import { noSuchMachine } from '../machines/problems';
 import { newId } from '../new-id';
 import type {
@@ -56,6 +57,7 @@ import {
   type OtherWorkspaces,
   type ViewedConversation,
 } from './outside-agents';
+import { type PictureType, pictureType } from './picture-type';
 import { findProjectOfAgent } from './project-of-agent';
 import { findFindings } from './propose-agent';
 import { createWaitingPrompts } from './waiting-prompts';
@@ -831,10 +833,43 @@ export function createAgents(services: AgentServices) {
       id: string,
       file: { name: string; content: Uint8Array },
     ): Promise<Result<{ path: string }>> {
-      const put = await ask(workspace, id, (host, name) => runtime.attach(host, name, file));
+      const put = await ask(workspace, id, (host, name) =>
+        runtime.attach(host, name, attachmentsOf(workspace, id), file),
+      );
       if (!put.ok) return put;
       record(workspace, id, 'agent_got_file', file.name);
       return done({ path: put.value });
+    },
+
+    /** A picture that was attached. Its type comes from what is in it, and not from its name. */
+    async readPicture(
+      workspace: WorkspaceContext,
+      id: string,
+      name: string,
+    ): Promise<Result<{ type: PictureType; content: Uint8Array<ArrayBuffer> }>> {
+      const reached = reach(workspace, id);
+      if (!reached.ok) return reached;
+      const { machine } = reached.value;
+      const read = await runtime.readAttachment(machine, attachmentsOf(workspace, id), {
+        ...{ name, largest: largestAttachment },
+      });
+      if (!read.ok) {
+        return read.problem.kind === 'not_found'
+          ? refused('not_found', `This picture is no longer on ${machine.device}.`)
+          : refusedByRuntime(read.problem, machine);
+      }
+      const type = pictureType(read.value);
+      return type
+        ? done({ type, content: read.value })
+        : refused('not_found', 'It is no picture that can be shown.');
+    },
+
+    async removeAttachments(workspace: WorkspaceContext, id: string): Promise<Result<void>> {
+      const reached = reach(workspace, id);
+      if (!reached.ok) return reached;
+      const { machine } = reached.value;
+      const removed = await runtime.removeAttachments(machine, attachmentsOf(workspace, id));
+      return removed.ok ? done(undefined) : refusedByRuntime(removed.problem, machine);
     },
 
     question: (workspace: WorkspaceContext, id: string): Promise<Result<AgentQuestion | null>> =>
@@ -996,6 +1031,10 @@ export function createAgents(services: AgentServices) {
 }
 
 export type Agents = ReturnType<typeof createAgents>;
+
+/** From the home folder on its machine. */
+const attachmentsOf = (workspace: WorkspaceContext, id: string) =>
+  `${folderOnMachine(workspace)}/attachments/${id}`;
 
 const subjectOf = ({ title, device, worktree }: StoredAgent) =>
   `${title} on ${device}${worktree ? `, ${worktree.branch}` : ''}`;

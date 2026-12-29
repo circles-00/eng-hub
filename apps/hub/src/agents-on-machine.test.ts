@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentProgram, createAgentRuntime } from '@eng/agent-runtime';
 import type { AgentTool } from '@eng/contracts';
@@ -247,6 +247,70 @@ describe('Agents on a real machine', () => {
     unwrap(await runtime.prompt(host, 'one', 'The next one'));
     await sight(does('waiting'));
     expect(await told()).toBe('"text":"The next one"');
+  }, 60_000);
+
+  test('only files that were attached can be read, and only from their own folder', async () => {
+    const { runtime, host, home, machine } = laptop;
+    const attachments = '.local/share/eng-system/work/attachments';
+    const folder = `${attachments}/one`;
+    const at = (path: string) => join(home, attachments, path);
+    const content = new Uint8Array(5 * 1024 * 1024).map((_, index) => index % 251);
+    await mkdir(at('one'), { recursive: true });
+    await mkdir(at('outside.laptop.t1.old'));
+    await mkdir(at('outside.laptop.t2.new'));
+    const longAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    for (const old of ['one', 'outside.laptop.t1.old']) await utimes(at(old), longAgo, longAgo);
+
+    const attach = async (name: string) =>
+      unwrap(await runtime.attach(host, 'one', folder, { name, content }));
+    const read = (name: string, from = folder, largest = content.length) =>
+      runtime.readAttachment(machine, from, { name, largest });
+    expect(await attach("..//.a b'$(touch no).png")).toBe(at('one/a-b-touch-no-.png'));
+    expect(await attach('shot.png')).toBe(at('one/shot.png'));
+    expect(await attach('shot.png')).toBe(at('one/shot-2.png'));
+    expect(await attach('...')).toBe(at('one/file'));
+    const long = await attach(`${'写'.repeat(120)}.png`);
+    expect(await read(long.split('/').at(-1) ?? '')).toEqual({ ok: true, value: content });
+    expect(await read('shot-2.png')).toEqual({ ok: true, value: content });
+    expect((await stat(at('one/shot.png'))).mode & 0o777).toBe(0o600);
+    // Those of a session that was over long ago went meanwhile.
+    expect(existsSync(at('outside.laptop.t1.old'))).toBe(false);
+    expect(existsSync(at('outside.laptop.t2.new'))).toBe(true);
+
+    await writeFile(join(home, 'secret.png'), 'secret');
+    await symlink(join(home, 'secret.png'), at('one/link.png'));
+    await symlink(home, at('linked'));
+    await symlink(at('one'), at('sibling'));
+    await mkdir(at('one/folder.png'));
+    const gone = { ok: false, problem: { kind: 'not_found' } } as const;
+    for (const name of ['link.png', 'folder.png', '../../secret.png', '..', '.', '', 'no\n.png']) {
+      expect(await read(name)).toEqual(gone);
+    }
+    expect(await read('secret.png', `${attachments}/linked`)).toEqual(gone);
+    expect(await read('shot.png', `${attachments}/sibling`)).toEqual(gone);
+    expect(await read('shot.png', folder, content.length - 1)).toEqual(gone);
+
+    // The user may keep `~/.local/share` elsewhere. Nothing is removed there.
+    await rename(join(home, '.local/share'), join(home, 'elsewhere'));
+    await symlink(join(home, 'elsewhere'), join(home, '.local/share'));
+    const moved = (await attach('moved.png')).split('/').at(-1) ?? '';
+    expect(await read(moved)).toEqual({ ok: true, value: content });
+    expect(await read('secret.png', `${attachments}/linked`)).toEqual(gone);
+    unwrap(await runtime.removeAttachments(machine, folder));
+    expect(await read(moved)).toEqual({ ok: true, value: content });
+    await rm(join(home, '.local/share'));
+    await rename(join(home, 'elsewhere'), join(home, '.local/share'));
+
+    // A link in the place of the folder leads to nothing that is removed or written.
+    unwrap(await runtime.removeAttachments(machine, `${attachments}/linked`));
+    expect(existsSync(join(home, 'secret.png'))).toBe(true);
+    expect(
+      await runtime.attach(host, 'one', `${attachments}/linked`, { name: 'x.png', content }),
+    ).toMatchObject({ ok: false });
+    expect(existsSync(join(home, 'x.png'))).toBe(false);
+    unwrap(await runtime.removeAttachments(machine, folder));
+    expect(existsSync(at('one'))).toBe(false);
+    expect(await read('shot.png')).toEqual(gone);
   }, 60_000);
 
   test('nothing is sent to a box that someone left set to run a shell command', async () => {

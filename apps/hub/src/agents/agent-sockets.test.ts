@@ -263,6 +263,54 @@ test('a conversation says when its machine is away, and when it can not be read'
   await until(() => page.outputs.at(-1)?.type === 'unreadable');
 });
 
+test('only a real picture of this agent can be seen, whatever it is called', async () => {
+  const { id, agentId } = await startAgent('Work');
+  const other = await startAgent('Side');
+  const path = `/api/w/${id}/agents/${agentId}`;
+  const put = async (name: string, content: string) => {
+    const body = { name, content: Buffer.from(content, 'latin1').toString('base64') };
+    const answer = await hub.request('POST', `${path}/files`, { session, body });
+    expect(answer.status).toBe(200);
+  };
+  const get = (name: string, at = path) =>
+    hub.request('GET', `${at}/pictures/${encodeURIComponent(name)}`, { session });
+
+  const pictures = {
+    'image/png': '\x89PNG\r\n\x1a\nrest',
+    'image/jpeg': '\xff\xd8\xff\xe0rest',
+    'image/gif': 'GIF89a rest',
+    'image/webp': 'RIFF\x10\x00\x00\x00WEBPVP8 ',
+  };
+  for (const [type, content] of Object.entries(pictures)) {
+    const name = `${type.replace('/', '-')}.html`;
+    await put(name, content);
+    const answer = await get(name);
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get('content-type')).toBe(type);
+    expect(answer.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(Buffer.from(await answer.arrayBuffer()).toString('latin1')).toBe(content);
+  }
+  await put('drawing.png', '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
+  await put('page.png', '<!doctype html><script>1</script>');
+  await put('empty.png', '');
+  for (const name of ['drawing.png', 'page.png', 'empty.png', 'none.png', '../x.png']) {
+    expect((await get(name)).status).toBe(404);
+  }
+  const elsewhere = await get('image-gif.html', `/api/w/${other.id}/agents/${other.agentId}`);
+  expect(elsewhere.status).toBe(404);
+  expect((await hub.request('GET', `${path}/pictures/image-gif.html`)).status).toBe(401);
+
+  // It stays when the agent stops, and is told apart from a machine that sleeps.
+  expect((await hub.request('POST', `${path}/stop`, { session })).status).toBe(200);
+  expect((await get('image-gif.html')).status).toBe(200);
+  fake.setUnreachable('laptop', 'no_answer');
+  const asleep = await get('image-gif.html');
+  expect(asleep.status).toBe(502);
+  expect(await asleep.text()).toContain('laptop');
+  fake.setUnreachable('laptop');
+});
+
 test('a file of 5 MB reaches an agent, and nothing else may be that large', async () => {
   const { id, agentId } = await startAgent('Work');
   const path = `/api/w/${id}/agents/${agentId}`;
@@ -271,7 +319,9 @@ test('a file of 5 MB reaches an agent, and nothing else may be that large', asyn
     session,
     body: { name: 'photo.png', content },
   });
-  expect(await readAs(attachFileRoute, put)).toEqual({ path: '/files/photo.png' });
+  expect(await readAs(attachFileRoute, put)).toEqual({
+    path: expect.stringMatching(/attachments\/.+\/photo\.png$/),
+  });
   const tooLarge = Buffer.alloc(largestAttachment + 9_000).toString('base64');
   for (const [route, body] of [
     ['files', { name: 'photo.png', content: tooLarge }],

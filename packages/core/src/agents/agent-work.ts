@@ -3,14 +3,15 @@ import type { AgentChanges, AgentLoss } from '@eng/contracts';
 import { type FileDiff, type Hunk, parseDiff } from '@eng/diff';
 import { noSuchMachine } from '../machines/problems';
 import type { Clock } from '../ports/clock';
-import type { ForgeFile } from '../ports/forge';
 import type { Machines } from '../ports/machines';
 import type { StoredAgent, StoredMachine } from '../ports/records';
 import type { WorktreeLoss } from '../ports/working-copies';
 import type { WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
+import { findChange } from '../reviews/change-state';
 import { type Agents, refusedByGit } from './agents';
 import { findAgent } from './describe-agent';
+import { sortConflicts, type WorkFile } from './sort-conflicts';
 
 const patchesPerAnswer = 256 * 1024;
 const largestPatch = 1_000_000;
@@ -29,7 +30,7 @@ interface Services {
 
 /** What agents did to files: showing it, and throwing it away. */
 export function createAgentWork({ machines, clock, agents }: Services) {
-  const kept = new Map<string, ForgeFile[]>();
+  const kept = new Map<string, WorkFile[]>();
 
   async function findWork(workspace: WorkspaceContext, id: string) {
     const described = agents.read(workspace, id);
@@ -44,11 +45,20 @@ export function createAgentWork({ machines, clock, agents }: Services) {
     // Nobody knows where it started from, so what is not committed is what it changed.
     const head = await machines.workingCopies.head(machine, folder ?? '');
     if (!head.ok) return refusedByGit(head.problem, machine);
-    return done({ machine, work: { folder: folder ?? '', base: head.value } });
+    const work: NonNullable<StoredAgent['work']> = { folder: folder ?? '', base: head.value };
+    return done({ machine, work });
+  }
+
+  /** The branch that an agent merges, as long as its change is known. */
+  function targetOf(workspace: WorkspaceContext, id: string): string | null {
+    const source = workspace.agents.find(id)?.source;
+    if (source?.kind !== 'conflicts') return null;
+    const change = findChange(workspace, source.changeId);
+    return change.ok ? change.value.listed.targetBranch : null;
   }
 
   /** The files at a version that a page has. */
-  function findKept(id: string, version: string): Result<ForgeFile[]> {
+  function findKept(id: string, version: string): Result<WorkFile[]> {
     const files = kept.get(`${id}:${version}`);
     return files
       ? done(files)
@@ -76,7 +86,18 @@ export function createAgentWork({ machines, clock, agents }: Services) {
       const { version, base, commits, uncommitted } = state.value;
       const diff = await machines.workingCopies.diff(machine, work.folder, base, version);
       if (!diff.ok) return refusedByGit(diff.problem, machine);
-      const files = parseDiff(diff.value).map(toFile);
+      const { targetCommit } = work;
+      const all = parseDiff(diff.value).map(toFile);
+      const { files, conflicts } = targetCommit
+        ? sortConflicts(
+            all,
+            await machines.branches.readConflicts(machine, {
+              ...{ folder: work.folder, base: work.base, version, targetCommit },
+              target: targetOf(workspace, id),
+            }),
+            machine.device,
+          )
+        : { files: all, conflicts: null };
       const key = `${id}:${version}`;
       kept.delete(key);
       kept.set(key, files);
@@ -85,6 +106,7 @@ export function createAgentWork({ machines, clock, agents }: Services) {
         version,
         files: files.map(({ patch: _, ...file }) => ({ ...file, viewed: false, sinceLook: null })),
         complete: true,
+        conflicts,
         commits,
         uncommitted,
         readAt: clock.now().toISOString(),
@@ -215,6 +237,8 @@ export function createAgentWork({ machines, clock, agents }: Services) {
         );
         if (!removed.ok) return refusedByGit(removed.problem, machine);
       }
+      const cleared = await agents.removeAttachments(workspace, id);
+      if (!cleared.ok) return cleared;
       agents.forget(workspace, latest.value, 'agent_removed');
       return done({ done: true });
     },
@@ -228,7 +252,7 @@ const lossId = (loss: WorktreeLoss | undefined) =>
     .update(JSON.stringify(loss ?? null))
     .digest('hex');
 
-function toFile({ hunks, binary, oldMode, newMode, ...file }: FileDiff): ForgeFile {
+function toFile({ hunks, binary, oldMode, newMode, ...file }: FileDiff): WorkFile {
   const count = (kind: 'added' | 'removed') =>
     hunks.reduce((sum, { lines }) => sum + lines.filter((line) => line.kind === kind).length, 0);
   const patch = hunks.map(writeHunk).join('\n');

@@ -102,6 +102,8 @@ The conversation is read from beside the session: Claude's file, `codex app-serv
 
 What a session shows over its conversation, a question or what a command opened, becomes one `AgentQuestion` with buttons. All that presses keys goes through the guard in `agent-runtime`, so a press only meets the screen that it was meant for. Messages that wait are records of the workspace, sent by one lane for each agent in `core`.
 
+Files attached to a message are in a folder of the agent on its machine, below that of its workspace. They stay when it stops and go when it is removed. A page gets a picture by the name of its file, never by a path. The hub reads it only from that folder, follows no link, and answers only with PNG, JPEG, GIF or WebP by what the file contains.
+
 Sessions started without the hub run in the default session. They are listed by machine and matched to a project by folder, longest checkout first. One that belongs to another workspace is never listed or named. Nothing about them is stored, and the hub never offers to remove their folder.
 
 Terminal data goes herdr-core → SSH → hub → socket → xterm.js. The hub holds one stream per open agent and shares it between browsers; the active viewer sets the size and others scale. Reconnecting gives a new full screen, so missed chunks are never replayed. Slow clients are slowed or resynced, never allowed to grow memory without limit.
@@ -125,6 +127,7 @@ Reviews are jobs saved in the workspace database. After a hub restart, a job is 
 - There is one such agent at a time for a change. The check and saving the agent are one synchronous step.
 - A worktree made for it is marked `keepsBranch`: removing the agent removes that folder and never the branch. A folder that was there before is not recorded as the agent's, so it can't be removed.
 - The page of the change shows the summary from the agent's own last message, and beside it what Git says about the merge. The two are never mixed.
+- Its changes start with the files that had conflicts, and fold away what Git merged by itself. Nobody records which is which: `Branches.readConflicts` has Git do the merge again without touching a file, and compares. What differs from that merge was done by somebody and has a group of its own. When Git can't tell, there is one list with the reason.
 - It is told not to push. `AgentRuntime` also passes what each tool documents for refusing the usual push commands, `gh` and `glab` (`agent-runtime/src/local-only.ts`). This stops habits, not intent: a script can still push. Codex has no such setting, and asks first in the modes it is offered in.
 - Its rules, like those of a review, are built in (`core/src/library/default-rules.ts`) until the project or its workspace has a rule of the same name, `conflicts` or `review`.
 

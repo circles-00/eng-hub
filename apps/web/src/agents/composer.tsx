@@ -1,9 +1,7 @@
 import {
   type Agent,
   agentTools,
-  attachFileRoute,
   interruptAgentRoute,
-  largestAttachment,
   sendPromptRoute,
   sendWaitingRoute,
 } from '@eng/contracts';
@@ -26,18 +24,13 @@ import { useDraft } from '../shared/use-draft';
 import { useMedia } from '../shared/use-media';
 import { AgentSettingsDialog } from './agent-settings-dialog';
 import { permissionText } from './agent-words';
-import {
-  clipboardFiles,
-  expandInlineAttachments,
-  isImageFile,
-  isImagePath,
-  previewOf,
-  rememberPreview,
-} from './attached-images';
+import { clipboardFiles, expandInlineAttachments } from './attached-images';
+import { AttachedPicture } from './attached-picture';
 import { CommandRows, CommandsDialog, findCommands, useCommands, useHighlight } from './commands';
 import styles from './composer.module.css';
 import { enterDoes } from './keys';
 import { useAgentSettings } from './use-agent-settings';
+import { useAttachments } from './use-attachments';
 import { useMeantPresses } from './use-meant-presses';
 import { usePhone } from './use-phone';
 import { WaitingPrompts } from './waiting-prompts';
@@ -79,21 +72,19 @@ export function Composer({
   const params = { workspaceId, agentId: id };
   const { settingsCommands, sendsNow } = agentTools[tool];
   const draft = useDraft(`agent.${id}`, '');
-  /** Where the files are on its machine, one on each line. */
+  /** Where the files are on its machine. */
   const attached = useDraft(`agent-files.${id}`, '');
   /** What a try to send it was called, so that trying again after a lost answer sends it once. */
   const tried = useDraft(`agent-sent.${id}`, '');
-  const files = attached.text.split('\n').filter(Boolean);
   const [dialog, setDialog] = useState<'settings' | 'commands' | 'more'>();
-  const [viewing, setViewing] = useState<{ path: string; src: string }>();
   /** The text for which the user closed the list of commands. */
   const [closedFor, setClosedFor] = useState<string>();
-  const [tooLarge, setTooLarge] = useState<string>();
   const picker = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const send = useHubMutation(sendPromptRoute);
   const sendWaiting = useHubMutation(sendWaitingRoute);
-  const attach = useHubMutation(attachFileRoute);
+  const attachments = useAttachments({ params, draft, attached, box });
+  const { files, failed, isUploading } = attachments;
   const interrupt = useHubMutation(interruptAgentRoute);
   const { settings } = useAgentSettings(workspaceId, agent);
   const isPhone = usePhone();
@@ -103,7 +94,7 @@ export function Composer({
   const isQueued = isWorking || state === 'needs_you';
   const isAway = state === 'offline';
   const isEmpty = draft.text.trim() === '' && files.length === 0;
-  const cannotSend = isEmpty || isAway || attach.isPending;
+  const cannotSend = isEmpty || isAway || isUploading;
   // On a phone it takes the place of the button that sends.
   const isStopFirst = isPhone && isWorking && isEmpty;
   const { watch, isMeant } = useMeantPresses(isStopFirst ? 'stop' : undefined);
@@ -114,12 +105,7 @@ export function Composer({
   const { index, move } = useHighlight(found.length, draft.text);
   const highlighted = found[index]?.command;
 
-  const problem =
-    send.error?.message ??
-    tooLarge ??
-    attach.error?.message ??
-    interrupt.error?.message ??
-    sendWaiting.error?.message;
+  const problem = send.error?.message ?? interrupt.error?.message ?? sendWaiting.error?.message;
   const modeText = settings ? permissionText(settings.permissions) : 'Mode';
   const modelText = settings?.model ?? (agent.outside ? 'Model not known' : 'Default model');
 
@@ -136,12 +122,12 @@ export function Composer({
     const promptId = triedText === text ? triedId : randomId();
     tried.change(`${promptId} ${text}`);
     if (isCommand(text)) onCommand();
+    const finish = attachments.startSending();
     send.mutate(
       { params, body: { text, when, promptId } },
       {
         onSuccess(answer) {
-          draft.discard();
-          attached.discard();
+          finish();
           tried.discard();
           onSent({ text, ...answer });
         },
@@ -205,64 +191,19 @@ export function Composer({
     }
   }
 
-  function insertTokenAtCursor(token: string) {
-    const textarea = box.current?.querySelector('textarea');
-    const current = draft.text;
-    const start = textarea?.selectionStart ?? current.length;
-    const end = textarea?.selectionEnd ?? current.length;
-    const before = current.slice(0, start);
-    const after = current.slice(end);
-    const padBefore = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
-    const padAfter = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
-    const inserted = `${padBefore}${token}${padAfter}`;
-    draft.change(`${before}${inserted}${after}`);
-    const nextPos = start + inserted.length;
-    setTimeout(() => {
-      if (textarea) {
-        textarea.focus();
-        textarea.setSelectionRange(nextPos, nextPos);
-      }
-    });
-  }
-
-  async function putFiles(chosen: FileList | readonly File[] | null) {
-    setTooLarge(undefined);
-    let paths = attached.text;
-    let count = paths.split('\n').filter(Boolean).length;
-    for (const file of chosen ?? []) {
-      if (file.size > largestAttachment) {
-        setTooLarge(`${file.name} is larger than 5 MB.`);
-        continue;
-      }
-      const dataUrl = await dataUrlOf(file);
-      const content = dataUrl.split(',')[1] ?? '';
-      const put = await attach
-        .mutateAsync({ params, body: { name: file.name, content } })
-        .catch(() => undefined);
-      if (!put) return;
-      count += 1;
-      if (isImageFile(file)) {
-        rememberPreview(put.path, dataUrl);
-        insertTokenAtCursor(`[Image #${count}]`);
-      }
-      paths = `${paths}\n${put.path}`.trim();
-      attached.change(paths);
-    }
-  }
-
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     if (isAway) return;
     const pasted = clipboardFiles(event.clipboardData);
     if (pasted.length === 0) return;
     if (!event.clipboardData.getData('text/plain')) event.preventDefault();
-    void putFiles(pasted);
+    attachments.add(pasted);
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only run when new files are dropped.
   useEffect(() => {
     if (!droppedFiles || droppedFiles.length === 0 || isAway) return;
     onDroppedHandled?.();
-    void putFiles(droppedFiles);
+    attachments.add(droppedFiles);
   }, [droppedFiles]);
 
   const chooseFiles = () => {
@@ -304,6 +245,11 @@ export function Composer({
           {send.error && 'Your text is still here.'}
         </Notice>
       )}
+      {failed.length > 0 && (
+        <Notice kind="error" title={`Not attached: ${failed.map(({ name }) => name).join(', ')}`}>
+          {[...new Set(failed.map(({ why }) => why))].join(' ')}
+        </Notice>
+      )}
       <WaitingPrompts
         workspaceId={workspaceId}
         agent={agent}
@@ -315,37 +261,19 @@ export function Composer({
       />
       {files.length > 0 && (
         <ul className={styles.files} aria-label="Attached files">
-          {files.map((path, index) => {
-            const label = isImagePath(path) ? `Image #${index + 1}` : nameOf(path);
-            const src = isImagePath(path) ? previewOf(path) : undefined;
+          {files.map(({ path, number }) => {
+            const label = number ? `Image #${number}` : nameOf(path);
             return (
-              <li key={path} className={src ? styles.imageChip : undefined}>
-                {src ? (
-                  <button
-                    type="button"
-                    className={styles.thumbButton}
-                    onClick={() => setViewing({ path, src })}
-                  >
-                    <img src={src} alt={label} className={styles.thumb} />
-                    <span>{label}</span>
-                  </button>
+              <li key={path} className={number ? styles.imageChip : undefined}>
+                {number ? (
+                  <AttachedPicture path={path} label={label} look="bare" />
                 ) : (
                   <span>{label}</span>
                 )}
                 <IconButton
                   label={`Leave out ${label}`}
                   icon={X}
-                  onClick={() => {
-                    attached.change(files.filter((each) => each !== path).join('\n'));
-                    if (isImagePath(path)) {
-                      draft.change(
-                        draft.text
-                          .replaceAll(`[Image #${index + 1}]`, '')
-                          .replace(/[ \t]{2,}/g, ' ')
-                          .trim(),
-                      );
-                    }
-                  }}
+                  onClick={() => attachments.remove(path)}
                 />
               </li>
             );
@@ -426,9 +354,8 @@ export function Composer({
         multiple
         hidden
         aria-label="Files to attach"
-        onChange={async (event) => {
-          const { currentTarget } = event;
-          await putFiles(currentTarget.files);
+        onChange={({ currentTarget }) => {
+          attachments.add([...(currentTarget.files ?? [])]);
           currentTarget.value = '';
         }}
       />
@@ -437,7 +364,7 @@ export function Composer({
           <Button
             variant="quiet"
             icon={Paperclip}
-            pending={attach.isPending}
+            pending={isUploading}
             disabled={isAway}
             onClick={chooseFiles}
           >
@@ -490,16 +417,6 @@ export function Composer({
           onOpenModels={openModels}
         />
       )}
-      {viewing && (
-        <Dialog
-          title={nameOf(viewing.path)}
-          size="full"
-          open
-          onOpenChange={() => setViewing(undefined)}
-        >
-          <img src={viewing.src} alt={nameOf(viewing.path)} className={styles.lightboxImage} />
-        </Dialog>
-      )}
     </div>
   );
 }
@@ -509,16 +426,6 @@ const pressedIn = ({ key, shiftKey, ctrlKey, metaKey, repeat }: KeyboardEvent) =
 });
 
 const nameOf = (path: string) => path.split('/').at(-1) ?? path;
-
-/** Full data URL so we can upload the base64 payload and preview images locally. */
-function dataUrlOf(file: File): Promise<string> {
-  const { promise, resolve, reject } = Promise.withResolvers<string>();
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result));
-  reader.onerror = () => reject(reader.error);
-  reader.readAsDataURL(file);
-  return promise;
-}
 
 /** As large as the real one, before it is known what the agent is. */
 export function ComposerPlaceholder() {

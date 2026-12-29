@@ -22,7 +22,7 @@ interface FileHeaderProps {
 }
 
 export function FileHeader({ file, collapsed, onToggle, actions }: FileHeaderProps) {
-  const { path, additions, deletions } = file;
+  const { path, additions, deletions, omitted } = file;
   const folder = folderOf(path);
   return (
     <header className={styles.header}>
@@ -36,9 +36,11 @@ export function FileHeader({ file, collapsed, onToggle, actions }: FileHeaderPro
         <span className={styles.name}>{nameOf(path)}</span>
       </h2>
       <FileBadges file={file} />
-      <span className={styles.size}>
-        +{additions} −{deletions}
-      </span>
+      {omitted !== 'unchanged' && (
+        <span className={styles.size}>
+          +{additions} −{deletions}
+        </span>
+      )}
       <span className={styles.actions}>{actions}</span>
     </header>
   );

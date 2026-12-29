@@ -51,6 +51,8 @@ interface DiffViewProps {
   onToggleFile: (path: string, collapsed: boolean) => void;
   fileActions: (file: ChangedFile) => ReactNode;
   drawNote: (note: Note) => ReactNode;
+  /** As high as the header of a file. */
+  drawGroup?: (group: string) => ReactNode;
   /** What the button at the end of the file does, where files are shown one at a time. */
   next?: { label: string; run: () => void } | undefined;
 }
@@ -63,7 +65,7 @@ export function DiffView(props: DiffViewProps) {
   const measure = useMeasure(scroller);
   const isSplit = useMemo(() => rows.some(({ type }) => type === 'pair'), [rows]);
   const fileStarts = useMemo(
-    () => rows.flatMap(({ type }, index) => (type === 'file' ? index : [])),
+    () => rows.flatMap(({ type }, index) => (type === 'file' || type === 'group' ? index : [])),
     [rows],
   );
 
@@ -128,6 +130,8 @@ export function DiffView(props: DiffViewProps) {
     switch (row.type) {
       case 'overview':
         return <div className={styles.wide}>{props.overview}</div>;
+      case 'group':
+        return <div className={styles.wide}>{props.drawGroup?.(row.group)}</div>;
       case 'file':
         return (
           <FileHeader
@@ -257,7 +261,7 @@ function estimate(row: Row | undefined, measure: Measure | undefined, isSplit: b
     const columns = isSplit ? measure.columns / 2 : measure.columns;
     return lineHeight * Math.max(1, Math.ceil(longest / columns));
   }
-  if (row?.type === 'file') return headerHeight;
+  if (row?.type === 'file' || row?.type === 'group') return headerHeight;
   if (row?.type === 'overview') return 300;
   if (row?.type === 'note') return 96;
   return 40;
@@ -301,6 +305,11 @@ function Gap({ row: { start, end }, show }: GapProps) {
 function explain({ file, isLoading }: Row & { type: 'message' }): string {
   if (file.omitted === 'binary') return 'This is not a text file, so there are no lines to show.';
   if (file.omitted === 'too_large') return 'This file is too large to show here.';
+  if (file.omitted === 'unchanged') {
+    return file.status === 'removed'
+      ? 'It is gone, as it was before the merge.'
+      : 'It is as it was before the merge, so nothing of the merge is in it.';
+  }
   if (isLoading) return 'Loading the lines';
   if (file.oldMode && file.newMode && file.oldMode !== file.newMode) {
     return `Only its permissions changed, from ${file.oldMode} to ${file.newMode}.`;

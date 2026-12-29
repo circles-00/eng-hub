@@ -35,6 +35,7 @@ import {
   type ProposalServices,
   proposeAgent,
 } from '@eng/core';
+import { pictureRoute } from './picture-route';
 import { workspaceRoute } from './workspace-route';
 
 interface Options extends ProposalServices {
@@ -102,6 +103,7 @@ export function agentRoutes({ agents, work, conflicts, ...services }: Options) {
     workspaceRoute(attachFileRoute, (workspace, { params, body: { name, content } }) =>
       agents.attach(workspace, params.agentId, { name, content: Buffer.from(content, 'base64') }),
     ),
+    pictureRoute(agents),
     workspaceRoute(readQuestionRoute, async (workspace, { params }) => {
       const question = await agents.question(workspace, params.agentId);
       return question.ok ? done({ question: question.value }) : question;

@@ -1,4 +1,4 @@
-import type { Branches, BranchProblem, GitResult, MergeState } from '@eng/core';
+import type { Branches, BranchProblem, ConflictedFiles, GitResult, MergeState } from '@eng/core';
 
 const targetCommit = 'c'.repeat(40);
 
@@ -24,6 +24,7 @@ export function createFakeBranches(
   const folders = new Map<string, string>();
   let problem: BranchProblem | undefined;
   let state: Partial<MergeState> = {};
+  let conflicted: ConflictedFiles = { ok: false, reason: 'no_merge' };
 
   const problemIn = (folder: string, inUse: readonly string[]): BranchProblem | undefined => {
     const user = inUse.indexOf(folder);
@@ -65,6 +66,7 @@ export function createFakeBranches(
           (folders.get(branch) === folder ? null : { kind: 'elsewhere', folder }),
       ),
     readMerge: async (_, { branch }) => answer(() => ({ ...notBegun(branch), ...state })),
+    readConflicts: async () => answer(() => structuredClone(conflicted)),
   };
 
   return {
@@ -77,6 +79,9 @@ export function createFakeBranches(
     /** What is different from a merge that is done and not pushed. */
     setMerge(changes: Partial<MergeState>) {
       state = { isMerged: true, isPushed: false, ...changes };
+    },
+    setConflicts(files: ConflictedFiles) {
+      conflicted = files;
     },
   };
 }

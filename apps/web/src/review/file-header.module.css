@@ -49,6 +49,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* What says how the file is matters more there, and so does its name. */
+@container (max-width: 479px) {
+  .header:has([data-file-state]) :is(.size, .badges) {
+    display: none;
+  }
+}
+
 .actions {
   display: flex;
   flex: none;
