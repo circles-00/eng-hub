@@ -328,6 +328,27 @@ test('after new commits, untouched files stay viewed and the rest shows what is 
   });
 });
 
+test('a file without lines only counts as changed when its content did', async () => {
+  const hub = start();
+  const omitted = (path: string, blob?: string) =>
+    worldFile(path, null, { omitted: 'binary', ...(blob && { blob }) });
+  const renamed = worldFile('new.ts', null, { oldPath: 'old.ts', status: 'renamed' });
+  const { change, id, open } = await hub.openNew({
+    files: [omitted('same.png', 'a'), omitted('other.png', 'b'), omitted('unknown.png'), renamed],
+  });
+  unwrap(lookedAtChange(hub.workspace, hub.clock, id, change.headCommit));
+  push(change, 'second', [
+    ...[omitted('same.png', 'a'), omitted('other.png', 'c'), omitted('unknown.png'), renamed],
+  ]);
+  const { files } = await open();
+  expect(files.map(({ path, sinceLook }) => [path, sinceLook])).toEqual([
+    ['same.png', 'same'],
+    ['other.png', 'changed'],
+    ['unknown.png', 'changed'],
+    ['new.ts', 'same'],
+  ]);
+});
+
 test('a forge that is down still lets an opened change be read', async () => {
   const hub = start();
   const { open } = await hub.openNew();

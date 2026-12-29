@@ -111,6 +111,27 @@ type Project {
     last: Int
     state: MergeRequestState
   ): MergeRequestConnection
+  repository: Repository
+}
+
+type Repository {
+  blobs(
+    after: String
+    before: String
+    first: Int
+    last: Int
+    paths: [String!]!
+    ref: String
+  ): RepositoryBlobConnection
+}
+
+type RepositoryBlobConnection {
+  nodes: [RepositoryBlob]
+}
+
+type RepositoryBlob {
+  oid: String!
+  path: String!
 }
 
 type MergeRequestConnection {

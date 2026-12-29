@@ -33,13 +33,14 @@ export function forgetOldDiffs(
 }
 
 /**
- * The same as long as the file is changed in the same way, even if the code around it moved. Files
- * without lines to compare get a new one with each commit.
+ * The same as long as the file is changed in the same way, even if the code around it moved. Of
+ * files that the forge leaves out, their content decides, or the commit when that isn't known.
  */
 export function fingerprintOf(file: ForgeFile, commit: string): string {
+  const hasContent = file.omitted !== null && file.status !== 'removed';
   const lines =
     file.patch === null
-      ? commit
+      ? hasContent && (file.blob ?? commit)
       : parseHunks(file.patch).map(({ lines }) => lines.map(({ kind, text }) => [kind, text]));
   const { oldPath, status, oldMode, newMode } = file;
   return createHash('sha256')

@@ -350,6 +350,7 @@ const fileSchema = z.object({
 function toForgeFile(file: z.infer<typeof fileSchema>): ForgeFile {
   const known = ['added', 'removed', 'renamed', 'copied'] as const;
   const status = known.find((name) => name === file.status) ?? 'modified';
+  const omitted = whyOmitted(file, status);
   return {
     path: file.filename,
     oldPath: file.previous_filename ?? file.filename,
@@ -361,7 +362,8 @@ function toForgeFile(file: z.infer<typeof fileSchema>): ForgeFile {
     newMode: null,
     generated: false,
     patch: file.patch ?? null,
-    omitted: whyOmitted(file, status),
+    omitted,
+    ...(omitted && file.sha ? { blob: file.sha } : {}),
   };
 }
 

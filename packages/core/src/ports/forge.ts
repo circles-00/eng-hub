@@ -83,6 +83,11 @@ export interface ForgeFile {
   /** The hunks. Null when the forge leaves them out, for the reason in `omitted`. */
   patch: string | null;
   omitted: 'binary' | 'too_large' | null;
+  /**
+   * What Git calls the content of an omitted file, which is the same as long as the content is.
+   * Missing when the forge doesn't say, and in diffs that were saved before it was asked.
+   */
+  blob?: string;
 }
 
 export interface ForgeDiff {
