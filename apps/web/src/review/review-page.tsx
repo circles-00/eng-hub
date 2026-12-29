@@ -15,7 +15,7 @@ import {
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Keyboard, PanelLeft, PanelRight, SlidersHorizontal, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StartConflictFix } from '../agents/fix-conflicts';
+import { FixConflicts } from '../agents/fix-conflicts';
 import { Loaded } from '../hub/loaded';
 import { ChangeLabels, explainLabels, hasLabels } from '../reviews/change-labels';
 import { describeSize, markOf } from '../reviews/change-list';
@@ -351,7 +351,7 @@ function OpenReview({ change, open, list }: OpenReviewProps) {
             <div className={styles.labels}>
               <ChangeLabels change={open.change} />
               <span>{explainLabels(open.change)}</span>
-              {open.change.conflicts && open.open && <StartConflictFix change={open.change} />}
+              {open.change.conflicts && open.open && <FixConflicts change={open.change} />}
             </div>
           )}
         </>

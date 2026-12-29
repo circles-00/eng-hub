@@ -1,6 +1,6 @@
 import type { Agent, Remark } from '@eng/contracts';
 import { Button, ButtonLink } from '@eng/ui';
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import { Bot, FileDiff } from 'lucide-react';
 import { useState } from 'react';
 import { useWorkspace } from '../shell/workspace';
@@ -28,6 +28,7 @@ export function agentForFinding(
 /** Starts an agent on a finding, or leads to the one that is on it and its diff. */
 export function FixFinding({ changeId, finding, canStart = true }: FixFindingProps) {
   const { id: workspaceId, archived } = useWorkspace();
+  const returnTo = useLocation({ select: ({ href }) => href });
   const agents = useAgents(workspaceId);
   const [isStarting, setStarting] = useState(false);
   const agent = agentForFinding(agents.data?.agents, finding.id);
@@ -40,6 +41,7 @@ export function FixFinding({ changeId, finding, canStart = true }: FixFindingPro
             <Link
               to="/w/$workspaceId/agents/$agentId"
               params={{ workspaceId, agentId: agent.id }}
+              search={{ from: returnTo }}
             />
           }
         >
@@ -51,7 +53,7 @@ export function FixFinding({ changeId, finding, canStart = true }: FixFindingPro
             <Link
               to="/w/$workspaceId/agents/$agentId"
               params={{ workspaceId, agentId: agent.id }}
-              search={{ show: 'changes' }}
+              search={{ show: 'changes', from: returnTo }}
             />
           }
         >

@@ -1,8 +1,8 @@
 import { type Agent, type ConflictFix, readConflictFixRoute } from '@eng/contracts';
 import { ButtonLink, Command, Disclosure, ListPlaceholder, Notice, StatusMark } from '@eng/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { Bot } from 'lucide-react';
+import { Link, useLocation } from '@tanstack/react-router';
+import { Bot, FileDiff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AgentStateMark } from '../agents/agent-words';
 import { useConflictAgent } from '../agents/fix-conflicts';
@@ -18,6 +18,7 @@ const askEveryMs = 60_000;
 /** What the last agent on the conflicts of this change did. Nothing when there was none. */
 export function ConflictFixSection() {
   const { id: workspaceId } = useWorkspace();
+  const returnTo = useLocation({ select: ({ href }) => href });
   const { change } = useReview().open;
   const agent = useConflictAgent(change.id);
   if (!agent) return null;
@@ -28,12 +29,27 @@ export function ConflictFixSection() {
         <span className={styles.heading}>Conflict fix</span>
         <AgentStateMark state={agent.state} />
         <div className={styles.controls}>
+          {agent.folder !== null && (
+            <ButtonLink
+              icon={FileDiff}
+              link={
+                <Link
+                  to="/w/$workspaceId/agents/$agentId"
+                  params={{ workspaceId, agentId: agent.id }}
+                  search={{ show: 'changes', from: returnTo }}
+                />
+              }
+            >
+              Local changes
+            </ButtonLink>
+          )}
           <ButtonLink
             icon={Bot}
             link={
               <Link
                 to="/w/$workspaceId/agents/$agentId"
                 params={{ workspaceId, agentId: agent.id }}
+                search={{ from: returnTo }}
               />
             }
           >

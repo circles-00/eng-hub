@@ -57,23 +57,27 @@ const from = '/w/$workspaceId/data/agents/$agentId';
 const changesShown = setting('agent.changes', ['yes', 'no'], 'yes');
 const changesWidth = size('agent.changes-width', 560);
 
-const backToAgents = (workspaceId: string) => ({
-  label: 'Back to agents',
-  link: <Link to="/w/$workspaceId/agents" params={{ workspaceId }} />,
-});
+const backTo = (workspaceId: string, returnTo?: string) =>
+  returnTo
+    ? { label: 'Back', link: <Link to={returnTo} /> }
+    : {
+        label: 'Back to agents',
+        link: <Link to="/w/$workspaceId/agents" params={{ workspaceId }} />,
+      };
 
 export function AgentPage() {
   const { agentId } = useParams({ from });
+  const { from: returnTo } = useSearch({ from });
   const { id: workspaceId } = useWorkspace();
   const query = useAgents(workspaceId);
   const agent = query.data?.agents.find(({ id }) => id === agentId);
   if (agent) return <OpenAgent key={agent.id} agent={agent} />;
-  if (query.isPending) return <LoadingAgent />;
+  if (query.isPending) return <LoadingAgent returnTo={returnTo} />;
   const unsent = query.data?.unsent.filter((prompt) => prompt.agentId === agentId) ?? [];
   return (
     <div className={styles.page}>
       <div className={styles.top}>
-        <PageHeader title="Agent" back={backToAgents(workspaceId)} />
+        <PageHeader title="Agent" back={backTo(workspaceId, returnTo)} />
         <UnsentPrompts workspaceId={workspaceId} prompts={unsent} />
       </div>
       <Panel flush>
@@ -90,7 +94,7 @@ export function AgentPage() {
 }
 
 /** The page of an agent before anything is known of it, with every part in its place. */
-function LoadingAgent() {
+function LoadingAgent({ returnTo }: { returnTo?: string }) {
   const { id: workspaceId } = useWorkspace();
   const isWide = useMedia('(min-width: 1024px)');
   const isPhone = usePhone();
@@ -102,7 +106,7 @@ function LoadingAgent() {
         <PageHeader
           title="Agent"
           detail={!isPhone && <PlaceholderBar width={240} />}
-          back={backToAgents(workspaceId)}
+          back={backTo(workspaceId, returnTo)}
         />
       </div>
       <div className={styles.panes}>
@@ -126,7 +130,7 @@ function LoadingAgent() {
 
 function OpenAgent({ agent }: { agent: Agent }) {
   const { id: workspaceId, archived } = useWorkspacePage(agent.title);
-  const { show } = useSearch({ from });
+  const { show, from: returnTo } = useSearch({ from });
   const navigate = useNavigate();
   const isWide = useMedia('(min-width: 1024px)');
   const isTouch = useMedia('(pointer: coarse)');
@@ -156,7 +160,11 @@ function OpenAgent({ agent }: { agent: Agent }) {
     ? { name: 'Conversation', icon: MessagesSquare, show: () => setView('conversation') }
     : { name: 'Terminal', icon: SquareTerminal, show: showTerminal };
   const changesLink = (
-    <Link to="/w/$workspaceId/agents/$agentId" params={params} search={{ show: 'changes' }} />
+    <Link
+      to="/w/$workspaceId/agents/$agentId"
+      params={params}
+      search={{ show: 'changes', from: returnTo }}
+    />
   );
   const about = (
     <span className={styles.facts}>
@@ -184,12 +192,20 @@ function OpenAgent({ agent }: { agent: Agent }) {
       </div>
     );
 
-  const leave = () => void navigate({ to: '/w/$workspaceId/agents', params: { workspaceId } });
+  const leave = () =>
+    void (returnTo
+      ? navigate({ to: returnTo })
+      : navigate({ to: '/w/$workspaceId/agents', params: { workspaceId } }));
 
   function setChangesPanel(wanted: 'yes' | 'no') {
     setShown(wanted);
     if (wanted === 'no' && show === 'changes') {
-      void navigate({ to: '/w/$workspaceId/agents/$agentId', params, search: {}, replace: true });
+      void navigate({
+        to: '/w/$workspaceId/agents/$agentId',
+        params,
+        search: { from: returnTo },
+        replace: true,
+      });
     }
   }
 
@@ -208,7 +224,13 @@ function OpenAgent({ agent }: { agent: Agent }) {
             detail={agent.title}
             back={{
               label: 'Back to the agent',
-              link: <Link to="/w/$workspaceId/agents/$agentId" params={params} />,
+              link: (
+                <Link
+                  to="/w/$workspaceId/agents/$agentId"
+                  params={params}
+                  search={{ from: returnTo }}
+                />
+              ),
             }}
           />
         </div>
@@ -220,7 +242,11 @@ function OpenAgent({ agent }: { agent: Agent }) {
   return (
     <div className={styles.page} data-keyboard={room && true} style={room}>
       <div className={styles.top}>
-        <PageHeader title={agent.title} detail={!isPhone && about} back={backToAgents(workspaceId)}>
+        <PageHeader
+          title={agent.title}
+          detail={!isPhone && about}
+          back={backTo(workspaceId, returnTo)}
+        >
           {isPhone && <AgentStateMark state={state} />}
           {!isPhone && isRunning && (
             <Button icon={otherView.icon} onClick={otherView.show}>
