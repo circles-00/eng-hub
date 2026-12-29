@@ -48,6 +48,16 @@ test.each([
   ]);
 });
 
+test('the advice for a package that may not be used is not to export more of it', async () => {
+  const content = "new Worker('@eng/db/src/worker.ts'); new Worker('@eng/ui/src/worker.ts');";
+  await Bun.write(join(root, 'apps/web/src/a.ts'), content);
+  const advice = (await findProblems(root)).map((problem) => problem.advice);
+  expect(advice).toEqual([
+    expect.stringContaining('is not allowed in apps/web'),
+    expect.stringContaining('Export it from that index.ts'),
+  ]);
+});
+
 test('a manifest cannot link to a folder outside its package', async () => {
   const manifest = '{ "dependencies": { "db": "file:../db" } }';
   expect(await referencesRefusedIn({ 'packages/core/package.json': manifest })).toEqual([

@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { readdir, rename, rm, truncate } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -53,6 +54,27 @@ test('a workspace is created, changed, archived and restored', async () => {
   const restored = await send('PATCH', path, { archived: false });
   expect((await readAs(changeWorkspaceRoute, restored)).archived).toBe(false);
   expect(await readdir(join(hub.folder, 'data/workspaces'))).toHaveLength(2);
+});
+
+test('names lose what could make them read as something else', async () => {
+  expect((await createWorkspace('Ac\u202eme\u0007 \n Corp')).name).toBe('Acme Corp');
+  const nothing = await send('POST', '/api/workspaces', { name: '\u202e', colour: 'teal' });
+  expect(nothing.status).toBe(400);
+  expect(await messageFrom(nothing)).toBe('Enter a name.');
+  const { id } = await createWorkspace();
+  await send('PATCH', `/api/workspaces/${id}`, { name: 'North\u2066wind' });
+  const connection = { service: 'github', label: 'Wo\u202erk', token: 'ghp_x' };
+  await send('POST', `/api/w/${id}/connections`, connection);
+  const { workspaces } = await readAs(listWorkspacesRoute, await send('GET', '/api/workspaces'));
+  expect(workspaces.map(({ name }) => name)).toContain('Northwind');
+  const saved = await readAs(listConnectionsRoute, await send('GET', `/api/w/${id}/connections`));
+  expect(saved.connections.map(({ label }) => label)).toEqual(['Work']);
+});
+
+test('a request without its data says so', async () => {
+  const response = await send('POST', '/api/workspaces');
+  expect(response.status).toBe(400);
+  expect(await messageFrom(response)).toBe('This came without its data. Try again.');
 });
 
 test('an archived workspace refuses every change until it is restored', async () => {
@@ -153,6 +175,25 @@ test('a token is never in an answer, the audit log or the hub log', async () => 
   const texts = await Promise.all(responses.map((response) => response.text()));
   expect([...texts, ...hub.logLines].join('\n')).not.toContain('glpat-');
   expect(JSON.parse(texts.at(-1) ?? '').entries).toHaveLength(4);
+});
+
+test('data that another program holds is said to be in use, soon, and saved afterwards', async () => {
+  const { id } = await createWorkspace();
+  const file = join(hub.folder, 'data/workspaces', id, 'workspace.sqlite');
+  const other = new Database(file, { readwrite: true });
+  other.run('BEGIN IMMEDIATE');
+  const rule = { kind: 'rule', name: 'style', description: 'Be brief' };
+  const startedAt = performance.now();
+  const refused = await send('POST', `/api/w/${id}/library`, rule);
+  expect(performance.now() - startedAt).toBeLessThan(1_500);
+  expect(refused.status).toBe(502);
+  expect(await messageFrom(refused)).toContain('Another program is using');
+  // Reading goes on, as does everything elsewhere.
+  expect((await send('GET', `/api/w/${id}/library`)).status).toBe(200);
+  await createWorkspace('Another');
+  other.run('ROLLBACK');
+  other.close();
+  expect((await send('POST', `/api/w/${id}/library`, rule)).status).toBe(200);
 });
 
 test('the audit log comes in pages', async () => {

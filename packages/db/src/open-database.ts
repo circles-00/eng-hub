@@ -31,11 +31,22 @@ export function openDatabase(options: DatabaseOptions) {
       if (lastMigration(client) !== undefined) backUp(client, options);
       migrate(db, { migrationsFolder: options.migrationsFolder });
     }
+    // The hub answers nobody while it waits here, so it gives up long before a person would.
+    client.run('PRAGMA busy_timeout = 250');
     return db;
   } catch (error) {
     client.close();
     throw error;
   }
+}
+
+/** Whether it failed because another program is writing, or holds the database. */
+export function isDatabaseLocked(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    ('code' in error && /^SQLITE_(BUSY|LOCKED)/.test(String(error.code))) ||
+    isDatabaseLocked(error.cause)
+  );
 }
 
 export type OpenDatabase = ReturnType<typeof openDatabase>;

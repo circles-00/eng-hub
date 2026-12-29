@@ -41,10 +41,14 @@ test('every other route needs a session', async () => {
   await hub.setUp();
   const isMiddleware = ({ method }: { method: string }) => method === 'ALL';
   const wildcards = hub.app.routes.filter(isMiddleware).map(({ path }) => path);
-  expect([...new Set(wildcards)].sort()).toEqual(['/*', '/api/*', '/api/w/:workspaceId/*']);
+  // The tools for terminals ask for a token of their own (mcp-endpoint.test.ts).
+  const tools = ['/.well-known/*', '/mcp'];
+  expect([...new Set(wildcards)].sort()).toEqual(
+    ['/*', '/api/*', '/api/w/:workspaceId/*', ...tools].sort(),
+  );
   const files = hub.app.routes.filter(({ path }) => !path.startsWith('/api/'));
   expect(new Set(files.map(({ method, path }) => `${method} ${path}`))).toEqual(
-    new Set(['ALL /*', 'GET /assets/*', 'GET /*']),
+    new Set(['ALL /*', 'GET /assets/*', 'GET /*', ...tools.map((path) => `ALL ${path}`)]),
   );
 
   const routes = hub.app.routes.filter(

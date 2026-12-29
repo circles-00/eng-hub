@@ -49,6 +49,22 @@ test.each(['/index.html', '/assets/index-abc.js'])(
   },
 );
 
+test('HEAD tells the length that GET has', async () => {
+  await Bun.write(join(folder, 'index.html'), 'A page, with \u00e9');
+  const hub = await createTestHub({ webRoot: folder });
+  start(hub.app.fetch);
+  for (const path of ['/', '/api/health', '/api/nothing']) {
+    const got = await fetch(new URL(path, server.url));
+    const told = await fetch(new URL(path, server.url), { method: 'HEAD' });
+    expect(told.status).toBe(got.status);
+    expect(told.headers.get('content-type')).toBe(got.headers.get('content-type'));
+    const length = (await got.arrayBuffer()).byteLength;
+    expect(told.headers.get('content-length')).toBe(String(length));
+    expect((await told.arrayBuffer()).byteLength).toBe(0);
+  }
+  await hub.close();
+});
+
 test('a body that fails while it is being sent is a logged failure', async () => {
   start(() => new Response(Bun.file(folder)));
   await expectLoggedInternalError('/', 'Cannot stream a directory');
