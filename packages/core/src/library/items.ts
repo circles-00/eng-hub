@@ -35,7 +35,7 @@ export function workspaceLibrary({ library, audit, atomically }: WorkspaceContex
   };
 }
 
-/** What is done to it is not about any one workspace, so no audit log has it. */
+/** It is not about any one workspace. The hub writes what is done to it in the log of each. */
 export function sharedLibrary(items: Records<StoredItem>): Library {
   return { items, change: (_action, _name, work) => work() };
 }
@@ -193,9 +193,19 @@ export function removeItemFile(
   );
 }
 
-export function removeItem(library: Library, id: string): Result<{ done: true }> {
+export function removeItem(
+  library: Library,
+  id: string,
+  basedOn: string | undefined,
+): Result<{ done: true }> {
   const item = library.items.find(id);
   if (!item) return noSuchItem();
+  if (basedOn !== undefined && item.changedAt !== basedOn) {
+    return refused(
+      'conflict',
+      'This was changed elsewhere since you opened it. Nothing was deleted.',
+    );
+  }
   library.change('item_removed', item.name, () => library.items.remove(id));
   return done({ done: true });
 }

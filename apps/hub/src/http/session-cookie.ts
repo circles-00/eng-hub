@@ -1,5 +1,6 @@
 import {
   type Clock,
+  done,
   findSession,
   refused,
   type SessionRepository,
@@ -8,7 +9,7 @@ import {
 } from '@eng/core';
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { refuse } from './add-route';
+import { orSayLocked, refuse } from './add-route';
 import type { HubEnv } from './hub-env';
 
 const name = 'eng-session';
@@ -41,9 +42,12 @@ export function readSession(c: Context, stores: Stores): StoredSession | undefin
 
 export function requireSession(stores: Stores): MiddlewareHandler<HubEnv> {
   return async (c, next) => {
-    const session = readSession(c, stores);
-    if (!session) return refuse(c, refused('signed_out', 'Sign in to continue.').problem);
-    c.set('session', session);
+    const read = await orSayLocked(async () => {
+      const session = readSession(c, stores);
+      return session ? done(session) : refused('signed_out', 'Sign in to continue.');
+    });
+    if (!read.ok) return refuse(c, read.problem);
+    c.set('session', read.value);
     return next();
   };
 }

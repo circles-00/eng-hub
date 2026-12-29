@@ -1,11 +1,12 @@
 import { answerQuestionRoute, type Notice, type Workspace } from '@eng/contracts';
 import { Button, IconButton } from '@eng/ui';
-import { useRouter } from '@tanstack/react-router';
+import { useMatches, useRouter } from '@tanstack/react-router';
 import { CircleCheck, CircleHelp, OctagonAlert, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useMeantPresses } from '../agents/use-meant-presses';
 import { usePhone } from '../agents/use-phone';
 import { useHubMutation } from '../hub/queries';
+import { belowHeader, findFreePlace } from './free-place';
 import { needsAnswer, textOf } from './notice-list';
 import styles from './notices.module.css';
 import { useNotices } from './use-notices';
@@ -13,6 +14,7 @@ import { useNotices } from './use-notices';
 const shownMs = 8_000;
 /** With more of them there is only the way to the question. */
 const mostAnswers = 4;
+const mostShown = 3;
 const icons = {
   agent_needs_you: CircleHelp,
   agent_finished: CircleCheck,
@@ -26,15 +28,29 @@ export function Notices({ workspaces }: { workspaces: readonly Workspace[] }) {
   const { notices: all, remove } = useNotices();
   const workspaceOf = ({ workspaceId }: Notice) => workspaces.find(({ id }) => id === workspaceId);
   const notices = all.filter((notice) => !workspaceOf(notice)?.archived);
-  const shown = notices.slice(0, usePhone() ? 1 : 3);
+  const [most, setMost] = useState(mostShown);
+  const shown = notices.slice(0, usePhone() ? 1 : most);
   const waiting = notices.length - shown.length;
   const stack = useRef<HTMLElement>(null);
   const [layout, setLayout] = useState('');
   // One slides under the pointer when another one goes, so all of them have to be still.
   const { watch, isMeant } = useMeantPresses(`${shown.map(({ id }) => id)} ${layout}`);
 
+  const isFixedPage = useMatches({
+    select: (matches) => matches.at(-1)?.staticData.space === 'screen',
+  });
+  function place(stack: HTMLElement) {
+    const page = document.querySelector('main');
+    // Then all of a page that scrolls can be moved out from under them, however short it is.
+    const room = isFixedPage || shown.length === 0 ? '' : `${innerHeight + stack.offsetHeight}px`;
+    if (page) page.style.minHeight = room;
+    const top = isFixedPage ? findFreePlace(stack) : belowHeader();
+    if (top === undefined && shown.length > 1) setMost(shown.length - 1);
+    stack.style.top = `${top ?? belowHeader()}px`;
+  }
+
   const look = useEffectEvent(() => {
-    placeBelowHeader(stack.current);
+    if (stack.current) place(stack.current);
     setLayout(layoutOf(stack.current));
   });
   useLayoutEffect(() => look());
@@ -43,13 +59,34 @@ export function Notices({ workspaces }: { workspaces: readonly Workspace[] }) {
     const resized = new ResizeObserver(onChange);
     if (stack.current) resized.observe(stack.current);
     window.addEventListener('resize', onChange);
-    const stop = router.subscribe('onRendered', onChange);
+    const stop = router.subscribe('onRendered', () => {
+      setMost(mostShown);
+      onChange();
+    });
     return () => {
       resized.disconnect();
       window.removeEventListener('resize', onChange);
       stop();
     };
   }, [router]);
+  const isShown = shown.length > 0;
+  useEffect(() => {
+    const page = document.querySelector('main');
+    if (!isShown || !page) return;
+    // Its buttons can come later than the notice.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const changed = new MutationObserver(() => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        look();
+      }, 300);
+    });
+    changed.observe(page, { childList: true, subtree: true });
+    return () => {
+      changed.disconnect();
+      clearTimeout(timer);
+    };
+  }, [isShown]);
 
   return (
     <section
@@ -71,13 +108,6 @@ export function Notices({ workspaces }: { workspaces: readonly Workspace[] }) {
       {waiting > 0 && <p className={styles.waiting}>{waiting} more</p>}
     </section>
   );
-}
-
-/** The header has the main button on most pages. */
-function placeBelowHeader(stack: HTMLElement | null) {
-  const header = document.querySelector('main header')?.getBoundingClientRect();
-  const bottom = Math.min((header?.bottom ?? 0) + scrollY, innerHeight * 0.4);
-  if (stack) stack.style.top = `${Math.max(bottom, 60) + 8}px`;
 }
 
 /** Where each button is. */

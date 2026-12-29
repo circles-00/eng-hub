@@ -1,5 +1,6 @@
 import type { AuditAction, Workspace, WorkspaceColour } from '@eng/contracts';
 import { newId } from '../new-id';
+import { plainLine } from '../plain-text';
 import type { StoredWorkspace, WorkspaceRepository } from '../ports/hub-repositories';
 import {
   type WorkspaceContext,
@@ -33,8 +34,10 @@ export function openWorkspace(contexts: WorkspaceContexts, id: string): Result<W
 
 export function createWorkspace(
   { workspaces, contexts }: Stores,
-  { name, colour }: { name: string; colour: WorkspaceColour },
+  { name: wanted, colour }: { name: string; colour: WorkspaceColour },
 ): Result<Workspace> {
+  const name = plainLine(wanted);
+  if (!name) return noName();
   if (isTaken(workspaces, name)) return nameTaken(name);
   const workspace: StoredWorkspace = { id: newId(), name, colour, archived: false };
   // Storage first: a workspace in the list must always be one that opens.
@@ -57,10 +60,11 @@ export function changeWorkspace(
   if (before.archived && change.archived !== false) return workspaceArchived();
   const after: StoredWorkspace = {
     id,
-    name: change.name ?? before.name,
+    name: change.name === undefined ? before.name : plainLine(change.name),
     colour: change.colour ?? before.colour,
     archived: change.archived ?? before.archived,
   };
+  if (!after.name) return noName();
   if (isTaken(workspaces, after.name, id)) return nameTaken(after.name);
 
   const opened = openWorkspace(contexts, id);
@@ -100,6 +104,10 @@ function isTaken(workspaces: WorkspaceRepository, name: string, exceptId?: strin
   return workspaces
     .list()
     .some((other) => other.id !== exceptId && other.name.toLowerCase() === name.toLowerCase());
+}
+
+function noName() {
+  return refused('invalid', 'Enter a name.');
 }
 
 function nameTaken(name: string) {

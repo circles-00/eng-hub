@@ -1,6 +1,9 @@
 import { backUpAll } from '@eng/db';
 import { readConfig } from './config';
 
+// Whatever the hub writes is for this Linux user only.
+process.umask(0o077);
+
 const parsed = readConfig(process.env);
 if (!parsed.ok) {
   process.stderr.write(`Invalid configuration:\n${parsed.problems.join('\n')}\n`);

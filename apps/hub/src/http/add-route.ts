@@ -7,6 +7,7 @@ import type {
   RouteResponse,
 } from '@eng/contracts';
 import { type Problem, type Result, refused } from '@eng/core';
+import { isDatabaseLocked } from '@eng/db';
 import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import type { HubEnv } from './hub-env';
@@ -40,15 +41,34 @@ export function addRoute<Route extends RouteContract>(
   app.on(route.method, route.path, async (c) => {
     const query = check(route.query, c.req.query());
     if (!query.ok) return refuse(c, query.problem);
-    const body = check(route.body, route.body && parseJson(await c.req.text()));
+    const sent = route.body && parseJson(await c.req.text());
+    if (route.body && sent === undefined) {
+      return refuse(c, refused('invalid', 'This came without its data. Try again.').problem);
+    }
+    const body = check(route.body, sent);
     if (!body.ok) return refuse(c, body.problem);
 
     const request = { params: c.req.param(), query: query.value, body: body.value };
     // The contract's own schemas and path produced these values.
-    const answer = await handle(request as RouteRequest<Route>, c);
+    const answer = await orSayLocked(async () => handle(request as RouteRequest<Route>, c));
     // Parsing drops anything the contract doesn't name, so it can't leak out by accident.
     return answer.ok ? c.json(route.response.parse(answer.value)) : refuse(c, answer.problem);
   });
+}
+
+/** Says so when another program keeps the hub from writing its data. */
+export async function orSayLocked<Value>(
+  work: () => Promise<Result<Value>>,
+): Promise<Result<Value>> {
+  try {
+    return await work();
+  } catch (error) {
+    if (!isDatabaseLocked(error)) throw error;
+    return refused(
+      'unavailable',
+      "Another program is using the hub's data, so this can't be saved now. Close it there, or try again in a moment.",
+    );
+  }
 }
 
 export function refuse(c: Context, problem: Problem): Response {

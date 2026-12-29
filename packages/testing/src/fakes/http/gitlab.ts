@@ -69,6 +69,15 @@ export function serveGitlab(world: ForgeWorld, token: string, { isPaid = true } 
       if (!world.repositories.has(fullPath)) return null;
       return {
         fullPath,
+        repository: {
+          blobs({ paths, ref }: { paths: string[]; ref: string }) {
+            const change = world.changes.find(({ headCommit }) => headCommit === ref);
+            const files = change?.files.filter(({ path }) => paths.includes(path)) ?? [];
+            return {
+              nodes: files.flatMap(({ path, blob }) => (blob ? [{ path, oid: blob }] : [])),
+            };
+          },
+        },
         mergeRequests: (paging: Paging) =>
           listOf(({ repository }) => repository === fullPath, paging),
         mergeRequest({ iid }: { iid: string }) {
@@ -266,7 +275,9 @@ export function serveGitlab(world: ForgeWorld, token: string, { isPaid = true } 
     if (rest.startsWith('/draft_notes')) {
       return answerDrafts(request, change, rest.slice('/draft_notes'.length), url);
     }
-    if (rest === '/versions') return Response.json([{ id: 1, state: 'collected' }]);
+    if (rest === '/versions') {
+      return Response.json([{ id: 1, state: 'collected', head_commit_sha: change.headCommit }]);
+    }
     if (rest === '/diffs') return pageJson(change.files.map(diffJson), url);
     if (rest === '/notes') {
       return Response.json(change.notes.map(({ id }) => ({ id })).reverse());

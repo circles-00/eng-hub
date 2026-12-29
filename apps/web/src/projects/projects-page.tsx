@@ -238,6 +238,10 @@ function RemoveProjectDialog({ workspaceId, project, onClose }: DialogProps) {
         {serviceNames[project.service]}, and you can add it again.
       </p>
       <p>Rules, skills and agent profiles that only this project has are deleted for good.</p>
+      <p>
+        Its files stay on your machines: the checkouts, the worktrees of its agents, and the copies
+        of its rules and skills. Agents that run go on.
+      </p>
     </ConfirmDialog>
   );
 }

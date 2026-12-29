@@ -59,16 +59,24 @@ export function describeMachine(
   };
 }
 
-/** A machine is behind when any copy there is. */
+/**
+ * A machine is behind when any copy there is that something uses. Work in a project reads the copy
+ * of that project, so the workspace's own only counts while there is no other, or for an agent
+ * without a project.
+ */
 function describeCopies(
   workspace: WorkspaceContext,
   currentLibrary: MachineServices['currentLibrary'],
-  { library, projectLibraries = {} }: StoredMachine,
+  { id, library, projectLibraries = {} }: StoredMachine,
 ): Machine['library'] {
-  const copies = [
-    ...(library ? [{ ...library, projectId: null }] : []),
-    ...Object.entries(projectLibraries).map(([projectId, sent]) => ({ ...sent, projectId })),
-  ];
+  const ofProjects = Object.entries(projectLibraries).map(([projectId, sent]) => ({
+    ...sent,
+    projectId,
+  }));
+  const usesOwn =
+    ofProjects.length === 0 ||
+    workspace.agents.list().some((agent) => agent.machineId === id && !agent.projectId);
+  const copies = [...(library && usesOwn ? [{ ...library, projectId: null }] : []), ...ofProjects];
   const at = copies
     .map((copy) => copy.at)
     .sort()

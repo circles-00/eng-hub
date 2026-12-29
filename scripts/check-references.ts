@@ -58,12 +58,14 @@ function whyRefused(file: string, reference: string): string | undefined {
 
   const [, name, deeper = ''] = ourPackage.exec(reference) ?? [];
   if (!name || isExempt(`@eng/${name}${deeper}`)) return undefined;
-  if (deeper) return `reaches into a package. Export it from that index.ts and use "@eng/${name}".`;
   const allowed = [folder, ...(mayImport[folder] ?? [])];
   if (usesFakesInTests.includes(folder) && new RegExp(testFile).test(file)) allowed.push(testing);
-  return allowed.some((path) => posix.basename(path) === name)
-    ? undefined
-    : `is not allowed in ${folder}. See mayImport in scripts/package-boundaries.ts.`;
+  if (!allowed.some((path) => posix.basename(path) === name)) {
+    return `is not allowed in ${folder}. See mayImport in scripts/package-boundaries.ts.`;
+  }
+  return deeper
+    ? `reaches into a package. Export it from that index.ts and use "@eng/${name}".`
+    : undefined;
 }
 
 if (import.meta.main) {

@@ -396,7 +396,7 @@ export function serveGithub(world: ForgeWorld, token: string) {
     const files = change.files.slice((page - 1) * perPage, page * perPage).map((file) => {
       const isTooLarge = file.omitted === 'too_large';
       return {
-        sha: 'bbcd538c8e72b8c175046e27cc8f907076331401',
+        sha: file.blob ?? 'bbcd538c8e72b8c175046e27cc8f907076331401',
         filename: file.path,
         status: file.status,
         additions: file.additions,

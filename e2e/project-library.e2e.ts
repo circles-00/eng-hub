@@ -2,7 +2,10 @@ import { expect, type Page } from '@playwright/test';
 import { expectAccessible, openSection } from './app';
 import { type Forge, test } from './forges';
 
-type Call = (method: string, path: string, body?: unknown) => Promise<{ id: string }>;
+type Call = (method: string, path: string, body?: unknown) => Promise<Json>;
+
+// biome-ignore lint/suspicious/noExplicitAny: whatever the hub answers. The tests only pick from it.
+type Json = any;
 
 const repository = 'northwind/storefront';
 
@@ -160,4 +163,61 @@ test('a default rule is changed for one project only, and goes when the project 
   await expectAccessible(page);
   await dialog.getByRole('button', { name: 'Remove project' }).click();
   await expect(page.getByText('No projects yet')).toBeVisible();
+});
+
+test('what was changed while the dialog was open is not deleted, and says so', async ({
+  app: { page },
+  call,
+  github,
+  connected,
+}, testInfo) => {
+  const { projectId, inside } = await addLibrary(call, github, connected);
+  const place = `${inside}/projects/${projectId}`;
+  const edit = async (library: string, id: string, text: string) => {
+    const { changedAt: basedOn } = await call('GET', `${library}/${id}`);
+    await call('PUT', `${library}/${id}/file`, { path: 'code-style.md', text, basedOn });
+  };
+  const mine = await call('POST', `${place}/replaced-items`, { kind: 'rule', name: 'code-style' });
+  await openSection(page, 'Projects');
+  await page.getByRole('link', { name: repository }).click();
+  const goBack = page.getByRole('button', { name: "Go back to the workspace's code-style" });
+  const dialog = page.getByRole('dialog');
+  const use = dialog.getByRole('button', { name: "Use the workspace's", exact: true });
+  await goBack.click();
+  await edit(`${place}/library`, mine.id, 'Written in another tab.');
+  await use.click();
+  await expect(dialog).toContainText('It was changed elsewhere since you opened this');
+  await expect(use).toBeDisabled();
+  await expectAccessible(page);
+  await page.screenshot({ path: testInfo.outputPath('changed-meanwhile.png') });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await goBack.click();
+  await use.click();
+  await expect(page.getByText('Nothing is changed')).toBeVisible();
+
+  const { items } = await call('GET', `${inside}/library`);
+  const style = items.find(({ name }: { name: string }) => name === 'code-style');
+  await openSection(page, 'Rules and skills');
+  await page.getByRole('link', { name: 'code-style', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete rule' }).click();
+  await edit(`${inside}/library`, style.id, 'Newer.');
+  await dialog.getByRole('button', { name: 'Delete rule' }).click();
+  await expect(dialog).toContainText('Nothing was deleted');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('textbox', { name: 'code-style.md' })).toHaveValue('Newer.');
+  await page.getByRole('button', { name: 'Delete rule' }).click();
+  await dialog.getByRole('button', { name: 'Delete rule' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Rules and skills' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'code-style', exact: true })).toBeHidden();
+});
+
+test('an error is in sight in the dialog of a long rule', async ({ app: { page } }, testInfo) => {
+  await openSection(page, 'Rules and skills');
+  await page.getByRole('link', { name: 'Default review rules' }).click();
+  await page.route('**/default-rules', (route) => route.abort());
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Change' }).click();
+  await expect(dialog.getByText("The hub didn't answer.")).toBeInViewport({ ratio: 1 });
+  await expectAccessible(page);
+  await page.screenshot({ path: testInfo.outputPath('error-in-sight.png') });
 });

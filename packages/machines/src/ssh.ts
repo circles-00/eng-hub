@@ -47,8 +47,13 @@ export function createSsh({ keyFile, folder, socketFolder, port }: Options) {
    * its one pinned key, so a changed key is refused, and an added one is never learned.
    */
   async function connect(machine: SshAccess, address: string): Promise<string[]> {
-    const file = join(folder, 'known-hosts', machine.id);
-    await pin(file, `${machine.id} ${machine.login.hostKey}\n`);
+    const { id, login } = machine;
+    // They become the name of a file and a line in it, and can come from an imported workspace.
+    if (!/^[\w-]+$/.test(id) || !/^\S+ [A-Za-z0-9+/=]+$/.test(login.hostKey)) {
+      throw new Error('Not the ID and host key of a machine');
+    }
+    const file = join(folder, 'known-hosts', id);
+    await pin(file, `${id} ${login.hostKey}\n`);
     const settings = {
       BatchMode: 'yes',
       ClearAllForwardings: 'yes',

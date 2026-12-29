@@ -1,5 +1,6 @@
 import type { Connection } from '@eng/contracts';
 import { newId } from '../new-id';
+import { plainLine } from '../plain-text';
 import type { StoredConnection, WorkspaceContext } from '../ports/workspace-context';
 import { done, type Result, refused } from '../result';
 import { hasUnsent, removeChange } from '../reviews/change-state';
@@ -21,7 +22,7 @@ export function saveConnection(
   {
     token,
     service,
-    label,
+    label: wanted,
     address,
     email,
   }: Pick<StoredConnection, 'service' | 'label'> & {
@@ -39,6 +40,8 @@ export function saveConnection(
       return refused('invalid', 'Only a self-hosted GitLab or Jira has an address of its own.');
     }
   }
+  const label = plainLine(wanted);
+  if (!label) return refused('invalid', 'Enter a label.');
   if (label.includes(token) || email?.includes(token)) return labelRepeatsToken();
   const connection: StoredConnection = {
     id: newId(),

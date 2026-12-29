@@ -26,7 +26,14 @@ export function serve({
     hostname: host,
     port,
     ...(tls && { tls: { cert: Bun.file(tls.cert), key: Bun.file(tls.key) } }),
-    fetch: (request, server) => fetch(request, { server }),
+    async fetch(request, server) {
+      if (request.method !== 'HEAD') return fetch(request, { server });
+      // Bun would say that there is nothing. The length is that of the answer to a GET.
+      const response = await fetch(new Request(request, { method: 'GET' }), { server });
+      const headers = new Headers(response.headers);
+      headers.set('Content-Length', String((await response.blob()).size));
+      return new Response(null, { status: response.status, headers });
+    },
     websocket: live?.handler ?? { data: {} as LiveSocket, message() {} },
     // Posting a review waits for GitHub or GitLab, and the default of 10 seconds is too short for it.
     idleTimeout: 240,

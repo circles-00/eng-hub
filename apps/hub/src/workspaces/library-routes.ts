@@ -14,9 +14,11 @@ import {
   defaultRules,
   done,
   importSkill,
+  type Library,
   type LibraryServices,
   listLibrary,
   noSuchMachine,
+  openWorkspace,
   readItem,
   refusedByMachine,
   removeItem,
@@ -24,6 +26,8 @@ import {
   saveItemFile,
   switchSharedItem,
   syncLibrary,
+  type WorkspaceContexts,
+  type WorkspaceRepository,
   workspaceLibrary,
 } from '@eng/core';
 import type { Hono } from 'hono';
@@ -31,7 +35,26 @@ import { addRoute } from '../http/add-route';
 import type { HubEnv } from '../http/hub-env';
 import { workspaceRoute } from './workspace-route';
 
-export function libraryRoutes(services: LibraryServices) {
+interface Stores {
+  workspaces: WorkspaceRepository;
+  contexts: WorkspaceContexts;
+}
+
+/** Each workspace can use what is shared, so the log of each says what happened to it. */
+function auditedByAll({ items, change }: Library, { workspaces, contexts }: Stores): Library {
+  return {
+    items,
+    change(action, name, work) {
+      change(action, name, work);
+      for (const { id, archived } of workspaces.list()) {
+        const opened = archived ? undefined : openWorkspace(contexts, id);
+        if (opened?.ok) opened.value.audit.record(action, `${name}, shared by all workspaces`);
+      }
+    },
+  };
+}
+
+export function libraryRoutes(services: LibraryServices & Stores) {
   const { clock, machines, shared } = services;
   const own = workspaceItemRoutes;
   return [
@@ -53,8 +76,8 @@ export function libraryRoutes(services: LibraryServices) {
     workspaceRoute(own.removeFile, (workspace, { params, query }) =>
       removeItemFile(workspaceLibrary(workspace), clock, params.itemId, query.path),
     ),
-    workspaceRoute(own.remove, (workspace, { params }) =>
-      removeItem(workspaceLibrary(workspace), params.itemId),
+    workspaceRoute(own.remove, (workspace, { params, query }) =>
+      removeItem(workspaceLibrary(workspace), params.itemId, query.basedOn),
     ),
     workspaceRoute(switchSharedItemRoute, (workspace, { body }) =>
       switchSharedItem(workspace, shared, body),
@@ -70,7 +93,7 @@ export function libraryRoutes(services: LibraryServices) {
       return skills.ok ? done({ skills: skills.value }) : refusedByMachine(skills.problem, machine);
     }),
     workspaceRoute(importSkillRoute, (workspace, { body }) =>
-      importSkill(workspace, services, body),
+      importSkill(workspace, { ...services, shared: auditedByAll(shared, services) }, body),
     ),
     workspaceRoute(syncLibraryRoute, (workspace, { params }) =>
       syncLibrary(workspace, services, params.machineId),
@@ -81,8 +104,9 @@ export function libraryRoutes(services: LibraryServices) {
 /** The library that workspaces switch items on from. It is the hub's and not any workspace's. */
 export function addSharedLibraryRoutes(
   app: Hono<HubEnv>,
-  { shared, clock }: Pick<LibraryServices, 'shared' | 'clock'>,
+  { clock, ...services }: Pick<LibraryServices, 'shared' | 'clock'> & Stores,
 ): void {
+  const shared = auditedByAll(services.shared, services);
   const routes = sharedItemRoutes;
   addRoute(app, routes.create, ({ body }) => createItem(shared, clock, body));
   addRoute(app, routes.read, ({ params }) => readItem(shared, params.itemId));
@@ -92,5 +116,7 @@ export function addSharedLibraryRoutes(
   addRoute(app, routes.removeFile, ({ params, query }) =>
     removeItemFile(shared, clock, params.itemId, query.path),
   );
-  addRoute(app, routes.remove, ({ params }) => removeItem(shared, params.itemId));
+  addRoute(app, routes.remove, ({ params, query }) =>
+    removeItem(shared, params.itemId, query.basedOn),
+  );
 }
